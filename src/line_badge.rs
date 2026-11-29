@@ -23,6 +23,11 @@ const SMALL_HEIGHT_PX: f32 = 24.0;
 /// The text size of a small badge, in logical pixels at the default rem size.
 const SMALL_FONT_SIZE_PX: f32 = 10.0;
 
+/// How far the glyphs of the default font sit above the middle of the line box, as a fraction of
+/// the font size. The line box holds room for descenders, so capitals and digits, which have
+/// none, look too high when the box is centered; measured with `a_line_badge_centers_*`.
+const INK_LIFT_EM: f32 = 0.107;
+
 /// Registers the systems of [`LineBadge`].
 #[derive(Copy, Clone, Debug)]
 pub struct LineBadgePlugin;
@@ -207,7 +212,13 @@ fn theme_line_badges(
             height,
             width,
             min_width,
-            padding: UiRect::horizontal(padding),
+            // The top padding moves the centered line box down by half of itself.
+            padding: UiRect {
+                left: padding,
+                right: padding,
+                top: Val::Rem(2.0 * INK_LIFT_EM * badge.size.font_size_px() / DEFAULT_REM_SIZE_PX),
+                bottom: Val::ZERO,
+            },
             border_radius: BorderRadius::all(Val::Rem(
                 badge.size.height_px() / 2.0 / DEFAULT_REM_SIZE_PX,
             )),

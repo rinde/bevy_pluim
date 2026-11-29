@@ -4475,3 +4475,51 @@ fn every_interactive_gallery_group_has_a_touch_scenario() {
         );
     }
 }
+
+/// The vertical middle of the glyph ink of `badge` minus the middle of the badge, in pixels,
+/// measured from its laid-out text.
+fn line_badge_ink_offset(text: &str, size: bevy_pluim::line_badge::LineBadgeSize) -> f32 {
+    let mut app = widgets_app();
+    let root = spawn_camera_and_root(app.world_mut());
+    let badge = app
+        .world_mut()
+        .spawn((
+            bevy_pluim::line_badge::LineBadge::new(text, Color::BLACK).with_size(size),
+            ChildOf(root),
+        ))
+        .id();
+    for _ in 0..6 {
+        app.update();
+    }
+    let computed = app.world().get::<ComputedNode>(badge).unwrap();
+    let info = app
+        .world()
+        .get::<bevy::text::TextLayoutInfo>(badge)
+        .unwrap();
+    let (mut top, mut bottom) = (f32::MAX, f32::MIN);
+    for glyph in &info.glyphs {
+        let half = glyph.atlas_info.rect.height() / 2.0;
+        top = top.min(glyph.position.y - half);
+        bottom = bottom.max(glyph.position.y + half);
+    }
+    let scale = computed.inverse_scale_factor();
+    // The text block is centered in the content box below the top padding.
+    let content_top = computed.padding.min_inset.y;
+    let content_height = computed.size().y - content_top - computed.padding.max_inset.y;
+    let block_top = content_top + (content_height - info.size.y) / 2.0;
+    ((block_top + f32::midpoint(top, bottom)) - computed.size().y / 2.0) * scale
+}
+
+#[test]
+fn a_line_badge_centers_the_glyphs_not_the_line_box_in_the_circle() {
+    use bevy_pluim::line_badge::LineBadgeSize;
+    for size in [LineBadgeSize::Regular, LineBadgeSize::Small] {
+        for text in ["L3", "7", "IC1"] {
+            let offset = line_badge_ink_offset(text, size);
+            assert!(
+                offset.abs() <= 0.5,
+                "{text} {size:?}: the glyphs are {offset} px off the middle"
+            );
+        }
+    }
+}
