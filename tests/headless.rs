@@ -14312,6 +14312,93 @@ impl FilterApp {
 }
 
 #[test]
+fn a_filter_combo_with_a_view_creator_draws_its_options_and_its_button_through_it() {
+    let mut app = headless_app_with(|app| {
+        app.add_plugins((bevy::text::TextPlugin, bevy::ui_widgets::TextInputPlugin));
+    });
+    app.init_resource::<CreatedViews>();
+    app.world_mut().spawn((Window::default(), PrimaryWindow));
+    app.world_mut().spawn(Camera2d);
+    let create = app.world_mut().register_system(spawn_row);
+    let combo = app
+        .world_mut()
+        .spawn((
+            FilterCombo::default(),
+            ItemViewCreator::new(create),
+            Selection::builder()
+                .zero_or_one()
+                .build_with_items([Item::new("a"), Item::new("b")]),
+        ))
+        .id();
+    for _ in 0..4 {
+        app.update();
+    }
+    let refs = *app.world().entity(combo).get::<FilterComboRefs>().unwrap();
+    let displays = |app: &App| {
+        let world = app.world();
+        let label = world
+            .entity(refs.button())
+            .get::<PushButtonRefs>()
+            .unwrap()
+            .label();
+        let value = world
+            .entity(refs.button())
+            .get::<Children>()
+            .unwrap()
+            .iter()
+            .find(|part| {
+                world.entity(*part).contains::<Name>()
+                    && !world
+                        .entity(*part)
+                        .contains::<bevy_pluim::push_button::PushButtonLabel>()
+                    && world.entity(*part).get::<Name>().unwrap().as_str() == "FilterComboValue"
+            })
+            .unwrap();
+        (
+            world.entity(label).get::<Node>().unwrap().display,
+            world.entity(value).get::<Node>().unwrap().display,
+            value,
+        )
+    };
+
+    let (label, value_display, value) = displays(&app);
+    assert_eq!((label, value_display), (Display::Flex, Display::None));
+    assert!(app.world().entity(value).get::<Children>().is_none());
+    assert_eq!(item_views(&app, refs.list()).len(), 2);
+
+    let b = {
+        let world = app.world_mut();
+        world
+            .query::<(Entity, &Item<String>)>()
+            .iter(world)
+            .find(|(_, item)| item.data == "b")
+            .map(|(item, _)| item)
+            .unwrap()
+    };
+    app.world_mut()
+        .run_system_once(move |mut selections: SelectionParam| {
+            selections.update_selection(combo, |s| s.set_selection([b]))
+        })
+        .unwrap();
+    for _ in 0..4 {
+        app.update();
+    }
+    let (label, value_display, value) = displays(&app);
+    assert_eq!((label, value_display), (Display::None, Display::Flex));
+    assert_eq!(
+        app.world().entity(value).get::<Children>().unwrap().len(),
+        2
+    );
+    assert!(
+        app.world()
+            .get_resource::<CreatedViews>()
+            .unwrap()
+            .0
+            .contains(&(b, value))
+    );
+}
+
+#[test]
 fn a_filter_combo_opens_with_every_option_an_empty_query_and_the_focus_in_its_search_box() {
     let mut fa = filter_app();
     assert_eq!(fa.state(), ComboState::Closed);
