@@ -26,7 +26,7 @@ use crate::focus::{
 };
 use crate::glyph_images::{GlyphKey, shared};
 use crate::icon::Icon;
-use crate::list::{CornerStyle, HeaderRow, ItemView, List};
+use crate::list::{CornerStyle, HeaderRow, ItemView, ItemViewCreator, ItemViewSpawner, List};
 use crate::popup::{self, ButtonLook, PopupPointers};
 use crate::push_button::{NoDefaultHover, PushButton, PushButtonLabel, PushButtonRefs};
 use crate::scroll_area::popup_scroll_bar;
@@ -83,6 +83,15 @@ const SETTLE_FRAMES: u8 = 3;
 /// Used like a [`Combo`](crate::combo::Combo). Filtering hides rows only: the [`Selection`] and
 /// its items are never changed.
 ///
+/// # Custom views
+///
+/// An [`ItemViewCreator`] put with the combo fills each option of the popup, and the button while
+/// an item is selected, through the creator system: the button shows the creator's view of the
+/// selected item in place of its text, and the placeholder text while nothing is selected. The
+/// filter and the accessible value still read the [`Item<String>`] text of each item, so give an
+/// item the words a person would type to find it. Put the creator with the combo: a later one is
+/// not picked up.
+///
 /// # Keyboard
 ///
 /// The focus stays in the search box: typing edits the query, Arrow Down and Arrow Up move the
@@ -119,6 +128,7 @@ impl FilterCombo {
         let placeholder = world
             .get::<ComboPlaceholder>(root)
             .map_or_else(|| PLACEHOLDER_TEXT.to_string(), |p| p.0.clone());
+        let creator = world.get::<ItemViewCreator>(root).copied();
         let chevron = shared(&mut world, GlyphKey::Chevron, chevron);
         let mut commands = world.commands();
 
@@ -142,6 +152,22 @@ impl FilterCombo {
                 ));
             })
             .id();
+        let value = creator.map(|_| {
+            let value = commands
+                .spawn((
+                    Name::new("FilterComboValue"),
+                    Node {
+                        display: Display::None,
+                        align_items: AlignItems::Center,
+                        ..default()
+                    },
+                    Pickable::IGNORE,
+                    ChildOf(button),
+                ))
+                .id();
+            commands.entity(button).insert_children(0, &[value]);
+            value
+        });
         let popup = commands
             .spawn((
                 Name::new("FilterComboPopup"),
@@ -183,6 +209,9 @@ impl FilterCombo {
                 ChildOf(popup),
             ))
             .id();
+        if let Some(creator) = creator {
+            commands.entity(list).insert(creator);
+        }
         commands.spawn(popup_scroll_bar(list));
         let empty = commands
             .spawn((
@@ -208,6 +237,7 @@ impl FilterCombo {
                 field,
                 list,
                 empty,
+                value,
             },
         );
     }
@@ -230,6 +260,7 @@ pub struct FilterComboRefs {
     input: Entity,
     list: Entity,
     empty: Entity,
+    value: Option<Entity>,
 }
 
 impl FilterComboRefs {
@@ -307,6 +338,7 @@ struct Parts {
     field: Entity,
     list: Entity,
     empty: Entity,
+    value: Option<Entity>,
 }
 
 fn search_field(name: Option<&str>) -> TextField {
@@ -333,6 +365,7 @@ fn finish_setup(parts: In<Parts>, fields: Query<&TextFieldRefs>, mut commands: C
         field,
         list,
         empty,
+        value,
     } = parts.0;
     let Ok(field_refs) = fields.get(field) else {
         error!("the search field of FilterCombo {root} has no input");
@@ -362,6 +395,7 @@ fn finish_setup(parts: In<Parts>, fields: Query<&TextFieldRefs>, mut commands: C
                 input,
                 list,
                 empty,
+                value,
             },
             FilterState::default(),
             ComboState::Closed,
@@ -1018,7 +1052,9 @@ fn update_selection(
     button_refs: Query<&PushButtonRefs>,
     items: Query<&Item<String>>,
     placeholders: Query<&ComboPlaceholder>,
+    creators: Query<&ItemViewCreator>,
     mut labels: Query<&mut Text, With<PushButtonLabel>>,
+    mut nodes: Query<&mut Node>,
     mut commands: Commands,
 ) {
     let combo = combo.0;
@@ -1038,6 +1074,28 @@ fn update_selection(
     let Ok(button) = button_refs.get(refs.button) else {
         return;
     };
+    if let (Some(value), Ok(creator)) = (refs.value, creators.get(combo)) {
+        let selected = selection.iter().next();
+        for (part, display) in [
+            (button.label(), selected.is_none()),
+            (value, selected.is_some()),
+        ] {
+            if let Ok(mut node) = nodes.get_mut(part) {
+                let display = if display {
+                    Display::Flex
+                } else {
+                    Display::None
+                };
+                if node.display != display {
+                    node.display = display;
+                }
+            }
+        }
+        commands.entity(value).despawn_related::<Children>();
+        if let Some(item) = selected {
+            commands.run_system_with(creator.create, ItemViewSpawner { item, view: value });
+        }
+    }
     let Ok(mut text) = labels.get_mut(button.label()) else {
         return;
     };
