@@ -6,13 +6,14 @@ use bevy::a11y::AccessibilityNode;
 use bevy::ecs::lifecycle::HookContext;
 use bevy::ecs::world::DeferredWorld;
 use bevy::prelude::*;
-use bevy::text::{DEFAULT_REM_SIZE_PX, LineBreak, TextLayout};
+use bevy::text::{DEFAULT_REM_SIZE_PX, LineBreak, TextLayout, TextLayoutInfo};
 use itertools::Either;
 
 use crate::theme::{Theme, readable_ink};
 
-/// The longest text that still makes a circle, in characters.
-pub const LINE_BADGE_MAX_CIRCLE_CHARS: usize = 3;
+/// The longest text that still makes a circle, in characters. Longer text makes a pill, which
+/// grows with the text, so the ink always fits.
+pub const LINE_BADGE_MAX_CIRCLE_CHARS: usize = 2;
 
 /// The height of a regular badge, in logical pixels at the default rem size.
 const REGULAR_HEIGHT_PX: f32 = 32.0;
@@ -23,11 +24,6 @@ const SMALL_HEIGHT_PX: f32 = 24.0;
 /// The text size of a small badge, in logical pixels at the default rem size.
 const SMALL_FONT_SIZE_PX: f32 = 10.0;
 
-/// How far the glyphs of the default font sit above the middle of the line box, as a fraction of
-/// the font size. The line box holds room for descenders, so capitals and digits, which have
-/// none, look too high when the box is centered; measured with `a_line_badge_centers_*`.
-const INK_LIFT_EM: f32 = 0.107;
-
 /// Registers the systems of [`LineBadge`].
 #[derive(Copy, Clone, Debug)]
 pub struct LineBadgePlugin;
@@ -36,9 +32,13 @@ impl Plugin for LineBadgePlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (|| None::<Entity>)
-                .pipe(theme_line_badges)
-                .run_if(resource_changed::<Theme>),
+            (
+                (|| None::<Entity>)
+                    .pipe(theme_line_badges)
+                    .run_if(resource_changed::<Theme>),
+                center_line_badge_ink,
+            )
+                .chain(),
         );
     }
 }
@@ -69,7 +69,7 @@ impl LineBadgeSize {
     }
 }
 
-/// The badge of a line: bold, centered text that never wraps, on a circle (up to three
+/// The badge of a line: bold, centered text that never wraps, on a circle (up to two
 /// characters) or a pill of the same height (more), filled with a color the application gives.
 ///
 /// The text is white or near-black, whichever contrasts better with the fill, so the badge reads
@@ -143,7 +143,7 @@ impl LineBadge {
         self
     }
 
-    /// Whether the badge is a circle: its text has at most three characters. Longer text makes
+    /// Whether the badge is a circle: its text has at most two characters. Longer text makes
     /// a pill.
     #[must_use]
     pub fn is_circle(&self) -> bool {
@@ -212,12 +212,11 @@ fn theme_line_badges(
             height,
             width,
             min_width,
-            // The top padding moves the centered line box down by half of itself.
+            // The vertical padding is measured from the laid-out text by `center_line_badge_ink`.
             padding: UiRect {
                 left: padding,
                 right: padding,
-                top: Val::Rem(2.0 * INK_LIFT_EM * badge.size.font_size_px() / DEFAULT_REM_SIZE_PX),
-                bottom: Val::ZERO,
+                ..node.padding
             },
             border_radius: BorderRadius::all(Val::Rem(
                 badge.size.height_px() / 2.0 / DEFAULT_REM_SIZE_PX,
@@ -235,6 +234,32 @@ fn theme_line_badges(
     }
 }
 
+/// Centers the glyph ink, not the line box, vertically. The line box holds room for descenders,
+/// so capitals and digits would look too high. The laid-out glyphs say where their ink is, so
+/// no number is tuned per font. With the ink `m` below the top of a text block `h` high, a
+/// padding of `h - 2m` on the top (or its negative on the bottom) puts the ink in the middle.
+fn center_line_badge_ink(
+    mut badges: Query<(&mut Node, &TextLayoutInfo, &ComputedNode), Changed<TextLayoutInfo>>,
+) {
+    for (mut node, info, computed) in &mut badges {
+        let (mut top, mut bottom) = (f32::MAX, f32::MIN);
+        for glyph in &info.glyphs {
+            let half = glyph.atlas_info.rect.height() / 2.0;
+            top = top.min(glyph.position.y - half);
+            bottom = bottom.max(glyph.position.y + half);
+        }
+        if top > bottom {
+            continue;
+        }
+        let lift = (info.size.y - (top + bottom)) * computed.inverse_scale_factor();
+        let (above, below) = (Val::Px(lift.max(0.0)), Val::Px((-lift).max(0.0)));
+        if node.padding.top != above || node.padding.bottom != below {
+            node.padding.top = above;
+            node.padding.bottom = below;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -242,12 +267,13 @@ mod tests {
     use bevy::color::palettes::tailwind::{AMBER_300, BLUE_700, RED_600, YELLOW_300};
 
     #[test]
-    fn up_to_three_characters_make_a_circle_and_more_make_a_pill() {
+    fn up_to_two_characters_make_a_circle_and_more_make_a_pill() {
         for (text, circle) in [
             ("", true),
             ("7", true),
             ("L3", true),
-            ("IC1", true),
+            ("IC", true),
+            ("IC1", false),
             ("IC12", false),
             ("ABC12", false),
         ] {
