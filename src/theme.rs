@@ -711,6 +711,12 @@ mod tests {
                     c.text_secondary,
                     c.card_surface,
                 ),
+                ("info_text on card_surface", c.info_text, c.card_surface),
+                (
+                    "warning_text on card_surface",
+                    c.warning_text,
+                    c.card_surface,
+                ),
                 (
                     "text_primary on hovered_item",
                     c.text_primary,

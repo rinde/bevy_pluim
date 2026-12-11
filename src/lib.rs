@@ -4,6 +4,7 @@
 
 pub mod badge;
 pub mod breadcrumbs;
+pub mod callout;
 pub mod card;
 pub mod color_palette;
 pub mod color_palette_combo;
@@ -59,6 +60,7 @@ use bevy::ui_widgets::{
 
 use crate::badge::BadgePlugin;
 use crate::breadcrumbs::BreadCrumbsPlugin;
+use crate::callout::CalloutPlugin;
 use crate::card::CardPlugin;
 use crate::color_palette::ColorPalettePlugin;
 use crate::color_palette_combo::ColorPaletteComboPlugin;
@@ -140,6 +142,7 @@ impl Plugin for WidgetsPlugin {
             .add_plugins(ToolbarPlugin)
             .add_plugins(TooltipPlugin)
             .add_plugins(ToastPlugin)
+            .add_plugins(CalloutPlugin)
             .add_plugins(GalleryPlugin)
             .add_plugins(NumericStepperPlugin)
             .add_plugins(SliderPlugin)

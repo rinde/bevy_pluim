@@ -15,6 +15,7 @@ use bevy::reflect::TypeRegistry;
 use bevy_pluim::WidgetsPlugin;
 use bevy_pluim::badge::{Badge, BadgeRef, BadgeTone};
 use bevy_pluim::breadcrumbs::{BreadCrumb, BreadCrumbs};
+use bevy_pluim::callout::{Callout, CalloutAt};
 use bevy_pluim::card::Card;
 use bevy_pluim::color_palette::ColorPalette;
 use bevy_pluim::color_palette_combo::{
@@ -176,6 +177,8 @@ fn the_widget_components_are_in_the_type_registry() {
         assert_component::<TooltipPopup>(registry);
         assert_component::<Toast>(registry);
         assert_component::<ToastStack>(registry);
+        assert_component::<Callout>(registry);
+        assert_component::<CalloutAt>(registry);
         assert_component::<TextField>(registry);
         assert_component::<TextFieldRefs>(registry);
         assert_component::<Label>(registry);

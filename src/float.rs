@@ -26,7 +26,7 @@ impl Plugin for FloatPlugin {
 }
 
 /// A popup layer placed by `left` and `top` in the viewport, outside its ancestors' layout and clipping.
-#[derive(Component, Copy, Clone, Debug, Eq, PartialEq, Reflect)]
+#[derive(Component, Copy, Clone, Debug, Default, Eq, PartialEq, Reflect)]
 #[reflect(Component)]
 #[require(FixedNode, GlobalZIndex(1000), BoxShadow::default())]
 #[component(on_insert=Self::on_insert)]
@@ -133,9 +133,79 @@ pub(crate) fn fit_vertically(
     VerticalFit { top, max_height }
 }
 
+/// Where a popup pinned to a point goes, see [`fit_at_point`].
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub(crate) struct PointFit {
+    pub left: f32,
+    pub top: f32,
+    pub max_height: f32,
+}
+
+/// Places a popup `size` big at `offset` below and right of `point`.
+///
+/// It flips to the left of the point when it would run off the right edge and above it when it
+/// would run off the bottom, then goes through [`keep_in_window_x`] and [`fit_vertically`], so it
+/// is [`WINDOW_MARGIN`] inside the window on every side. A point outside the window counts as the
+/// nearest point on its edge.
+pub(crate) fn fit_at_point(point: Vec2, offset: Vec2, size: Vec2, window: Vec2) -> PointFit {
+    let point = point.clamp(Vec2::ZERO, window.max(Vec2::ZERO));
+    let right = point.x + offset.x;
+    let left = if right + size.x + WINDOW_MARGIN <= window.x {
+        right
+    } else {
+        point.x - offset.x - size.x
+    };
+    let VerticalFit { top, max_height } =
+        fit_vertically(point.y, point.y, offset.y, size.y, window.y);
+    PointFit {
+        left: keep_in_window_x(left, size.x, window.x),
+        top,
+        max_height,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_popup_at_a_point_sits_below_right_and_flips_at_the_edges() {
+        let size = Vec2::new(100.0, 40.0);
+        let offset = Vec2::new(16.0, 16.0);
+        let window = Vec2::new(1000.0, 700.0);
+        let fit = fit_at_point(Vec2::new(200.0, 200.0), offset, size, window);
+        assert_eq!((fit.left, fit.top), (216.0, 216.0));
+        // Near the right edge: left of the point.
+        let fit = fit_at_point(Vec2::new(950.0, 200.0), offset, size, window);
+        assert_eq!((fit.left, fit.top), (834.0, 216.0));
+        // Near the bottom: above the point.
+        let fit = fit_at_point(Vec2::new(200.0, 680.0), offset, size, window);
+        assert_eq!((fit.left, fit.top), (216.0, 624.0));
+        // The corner: both.
+        let fit = fit_at_point(Vec2::new(990.0, 695.0), offset, size, window);
+        assert_eq!((fit.left, fit.top), (874.0, 639.0));
+    }
+
+    #[test]
+    fn a_popup_at_a_point_stays_inside_the_window_wherever_the_point_is() {
+        let size = Vec2::new(100.0, 40.0);
+        let window = Vec2::new(300.0, 200.0);
+        for x in [-50.0, 0.0, 5.0, 150.0, 295.0, 300.0, 400.0] {
+            for y in [-50.0, 0.0, 5.0, 100.0, 195.0, 200.0, 400.0] {
+                let fit = fit_at_point(Vec2::new(x, y), Vec2::new(16.0, 16.0), size, window);
+                assert!(fit.left >= WINDOW_MARGIN, "{x},{y}: {fit:?}");
+                assert!(
+                    fit.left + size.x <= window.x - WINDOW_MARGIN,
+                    "{x},{y}: {fit:?}"
+                );
+                assert!(fit.top >= WINDOW_MARGIN, "{x},{y}: {fit:?}");
+                assert!(
+                    fit.top + size.y <= window.y - WINDOW_MARGIN,
+                    "{x},{y}: {fit:?}"
+                );
+            }
+        }
+    }
 
     #[test]
     fn the_target_size_is_the_viewport_in_logical_pixels_else_the_window() {
