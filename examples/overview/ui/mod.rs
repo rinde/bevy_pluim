@@ -26,9 +26,11 @@ use bevy::asset::HandleTemplate;
 use bevy::prelude::*;
 use bevy::ui::InteractionDisabled;
 use bevy::ui_widgets::Activate;
+use bevy::window::PrimaryWindow;
 use bevy_pluim::UiRoot;
 use bevy_pluim::badge::{Badge, BadgeTone};
 use bevy_pluim::breadcrumbs::BreadCrumbs;
+use bevy_pluim::callout::{Callout, CalloutAt, CalloutSpan, CalloutTone};
 use bevy_pluim::card::Card;
 use bevy_pluim::color_palette::ColorPalette;
 use bevy_pluim::color_palette_combo::ColorPaletteCombo;
@@ -73,6 +75,7 @@ impl Plugin for OverviewPlugin {
                 cards::fill_panels,
                 cards::fill_control_panels,
                 cards::fill_setting_rows,
+                feedback::follow_cursor,
             ),
         );
     }

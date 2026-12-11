@@ -19,6 +19,7 @@ use bevy::ui_widgets::{Activate, ValueChange};
 use bevy_pluim::UiRoot;
 use bevy_pluim::badge::{Badge, BadgeTone};
 use bevy_pluim::breadcrumbs::BreadCrumbs;
+use bevy_pluim::callout::{Callout, CalloutAt, CalloutSpan, CalloutTone};
 use bevy_pluim::card::Card;
 use bevy_pluim::color_palette::ColorPalette;
 use bevy_pluim::color_palette_combo::ColorPaletteCombo;
@@ -83,6 +84,7 @@ pub enum WidgetsSetup {
     Toolbar,
     Tooltip,
     Toast,
+    Callout,
     TextFields,
     ButtonNames,
     Themed,
@@ -120,6 +122,7 @@ impl AppSetup for WidgetsSetup {
             Self::Toolbar => toolbar(world),
             Self::Tooltip => tooltip(world),
             Self::Toast => toast(world),
+            Self::Callout => callout(world),
             Self::TextFields => text_fields(world),
             Self::ButtonNames => button_names(world),
             Self::Themed => themed(world),
@@ -1771,6 +1774,49 @@ fn toast(world: &mut World) {
             .observe(raise("Deleted 3 pieces"));
         spawn_theme_button(root);
     });
+}
+
+fn callout(world: &mut World) {
+    let root = row_root(world);
+    let move_to = |x: f32, y: f32| {
+        move |_: On<Activate>, mut points: Query<&mut CalloutAt>| {
+            for mut point in &mut points {
+                point.0 = Vec2::new(x, y);
+            }
+        }
+    };
+    world.entity_mut(root).with_children(|root| {
+        root.spawn(PushButton::from_label("Top left"))
+            .observe(move_to(40.0, 100.0));
+        root.spawn(PushButton::from_label("Middle"))
+            .observe(move_to(400.0, 300.0));
+        root.spawn(PushButton::from_label("Right edge"))
+            .observe(move_to(5000.0, 300.0));
+        root.spawn(PushButton::from_label("Bottom edge"))
+            .observe(move_to(400.0, 5000.0));
+        root.spawn(PushButton::from_label("Corner"))
+            .observe(move_to(5000.0, 5000.0));
+        root.spawn(PushButton::from_label("Error")).observe(
+            |_: On<Activate>, mut commands: Commands, callouts: Query<Entity, With<Callout>>| {
+                for callout in &callouts {
+                    commands.entity(callout).insert(Callout::from_spans([
+                        CalloutSpan::new("Cannot build: ", CalloutTone::Error),
+                        CalloutSpan::new("the slope is too steep", CalloutTone::Primary),
+                    ]));
+                }
+            },
+        );
+        spawn_theme_button(root);
+    });
+    world.spawn((
+        Callout::from_spans([
+            CalloutSpan::new("Length 120 m ", CalloutTone::Info),
+            CalloutSpan::new("(snapped)", CalloutTone::Secondary),
+        ]),
+        CalloutAt(Vec2::new(400.0, 300.0)),
+        Name::new("callout"),
+        ChildOf(root),
+    ));
 }
 
 #[derive(Resource, Default, Reflect)]
