@@ -239,7 +239,10 @@ fn theme_line_badges(
 /// no number is tuned per font. With the ink `m` below the top of a text block `h` high, a
 /// padding of `h - 2m` on the top (or its negative on the bottom) puts the ink in the middle.
 fn center_line_badge_ink(
-    mut badges: Query<(&mut Node, &TextLayoutInfo, &ComputedNode), Changed<TextLayoutInfo>>,
+    mut badges: Query<
+        (&mut Node, &TextLayoutInfo, &ComputedNode),
+        (With<LineBadge>, Changed<TextLayoutInfo>),
+    >,
 ) {
     for (mut node, info, computed) in &mut badges {
         let (mut top, mut bottom) = (f32::MAX, f32::MIN);

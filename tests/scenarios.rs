@@ -4567,3 +4567,20 @@ fn a_line_badge_keeps_the_ink_of_its_text_inside_the_circle_or_pill_with_a_margi
         }
     }
 }
+
+#[test]
+fn a_line_badge_leaves_the_padding_of_other_text_alone() {
+    let mut app = widgets_app();
+    let root = spawn_camera_and_root(app.world_mut());
+    let text = app
+        .world_mut()
+        .spawn((Node::default(), Text::new("Some text"), ChildOf(root)))
+        .id();
+    for _ in 0..8 {
+        app.update();
+    }
+    assert_eq!(
+        app.world().get::<Node>(text).unwrap().padding,
+        UiRect::default()
+    );
+}
