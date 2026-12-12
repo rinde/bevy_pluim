@@ -1664,7 +1664,7 @@ fn line_badges(world: &mut World) {
         let regular = [
             ("7", Color::srgb(0.86, 0.15, 0.15)),
             ("L3", Color::srgb(0.15, 0.39, 0.92)),
-            ("IC1", Color::srgb(0.98, 0.80, 0.08)),
+            ("IC", Color::srgb(0.98, 0.80, 0.08)),
             ("IC12", Color::srgb(0.09, 0.64, 0.29)),
             ("ABC12", Color::srgb(0.58, 0.20, 0.92)),
             ("M4", Color::srgb(0.12, 0.12, 0.14)),
