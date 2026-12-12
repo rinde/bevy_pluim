@@ -265,13 +265,13 @@ fn center_line_badge_ink(
             continue;
         }
         let scale = computed.inverse_scale_factor();
-        let size = computed.size() * scale;
-        let above = Val::Px(((size.y - (top + bottom) * scale) / 2.0).max(0.0));
+        let size = computed.size();
+        let above = Val::Px(((size.y / scale - (top + bottom)) / 2.0 * scale).max(0.0));
         if node.padding.top != above {
             node.padding.top = above;
         }
         if badge.is_circle() {
-            let before = Val::Px(((size.x - (left + right) * scale) / 2.0).max(0.0));
+            let before = Val::Px(((size.x / scale - (left + right)) / 2.0 * scale).max(0.0));
             if node.padding.left != before {
                 node.padding.left = before;
             }
