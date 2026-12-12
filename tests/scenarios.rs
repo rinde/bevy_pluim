@@ -4509,13 +4509,9 @@ fn line_badge_ink(
         top = top.min(glyph.position.y - half.y);
         bottom = bottom.max(glyph.position.y + half.y);
     }
-    // The text block is centered in the content box.
-    let content_left = computed.padding.min_inset.x;
-    let content_top = computed.padding.min_inset.y;
-    let content_width = computed.size().x - content_left - computed.padding.max_inset.x;
-    let content_height = computed.size().y - content_top - computed.padding.max_inset.y;
-    let block_left = content_left + (content_width - info.size.x) / 2.0;
-    let block_top = content_top + (content_height - info.size.y) / 2.0;
+    // Bevy draws the text block from the top left of the content box.
+    let block_left = computed.padding.min_inset.x;
+    let block_top = computed.padding.min_inset.y;
     let scale = computed.inverse_scale_factor();
     (
         (
@@ -4533,12 +4529,19 @@ fn a_line_badge_centers_the_glyphs_not_the_line_box_in_the_circle() {
     use bevy_pluim::line_badge::LineBadgeSize;
     for size in [LineBadgeSize::Regular, LineBadgeSize::Small] {
         for text in ["L3", "7", "IC", "L10"] {
-            let ((_, top, _, bottom), badge) = line_badge_ink(text, size);
+            let ((left, top, right, bottom), badge) = line_badge_ink(text, size);
             let offset = f32::midpoint(top, bottom) - badge.y / 2.0;
             assert!(
                 offset.abs() <= 0.5,
                 "{text} {size:?}: the glyphs are {offset} px off the middle"
             );
+            if text.chars().count() <= 2 {
+                let across = f32::midpoint(left, right) - badge.x / 2.0;
+                assert!(
+                    across.abs() <= 0.5,
+                    "{text} {size:?}: the glyphs are {across} px off the middle across"
+                );
+            }
         }
     }
 }

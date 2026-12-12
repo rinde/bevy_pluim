@@ -100,7 +100,7 @@ impl LineBadgeSize {
     BackgroundColor,
     TextLayout {
         linebreak: LineBreak::NoWrap,
-        justify: Justify::Center,
+        justify: Justify::Left,
     },
     Pickable {
         should_block_lower: false,
@@ -200,7 +200,7 @@ fn theme_line_badges(
     for (badge, mut node, mut background, mut text_color, mut text_font) in iter {
         let height = Val::Rem(badge.size.height_px() / DEFAULT_REM_SIZE_PX);
         let (width, min_width, padding) = if badge.is_circle() {
-            (height, height, Val::ZERO)
+            (height, height, node.padding.left)
         } else {
             (
                 Val::Auto,
@@ -215,7 +215,11 @@ fn theme_line_badges(
             // The vertical padding is measured from the laid-out text by `center_line_badge_ink`.
             padding: UiRect {
                 left: padding,
-                right: padding,
+                right: if badge.is_circle() {
+                    Val::ZERO
+                } else {
+                    padding
+                },
                 ..node.padding
             },
             border_radius: BorderRadius::all(Val::Rem(
@@ -234,31 +238,43 @@ fn theme_line_badges(
     }
 }
 
-/// Centers the glyph ink, not the line box, vertically. The line box holds room for descenders,
-/// so capitals and digits would look too high. The laid-out glyphs say where their ink is, so
-/// no number is tuned per font. With the ink `m` below the top of a text block `h` high, a
-/// padding of `h - 2m` on the top (or its negative on the bottom) puts the ink in the middle.
+/// Centers the glyph ink in the badge. Bevy draws the text from the top left of the content box,
+/// so a text node in a fixed-size box sits at its top left, and the line box holds room for
+/// descenders, so capitals and digits would sit too high even if it were centered. The laid-out
+/// glyphs say where their ink is, so no number is tuned per font: with the ink `[a, b]` from the
+/// top of the text block, a top padding of `(height - (a + b)) / 2` puts its middle on the
+/// badge's. A circle is centered across the same way; a pill's padding is fixed and its width
+/// follows the text.
 fn center_line_badge_ink(
     mut badges: Query<
-        (&mut Node, &TextLayoutInfo, &ComputedNode),
-        (With<LineBadge>, Changed<TextLayoutInfo>),
+        (&LineBadge, &mut Node, &TextLayoutInfo, &ComputedNode),
+        Or<(Changed<TextLayoutInfo>, Changed<ComputedNode>)>,
     >,
 ) {
-    for (mut node, info, computed) in &mut badges {
-        let (mut top, mut bottom) = (f32::MAX, f32::MIN);
+    for (badge, mut node, info, computed) in &mut badges {
+        let (mut left, mut top) = (f32::MAX, f32::MAX);
+        let (mut right, mut bottom) = (f32::MIN, f32::MIN);
         for glyph in &info.glyphs {
-            let half = glyph.atlas_info.rect.height() / 2.0;
-            top = top.min(glyph.position.y - half);
-            bottom = bottom.max(glyph.position.y + half);
+            let half = glyph.atlas_info.rect.size() / 2.0;
+            left = left.min(glyph.position.x - half.x);
+            right = right.max(glyph.position.x + half.x);
+            top = top.min(glyph.position.y - half.y);
+            bottom = bottom.max(glyph.position.y + half.y);
         }
         if top > bottom {
             continue;
         }
-        let lift = (info.size.y - (top + bottom)) * computed.inverse_scale_factor();
-        let (above, below) = (Val::Px(lift.max(0.0)), Val::Px((-lift).max(0.0)));
-        if node.padding.top != above || node.padding.bottom != below {
+        let scale = computed.inverse_scale_factor();
+        let size = computed.size() * scale;
+        let above = Val::Px(((size.y - (top + bottom) * scale) / 2.0).max(0.0));
+        if node.padding.top != above {
             node.padding.top = above;
-            node.padding.bottom = below;
+        }
+        if badge.is_circle() {
+            let before = Val::Px(((size.x - (left + right) * scale) / 2.0).max(0.0));
+            if node.padding.left != before {
+                node.padding.left = before;
+            }
         }
     }
 }
