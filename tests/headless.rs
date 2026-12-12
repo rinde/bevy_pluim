@@ -19192,7 +19192,7 @@ fn a_finger_that_moves_past_the_threshold_pans_and_activates_nothing_and_one_tha
 }
 
 #[test]
-fn a_line_badge_is_a_circle_up_to_three_characters_and_a_pill_of_the_same_height_above() {
+fn a_line_badge_is_a_circle_up_to_two_characters_and_a_pill_of_the_same_height_above() {
     let mut app = headless_app();
     let root = app.world_mut().spawn(Node::default()).id();
     let badge = |app: &mut App, text: &str| {
@@ -19203,7 +19203,7 @@ fn a_line_badge_is_a_circle_up_to_three_characters_and_a_pill_of_the_same_height
             ))
             .id()
     };
-    let circle = badge(&mut app, "IC1");
+    let circle = badge(&mut app, "IC");
     let pill = badge(&mut app, "IC12");
     settle(&mut app);
 

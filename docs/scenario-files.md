@@ -166,7 +166,7 @@ column of `appearance row` (a `SegmentedControl`), `text size row` (a
 stepper) and `last row` (a button), whose dividers are `Nth(i, Within(Name
 ("setting rows"), Name("Divider")))` and read `Node.display`. `Badge` has
 `counted button` (3), `warning button` (12), `plain button` and "Add badge";
-the pill is a `Name("Badge")` child with the count as its text. `LineBadges` has a `line badge TEXT` and a `small line badge TEXT` for each of `7`, `L3`, `IC1`, `IC12`, `ABC12`, `M4`, `E9` and `S5` (the badge node itself holds the text, so read it with `Name(..)`, not `Within`). `Tooltip` has
+the pill is a `Name("Badge")` child with the count as its text. `LineBadges` has a `line badge TEXT` and a `small line badge TEXT` for each of `7`, `L3`, `IC`, `IC12`, `ABC12`, `M4`, `E9` and `S5` (the badge node itself holds the text, so read it with `Name(..)`, not `Within`). `Tooltip` has
 `tooltip anchor` (tip "Anchor tip") and `help button` (an icon button, tip
 "Help"); the popup's text exists only while it shows, so `Exists(Text(..))`
 says whether it does, after `Wait(40)` frames (0.5 s at 60 per second). The screen ends with
