@@ -130,7 +130,7 @@ which doc to open, and each doc links on to the design notes it relies on.
 
 **Dialogs (a separate crate)**
 
-- [`crates/bevy_pluim_dialogs`](docs/modules/dialogs.md): `bevy_pluim_dialogs`: native open and save pickers and a Yes/No question as futures; rfd on desktop, a stand-in on iOS. Independent of `bevy_pluim`.
+- [`crates/bevy_pluim_dialogs`](docs/modules/dialogs.md): `bevy_pluim_dialogs`: native open and save pickers and a Yes/No question as futures; rfd on desktop, UIKit on iOS. Independent of `bevy_pluim`.
 
 ### Examples and tests
 

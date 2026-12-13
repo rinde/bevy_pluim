@@ -18,8 +18,8 @@ blocking a frame (see the `dialogs` example).
   buttons.
 
 `Question::safe_answer` is part of the API: the answer given when the dialog
-is dismissed without a choice or cannot be shown. The iOS stand-in uses it, and
-the UIKit backend (#860) can use it for the cancel style.
+is dismissed without a choice or cannot be shown. The UIKit backend styles
+that button as cancel.
 
 Futures rather than `Task`s: making a `Task` needs an initialised pool
 (`IoTaskPool::get` panics otherwise), which is the app's concern.
@@ -29,19 +29,54 @@ Futures rather than `Task`s: making a `Task` needs an initialised pool
 - Desktop: rfd 0.18 (`AsyncFileDialog`, `AsyncMessageDialog`). The
   `xdg-portal` feature, on by default, makes rfd use the desktop portal on
   Linux instead of GTK.
-- `target_os = "ios"`: rfd is not a dependency (it has no iOS backend). Pickers
-  answer `None`; a question answers its `safe_answer`.
+- `target_os = "ios"`: UIKit through `objc2-ui-kit` and
+  `objc2-uniform-type-identifiers` (iOS targets only, with only the features
+  `Cargo.toml` names). rfd is not a dependency there (it has no iOS backend).
+  `src/uikit.rs` holds it; `unsafe_code = "forbid"` stays, since
+  `define_class!` and the safe bindings need no `unsafe` of ours. Every dialog is
+  built and presented on the main queue (`dispatch2`), and the `async`
+  function waits on a small channel (`src/oneshot.rs`) that the dialog's block
+  or delegate completes, so nothing blocks while it is up. Presenting is from
+  the topmost view controller of the key window's root; a dialog that cannot be
+  presented, or is released unanswered, answers `None` / the safe answer.
+  - `ask`: `UIAlertController` (alert style), a Yes and a No action. The safe
+    answer's action is `Cancel`; the other is `Destructive` for a `Warning`.
+  - `open_file`: `UIDocumentPickerViewController` for opening content types, as
+    a copy: the system copies the picked file into the app's temporary folder,
+    so the path answered is readable without
+    `startAccessingSecurityScopedResource`, and the app owns the copy. Picks one
+    file. The start folder is `directoryURL`. A delegate class
+    (`BevyPluimDocumentPickerDelegate`, no ivars) completes it; the picker holds
+    its delegate weakly, so the delegates wait in a thread-local until they
+    answer.
+  - `save_file`: iOS has no save picker over an app's own folder, so a
+    `UIAlertController` with a text field prefilled with `file_name` and Save and
+    Cancel buttons. The answer is the start folder (`std::env::temp_dir()` when
+    none) joined with the typed name and the first extension of the filters
+    (unless the name ends with it); a `/` in the name becomes `_`; an empty
+    name is a cancel. The app writes the file. Exporting through
+    `UIDocumentPickerViewController` is not done (a follow-up).
+  - Types: a `FileFilter` entry with a dot inside is a type identifier the app
+    declares in its `Info.plist` (`UTExportedTypeDeclarations` or
+    `UTImportedTypeDeclarations`), looked up with `UTType::typeWithIdentifier`;
+    any other entry is an extension, mapped with
+    `UTType::typeWithFilenameExtension`. Unknown types are skipped; with none
+    left the picker offers `public.item` (any file). Button titles are English.
 
 Filters are normalised before they reach rfd: leading dots and empty
 extensions are dropped, and a filter left with no extension is omitted.
 
 ## Tests
 
-Unit tests in `src/lib.rs`: filter normalisation, the stand-in's answers (the
-`stand_in` module is compiled for tests on every host), building the rfd
-dialogs from options, and that the futures are `Send`. The dialog itself is
+Unit tests in `src/lib.rs`: filter normalisation, building the rfd dialogs from
+options, and that the futures are `Send`. The logic around the UIKit dialogs is
+plain and compiled for tests on every host: `src/mapping.rs` (filters to
+extension or identifier, the save path from a typed name, the answer of a
+button) and `src/oneshot.rs` (the channel). The dialog itself is
 checked by hand with `cargo run -p bevy_pluim_dialogs --example dialogs`
-(`O` open, `S` save, `Q` question).
+(`O` open, `S` save, `Q` question). The UIKit dialogs can only be checked in
+the iOS Simulator (a macOS host with the example built for
+`aarch64-apple-ios-sim`); they have not been run there yet.
 
 `just check-ios` checks the crate for `aarch64-apple-ios` and
 `aarch64-apple-ios-sim`; `just ci` runs it on macOS hosts.
