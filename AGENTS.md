@@ -128,6 +128,10 @@ which doc to open, and each doc links on to the design notes it relies on.
 - [`icon.rs`](docs/modules/icon.md): `Icon`: an app-provided image tinted with a theme role.
 - [`divider.rs`](docs/modules/divider.md): `Divider`: a 1 px horizontal or vertical rule.
 
+**Dialogs (a separate crate)**
+
+- [`crates/bevy_pluim_dialogs`](docs/modules/dialogs.md): `bevy_pluim_dialogs`: native open and save pickers and a Yes/No question as futures; rfd on desktop, a stand-in on iOS. Independent of `bevy_pluim`.
+
 ### Examples and tests
 
 - Examples (`just example NAME`, need a window): `overview` (every widget, one

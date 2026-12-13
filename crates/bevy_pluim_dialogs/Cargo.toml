@@ -1,0 +1,23 @@
+[package]
+name = "bevy_pluim_dialogs"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "Native open and save pickers and a Yes/No question for a Bevy app"
+
+[lints]
+workspace = true
+
+[features]
+default = ["xdg-portal"]
+# On Linux, ask the desktop's portal (what rails uses) instead of linking GTK.
+xdg-portal = ["rfd/xdg-portal"]
+
+# rfd has no iOS backend: the crate compiles without it there (see `lib.rs`).
+[target.'cfg(not(target_os = "ios"))'.dependencies]
+rfd = { version = "0.18", default-features = false }
+
+[dev-dependencies]
+bevy = { version = "0.20.1", default-features = true }
