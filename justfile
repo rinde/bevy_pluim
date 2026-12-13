@@ -39,13 +39,13 @@ gallery-test:
 
 # Run the whole test suite, doc tests included.
 test *ARGS:
-    cargo nextest run --all-targets {{ARGS}}
-    cargo test --quiet --doc
+    cargo nextest run --workspace --all-targets {{ARGS}}
+    cargo test --quiet --workspace --doc
 
 # Check formatting and run clippy at the project's settings.
 lint: fmt-check
-    cargo clippy --all-targets --locked --quiet -- -D warnings
-    export RUSTDOCFLAGS="-D warnings"; cargo doc --no-deps --document-private-items
+    cargo clippy --workspace --all-targets --locked --quiet -- -D warnings
+    export RUSTDOCFLAGS="-D warnings"; cargo doc --workspace --no-deps --document-private-items
 
 # Reformat everything.
 fmt:
@@ -76,8 +76,15 @@ record $option="":
 bench *ARGS:
     cargo run --release --example bench -- {{ARGS}}
 
-# Everything CI would run.
+# Check the dialogs crate for the iOS device and simulator targets (needs the
+# targets from rust-toolchain.toml; a library check, so no Apple SDK is linked).
+check-ios:
+    cargo check --quiet -p bevy_pluim_dialogs --lib --target aarch64-apple-ios
+    cargo check --quiet -p bevy_pluim_dialogs --lib --target aarch64-apple-ios-sim
+
+# Everything CI would run; the iOS check only on macOS hosts.
 ci: lint test unused-deps
+    @if [ "$(uname -s)" = Darwin ]; then just check-ios; fi
 
 # Build and open the API documentation.
 doc:
