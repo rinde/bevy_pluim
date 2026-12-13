@@ -63,11 +63,11 @@ jobs:
       # Keep these commands in step with `just test`; separating the build
       # makes compilation and execution times visible in the Actions UI.
       - name: Compile tests
-        run: cargo nextest run --all-targets --no-run
+        run: cargo nextest run --workspace --all-targets --no-run
       - name: Run tests
-        run: cargo nextest run --all-targets
+        run: cargo nextest run --workspace --all-targets
       - name: Run doctests
-        run: cargo test --quiet --doc
+        run: cargo test --quiet --workspace --doc
 
   unused-deps:
     name: Unused dependencies
@@ -98,8 +98,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ steps.toolchain.outputs.version }}
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim
       - uses: Swatinem/rust-cache@v2
-      - run: cargo check --all-targets --locked
+      - run: cargo check --workspace --all-targets --locked
+      - name: Check the dialogs crate for iOS
+        if: runner.os == 'macOS'
+        run: just check-ios
 
   # Checks every scenario offscreen on a software GPU (lavapipe).
   record:
