@@ -245,6 +245,11 @@ fn theme_line_badges(
 /// top of the text block, a top padding of `(height - (a + b)) / 2` puts its middle on the
 /// badge's. A circle is centered across the same way; a pill's padding is fixed and its width
 /// follows the text.
+///
+/// Units: `ComputedNode::size` and the glyph positions in `TextLayoutInfo` are physical pixels,
+/// while `Node::padding` in `Val::Px` is logical (Bevy multiplies it by the scale factor). So the
+/// padding is worked out in physical pixels and multiplied by `inverse_scale_factor` to give
+/// logical pixels; dividing the size by it too would count the scale factor twice.
 fn center_line_badge_ink(
     mut badges: Query<
         (&LineBadge, &mut Node, &TextLayoutInfo, &ComputedNode),
@@ -264,14 +269,14 @@ fn center_line_badge_ink(
         if top > bottom {
             continue;
         }
-        let scale = computed.inverse_scale_factor();
+        let inverse_scale = computed.inverse_scale_factor();
         let size = computed.size();
-        let above = Val::Px(((size.y / scale - (top + bottom)) / 2.0 * scale).max(0.0));
+        let above = Val::Px(((size.y - (top + bottom)) / 2.0 * inverse_scale).max(0.0));
         if node.padding.top != above {
             node.padding.top = above;
         }
         if badge.is_circle() {
-            let before = Val::Px(((size.x / scale - (left + right)) / 2.0 * scale).max(0.0));
+            let before = Val::Px(((size.x - (left + right)) / 2.0 * inverse_scale).max(0.0));
             if node.padding.left != before {
                 node.padding.left = before;
             }

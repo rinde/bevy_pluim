@@ -4484,12 +4484,23 @@ fn line_badge_ink(
     text: &str,
     size: bevy_pluim::line_badge::LineBadgeSize,
 ) -> ((f32, f32, f32, f32), Vec2) {
+    line_badge_ink_at(text, size, Color::BLACK, 1.0)
+}
+
+/// [`line_badge_ink`] for a fill, at a scale factor (`UiScale` multiplies the camera's).
+fn line_badge_ink_at(
+    text: &str,
+    size: bevy_pluim::line_badge::LineBadgeSize,
+    color: Color,
+    scale_factor: f32,
+) -> ((f32, f32, f32, f32), Vec2) {
     let mut app = widgets_app();
+    app.insert_resource(UiScale(scale_factor));
     let root = spawn_camera_and_root(app.world_mut());
     let badge = app
         .world_mut()
         .spawn((
-            bevy_pluim::line_badge::LineBadge::new(text, Color::BLACK).with_size(size),
+            bevy_pluim::line_badge::LineBadge::new(text, color).with_size(size),
             ChildOf(root),
         ))
         .id();
@@ -4540,6 +4551,50 @@ fn a_line_badge_centers_the_glyphs_not_the_line_box_in_the_circle() {
                 assert!(
                     across.abs() <= 0.5,
                     "{text} {size:?}: the glyphs are {across} px off the middle across"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_line_badge_centers_its_ink_at_every_scale_factor() {
+    use bevy_pluim::line_badge::LineBadgeSize;
+    for scale in [1.0, 1.5, 2.0] {
+        for size in [LineBadgeSize::Regular, LineBadgeSize::Small] {
+            for text in ["7", "L3", "IC12"] {
+                let ((left, top, right, bottom), badge) =
+                    line_badge_ink_at(text, size, Color::BLACK, scale);
+                let offset = f32::midpoint(top, bottom) - badge.y / 2.0;
+                assert!(
+                    offset.abs() <= 1.0,
+                    "{text} {size:?} at {scale}x: the ink is {offset} px off the middle"
+                );
+                if text.chars().count() <= 2 {
+                    let across = f32::midpoint(left, right) - badge.x / 2.0;
+                    assert!(
+                        across.abs() <= 1.0,
+                        "{text} {size:?} at {scale}x: the ink is {across} px off across"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_line_badge_with_a_light_fill_keeps_its_dark_ink_inside_at_every_scale_factor() {
+    use bevy::color::palettes::tailwind::YELLOW_300;
+    use bevy_pluim::line_badge::LineBadgeSize;
+    for scale in [1.0, 1.5, 2.0] {
+        for size in [LineBadgeSize::Regular, LineBadgeSize::Small] {
+            for text in ["S1", "IC2", "S3"] {
+                let ((left, top, right, bottom), badge) =
+                    line_badge_ink_at(text, size, YELLOW_300.into(), scale);
+                assert!(
+                    left >= 0.0 && top >= 0.0 && right <= badge.x && bottom <= badge.y,
+                    "{text} {size:?} at {scale}x: the ink {left},{top},{right},{bottom} leaves \
+                     the {badge} badge"
                 );
             }
         }
