@@ -10,9 +10,39 @@
 //!
 //! On desktop the dialogs are [rfd](https://docs.rs/rfd)'s. On Linux the
 //! `xdg-portal` feature (on by default) asks the desktop portal instead of
-//! linking GTK. rfd has no iOS backend, so on `target_os = "ios"` the crate
-//! compiles without it: the pickers answer `None` and the question answers
-//! [`Question::safe_answer`], until a `UIKit` backend replaces the stand-in.
+//! linking GTK. rfd has no iOS backend, so on `target_os = "ios"` the dialogs
+//! are `UIKit`'s:
+//!
+//! - **Question**: a `UIAlertController` with the title, the text and a Yes and
+//!   a No button; [`Question::safe_answer`]'s is styled as cancel.
+//! - **Open**: a `UIDocumentPickerViewController` over the filters' types,
+//!   starting in the start folder. The system copies the picked file into the
+//!   app's temporary folder, so the path answered is readable at once, with no
+//!   security-scoped access to keep or release.
+//! - **Save**: iOS has no save picker over an app's own folder, so a
+//!   `UIAlertController` asks for the name in a text field prefilled with
+//!   [`SaveOptions::file_name`]. The answer is the start folder (the temporary
+//!   folder when there is none) joined with the name and the first extension of
+//!   the filters; the app writes the file.
+//!
+//! On iOS a [`FileFilter`] entry with a dot inside it, such as
+//! `com.example.map`, is a type identifier the app declares in its
+//! `Info.plist` (`UTExportedTypeDeclarations` or `UTImportedTypeDeclarations`);
+//! any other entry is an extension the system maps to a type. A picker whose
+//! filters name no known type offers any file. Button titles are English.
+
+#[cfg(any(target_os = "ios", test))]
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "`pub` here would trip `unreachable_pub`"
+)]
+mod mapping;
+#[cfg(any(target_os = "ios", test))]
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "`pub` here would trip `unreachable_pub`"
+)]
+mod oneshot;
 
 use std::path::PathBuf;
 
@@ -21,7 +51,8 @@ use std::path::PathBuf;
 pub struct FileFilter {
     /// What the picker shows, such as `"Images"`.
     pub name: String,
-    /// The extensions, with or without a leading dot: `"png"` or `".png"`.
+    /// The extensions, with or without a leading dot: `"png"` or `".png"`. On
+    /// iOS an entry with a dot inside it is a type identifier instead.
     pub extensions: Vec<String>,
 }
 
@@ -131,7 +162,6 @@ pub async fn ask(question: Question) -> Answer {
 
 /// The filters a picker is given: leading dots and empty extensions dropped,
 /// and a filter left with no extension omitted (rfd would show it as "all").
-#[cfg(any(not(target_os = "ios"), test))]
 fn normalized_filters(filters: &[FileFilter]) -> Vec<(String, Vec<String>)> {
     filters
         .iter()
@@ -218,49 +248,10 @@ mod backend {
     clippy::redundant_pub_crate,
     reason = "`pub` here would trip `unreachable_pub`"
 )]
-mod backend {
-    use super::{Answer, OpenOptions, Question, SaveOptions, stand_in};
-    use std::path::PathBuf;
+mod uikit;
 
-    pub(super) async fn open_file(options: OpenOptions) -> Option<PathBuf> {
-        stand_in::open_file(&options)
-    }
-
-    pub(super) async fn save_file(options: SaveOptions) -> Option<PathBuf> {
-        stand_in::save_file(&options)
-    }
-
-    pub(super) async fn ask(question: Question) -> Answer {
-        stand_in::ask(&question)
-    }
-}
-
-/// The answers of the iOS stand-in, until the `UIKit` backend replaces it. Plain
-/// functions, so the tests exercise them on any host.
-#[cfg(any(target_os = "ios", test))]
-#[expect(
-    clippy::redundant_pub_crate,
-    reason = "`pub` here would trip `unreachable_pub`"
-)]
-mod stand_in {
-    use super::{Answer, OpenOptions, Question, SaveOptions};
-    use std::path::PathBuf;
-
-    /// No picker is shown, so nothing is chosen.
-    pub(super) const fn open_file(_: &OpenOptions) -> Option<PathBuf> {
-        None
-    }
-
-    /// No picker is shown, so nothing is chosen.
-    pub(super) const fn save_file(_: &SaveOptions) -> Option<PathBuf> {
-        None
-    }
-
-    /// No dialog is shown, so the safe answer stands.
-    pub(super) const fn ask(question: &Question) -> Answer {
-        question.safe_answer
-    }
-}
+#[cfg(target_os = "ios")]
+use uikit as backend;
 
 #[cfg(test)]
 mod tests {
@@ -289,21 +280,6 @@ mod tests {
             .map(|(name, _)| name)
             .collect();
         assert_eq!(names, ["Text"]);
-    }
-
-    #[test]
-    fn the_stand_in_picks_nothing() {
-        assert_eq!(stand_in::open_file(&OpenOptions::default()), None);
-        assert_eq!(stand_in::save_file(&SaveOptions::default()), None);
-    }
-
-    #[test]
-    fn the_stand_in_answers_the_safe_button() {
-        for safe in [Answer::Yes, Answer::No] {
-            let question =
-                Question::new("Quit", "Discard changes?", safe).with_level(Level::Warning);
-            assert_eq!(stand_in::ask(&question), safe);
-        }
     }
 
     #[test]

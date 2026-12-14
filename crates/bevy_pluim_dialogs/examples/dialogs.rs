@@ -1,19 +1,37 @@
-//! Opens each native dialog on a key press, for checking by hand:
-//! `O` the open picker, `S` the save picker, `Q` a question. Results go to the
-//! log. Needs a window.
+//! Opens each native dialog from a button or a key press, for checking by
+//! hand: Open (`O`), Save (`S`) and Question (`Q`). Results go to the log.
+//! Needs a window; `just ios-dialogs` runs it in the iOS Simulator.
 
 use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, Task, futures::check_ready};
+use bevy::window::{MonitorSelection, WindowMode};
 use bevy_pluim_dialogs::{
     Answer, FileFilter, Level, OpenOptions, Question, SaveOptions, ask, open_file, save_file,
 };
 use std::path::PathBuf;
 
 fn main() {
+    // A UIKit dialog is centered in the window, so on iOS it must fill the screen.
+    let mode = if cfg!(target_os = "ios") {
+        WindowMode::BorderlessFullscreen(MonitorSelection::Primary)
+    } else {
+        WindowMode::Windowed
+    };
     App::new()
-        .add_plugins(DefaultPlugins)
-        .add_systems(Update, (start, poll))
+        .add_plugins(DefaultPlugins.set(WindowPlugin {
+            primary_window: Some(Window { mode, ..default() }),
+            ..default()
+        }))
+        .add_systems(Startup, spawn_buttons)
+        .add_systems(Update, (keys, poll))
         .run();
+}
+
+#[derive(Component, Clone, Copy, PartialEq, Eq)]
+enum Dialog {
+    Open,
+    Save,
+    Question,
 }
 
 /// A dialog in flight, and what to call it in the log.
@@ -23,11 +41,66 @@ enum Pending {
     Answer(Task<Answer>),
 }
 
-fn start(
-    keys: Res<ButtonInput<KeyCode>>,
+fn spawn_buttons(mut commands: Commands) {
+    commands.spawn(Camera2d);
+    commands
+        .spawn(Node {
+            width: percent(100),
+            height: percent(100),
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            row_gap: px(24),
+            ..default()
+        })
+        .with_children(|parent| {
+            for (dialog, label) in [
+                (Dialog::Open, "Open (O)"),
+                (Dialog::Save, "Save (S)"),
+                (Dialog::Question, "Question (Q)"),
+            ] {
+                parent
+                    .spawn((
+                        dialog,
+                        Node {
+                            width: px(220),
+                            padding: UiRect::all(px(16)),
+                            justify_content: JustifyContent::Center,
+                            ..default()
+                        },
+                        BackgroundColor(Color::srgb(0.25, 0.25, 0.3)),
+                    ))
+                    .with_child(Text::new(label))
+                    .observe(click);
+            }
+        });
+}
+
+fn keys(keys: Res<ButtonInput<KeyCode>>, pending: Query<(), With<Pending>>, commands: Commands) {
+    let dialog = if keys.just_pressed(KeyCode::KeyO) {
+        Dialog::Open
+    } else if keys.just_pressed(KeyCode::KeyS) {
+        Dialog::Save
+    } else if keys.just_pressed(KeyCode::KeyQ) {
+        Dialog::Question
+    } else {
+        return;
+    };
+    start(dialog, &pending, commands);
+}
+
+fn click(
+    click: On<PointerClick>,
+    dialogs: Query<&Dialog>,
     pending: Query<(), With<Pending>>,
-    mut commands: Commands,
+    commands: Commands,
 ) {
+    if let Ok(dialog) = dialogs.get(click.event_target()) {
+        start(*dialog, &pending, commands);
+    }
+}
+
+fn start(dialog: Dialog, pending: &Query<(), With<Pending>>, mut commands: Commands) {
     if !pending.is_empty() {
         return;
     }
@@ -35,20 +108,28 @@ fn start(
     let options = OpenOptions {
         title: Some("Pick a file".into()),
         filters: vec![FileFilter::new("Text", ["txt", "md"])],
-        start_folder: std::env::current_dir().ok(),
+        // An iOS app's working directory is `/`; with no start folder, save
+        // answers a path in the app's temporary folder.
+        start_folder: std::env::current_dir()
+            .ok()
+            .filter(|_| !cfg!(target_os = "ios")),
     };
-    if keys.just_pressed(KeyCode::KeyO) {
-        commands.spawn(Pending::Path("open", pool.spawn(open_file(options))));
-    } else if keys.just_pressed(KeyCode::KeyS) {
-        let save = SaveOptions {
-            picker: options,
-            file_name: Some("note.txt".into()),
-        };
-        commands.spawn(Pending::Path("save", pool.spawn(save_file(save))));
-    } else if keys.just_pressed(KeyCode::KeyQ) {
-        let question =
-            Question::new("Quit?", "Discard your changes?", Answer::No).with_level(Level::Warning);
-        commands.spawn(Pending::Answer(pool.spawn(ask(question))));
+    match dialog {
+        Dialog::Open => {
+            commands.spawn(Pending::Path("open", pool.spawn(open_file(options))));
+        }
+        Dialog::Save => {
+            let save = SaveOptions {
+                picker: options,
+                file_name: Some("note.txt".into()),
+            };
+            commands.spawn(Pending::Path("save", pool.spawn(save_file(save))));
+        }
+        Dialog::Question => {
+            let question = Question::new("Quit?", "Discard your changes?", Answer::No)
+                .with_level(Level::Warning);
+            commands.spawn(Pending::Answer(pool.spawn(ask(question))));
+        }
     }
 }
 

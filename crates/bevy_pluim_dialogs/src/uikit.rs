@@ -1,0 +1,311 @@
+//! The iOS backend: `UIAlertController` for the question and the save name,
+//! `UIDocumentPickerViewController` to open.
+//!
+//! Each dialog is built and presented on the main thread (a block on the main
+//! dispatch queue), and the `async` function waits on a [`oneshot`] the dialog
+//! completes, so no thread blocks while it is up. A dialog that cannot be
+//! presented, or is released without a choice, completes with nothing.
+
+use super::mapping::{TypeSpec, answer_for, save_path, type_specs};
+use super::oneshot::{self, Receiver, Sender};
+use super::{Answer, Level, OpenOptions, Question, SaveOptions};
+use block2::RcBlock;
+use dispatch2::DispatchQueue;
+use objc2::rc::{Retained, Weak};
+use objc2::runtime::ProtocolObject;
+use objc2::{MainThreadMarker, MainThreadOnly, define_class, extern_methods};
+use objc2_foundation::{NSArray, NSObject, NSObjectProtocol, NSString, NSURL};
+use objc2_ui_kit::{
+    UIAlertAction, UIAlertActionStyle, UIAlertController, UIAlertControllerStyle, UIApplication,
+    UIDocumentPickerDelegate, UIDocumentPickerViewController, UIViewController, UIWindowScene,
+};
+use objc2_uniform_type_identifiers::UTType;
+use std::cell::{Cell, RefCell};
+use std::path::PathBuf;
+use std::ptr;
+use std::rc::Rc;
+
+pub(super) async fn open_file(options: OpenOptions) -> Option<PathBuf> {
+    on_main(move |mtm, sender| open(mtm, &options, sender)).await
+}
+
+pub(super) async fn save_file(options: SaveOptions) -> Option<PathBuf> {
+    on_main(move |mtm, sender| save(mtm, &options, sender)).await
+}
+
+pub(super) async fn ask(question: Question) -> Answer {
+    let safe = question.safe_answer;
+    on_main(move |mtm, sender| question_alert(mtm, &question, sender))
+        .await
+        .unwrap_or(safe)
+}
+
+/// Runs `present` on the main thread with a sender for its dialog's result. The
+/// receiver ends with `None` when `present` drops the sender unused.
+fn on_main<T: Send + 'static>(
+    present: impl FnOnce(MainThreadMarker, Sender<T>) + Send + 'static,
+) -> Receiver<T> {
+    let (sender, receiver) = oneshot::channel();
+    DispatchQueue::main().exec_async(move || {
+        if let Some(mtm) = MainThreadMarker::new() {
+            present(mtm, sender);
+        }
+    });
+    receiver
+}
+
+/// A sender the buttons of one dialog share; the first to answer takes it.
+type Slot<T> = Rc<Cell<Option<Sender<T>>>>;
+
+fn complete<T>(slot: &Slot<T>, value: Option<T>) {
+    if let Some(sender) = slot.take()
+        && let Some(value) = value
+    {
+        sender.send(value);
+    }
+}
+
+/// The view controller to present from: whatever is already presented on the
+/// key window's root view controller.
+fn presenting_controller(mtm: MainThreadMarker) -> Option<Retained<UIViewController>> {
+    let mut scenes = UIApplication::sharedApplication(mtm)
+        .connectedScenes()
+        .to_vec();
+    scenes.sort_by_key(|scene| scene.activationState().0);
+    let mut fallback = None;
+    for scene in scenes {
+        let Ok(scene) = scene.downcast::<UIWindowScene>() else {
+            continue;
+        };
+        for window in scene.windows() {
+            let Some(root) = window.rootViewController() else {
+                continue;
+            };
+            if window.isKeyWindow() {
+                return Some(topmost(root));
+            }
+            fallback.get_or_insert(root);
+        }
+    }
+    fallback.map(topmost)
+}
+
+fn topmost(mut controller: Retained<UIViewController>) -> Retained<UIViewController> {
+    while let Some(next) = controller.presentedViewController() {
+        controller = next;
+    }
+    controller
+}
+
+fn present(mtm: MainThreadMarker, controller: &UIViewController) -> bool {
+    presenting_controller(mtm).is_some_and(|from| {
+        from.presentViewController_animated_completion(controller, true, None);
+        true
+    })
+}
+
+fn action(
+    title: &str,
+    style: UIAlertActionStyle,
+    mtm: MainThreadMarker,
+    handler: impl Fn() + 'static,
+) -> Retained<UIAlertAction> {
+    let block = RcBlock::new(move |_: ptr::NonNull<UIAlertAction>| handler());
+    UIAlertAction::actionWithTitle_style_handler(
+        Some(&NSString::from_str(title)),
+        style,
+        Some(&block),
+        mtm,
+    )
+}
+
+/// The question: the safe answer is the cancel button, the other one is
+/// destructive for a warning.
+fn question_alert(mtm: MainThreadMarker, question: &Question, sender: Sender<Answer>) {
+    let alert = UIAlertController::alertControllerWithTitle_message_preferredStyle(
+        Some(&NSString::from_str(&question.title)),
+        Some(&NSString::from_str(&question.text)),
+        UIAlertControllerStyle::Alert,
+        mtm,
+    );
+    let slot: Slot<Answer> = Rc::new(Cell::new(Some(sender)));
+    let safe = question.safe_answer;
+    let other_style = match question.level {
+        Level::Info => UIAlertActionStyle::Default,
+        Level::Warning => UIAlertActionStyle::Destructive,
+    };
+    for (chose_safe, style) in [(false, other_style), (true, UIAlertActionStyle::Cancel)] {
+        let answer = answer_for(safe, chose_safe);
+        let slot = Rc::clone(&slot);
+        alert.addAction(&action(answer_title(answer), style, mtm, move || {
+            complete(&slot, Some(answer));
+        }));
+    }
+    present(mtm, &alert);
+}
+
+const fn answer_title(answer: Answer) -> &'static str {
+    match answer {
+        Answer::Yes => "Yes",
+        Answer::No => "No",
+    }
+}
+
+/// The save dialog: a name field prefilled with the suggestion, Save and Cancel.
+fn save(mtm: MainThreadMarker, options: &SaveOptions, sender: Sender<PathBuf>) {
+    let title = options.picker.title.as_deref().unwrap_or("Save");
+    let alert = UIAlertController::alertControllerWithTitle_message_preferredStyle(
+        Some(&NSString::from_str(title)),
+        None,
+        UIAlertControllerStyle::Alert,
+        mtm,
+    );
+    alert.addTextFieldWithConfigurationHandler(None);
+    if let Some(field) = alert.textFields().and_then(|fields| fields.firstObject()) {
+        field.setText(
+            options
+                .file_name
+                .as_deref()
+                .map(NSString::from_str)
+                .as_deref(),
+        );
+    }
+    let slot: Slot<PathBuf> = Rc::new(Cell::new(Some(sender)));
+    let cancel_slot = Rc::clone(&slot);
+    alert.addAction(&action(
+        "Cancel",
+        UIAlertActionStyle::Cancel,
+        mtm,
+        move || {
+            complete(&cancel_slot, None);
+        },
+    ));
+    let weak_alert = Weak::from_retained(&alert);
+    let folder = options.picker.start_folder.clone();
+    let filters = options.picker.filters.clone();
+    alert.addAction(&action(
+        "Save",
+        UIAlertActionStyle::Default,
+        mtm,
+        move || {
+            let name = weak_alert
+                .load()
+                .and_then(|alert| alert.textFields())
+                .and_then(|fields| fields.firstObject())
+                .and_then(|field| field.text())
+                .map(|text| text.to_string());
+            let path = name.and_then(|name| save_path(folder.as_deref(), &name, &filters));
+            complete(&slot, path);
+        },
+    ));
+    present(mtm, &alert);
+}
+
+/// The type a [`TypeSpec`] names, when the system knows it.
+fn content_type(spec: &TypeSpec) -> Option<Retained<UTType>> {
+    match spec {
+        TypeSpec::Extension(extension) => {
+            UTType::typeWithFilenameExtension(&NSString::from_str(extension))
+        }
+        TypeSpec::Identifier(identifier) => {
+            UTType::typeWithIdentifier(&NSString::from_str(identifier))
+        }
+    }
+}
+
+thread_local! {
+    /// The open dialogs' delegates and what each completes: the picker holds
+    /// its delegate weakly, so they live here until the picker answers.
+    static PICKERS: RefCell<Vec<(Retained<PickerDelegate>, Sender<PathBuf>)>> =
+        const { RefCell::new(Vec::new()) };
+    /// The delegate that answered last. The picker is still calling it, so it is
+    /// released when the next one answers.
+    static RETIRED: RefCell<Option<Retained<PickerDelegate>>> = const { RefCell::new(None) };
+}
+
+define_class!(
+    /// Completes the open dialog with the picked file, or with nothing.
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "BevyPluimDocumentPickerDelegate"]
+    struct PickerDelegate;
+
+    unsafe impl NSObjectProtocol for PickerDelegate {}
+
+    unsafe impl UIDocumentPickerDelegate for PickerDelegate {
+        #[unsafe(method(documentPicker:didPickDocumentsAtURLs:))]
+        fn did_pick(&self, _picker: &UIDocumentPickerViewController, urls: &NSArray<NSURL>) {
+            let path = urls
+                .firstObject()
+                .and_then(|url| url.path())
+                .map(|path| PathBuf::from(path.to_string()));
+            self.finish(path);
+        }
+
+        #[unsafe(method(documentPickerWasCancelled:))]
+        fn was_cancelled(&self, _picker: &UIDocumentPickerViewController) {
+            self.finish(None);
+        }
+    }
+);
+
+impl PickerDelegate {
+    extern_methods!(
+        #[unsafe(method(new))]
+        fn new(mtm: MainThreadMarker) -> Retained<Self>;
+    );
+
+    /// Answers the dialog this delegate belongs to.
+    fn finish(&self, path: Option<PathBuf>) {
+        let entry = PICKERS.with(|pickers| {
+            let mut pickers = pickers.borrow_mut();
+            let index = pickers
+                .iter()
+                .position(|(delegate, _)| ptr::eq(&raw const **delegate, self))?;
+            Some(pickers.swap_remove(index))
+        });
+        let Some((delegate, sender)) = entry else {
+            return;
+        };
+        if let Some(path) = path {
+            sender.send(path);
+        }
+        RETIRED.with(|retired| retired.replace(Some(delegate)));
+    }
+}
+
+/// The open dialog. The system copies the picked file into the app's temporary
+/// folder (`asCopy`), so the path answered is readable without security-scoped
+/// access.
+fn open(mtm: MainThreadMarker, options: &OpenOptions, sender: Sender<PathBuf>) {
+    let mut types: Vec<Retained<UTType>> = type_specs(&options.filters)
+        .iter()
+        .filter_map(content_type)
+        .collect();
+    if types.is_empty() {
+        // No filter, or none the system knows: any file.
+        types.extend(UTType::typeWithIdentifier(&NSString::from_str(
+            "public.item",
+        )));
+    }
+    let picker = UIDocumentPickerViewController::initForOpeningContentTypes_asCopy(
+        mtm.alloc(),
+        &NSArray::from_retained_slice(&types),
+        true,
+    );
+    if let Some(folder) = &options.start_folder {
+        let url = NSURL::fileURLWithPath_isDirectory(
+            &NSString::from_str(&folder.to_string_lossy()),
+            true,
+        );
+        picker.setDirectoryURL(Some(&url));
+    }
+    if let Some(title) = &options.title {
+        picker.setTitle(Some(&NSString::from_str(title)));
+    }
+    let delegate = PickerDelegate::new(mtm);
+    picker.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+    if present(mtm, &picker) {
+        PICKERS.with(|pickers| pickers.borrow_mut().push((delegate, sender)));
+    }
+}

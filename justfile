@@ -82,6 +82,29 @@ check-ios:
     cargo check --quiet -p bevy_pluim_dialogs --lib --target aarch64-apple-ios
     cargo check --quiet -p bevy_pluim_dialogs --lib --target aarch64-apple-ios-sim
 
+# Run the dialogs example in the iOS Simulator (macOS with Xcode): build it,
+# bundle it with `crates/bevy_pluim_dialogs/ios/Info.plist`, install it on
+# DEVICE (a name or UDID; the first available iPhone by default), launch it
+# and stream its log, where the answers appear. Ctrl-C stops the stream.
+ios-dialogs DEVICE="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cargo build -p bevy_pluim_dialogs --example dialogs --target aarch64-apple-ios-sim
+    app=target/aarch64-apple-ios-sim/debug/examples/Dialogs.app
+    mkdir -p "$app"
+    cp target/aarch64-apple-ios-sim/debug/examples/dialogs crates/bevy_pluim_dialogs/ios/Info.plist "$app/"
+    codesign --sign - --force "$app"
+    device="{{DEVICE}}"
+    if [ -z "$device" ]; then
+        device=$(xcrun simctl list devices available | grep -m1 -oE 'iPhone[^(]*\(([0-9A-F-]{36})\)' | grep -oE '[0-9A-F-]{36}')
+    fi
+    xcrun simctl bootstatus "$device" -b >/dev/null
+    open -a Simulator
+    xcrun simctl install "$device" "$app"
+    xcrun simctl launch --terminate-running-process "$device" dev.pluim.dialogs
+    xcrun simctl spawn "$device" log stream --style compact \
+        --predicate 'process == "dialogs" AND senderImagePath ENDSWITH "/dialogs" AND NOT composedMessage BEGINSWITH "processing non"'
+
 # Everything CI would run; the iOS check only on macOS hosts.
 ci: lint test unused-deps
     @if [ "$(uname -s)" = Darwin ]; then just check-ios; fi
