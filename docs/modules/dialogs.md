@@ -73,10 +73,21 @@ options, and that the futures are `Send`. The logic around the UIKit dialogs is
 plain and compiled for tests on every host: `src/mapping.rs` (filters to
 extension or identifier, the save path from a typed name, the answer of a
 button) and `src/oneshot.rs` (the channel). The dialog itself is
-checked by hand with `cargo run -p bevy_pluim_dialogs --example dialogs`
-(`O` open, `S` save, `Q` question). The UIKit dialogs can only be checked in
-the iOS Simulator (a macOS host with the example built for
-`aarch64-apple-ios-sim`); they have not been run there yet.
+checked by hand with `cargo run -p bevy_pluim_dialogs --example dialogs`:
+its Open, Save and Question buttons (or `O`, `S`, `Q`) open each dialog and
+the answers go to the log.
+
+The UIKit dialogs are checked in the iOS Simulator with `just ios-dialogs`
+(macOS with Xcode; an optional argument names the simulator, by default the
+first available iPhone). It builds the example for `aarch64-apple-ios-sim`,
+bundles it with `ios/Info.plist`, signs it ad hoc, boots the simulator,
+installs and launches it, and streams the app's log, where the answers
+appear (Bevy logs to the unified log on iOS, not to stdout). On iOS the
+example makes its window fill the screen, since an alert is centered in the
+window and Bevy's default 1280 x 720 window reaches past the screen, and it
+passes no start folder, as an app's working directory there is `/`. The
+buttons are needed there: winit passes iOS key presses only as text, without a
+`KeyCode`. To try the picker's filter, put files in the simulator's Files app.
 
 `just check-ios` checks the crate for `aarch64-apple-ios` and
 `aarch64-apple-ios-sim`; `just ci` runs it on macOS hosts.
