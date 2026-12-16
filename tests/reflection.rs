@@ -58,7 +58,7 @@ use bevy_pluim::theme_editor::{
 use bevy_pluim::toast::{Toast, ToastPlacement, ToastStack};
 use bevy_pluim::toolbar::{Toolbar, ToolbarButton, ToolbarButtonRefs, ToolbarLabels};
 use bevy_pluim::tooltip::{Tooltip, TooltipPopup};
-use bevy_pluim::virtual_list::{VirtualList, VirtualListRow};
+use bevy_pluim::virtual_list::{VirtualList, VirtualListHeaders, VirtualListRow};
 
 fn app_with_widgets() -> App {
     let mut app = App::new();
@@ -172,6 +172,7 @@ fn the_widget_components_are_in_the_type_registry() {
         assert_component::<ToolbarButtonRefs>(registry);
         assert_component::<ToolbarLabels>(registry);
         assert_component::<VirtualList>(registry);
+        assert_component::<VirtualListHeaders>(registry);
         assert_component::<VirtualListRow>(registry);
         assert_component::<Tooltip>(registry);
         assert_component::<TooltipPopup>(registry);

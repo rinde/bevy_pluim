@@ -1329,6 +1329,7 @@ fn every_widgets_setup_screen_builds_and_shows_its_theme_button() {
         WidgetsSetup::Themed,
         WidgetsSetup::VirtualList,
         WidgetsSetup::SeparatedVirtualList,
+        WidgetsSetup::GroupedVirtualList,
         WidgetsSetup::ComboRows,
         WidgetsSetup::FilterComboRows,
         WidgetsSetup::FilterCombos,
@@ -2893,6 +2894,60 @@ fn a_separated_virtual_list_scrolled_by_gapped_rows_shows_the_rows_in_view_with_
             (Some(index + 1), Some(10_000)),
             "row of item {index}"
         );
+    }
+}
+
+#[test]
+fn a_grouped_virtual_list_gives_header_rows_and_item_rows_their_own_heights_at_any_scroll_position()
+{
+    let mut app = widgets_app();
+    WidgetsSetup::GroupedVirtualList
+        .build(app.world_mut())
+        .unwrap();
+    for _ in 0..4 {
+        app.update();
+    }
+    let (list, contents) = virtual_list_and_contents(&mut app);
+    let group = 49.0f32.mul_add(28.0, 40.0);
+    for (scroll, first) in [
+        (0.0, 0),
+        (group.mul_add(3.0, 10.0), 150),
+        (group * 199.0, 9_950),
+    ] {
+        app.world_mut()
+            .entity_mut(contents)
+            .insert(ScrollPosition(Vec2::new(0.0, scroll)));
+        for _ in 0..3 {
+            app.update();
+        }
+        let world = app.world_mut();
+        let height = world.get::<Node>(list).unwrap().height;
+        assert_eq!(height, Val::Px(200.0 * group));
+        let mut shown = 0;
+        for (row, node) in world.query::<(&VirtualListRow, &Node)>().iter(world) {
+            let Some(ShownItem { index, .. }) = row.shown else {
+                continue;
+            };
+            shown += 1;
+            let header = index % 50 == 0;
+            assert_eq!(node.height, Val::Px(if header { 40.0 } else { 28.0 }));
+            let groups = (index / 50) as f32;
+            let within = (index % 50) as f32;
+            let top = groups.mul_add(
+                group,
+                if header {
+                    0.0
+                } else {
+                    (within - 1.0).mul_add(28.0, 40.0)
+                },
+            );
+            assert_eq!(node.top, Val::Px(top), "row {index}");
+            assert!(
+                index + 20 >= first && index <= first + 20,
+                "row {index} near {first}"
+            );
+        }
+        assert!(shown >= 8);
     }
 }
 

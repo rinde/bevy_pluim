@@ -78,7 +78,7 @@ which doc to open, and each doc links on to the design notes it relies on.
 
 - [`select.rs`](docs/modules/select.md): The selection model: `Selection`, `SelectionValue`, items (`Item<T>`, `ItemOf`, `ItemsRef`), `ItemsChanged`, and the shared helpers that reconcile views with items.
 - [`list.rs`](docs/modules/list.md): `List`: a `ListBox` of item views over a `Selection`, with layouts, corner styles, notes and custom views.
-- [`virtual_list.rs`](docs/modules/virtual_list.md): `VirtualList`: rows of one height for many thousands of items, rendering only those in view.
+- [`virtual_list.rs`](docs/modules/virtual_list.md): `VirtualList`: rows of one height, or item and header rows of two, for many thousands of items, rendering only those in view.
 - [`stack.rs`](docs/modules/stack.md): `Stack`: shows the one `StackItem` child that matches a selection, building children lazily.
 - [`breadcrumbs.rs`](docs/modules/breadcrumbs.md): `BreadCrumbs`: a trail of `Link`s for a `OneOrMore` selection; a click trims the selection.
 
