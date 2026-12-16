@@ -53,7 +53,7 @@ use bevy_pluim::theme_editor::ThemeEditor;
 use bevy_pluim::toast::Toast;
 use bevy_pluim::toolbar::{Tool, Toolbar, ToolbarLabels, ToolbarStyle};
 use bevy_pluim::tooltip::Tooltip;
-use bevy_pluim::virtual_list::{RowHeight, VirtualList};
+use bevy_pluim::virtual_list::{RowHeight, VirtualList, VirtualListHeaders};
 use bevy_stagecraft::{AppSetup, ReflectAppSetup};
 
 use crate::common::spawn_camera_and_root;
@@ -90,6 +90,7 @@ pub enum WidgetsSetup {
     Themed,
     VirtualList,
     SeparatedVirtualList,
+    GroupedVirtualList,
     ComboRows,
     FilterComboRows,
     FilterCombos,
@@ -128,6 +129,7 @@ impl AppSetup for WidgetsSetup {
             Self::Themed => themed(world),
             Self::VirtualList => virtual_list(world, false),
             Self::SeparatedVirtualList => virtual_list(world, true),
+            Self::GroupedVirtualList => grouped_virtual_list(world),
             Self::ComboRows => combo_rows(world, false),
             Self::FilterComboRows => combo_rows(world, true),
             Self::FilterCombos => filter_combos(world),
@@ -1936,6 +1938,46 @@ fn virtual_list(world: &mut World, separated: bool) {
                         Selection::builder().one().build_with_items(
                             (1..=VIRTUAL_LIST_ROWS).map(|row| Item::new(format!("Row {row}"))),
                         ),
+                    ));
+                },
+                true,
+                false,
+            ),
+        ));
+        spawn_theme_button(root);
+    });
+}
+
+const GROUP_SIZE: usize = 50;
+
+fn grouped_virtual_list(world: &mut World) {
+    let root = row_root(world);
+    world.entity_mut(root).with_children(|root| {
+        root.spawn((
+            Name::new("grouped virtual list scroll area"),
+            Node {
+                width: px(240),
+                height: px(200),
+                ..default()
+            },
+            ScrollArea::bundle(
+                move |parent: &mut ChildSpawner| {
+                    parent.spawn((
+                        Name::new("grouped virtual list"),
+                        VirtualList::new(row_height(28.0)),
+                        VirtualListHeaders::new(
+                            row_height(40.0),
+                            (0..VIRTUAL_LIST_ROWS).step_by(GROUP_SIZE),
+                        ),
+                        Selection::builder()
+                            .one()
+                            .build_with_items((0..VIRTUAL_LIST_ROWS).map(|index| {
+                                if index % GROUP_SIZE == 0 {
+                                    Item::new(format!("Group {}", index / GROUP_SIZE + 1))
+                                } else {
+                                    Item::new(format!("Row {}", index + 1))
+                                }
+                            })),
                     ));
                 },
                 true,

@@ -57,6 +57,7 @@ impl Plugin for VirtualListPlugin {
         .add_observer(pick_on_click)
         .add_observer(deactivate_on_focus_lost)
         .register_type::<VirtualList>()
+        .register_type::<VirtualListHeaders>()
         .register_type::<VirtualListRow>()
         .register_type::<ShownItem>();
     }
@@ -203,25 +204,6 @@ impl VirtualList {
         }
     }
 
-    /// The top of row `index` in the list, in logical pixels.
-    const fn row_top(self, index: usize) -> f32 {
-        (index as f32).mul_add(self.pitch(), self.padding())
-    }
-
-    /// The height of the list with `count` rows: all rows, the gaps between them and the
-    /// padding around.
-    fn content_height(self, count: usize) -> f32 {
-        if count == 0 {
-            return 0.0;
-        }
-        let gaps = if self.separated {
-            px(SEPARATED_ROW_GAP)
-        } else {
-            0.0
-        };
-        (count as f32).mul_add(self.pitch(), 2.0f32.mul_add(self.padding(), -gaps))
-    }
-
     /// Sets the look of one row's node: where it lies across the list, padding, ring width and
     /// corners.
     fn style_row(self, node: &mut Node, theme: &Theme) {
@@ -243,6 +225,171 @@ impl VirtualList {
         world
             .commands()
             .run_system_cached_with(theme_virtual_lists, Some(context.entity));
+    }
+}
+
+/// Which rows of a [`VirtualList`] are section headers, and how high they are.
+///
+/// Insert it next to the list; item rows keep the list's own [`RowHeight`]. Looking up a row's
+/// top, the list's height or the row at an offset takes a binary search over the headers, never
+/// a walk over the rows. Insert a new value when the headers change: the rows' views are made
+/// again. The app fills a row for a header index as it likes, `contains` says which those are.
+#[derive(Component, Debug, Clone, PartialEq, Reflect)]
+#[reflect(Component)]
+#[component(immutable)]
+pub struct VirtualListHeaders {
+    indices: Vec<usize>,
+    height: RowHeight,
+}
+
+impl VirtualListHeaders {
+    /// Headers at `indices` (in any order, repeats dropped), each `height` logical pixels high.
+    ///
+    /// In a separated list the height is the whole row, as [`VirtualList::separated`] says.
+    #[must_use]
+    pub fn new(height: RowHeight, indices: impl IntoIterator<Item = usize>) -> Self {
+        let mut indices: Vec<usize> = indices.into_iter().collect();
+        indices.sort_unstable();
+        indices.dedup();
+        Self { indices, height }
+    }
+
+    /// The header indices, ascending.
+    #[must_use]
+    pub fn indices(&self) -> &[usize] {
+        &self.indices
+    }
+
+    /// The height of a header row.
+    #[must_use]
+    pub const fn height(&self) -> RowHeight {
+        self.height
+    }
+
+    /// Whether row `index` is a header.
+    #[must_use]
+    pub fn contains(&self, index: usize) -> bool {
+        self.indices.binary_search(&index).is_ok()
+    }
+}
+
+/// Where the rows of one [`VirtualList`] lie: every lookup is O(log h) in the number of headers.
+#[derive(Debug, Copy, Clone)]
+struct Rows<'a> {
+    list: VirtualList,
+    headers: &'a [usize],
+    header_height: f32,
+}
+
+impl<'a> Rows<'a> {
+    fn new(list: VirtualList, headers: Option<&'a VirtualListHeaders>) -> Self {
+        Self {
+            list,
+            headers: headers.map_or(&[], |headers| &headers.indices),
+            header_height: headers.map_or(list.row_height.0, |headers| headers.height.0),
+        }
+    }
+
+    /// The gap after each row.
+    const fn gap(&self) -> f32 {
+        if self.list.separated {
+            px(SEPARATED_ROW_GAP)
+        } else {
+            0.0
+        }
+    }
+
+    /// The distance between the tops of a header and the row after it.
+    fn header_pitch(&self) -> f32 {
+        self.header_height + self.gap()
+    }
+
+    /// The smallest distance between the tops of neighboring rows.
+    fn min_pitch(&self) -> f32 {
+        if self.headers.is_empty() {
+            self.list.pitch()
+        } else {
+            self.list.pitch().min(self.header_pitch())
+        }
+    }
+
+    /// How many headers lie before row `index`.
+    fn headers_before(&self, index: usize) -> usize {
+        self.headers.partition_point(|header| *header < index)
+    }
+
+    /// The height of row `index`.
+    fn row_height(&self, index: usize) -> f32 {
+        if self.headers.binary_search(&index).is_ok() {
+            self.header_height
+        } else {
+            self.list.row_height.0
+        }
+    }
+
+    /// The top of row `index` in the list, in logical pixels.
+    fn row_top(&self, index: usize) -> f32 {
+        let headers = self.headers_before(index);
+        ((index - headers) as f32).mul_add(
+            self.list.pitch(),
+            (headers as f32).mul_add(self.header_pitch(), self.list.padding()),
+        )
+    }
+
+    /// The height of the list with `count` rows: all rows, the gaps between them and the
+    /// padding around.
+    fn content_height(&self, count: usize) -> f32 {
+        if count == 0 {
+            return 0.0;
+        }
+        let headers = self.headers_before(count);
+        ((count - headers) as f32).mul_add(
+            self.list.pitch(),
+            (headers as f32).mul_add(
+                self.header_pitch(),
+                2.0f32.mul_add(self.list.padding(), -self.gap()),
+            ),
+        )
+    }
+
+    /// The top of the `k`-th header, from the list's padding.
+    fn header_top(&self, k: usize) -> Option<f32> {
+        let header = *self.headers.get(k)?;
+        Some(((header - k) as f32).mul_add(self.list.pitch(), k as f32 * self.header_pitch()))
+    }
+
+    /// The index of the row at `offset` logical pixels from the list's top; 0 above the first
+    /// row, and not bounded by the item count below the last.
+    #[expect(clippy::cast_sign_loss, reason = "the value is at least 0")]
+    fn index_at(&self, offset: f32) -> usize {
+        let offset = offset - self.list.padding();
+        if offset <= 0.0 {
+            return 0;
+        }
+        let (mut low, mut high) = (0, self.headers.len());
+        while low < high {
+            let mid = low + (high - low) / 2;
+            if self.header_top(mid).is_some_and(|top| top <= offset) {
+                low = mid + 1;
+            } else {
+                high = mid;
+            }
+        }
+        let last_before_next = self.headers.get(low).map(|next| next.saturating_sub(1));
+        let index = low.checked_sub(1).map_or_else(
+            || (offset / self.list.pitch()).floor() as usize,
+            |previous| {
+                let header = self.headers.get(previous).copied().unwrap_or_default();
+                let top = self.header_top(previous).unwrap_or_default();
+                let below = offset - top - self.header_height;
+                if below < 0.0 {
+                    header
+                } else {
+                    header + 1 + (below / self.list.pitch()).floor() as usize
+                }
+            },
+        );
+        last_before_next.map_or(index, |last| index.min(last))
     }
 }
 
@@ -310,29 +457,26 @@ struct View {
 
 impl View {
     /// The first and last-but-one index of the rows to show, `rows` of them at most, for
-    /// `count` items of `list`.
-    #[expect(clippy::cast_sign_loss, reason = "the value is at least 0")]
-    fn rows_in_view(&self, list: VirtualList, count: usize, rows: usize) -> std::ops::Range<usize> {
-        let top = ((self.scroll - self.offset - list.padding()) / list.pitch())
-            .floor()
-            .max(0.0) as usize;
+    /// `count` items.
+    fn rows_in_view(&self, rows_of: &Rows, count: usize, rows: usize) -> std::ops::Range<usize> {
+        let top = rows_of.index_at(self.scroll - self.offset);
         let first = top
             .saturating_sub(OVERSCAN_ROWS)
             .min(count.saturating_sub(rows));
         first..first.saturating_add(rows).min(count)
     }
 
-    /// How many whole rows of `list`, with their gaps, fit in the view, one at least: how far
+    /// How many whole item rows, with their gaps, fit in the view, one at least: how far
     /// Page Up and Page Down move.
     #[expect(clippy::cast_sign_loss, reason = "the value is at least 1")]
-    fn rows_per_page(&self, list: VirtualList) -> usize {
-        (self.height / list.pitch()).floor().max(1.0) as usize
+    fn rows_per_page(&self, rows: &Rows) -> usize {
+        (self.height / rows.list.pitch()).floor().max(1.0) as usize
     }
 
     /// How many rows it takes to fill the view and the margin beyond it, for `count` items.
     #[expect(clippy::cast_sign_loss, reason = "the value is at least 0")]
-    fn rows_needed(&self, list: VirtualList, count: usize) -> usize {
-        let fitting = (self.height / list.pitch()).ceil().max(0.0) as usize;
+    fn rows_needed(&self, rows: &Rows, count: usize) -> usize {
+        let fitting = (self.height / rows.min_pitch()).ceil().max(0.0) as usize;
         fitting.saturating_add(1 + 2 * OVERSCAN_ROWS).min(count)
     }
 }
@@ -402,6 +546,7 @@ fn grow_pools(
     mut lists: Query<(
         Entity,
         &VirtualList,
+        Option<&VirtualListHeaders>,
         &mut VirtualListState,
         Option<&ItemViewCreator>,
     )>,
@@ -410,7 +555,7 @@ fn grow_pools(
     theme: Res<Theme>,
     mut commands: Commands,
 ) {
-    for (list, virtual_list, mut state, creator) in &mut lists {
+    for (list, virtual_list, headers, mut state, creator) in &mut lists {
         let Some(count) = selections
             .get_item_values(list)
             .map(|(_, items)| items.len())
@@ -420,7 +565,7 @@ fn grow_pools(
         let Some(view) = views.of(list) else {
             continue;
         };
-        let needed = view.rows_needed(*virtual_list, count);
+        let needed = view.rows_needed(&Rows::new(*virtual_list, headers), count);
         while state.rows.len() < needed {
             let mut row = commands.spawn((
                 VirtualListRow { list, shown: None },
@@ -456,6 +601,7 @@ fn show_rows(
     mut lists: Query<(
         Entity,
         &VirtualList,
+        Option<Ref<VirtualListHeaders>>,
         &mut VirtualListState,
         &ActiveDescendant,
         &mut Node,
@@ -478,9 +624,14 @@ fn show_rows(
     views: Views,
     selections: SelectionParam,
     theme: Res<Theme>,
+    mut headers_removed: RemovedComponents<VirtualListHeaders>,
     mut commands: Commands,
 ) {
-    for (list, virtual_list, mut state, active, mut list_node, creator) in &mut lists {
+    let headers_removed: Vec<Entity> = headers_removed.read().collect();
+    for (list, virtual_list, headers, mut state, active, mut list_node, creator) in &mut lists {
+        let headers_changed = headers.as_ref().is_some_and(DetectChanges::is_changed)
+            || headers_removed.contains(&list);
+        let layout = Rows::new(*virtual_list, headers.as_deref());
         let items = selections
             .get_items(list)
             .map_or(&[][..], |(_, items)| items);
@@ -490,8 +641,7 @@ fn show_rows(
         let Some(view) = views.of(list) else {
             continue;
         };
-        let row_height = virtual_list.row_height.get();
-        let height = Val::Px(virtual_list.content_height(items.len()));
+        let height = Val::Px(layout.content_height(items.len()));
         if list_node.height != height {
             list_node.height = height;
         }
@@ -499,9 +649,9 @@ fn show_rows(
 
         let pool = state.rows.len();
         let range = view.rows_in_view(
-            *virtual_list,
+            &layout,
             items.len(),
-            view.rows_needed(*virtual_list, items.len()).min(pool),
+            view.rows_needed(&layout, items.len()).min(pool),
         );
 
         let mut active_row = None;
@@ -518,9 +668,11 @@ fn show_rows(
                 index.and_then(|index| items.get(index).map(|&item| ShownItem { index, item }));
             let item = shown.map(|shown| shown.item);
             let wanted = VirtualListRow { list, shown };
-            let handed_on = *current != wanted;
+            let handed_on = *current != wanted || (headers_changed && item.is_some());
             if handed_on {
-                commands.entity(row).insert(wanted);
+                if *current != wanted {
+                    commands.entity(row).insert(wanted);
+                }
                 if let (Some(creator), Some(item)) = (creator, item) {
                     commands.entity(row).despawn_related::<Children>();
                     commands.run_system_with(creator.create, ItemViewSpawner { item, view: row });
@@ -532,8 +684,8 @@ fn show_rows(
             } else {
                 Display::None
             };
-            let top = Val::Px(virtual_list.row_top(index.unwrap_or_default()));
-            let row_height = Val::Px(row_height);
+            let top = Val::Px(layout.row_top(index.unwrap_or_default()));
+            let row_height = Val::Px(layout.row_height(index.unwrap_or_default()));
             if node.display != display || node.top != top || node.height != row_height {
                 node.display = display;
                 node.top = top;
@@ -613,7 +765,11 @@ fn navigate(
     mut input: On<FocusedInput<KeyboardInput>>,
     focus: Res<InputFocus>,
     mut focus_visible: ResMut<InputFocusVisible>,
-    mut lists: Query<(&VirtualList, &mut VirtualListState)>,
+    mut lists: Query<(
+        &VirtualList,
+        Option<&VirtualListHeaders>,
+        &mut VirtualListState,
+    )>,
     views: Views,
     mut selections: SelectionParam,
     mut commands: Commands,
@@ -622,7 +778,7 @@ fn navigate(
     if focus.get() != Some(list) {
         return;
     }
-    let Ok((virtual_list, mut state)) = lists.get_mut(list) else {
+    let Ok((virtual_list, headers, mut state)) = lists.get_mut(list) else {
         return;
     };
     let key = &input.event().input;
@@ -671,8 +827,9 @@ fn navigate(
         return;
     }
 
+    let layout = Rows::new(*virtual_list, headers);
     let view = views.of(list);
-    let page = view.map_or(1, |view| view.rows_per_page(*virtual_list));
+    let page = view.map_or(1, |view| view.rows_per_page(&layout));
     let next = match key.key_code {
         KeyCode::ArrowUp | KeyCode::ArrowLeft => match current {
             Some(index) if index > 0 && index <= last_index => index - 1,
@@ -696,8 +853,8 @@ fn navigate(
     let Some(area) = view.area else {
         return;
     };
-    let row_top = view.offset + virtual_list.row_top(next) - FOCUS_RING_REACH;
-    let row_bottom = 2.0f32.mul_add(FOCUS_RING_REACH, row_top + virtual_list.row_height.get());
+    let row_top = view.offset + layout.row_top(next) - FOCUS_RING_REACH;
+    let row_bottom = 2.0f32.mul_add(FOCUS_RING_REACH, row_top + layout.row_height(next));
     let scroll = if row_top < view.scroll {
         row_top
     } else if row_bottom > view.scroll + view.height {
@@ -707,7 +864,7 @@ fn navigate(
     };
     let max_scroll = view
         .max_scroll
-        .max(view.offset + virtual_list.content_height(count) + FOCUS_RING_REACH - view.height);
+        .max(view.offset + layout.content_height(count) + FOCUS_RING_REACH - view.height);
     let mut position = ScrollPosition(Vec2::new(0.0, scroll.clamp(0.0, max_scroll.max(0.0))));
     if let Ok((_, _, _, current_position)) = views.areas.get(area) {
         position.x = current_position.x;
@@ -814,5 +971,172 @@ fn theme_virtual_lists(
                 virtual_list.style_row(&mut node, &theme);
             }
         }
+    }
+}
+
+#[cfg(test)]
+#[expect(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    clippy::float_cmp,
+    reason = "tests may abort loudly and compare exact sums"
+)]
+mod tests {
+    use super::*;
+
+    fn height(value: f32) -> RowHeight {
+        RowHeight::new(value).unwrap()
+    }
+
+    fn rows(list: VirtualList, headers: Option<&VirtualListHeaders>) -> Rows<'_> {
+        Rows::new(list, headers)
+    }
+
+    fn headers(indices: &[usize]) -> VirtualListHeaders {
+        VirtualListHeaders::new(height(40.0), indices.iter().copied())
+    }
+
+    /// Row tops and heights by walking every row.
+    fn walk(rows: &Rows, count: usize) -> Vec<(f32, f32)> {
+        let mut top = rows.list.padding();
+        (0..count)
+            .map(|index| {
+                let row_height = rows.row_height(index);
+                let at = top;
+                top += row_height + rows.gap();
+                (at, row_height)
+            })
+            .collect()
+    }
+
+    fn assert_matches_a_walk(rows: &Rows, count: usize) {
+        let walked = walk(rows, count);
+        for (index, (top, row_height)) in walked.iter().enumerate() {
+            assert!((rows.row_top(index) - top).abs() < 0.01, "top of {index}");
+            assert!((rows.row_height(index) - row_height).abs() < 0.01);
+            assert_eq!(rows.index_at(*top), index, "at the top of {index}");
+            assert_eq!(rows.index_at(top + row_height - 0.5), index);
+            assert_eq!(rows.index_at(top + row_height / 2.0), index);
+        }
+        let end = walked
+            .last()
+            .map_or(0.0, |(top, row_height)| top + row_height);
+        let expected = if count == 0 {
+            0.0
+        } else {
+            end + rows.list.padding()
+        };
+        assert!((rows.content_height(count) - expected).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_list_without_headers_is_the_single_height_list() {
+        let list = VirtualList::new(height(28.0));
+        let rows = rows(list, None);
+        assert_eq!(rows.row_top(0), 0.0);
+        assert_eq!(rows.row_top(10), 280.0);
+        assert_eq!(rows.content_height(100), 2800.0);
+        assert_eq!(rows.content_height(0), 0.0);
+        assert_eq!(rows.index_at(-5.0), 0);
+        assert_eq!(rows.index_at(279.9), 9);
+        assert_eq!(rows.index_at(280.0), 10);
+        assert_matches_a_walk(&rows, 50);
+    }
+
+    #[test]
+    fn headers_at_the_start_the_middle_and_the_end_place_rows_by_their_own_heights() {
+        let list = VirtualList::new(height(20.0));
+        for indices in [
+            &[0][..],
+            &[5],
+            &[9],
+            &[0, 4, 9],
+            &[],
+            &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+        ] {
+            let headers = headers(indices);
+            let rows = rows(list, Some(&headers));
+            assert_matches_a_walk(&rows, 10);
+        }
+        let headers = headers(&[0, 4]);
+        let rows = rows(list, Some(&headers));
+        assert_eq!(rows.row_top(0), 0.0);
+        assert_eq!(rows.row_top(1), 40.0);
+        assert_eq!(rows.row_top(4), 100.0);
+        assert_eq!(rows.row_top(5), 140.0);
+        assert_eq!(rows.content_height(10), 80.0 + 160.0);
+        assert_eq!(rows.index_at(39.0), 0);
+        assert_eq!(rows.index_at(40.0), 1);
+        assert_eq!(rows.index_at(139.0), 4);
+        assert_eq!(rows.index_at(140.0), 5);
+    }
+
+    #[test]
+    fn every_row_a_header_uses_the_header_height_alone() {
+        let list = VirtualList::new(height(20.0));
+        let headers = headers(&[0, 1, 2, 3]);
+        let rows = rows(list, Some(&headers));
+        assert_eq!(rows.content_height(4), 160.0);
+        assert_eq!(rows.row_top(3), 120.0);
+        assert_eq!(rows.index_at(121.0), 3);
+        assert_matches_a_walk(&rows, 4);
+    }
+
+    #[test]
+    fn headers_unordered_repeated_or_beyond_the_rows_are_cleaned_up_or_ignored() {
+        let list = VirtualList::new(height(20.0));
+        let headers = headers(&[7, 2, 2, 50]);
+        assert_eq!(headers.indices(), [2, 7, 50]);
+        assert!(headers.contains(7) && !headers.contains(3));
+        let rows = rows(list, Some(&headers));
+        assert_eq!(rows.content_height(10), 8.0f32.mul_add(20.0, 80.0));
+        assert_matches_a_walk(&rows, 10);
+    }
+
+    #[test]
+    fn a_separated_list_with_headers_keeps_its_padding_and_gaps() {
+        let list = VirtualList::separated(height(44.0)).unwrap();
+        let headers = headers(&[0, 3, 4]);
+        let rows = rows(list, Some(&headers));
+        assert_matches_a_walk(&rows, 8);
+        assert_eq!(rows.row_top(0), px(SEPARATED_LIST_PADDING));
+    }
+
+    #[test]
+    fn the_pool_is_sized_for_the_smaller_pitch() {
+        let list = VirtualList::new(height(20.0));
+        let short_headers = VirtualListHeaders::new(height(10.0), [0]);
+        assert_eq!(rows(list, Some(&short_headers)).min_pitch(), 10.0);
+        assert_eq!(rows(list, Some(&headers(&[0]))).min_pitch(), 20.0);
+    }
+
+    #[test]
+    fn a_hundred_thousand_rows_with_a_thousand_headers_match_a_walk_at_sampled_rows() {
+        let list = VirtualList::new(height(36.0));
+        let count = 100_000;
+        let headers = VirtualListHeaders::new(height(52.0), (0..1_000).map(|k| k * 100));
+        let rows = rows(list, Some(&headers));
+        let walked = walk(&rows, count);
+        for index in (0..count).step_by(7) {
+            let (top, row_height) = walked[index];
+            assert!((rows.row_top(index) - top).abs() < 2.0, "top of {index}");
+            assert_eq!(rows.index_at(0.5f32.mul_add(row_height, top)), index);
+        }
+        let (top, row_height) = walked[count - 1];
+        assert!((rows.content_height(count) - (top + row_height)).abs() < 8.0);
+    }
+
+    #[test]
+    fn lookups_do_not_walk_the_rows() {
+        // Walking 4e9 rows would not finish; a binary search over the headers does at once.
+        let list = VirtualList::new(height(20.0));
+        let headers = VirtualListHeaders::new(height(30.0), (0..1_000).map(|k| k * 1_000_000));
+        let rows = rows(list, Some(&headers));
+        let count = 4_000_000_000;
+        assert!(rows.content_height(count) > 8.0e10);
+        assert!(rows.row_top(count - 1) > 8.0e10);
+        let index = rows.index_at(4.0e10);
+        assert!(index > 1_000_000_000 && index < count);
+        assert!(rows.row_height(2_000_000) == 30.0 && rows.row_height(2_000_001) == 20.0);
     }
 }

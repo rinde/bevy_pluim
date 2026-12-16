@@ -28,7 +28,7 @@ the numbers of a theme slot, build the scenario in Rust and print
 is `setup: App(Buttons)`: a variant of `WidgetsSetup`, the one
 `#[reflect(AppSetup)]` enum of the tests (`Buttons`, `Combos`, `Lists`,
 `ScrollAreas`, `BreadCrumbs`, `Tabs`, `ColorPalette`, `NumericStepper`, `Slider`, `SegmentedControls`, `LightDarkToggle`, `FilterChips`,
-`Panel`, `SettingRows`, `Badge`, `LineBadges`, `Gallery`, `Toolbar`, `Tooltip`, `Callout`, `Themed`, `IconButtons`, `TextFields`, `VirtualList`, `SeparatedVirtualList`, `ComboRows`, `FilterComboRows`, `FilterCombos`, `ThemeEditor`), which spawns a `Camera2d`, the one root `Node` and a screen, each
+`Panel`, `SettingRows`, `Badge`, `LineBadges`, `Gallery`, `Toolbar`, `Tooltip`, `Callout`, `Themed`, `IconButtons`, `TextFields`, `VirtualList`, `SeparatedVirtualList`, `GroupedVirtualList`, `ComboRows`, `FilterComboRows`, `FilterCombos`, `ThemeEditor`), which spawns a `Camera2d`, the one root `Node` and a screen, each
 with a "Change theme" button.
 - **A screen is a fixture of its own.** It starts from the example of the
   widget it is named after, then adds names, widgets and sizes for testing
@@ -302,6 +302,10 @@ of the area around it; read where it scrolled to as
 ### The `SeparatedVirtualList` screen
 
 A `separated virtual list` of ten thousand rows (`VirtualList::separated(RowHeight::new(44.0)?)?`, "Row 1" to "Row 10000", a `One` selection of its own) in the 240 by 200 `separated virtual list scroll area`, and "Change theme". It is a screen of its own because the `VirtualList` screen's files count its single list and its thirteen rows. Four rows with their gaps fit the view (46 px a row), so Page Down moves four.
+
+### The `GroupedVirtualList` screen
+
+A `grouped virtual list` of ten thousand rows in the 240 by 200 `grouped virtual list scroll area`, and "Change theme": 28 px item rows ("Row 2" to "Row 50", then "Row 52", ..) with a 40 px header row ("Group 1", "Group 2", ..) at every 50th index (`VirtualListHeaders`), a `One` selection of its own. It has its own screen because the `VirtualList` screen's files count its single-height list.
 
 ### The `VirtualList` screen
 
