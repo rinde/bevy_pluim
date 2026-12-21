@@ -15,6 +15,7 @@ mod combos;
 mod feedback;
 mod lists;
 mod navigation;
+mod reveal;
 mod scroll_area;
 mod selection;
 mod text;
@@ -161,6 +162,10 @@ fn tab_pages(commands: &mut Commands) -> Vec<(Item<String>, StackItem)> {
     add(
         "Scroll area",
         StackItem::new(commands.register_system(scroll_area::scroll_areas)),
+    );
+    add(
+        "Reveal",
+        StackItem::new(commands.register_system(reveal::reveal)),
     );
     add(
         "Tooltip and toast",
