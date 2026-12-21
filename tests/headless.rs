@@ -4788,6 +4788,125 @@ fn clicking_a_segment_selects_it() {
     assert_eq!(selected_segments(&app, control), ["Manual"]);
 }
 
+fn spawn_clearable_segmented_control(app: &mut App) -> Entity {
+    let root = app.world_mut().spawn(Node::default()).id();
+    let control = app
+        .world_mut()
+        .spawn((
+            SegmentedControl,
+            Selection::builder()
+                .zero_or_one()
+                .build_with_items(["Locomotives", "Coaches", "Wagons"].map(Item::new)),
+            ChildOf(root),
+        ))
+        .id();
+    for _ in 0..3 {
+        app.update();
+    }
+    control
+}
+
+#[test]
+fn clicking_the_picked_segment_of_a_zero_or_one_control_clears_it() {
+    let mut app = headless_app();
+    let control = spawn_clearable_segmented_control(&mut app);
+    let segments = segments_of(&app, control);
+    assert!(selected_segments(&app, control).is_empty());
+
+    click(&mut app, segments[1]);
+    assert_eq!(selected_segments(&app, control), ["Coaches"]);
+
+    click(&mut app, segments[2]);
+    assert_eq!(selected_segments(&app, control), ["Wagons"]);
+
+    click(&mut app, segments[2]);
+    assert!(selected_segments(&app, control).is_empty());
+    let colors = DEFAULT_LIGHT_THEME_COLORS;
+    let label = app.world().entity(segments[2]).get::<Children>().unwrap()[0];
+    assert_eq!(
+        app.world().entity(label).get::<TextColor>().unwrap().0,
+        colors.text_secondary
+    );
+    let indicator = indicator_of(&app, control);
+    assert_eq!(
+        app.world().entity(indicator).get::<Node>().unwrap().display,
+        Display::None
+    );
+
+    click(&mut app, segments[0]);
+    assert_eq!(selected_segments(&app, control), ["Locomotives"]);
+}
+
+#[test]
+fn enter_or_space_on_the_picked_segment_of_a_zero_or_one_control_clears_it() {
+    for key in [KeyCode::Enter, KeyCode::Space] {
+        let mut app = headless_app();
+        app.world_mut().spawn((Window::default(), PrimaryWindow));
+        let control = spawn_clearable_segmented_control(&mut app);
+        let segments = segments_of(&app, control);
+        app.world_mut()
+            .get_resource_mut::<InputFocus>()
+            .unwrap()
+            .set(segments[0], bevy::input_focus::FocusCause::Navigated);
+        app.update();
+
+        press_key_on(&mut app, key);
+        assert_eq!(selected_segments(&app, control), ["Locomotives"], "{key:?}");
+
+        press_key_on(&mut app, KeyCode::ArrowRight);
+        assert_eq!(selected_segments(&app, control), ["Coaches"], "{key:?}");
+
+        press_key_on(&mut app, key);
+        assert!(
+            selected_segments(&app, control).is_empty(),
+            "{key:?} clears"
+        );
+    }
+}
+
+#[test]
+fn activating_the_picked_segment_of_a_one_control_keeps_it() {
+    let mut app = headless_app();
+    let control = spawn_segmented_control(&mut app);
+    let segments = segments_of(&app, control);
+
+    click(&mut app, segments[0]);
+
+    assert_eq!(selected_segments(&app, control), ["Auto"]);
+}
+
+#[test]
+fn a_clearable_segmented_control_is_a_group_of_toggle_buttons() {
+    let mut app = headless_app();
+    let control = spawn_clearable_segmented_control(&mut app);
+    let segments = segments_of(&app, control);
+
+    assert_eq!(
+        accessibility_node_of(&app, control).role(),
+        accesskit::Role::Group
+    );
+    for segment in &segments {
+        let node = accessibility_node_of(&app, *segment);
+        assert_eq!(node.role(), accesskit::Role::Button);
+        assert_eq!(node.toggled(), Some(accesskit::Toggled::False));
+    }
+
+    click(&mut app, segments[1]);
+    assert_eq!(
+        accessibility_node_of(&app, segments[1]).toggled(),
+        Some(accesskit::Toggled::True)
+    );
+    click(&mut app, segments[1]);
+    assert_eq!(
+        accessibility_node_of(&app, segments[1]).toggled(),
+        Some(accesskit::Toggled::False)
+    );
+    assert_eq!(
+        accessibility_node_of(&app, segments[1]).role(),
+        accesskit::Role::Button
+    );
+}
+
 #[test]
 fn a_selection_changed_through_the_selection_param_restyles_the_segments() {
     let mut app = headless_app();
