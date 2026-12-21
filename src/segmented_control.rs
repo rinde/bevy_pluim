@@ -20,7 +20,7 @@ use crate::focus::{
 use crate::indicator::{self, Indicator};
 use crate::list::sync_selected;
 use crate::select::{
-    Item, ItemsObserver, ItemsRef, Selection, SelectionParam, items_in_order,
+    Item, ItemsObserver, ItemsRef, Selection, SelectionParam, SelectionValue, items_in_order,
     unwatch_dangling_items, watch_items,
 };
 use crate::theme::{Theme, ThemeColors};
@@ -70,8 +70,10 @@ impl Plugin for SegmentedControlPlugin {
 
 /// A track of segments that picks one item.
 ///
-/// Give it a [`Selection`] of [`SelectionValue::One`](crate::select::SelectionValue::One)
-/// over [`Item<String>`]s; it shows one [`Segment`] per item.
+/// Give it a [`Selection`] of [`SelectionValue::One`]
+/// over [`Item<String>`]s; it shows one [`Segment`] per item. Over a
+/// [`SelectionValue::ZeroOrOne`] it is clearable:
+/// activating the picked segment picks nothing, and no indicator is shown.
 ///
 /// ```no_run
 /// # use bevy::prelude::*;
@@ -257,8 +259,21 @@ fn on_activate(t: On<Activate>, segments: Query<&Segment>, mut selections: Selec
         return;
     };
     selections.update_selection(segment.owner(), |selection| {
-        selection.set_selection([segment.item()])
+        if is_clearable(selection) && selection.is_selected(segment.item()) {
+            selection.clear()
+        } else {
+            selection.set_selection([segment.item()])
+        }
     });
+}
+
+/// Whether activating the picked segment un-picks it: a selection of zero or one.
+const fn is_clearable(selection: &SelectionValue) -> bool {
+    matches!(selection, SelectionValue::ZeroOrOne(_))
+}
+
+fn owner_is_clearable(selections: &SelectionParam, owner: Entity) -> bool {
+    selections.get(owner).is_some_and(is_clearable)
 }
 
 /// Writes `styled` into `node` only on a difference: any write lays the tree out again.
@@ -539,16 +554,20 @@ fn sync_label_text(
     }
 }
 
-/// Keeps the control a radio group and each segment a radio button. Run after Bevy's button sync.
+/// Keeps the control a radio group and each segment a radio button, or a group of toggle buttons when clearable. Run after Bevy's button sync.
 fn sync_accessibility(
-    mut controls: Query<
-        &mut AccessibilityNode,
-        (
-            With<SegmentedControl>,
-            Without<Segment>,
-            Changed<AccessibilityNode>,
-        ),
-    >,
+    mut controls: ParamSet<(
+        Query<
+            (&mut AccessibilityNode, Entity),
+            (
+                With<SegmentedControl>,
+                Without<Segment>,
+                Changed<AccessibilityNode>,
+            ),
+        >,
+        Query<&mut AccessibilityNode, (With<SegmentedControl>, Without<Segment>)>,
+    )>,
+    all_controls: Query<Entity, With<SegmentedControl>>,
     mut segments: ParamSet<(
         Query<
             (&Segment, &mut AccessibilityNode, Has<Selected>),
@@ -562,13 +581,46 @@ fn sync_accessibility(
     )>,
     items: Query<&Item<String>>,
     changed_items: Query<Entity, Changed<Item<String>>>,
+    changed_selections: Query<Entity, Changed<Selection>>,
+    children: Query<&Children>,
+    selections: SelectionParam,
     mut deselected: RemovedComponents<Selected>,
 ) {
-    for mut node in &mut controls {
-        sync_role(&mut node, Role::RadioGroup);
+    for (mut node, entity) in &mut controls.p0() {
+        sync_role(
+            &mut node,
+            control_role(owner_is_clearable(&selections, entity)),
+        );
     }
     for (segment, mut node, selected) in &mut segments.p0() {
-        sync_segment(segment, &mut node, selected, &items);
+        let clearable = owner_is_clearable(&selections, segment.owner());
+        sync_segment(segment, &mut node, selected, clearable, &items);
+    }
+    let changed_selections: EntityHashSet = changed_selections.iter().collect();
+    if !changed_selections.is_empty() {
+        for control in &all_controls {
+            if !changed_selections.contains(&control)
+                && !selections
+                    .get_ref(control)
+                    .is_some_and(|source| changed_selections.contains(&source))
+            {
+                continue;
+            }
+            let clearable = owner_is_clearable(&selections, control);
+            if let Ok(mut node) = controls.p1().get_mut(control) {
+                sync_role(&mut node, control_role(clearable));
+            }
+            let mut all = segments.p1();
+            for child in children
+                .get(control)
+                .into_iter()
+                .flat_map(RelationshipTarget::iter)
+            {
+                if let Ok((segment, mut node, selected)) = all.get_mut(child) {
+                    sync_segment(segment, &mut node, selected, clearable, &items);
+                }
+            }
+        }
     }
     let deselected: EntityHashSet = deselected.read().collect();
     let changed_items: EntityHashSet = changed_items.iter().collect();
@@ -578,13 +630,23 @@ fn sync_accessibility(
     let mut all = segments.p1();
     for (segment, mut node, selected) in &mut all {
         if changed_items.contains(&segment.item()) {
-            sync_segment(segment, &mut node, selected, &items);
+            let clearable = owner_is_clearable(&selections, segment.owner());
+            sync_segment(segment, &mut node, selected, clearable, &items);
         }
     }
     for entity in deselected {
         if let Ok((segment, mut node, selected)) = all.get_mut(entity) {
-            sync_segment(segment, &mut node, selected, &items);
+            let clearable = owner_is_clearable(&selections, segment.owner());
+            sync_segment(segment, &mut node, selected, clearable, &items);
         }
+    }
+}
+
+const fn control_role(clearable: bool) -> Role {
+    if clearable {
+        Role::Group
+    } else {
+        Role::RadioGroup
     }
 }
 
@@ -592,12 +654,20 @@ fn sync_segment(
     segment: &Segment,
     node: &mut Mut<AccessibilityNode>,
     selected: bool,
+    clearable: bool,
     items: &Query<&Item<String>>,
 ) {
     if let Ok(item) = items.get(segment.item()) {
         sync_label(node, &item.data);
     }
-    sync_role(node, Role::RadioButton);
+    sync_role(
+        node,
+        if clearable {
+            Role::Button
+        } else {
+            Role::RadioButton
+        },
+    );
     sync_toggled(node, Some(selected));
 }
 

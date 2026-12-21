@@ -227,6 +227,20 @@ impl RovingGroup {
         )
     }
 
+    /// Makes the arrow keys only move the focus (`acting`), or pick the selection again.
+    pub(crate) const fn set_acting(&mut self, acting: bool) {
+        self.entry = if acting {
+            RovingEntry::Last
+        } else {
+            RovingEntry::Selected
+        };
+        self.pick = if acting {
+            RovingPick::Nothing
+        } else {
+            RovingPick::Selection
+        };
+    }
+
     const fn new(entry: RovingEntry, keys: RovingKeys, pick: RovingPick) -> Self {
         Self {
             entry,

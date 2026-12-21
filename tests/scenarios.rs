@@ -4081,6 +4081,136 @@ fn reinserting_a_text_field_updates_value_placeholder_name_and_widths_without_ev
     );
 }
 
+fn left_edge(app: &App, entity: Entity) -> f32 {
+    let world = app.world();
+    let node = world.get::<ComputedNode>(entity).unwrap();
+    (world
+        .get::<UiGlobalTransform>(entity)
+        .unwrap()
+        .translation
+        .x
+        - node.size().x / 2.0)
+        * node.inverse_scale_factor()
+}
+
+fn spawn_icon_field(app: &mut App, field: TextField) -> Entity {
+    app.world_mut().spawn(Camera2d);
+    let parent = app
+        .world_mut()
+        .spawn(Node {
+            align_items: AlignItems::FlexStart,
+            ..default()
+        })
+        .id();
+    let field = app.world_mut().spawn((field, ChildOf(parent))).id();
+    for _ in 0..6 {
+        app.update();
+    }
+    field
+}
+
+#[test]
+fn a_text_field_icon_sits_at_the_left_edge_and_the_text_and_placeholder_start_after_it() {
+    let image: Handle<Image> = bevy::asset::uuid_handle!("3e9f4051-6273-4d84-8eb5-a0b6fc718b29");
+    let mut app = widgets_app();
+    let field = spawn_icon_field(&mut app, TextField::new("").with_placeholder("Filter"));
+    let refs = *app.world().get::<TextFieldRefs>(field).unwrap();
+    assert_eq!(refs.icon, None);
+    let plain_input = left_edge(&app, refs.input);
+    let plain_placeholder = left_edge(&app, refs.placeholder);
+
+    app.world_mut().entity_mut(field).insert(
+        TextField::new("")
+            .with_placeholder("Filter")
+            .with_icon(image.clone()),
+    );
+    for _ in 0..6 {
+        app.update();
+    }
+    let world = app.world();
+    let refs = *world.get::<TextFieldRefs>(field).unwrap();
+    let icon = refs.icon.unwrap();
+    assert_eq!(world.get::<ImageNode>(icon).unwrap().image, image);
+    assert!(world.get::<AccessibilityNode>(icon).is_none());
+    assert_eq!(
+        world.get::<Children>(field).unwrap().first(),
+        Some(&icon),
+        "the icon comes first"
+    );
+    let theme = world.get_resource::<Theme>().unwrap();
+    assert_eq!(
+        world.get::<ImageNode>(icon).unwrap().color,
+        theme.colors().text_secondary
+    );
+
+    let field_left = left_edge(&app, field);
+    let icon_node = world.get::<ComputedNode>(icon).unwrap();
+    let icon_right = icon_node
+        .size()
+        .x
+        .mul_add(icon_node.inverse_scale_factor(), left_edge(&app, icon));
+    assert!(
+        (left_edge(&app, icon) - field_left - 11.0).abs() < 1.0,
+        "inside the left edge"
+    );
+    assert!(left_edge(&app, refs.input) >= icon_right - 0.5);
+    assert!(left_edge(&app, refs.placeholder) >= icon_right - 0.5);
+    assert!(left_edge(&app, refs.input) > plain_input);
+    assert!(left_edge(&app, refs.placeholder) > plain_placeholder);
+
+    let field_node = world.get::<ComputedNode>(field).unwrap();
+    let field_center = world.get::<UiGlobalTransform>(field).unwrap().translation.y;
+    let icon_center = world.get::<UiGlobalTransform>(icon).unwrap().translation.y;
+    assert!((field_center - icon_center).abs() * field_node.inverse_scale_factor() < 1.0);
+
+    app.world_mut()
+        .entity_mut(field)
+        .insert(TextField::new("").with_placeholder("Filter"));
+    for _ in 0..6 {
+        app.update();
+    }
+    assert_eq!(app.world().get::<TextFieldRefs>(field).unwrap().icon, None);
+    assert!(app.world().get_entity(icon).is_err());
+    assert!((left_edge(&app, refs.input) - plain_input).abs() < 0.5);
+}
+
+#[test]
+fn clicking_the_icon_of_a_text_field_focuses_its_input() {
+    use bevy::picking::backend::HitData;
+    use bevy::picking::pointer::{Location, PointerButton, PointerId};
+
+    let image: Handle<Image> = bevy::asset::uuid_handle!("3e9f4051-6273-4d84-8eb5-a0b6fc718b29");
+    let mut app = widgets_app();
+    let field = spawn_icon_field(&mut app, TextField::new("").with_icon(image));
+    let refs = *app.world().get::<TextFieldRefs>(field).unwrap();
+    app.world_mut()
+        .get_resource_mut::<InputFocus>()
+        .unwrap()
+        .clear();
+
+    app.world_mut().trigger(PointerPress {
+        entity: refs.icon.unwrap(),
+        pointer: Pointer::new(
+            PointerId::Mouse,
+            Location {
+                target: NormalizedRenderTarget::None {
+                    width: 1,
+                    height: 1,
+                },
+                position: Vec2::ZERO,
+            },
+        ),
+        count: 1,
+        button: PointerButton::Primary,
+        hit: HitData::new(Entity::PLACEHOLDER, 0.0, None, None),
+    });
+    app.update();
+    assert_eq!(
+        app.world().get_resource::<InputFocus>().unwrap().get(),
+        Some(refs.input)
+    );
+}
+
 fn toggle_app(preference: Option<ThemePreference>) -> App {
     let mut app = directional_navigation_app();
     if let Some(preference) = preference {

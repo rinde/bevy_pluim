@@ -109,7 +109,7 @@ which doc to open, and each doc links on to the design notes it relies on.
 - [`light_dark_toggle.rs`](docs/modules/light_dark_toggle.md): `LightDarkToggle`: a Light / System / Dark switch driving the `ThemePreference` resource.
 - [`indicator.rs`](docs/modules/indicator.md): Crate-private sliding highlight behind the selected item of a track (segmented control, tab bar, light-dark toggle).
 - [`filter_chips.rs`](docs/modules/filter_chips.md): `FilterChips`: a wrapping row of pill chips that picks one `Item<Chip>`.
-- [`gallery.rs`](docs/modules/gallery.md): `Gallery`: grouped picture cards that pick one item.
+- [`gallery.rs`](docs/modules/gallery.md): `Gallery`: picture cards, grouped or in a flat grid, that pick one item or act, with layered tinted pictures and a second line.
 - [`toolbar.rs`](docs/modules/toolbar.md): `Toolbar`: a row of tool buttons over `Item<Tool>`, filled or underlined.
 - [`color_palette.rs`](docs/modules/color_palette.md): `ColorPalette`: a grid of color swatches over a selection of `Item<Color>`.
 - [`color_palette_combo.rs`](docs/modules/color_palette_combo.md): `ColorPaletteCombo`: a `ColorPalette` in a combo-style popup.

@@ -8,6 +8,7 @@
     )
 )]
 use super::*;
+use bevy::asset::HandleTemplate;
 use bevy::ui_widgets::{SliderValue, ValueChange};
 use bevy_pluim::numeric_stepper::{self, FloatValue, ValueFormat};
 use bevy_pluim::text_field::{TextFieldChange, TextFieldCommit};
@@ -101,7 +102,52 @@ pub(super) fn kilometres_per_hour(value: f32) -> String {
     format!("{value:.0} km/h")
 }
 
-pub(super) fn text_fields(spawner: In<StackChildSpawner>, mut commands: Commands) {
+/// A white magnifier on transparent: a ring and a handle toward the lower right.
+fn search_icon(images: &mut Assets<Image>) -> Handle<Image> {
+    use bevy::asset::RenderAssetUsages;
+    use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+
+    const SIZE: u32 = 48;
+    let mut data = vec![0u8; (SIZE * SIZE * 4) as usize];
+    let (center, radius) = (Vec2::splat(20.0), 12.0);
+    let handle_end = Vec2::splat(42.0);
+    let handle_start = center + (handle_end - center).normalize() * radius;
+    for y in 0..SIZE {
+        for x in 0..SIZE {
+            let at = Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
+            let on_ring = (at.distance(center) - radius).abs() < 2.5;
+            let along = (handle_end - handle_start).normalize();
+            let t = (at - handle_start)
+                .dot(along)
+                .clamp(0.0, (handle_end - handle_start).length());
+            let on_handle = at.distance(handle_start + along * t) < 2.8;
+            if on_ring || on_handle {
+                let index = ((y * SIZE + x) * 4) as usize;
+                if let Some(pixel) = data.get_mut(index..index + 4) {
+                    pixel.copy_from_slice(&[255; 4]);
+                }
+            }
+        }
+    }
+    images.add(Image::new(
+        Extent3d {
+            width: SIZE,
+            height: SIZE,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        data,
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::default(),
+    ))
+}
+
+pub(super) fn text_fields(
+    spawner: In<StackChildSpawner>,
+    mut images: ResMut<Assets<Image>>,
+    mut commands: Commands,
+) {
+    let search = search_icon(&mut images);
     spawner.spawn_scene(
         &mut commands,
         bsn! {
@@ -113,20 +159,29 @@ pub(super) fn text_fields(spawner: In<StackChildSpawner>, mut commands: Commands
                 ~{groups()}
                 Children [
                     @variant("With text", bsn! {
-                        ~{TextField::new("Amsterdam Centraal").with_name("Name")}
+                        TextField { value: {"Amsterdam Centraal".to_string()}, name: {Some("Name".to_string())} }
                     })
                     --
                     @variant("Placeholder, narrow", bsn! {
-                        ~{TextField::new("")
-                            .with_placeholder("Seed")
-                            .with_name("Seed")
-                            .with_max_width(Val::Px(200.0))}
+                        TextField {
+                            placeholder: {Some("Seed".to_string())},
+                            name: {Some("Seed".to_string())},
+                            max_width: Val::Px(200.0),
+                        }
+                    })
+                    --
+                    @variant("Search icon", bsn! {
+                        TextField {
+                            placeholder: {Some("Filter by name or type".to_string())},
+                            name: {Some("Filter".to_string())},
+                            icon: {Some(HandleTemplate::Handle(search))},
+                        }
                     })
                     --
                     @variant("Change and commit events", bsn! {
                         ~{row()}
                         Children [
-                            ~{TextField::new("").with_placeholder("Type, then Enter").with_name("Report")}
+                            TextField { placeholder: {Some("Type, then Enter".to_string())}, name: {Some("Report".to_string())} }
                             on(|change: On<TextFieldChange>, report: Single<Entity, With<ReportLabel>>, mut commands: Commands| {
                                 commands.entity(*report).insert(Label::secondary(format!("Typing: {}", change.value)));
                             })
