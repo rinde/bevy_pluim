@@ -1,5 +1,5 @@
 //! The iOS backend: `UIAlertController` for the question and the save name,
-//! `UIDocumentPickerViewController` to open.
+//! `UIDocumentPickerViewController` to open and to export.
 //!
 //! Each dialog is built and presented on the main thread (a block on the main
 //! dispatch queue), and the `async` function waits on a [`oneshot`] the dialog
@@ -8,7 +8,7 @@
 
 use super::mapping::{TypeSpec, answer_for, save_path, type_specs};
 use super::oneshot::{self, Receiver, Sender};
-use super::{Answer, Level, OpenOptions, Question, SaveOptions};
+use super::{Answer, ExportOptions, Level, OpenOptions, Question, SaveOptions};
 use block2::RcBlock;
 use dispatch2::DispatchQueue;
 use objc2::rc::{Retained, Weak};
@@ -21,7 +21,8 @@ use objc2_ui_kit::{
 };
 use objc2_uniform_type_identifiers::UTType;
 use std::cell::{Cell, RefCell};
-use std::path::PathBuf;
+use std::io;
+use std::path::{Path, PathBuf};
 use std::ptr;
 use std::rc::Rc;
 
@@ -31,6 +32,11 @@ pub(super) async fn open_file(options: OpenOptions) -> Option<PathBuf> {
 
 pub(super) async fn save_file(options: SaveOptions) -> Option<PathBuf> {
     on_main(move |mtm, sender| save(mtm, &options, sender)).await
+}
+
+pub(super) async fn export_file(options: ExportOptions) -> io::Result<bool> {
+    let destination = on_main(move |mtm, sender| export(mtm, &options, sender)).await;
+    Ok(destination.is_some())
 }
 
 pub(super) async fn ask(question: Question) -> Answer {
@@ -214,7 +220,7 @@ fn content_type(spec: &TypeSpec) -> Option<Retained<UTType>> {
 }
 
 thread_local! {
-    /// The open dialogs' delegates and what each completes: the picker holds
+    /// The document pickers' delegates and what each completes: the picker holds
     /// its delegate weakly, so they live here until the picker answers.
     static PICKERS: RefCell<Vec<(Retained<PickerDelegate>, Sender<PathBuf>)>> =
         const { RefCell::new(Vec::new()) };
@@ -224,7 +230,7 @@ thread_local! {
 }
 
 define_class!(
-    /// Completes the open dialog with the picked file, or with nothing.
+    /// Completes a document picker with the picked URL's path, or with nothing.
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "BevyPluimDocumentPickerDelegate"]
@@ -255,7 +261,7 @@ impl PickerDelegate {
         fn new(mtm: MainThreadMarker) -> Retained<Self>;
     );
 
-    /// Answers the dialog this delegate belongs to.
+    /// Answers the picker this delegate belongs to.
     fn finish(&self, path: Option<PathBuf>) {
         let entry = PICKERS.with(|pickers| {
             let mut pickers = pickers.borrow_mut();
@@ -293,19 +299,56 @@ fn open(mtm: MainThreadMarker, options: &OpenOptions, sender: Sender<PathBuf>) {
         &NSArray::from_retained_slice(&types),
         true,
     );
-    if let Some(folder) = &options.start_folder {
+    show_picker(
+        mtm,
+        &picker,
+        options.title.as_deref(),
+        options.start_folder.as_deref(),
+        sender,
+    );
+}
+
+/// The export dialog. `asCopy` leaves the app its own file.
+fn export(mtm: MainThreadMarker, options: &ExportOptions, sender: Sender<PathBuf>) {
+    let url = NSURL::fileURLWithPath_isDirectory(
+        &NSString::from_str(&options.file.to_string_lossy()),
+        false,
+    );
+    let picker = UIDocumentPickerViewController::initForExportingURLs_asCopy(
+        mtm.alloc(),
+        &NSArray::from_retained_slice(&[url]),
+        true,
+    );
+    show_picker(
+        mtm,
+        &picker,
+        options.title.as_deref(),
+        options.start_folder.as_deref(),
+        sender,
+    );
+}
+
+/// Presents a document picker that completes `sender`.
+fn show_picker(
+    mtm: MainThreadMarker,
+    picker: &UIDocumentPickerViewController,
+    title: Option<&str>,
+    start_folder: Option<&Path>,
+    sender: Sender<PathBuf>,
+) {
+    if let Some(folder) = start_folder {
         let url = NSURL::fileURLWithPath_isDirectory(
             &NSString::from_str(&folder.to_string_lossy()),
             true,
         );
         picker.setDirectoryURL(Some(&url));
     }
-    if let Some(title) = &options.title {
+    if let Some(title) = title {
         picker.setTitle(Some(&NSString::from_str(title)));
     }
     let delegate = PickerDelegate::new(mtm);
     picker.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
-    if present(mtm, &picker) {
+    if present(mtm, picker) {
         PICKERS.with(|pickers| pickers.borrow_mut().push((delegate, sender)));
     }
 }

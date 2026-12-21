@@ -6,7 +6,7 @@ on its own. Lints, edition and `publish` come from the workspace.
 
 ## API
 
-Three `async` functions, each taking a plain options struct and returning a
+Four `async` functions, each taking a plain options struct and returning a
 `Send` future; the app spawns it on a task pool and polls the `Task` without
 blocking a frame (see the `dialogs` example).
 
@@ -14,6 +14,13 @@ blocking a frame (see the `dialogs` example).
   extensions) and a start folder.
 - `save_file(SaveOptions) -> Option<PathBuf>`: the same plus a suggested file
   name.
+- `export_file(ExportOptions) -> io::Result<bool>`: title, the file to export
+  and a start folder. Copies an existing file to the place the user picks and
+  leaves the original: `true` when copied, `false` when the user cancels or the
+  picker cannot be shown. The app writes the file before calling it, so the
+  export is the same on every platform. A missing file, or a path that is not a
+  file, is an error and no picker is shown. The answer is no path, since on iOS
+  the app cannot read the destination without security-scoped access.
 - `ask(Question) -> Answer`: title, text, a `Level` (info, warning) and Yes/No
   buttons.
 
@@ -54,8 +61,11 @@ Futures rather than `Task`s: making a `Task` needs an initialised pool
     Cancel buttons. The answer is the start folder (`std::env::temp_dir()` when
     none) joined with the typed name and the first extension of the filters
     (unless the name ends with it); a `/` in the name becomes `_`; an empty
-    name is a cancel. The app writes the file. Exporting through
-    `UIDocumentPickerViewController` is not done (a follow-up).
+    name is a cancel. The app writes the file.
+  - `export_file`: `UIDocumentPickerViewController` for exporting the file's URL
+    as a copy, under the file's own name, with the same delegate as
+    `open_file`. The system writes the copy and reports its own failures, so
+    the only error here is the missing source file.
   - Types: a `FileFilter` entry with a dot inside is a type identifier the app
     declares in its `Info.plist` (`UTExportedTypeDeclarations` or
     `UTImportedTypeDeclarations`), looked up with `UTType::typeWithIdentifier`;
@@ -63,19 +73,24 @@ Futures rather than `Task`s: making a `Task` needs an initialised pool
     `UTType::typeWithFilenameExtension`. Unknown types are skipped; with none
     left the picker offers `public.item` (any file). Button titles are English.
 
+On desktop `export_file` is rfd's save picker suggesting the file's name,
+followed by a copy of the contents (safe when the user picks the file itself);
+a failed write is its error.
+
 Filters are normalised before they reach rfd: leading dots and empty
 extensions are dropped, and a filter left with no extension is omitted.
 
 ## Tests
 
 Unit tests in `src/lib.rs`: filter normalisation, building the rfd dialogs from
-options, and that the futures are `Send`. The logic around the UIKit dialogs is
+options, the export's source check, suggested name and copy, and that the
+futures are `Send`. The logic around the UIKit dialogs is
 plain and compiled for tests on every host: `src/mapping.rs` (filters to
 extension or identifier, the save path from a typed name, the answer of a
 button) and `src/oneshot.rs` (the channel). The dialog itself is
 checked by hand with `cargo run -p bevy_pluim_dialogs --example dialogs`:
-its Open, Save and Question buttons (or `O`, `S`, `Q`) open each dialog and
-the answers go to the log.
+its Open, Save, Export and Question buttons (or `O`, `S`, `E`, `Q`) open each
+dialog and the answers go to the log.
 
 The UIKit dialogs are checked in the iOS Simulator with `just ios-dialogs`
 (macOS with Xcode; an optional argument names the simulator, by default the

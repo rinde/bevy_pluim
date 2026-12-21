@@ -1,5 +1,5 @@
-//! Native dialogs for a Bevy app: a file picker to open, a file picker to
-//! save, and a Yes/No question.
+//! Native dialogs for a Bevy app: file pickers to open, to save and to export a
+//! file, and a Yes/No question.
 //!
 //! The crate knows no Bevy and no application state. Each dialog is an `async`
 //! function returning a [`Send`] future; the app spawns it on a task pool (for
@@ -24,6 +24,8 @@
 //!   [`SaveOptions::file_name`]. The answer is the start folder (the temporary
 //!   folder when there is none) joined with the name and the first extension of
 //!   the filters; the app writes the file.
+//! - **Export**: a `UIDocumentPickerViewController` that copies an existing file
+//!   to the place the user picks, such as a folder in the Files app.
 //!
 //! On iOS a [`FileFilter`] entry with a dot inside it, such as
 //! `com.example.map`, is a type identifier the app declares in its
@@ -44,7 +46,8 @@ mod mapping;
 )]
 mod oneshot;
 
-use std::path::PathBuf;
+use std::io;
+use std::path::{Path, PathBuf};
 
 /// A named group of file extensions in a picker's filter list.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -88,6 +91,18 @@ pub struct SaveOptions {
     pub picker: OpenOptions,
     /// The file name the picker suggests.
     pub file_name: Option<String>,
+}
+
+/// What the export picker is asked for.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ExportOptions {
+    /// The picker's title, if the platform shows one.
+    pub title: Option<String>,
+    /// The file to export, which must already be written. The picker suggests
+    /// its name.
+    pub file: PathBuf,
+    /// The folder the picker starts in; the platform chooses when `None`.
+    pub start_folder: Option<PathBuf>,
 }
 
 /// How serious a [`Question`] is.
@@ -154,10 +169,33 @@ pub async fn save_file(options: SaveOptions) -> Option<PathBuf> {
     backend::save_file(options).await
 }
 
+/// Shows the export picker, which copies [`ExportOptions::file`] elsewhere.
+///
+/// The file itself stays where it is. `true` when a copy was made, `false`
+/// when the user cancels or the picker cannot be shown.
+///
+/// # Errors
+///
+/// No picker is shown when [`ExportOptions::file`] cannot be found or is not a
+/// file. On desktop, also when the copy cannot be written; on iOS the system
+/// writes it and reports its own failures to the user.
+pub async fn export_file(options: ExportOptions) -> io::Result<bool> {
+    require_file(&options.file)?;
+    backend::export_file(options).await
+}
+
 /// Shows the question; the button chosen, or [`Question::safe_answer`] when the
 /// dialog is dismissed.
 pub async fn ask(question: Question) -> Answer {
     backend::ask(question).await
+}
+
+fn require_file(path: &Path) -> io::Result<()> {
+    if std::fs::metadata(path)?.is_file() {
+        Ok(())
+    } else {
+        Err(io::Error::new(io::ErrorKind::InvalidInput, "not a file"))
+    }
 }
 
 /// The filters a picker is given: leading dots and empty extensions dropped,
@@ -183,11 +221,14 @@ fn normalized_filters(filters: &[FileFilter]) -> Vec<(String, Vec<String>)> {
     reason = "`pub` here would trip `unreachable_pub`"
 )]
 mod backend {
-    use super::{Answer, Level, OpenOptions, Question, SaveOptions, normalized_filters};
+    use super::{
+        Answer, ExportOptions, Level, OpenOptions, Question, SaveOptions, normalized_filters,
+    };
     use rfd::{
         AsyncFileDialog, AsyncMessageDialog, MessageButtons, MessageDialogResult, MessageLevel,
     };
-    use std::path::PathBuf;
+    use std::io;
+    use std::path::{Path, PathBuf};
 
     /// The rfd dialog for `options`: filters, start folder and title.
     pub(super) fn file_dialog(options: &OpenOptions) -> AsyncFileDialog {
@@ -213,6 +254,27 @@ mod backend {
         }
     }
 
+    /// What the save picker of an export is asked for: the file's own name.
+    pub(super) fn export_save_options(options: &ExportOptions) -> SaveOptions {
+        SaveOptions {
+            picker: OpenOptions {
+                title: options.title.clone(),
+                filters: Vec::new(),
+                start_folder: options.start_folder.clone(),
+            },
+            file_name: options
+                .file
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned()),
+        }
+    }
+
+    /// Writes the contents of `from` to `to`, which may be the same file.
+    pub(super) fn copy_contents(from: &Path, to: &Path) -> io::Result<()> {
+        // Not `fs::copy`, which empties the file when `to` is `from`.
+        std::fs::write(to, std::fs::read(from)?)
+    }
+
     pub(super) async fn open_file(options: OpenOptions) -> Option<PathBuf> {
         let handle = file_dialog(&options).pick_file().await?;
         Some(handle.path().to_path_buf())
@@ -221,6 +283,14 @@ mod backend {
     pub(super) async fn save_file(options: SaveOptions) -> Option<PathBuf> {
         let handle = save_dialog(&options).save_file().await?;
         Some(handle.path().to_path_buf())
+    }
+
+    pub(super) async fn export_file(options: ExportOptions) -> io::Result<bool> {
+        let Some(to) = save_file(export_save_options(&options)).await else {
+            return Ok(false);
+        };
+        copy_contents(&options.file, &to)?;
+        Ok(true)
     }
 
     pub(super) async fn ask(question: Question) -> Answer {
@@ -255,6 +325,8 @@ use uikit as backend;
 
 #[cfg(test)]
 mod tests {
+    #![expect(clippy::unwrap_used, reason = "tests may abort loudly")]
+
     use super::*;
 
     #[test]
@@ -310,6 +382,58 @@ mod tests {
         fn is_send<T: Send + 'static>(_: &T) {}
         is_send(&open_file(OpenOptions::default()));
         is_send(&save_file(SaveOptions::default()));
+        is_send(&export_file(ExportOptions::default()));
         is_send(&ask(Question::new("t", "x", Answer::No)));
+    }
+
+    /// An empty folder of this test's own.
+    fn scratch_folder(name: &str) -> PathBuf {
+        let folder =
+            std::env::temp_dir().join(format!("pluim-dialogs-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        folder
+    }
+
+    #[test]
+    fn only_an_existing_file_can_be_exported() {
+        let folder = scratch_folder("require");
+        let file = folder.join("a.txt");
+        assert_eq!(
+            require_file(&file).unwrap_err().kind(),
+            io::ErrorKind::NotFound
+        );
+        assert_eq!(
+            require_file(&folder).unwrap_err().kind(),
+            io::ErrorKind::InvalidInput
+        );
+        std::fs::write(&file, "x").unwrap();
+        require_file(&file).unwrap();
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[cfg(not(target_os = "ios"))]
+    #[test]
+    fn an_export_suggests_the_name_of_the_file() {
+        let save = backend::export_save_options(&ExportOptions {
+            title: Some("Export".into()),
+            file: PathBuf::from("/tmp/maps/level.map"),
+            start_folder: Some(PathBuf::from("/home")),
+        });
+        assert_eq!(save.file_name.as_deref(), Some("level.map"));
+        assert_eq!(save.picker.title.as_deref(), Some("Export"));
+        assert_eq!(save.picker.start_folder, Some(PathBuf::from("/home")));
+    }
+
+    #[cfg(not(target_os = "ios"))]
+    #[test]
+    fn exporting_copies_the_file_even_onto_itself() {
+        let folder = scratch_folder("copy");
+        let (from, to) = (folder.join("a.txt"), folder.join("b.txt"));
+        std::fs::write(&from, "contents").unwrap();
+        backend::copy_contents(&from, &to).unwrap();
+        backend::copy_contents(&from, &from).unwrap();
+        assert_eq!(std::fs::read_to_string(&from).unwrap(), "contents");
+        assert_eq!(std::fs::read_to_string(&to).unwrap(), "contents");
+        std::fs::remove_dir_all(folder).unwrap();
     }
 }
