@@ -1,10 +1,12 @@
-//! `Gallery`: image cards in titled groups over a [`Selection`](crate::select::Selection).
+//! `Gallery`: image cards in titled groups or a flat grid over a [`Selection`](crate::select::Selection).
 
 use accesskit::Role;
 use bevy::a11y::AccessibilityNode;
 use bevy::ecs::entity::EntityHashSet;
+use bevy::ecs::system::SystemParam;
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
+use bevy::ui::widget::Label as UiLabel;
 use bevy::ui_widgets::{Activate, Button};
 
 use crate::divider::Divider;
@@ -26,6 +28,9 @@ const CARDS_GAP: f32 = 6.0;
 const HEADING_GAP: f32 = 8.0;
 const GROUP_GAP: f32 = 14.0;
 const RING_WIDTH: f32 = 2.0;
+const GRID_COLUMN_WIDTH: f32 = 196.0;
+const GRID_GAP: f32 = 8.0;
+const GRID_IMAGE_HEIGHT: f32 = 64.0;
 
 /// Registers the systems and observers of [`Gallery`].
 #[derive(Copy, Clone, Debug)]
@@ -37,6 +42,9 @@ impl Plugin for GalleryPlugin {
             .register_type::<GalleryCard>()
             .register_type::<Gallery>()
             .register_type::<GalleryCardView>()
+            .register_type::<GalleryLayer>()
+            .register_type::<GalleryLayout>()
+            .register_type::<GalleryActs>()
             .add_systems(Update, (sync_cards, update_cards).chain())
             .add_systems(PostUpdate, sync_accessibility.in_set(AccessibilitySync))
             .add_observer(on_activate);
@@ -65,14 +73,43 @@ impl Plugin for GalleryPlugin {
 pub struct Gallery;
 
 /// What a card of a [`Gallery`] shows.
-#[derive(Debug, Clone, PartialEq, Eq, Reflect)]
+#[derive(Debug, Clone, PartialEq, Reflect)]
 pub struct GalleryCard {
     /// The image, white on transparent (see [`Icon`]), so that it follows the theme.
+    /// Not drawn when [`layers`](Self::layers) is not empty.
     pub image: Handle<Image>,
     /// The text under the image; also the accessible name of the card.
     pub label: String,
     /// The title of the group the card is under.
     pub group: String,
+    /// Full-color picture layers, the first at the bottom; they replace [`image`](Self::image).
+    pub layers: Vec<GalleryLayer>,
+    /// A second line under the label, in the secondary text style.
+    pub detail: Option<String>,
+}
+
+/// One image of a card's picture, stacked over the layers before it.
+#[derive(Debug, Clone, PartialEq, Reflect)]
+pub struct GalleryLayer {
+    /// The image, drawn in its own colors.
+    pub image: Handle<Image>,
+    /// A color the image is multiplied by; `None` draws the image as it is.
+    pub tint: Option<Color>,
+}
+
+impl GalleryLayer {
+    /// A layer of `image` in its own colors.
+    #[must_use]
+    pub const fn new(image: Handle<Image>) -> Self {
+        Self { image, tint: None }
+    }
+
+    /// This layer multiplied by `tint`.
+    #[must_use]
+    pub const fn with_tint(mut self, tint: Color) -> Self {
+        self.tint = Some(tint);
+        self
+    }
 }
 
 impl GalleryCard {
@@ -82,8 +119,53 @@ impl GalleryCard {
             image,
             label: label.into(),
             group: group.into(),
+            layers: Vec::new(),
+            detail: None,
         }
     }
+
+    /// This card with a full-color picture of `layers` instead of its image.
+    #[must_use]
+    pub fn with_layers(mut self, layers: impl IntoIterator<Item = GalleryLayer>) -> Self {
+        self.layers = layers.into_iter().collect();
+        self
+    }
+
+    /// This card with a second line `detail` under its label.
+    #[must_use]
+    pub fn with_detail(mut self, detail: impl Into<String>) -> Self {
+        self.detail = Some(detail.into());
+        self
+    }
+}
+
+/// How the cards of a [`Gallery`] are laid out; without it, [`Grouped`](Self::Grouped).
+#[derive(Component, Debug, Copy, Clone, Default, PartialEq, Eq, Reflect)]
+#[reflect(Component)]
+#[component(immutable)]
+pub enum GalleryLayout {
+    /// Titled groups side by side.
+    #[default]
+    Grouped,
+    /// One grid without group titles: columns at least 196 px wide, 8 px apart, as many as the
+    /// width allows. Give the gallery a width, such as 100%.
+    Grid,
+}
+
+/// Makes the cards of a [`Gallery`] act: activating one triggers [`GalleryActivated`] and
+/// picks nothing. A hovered card gets the accent ring.
+#[derive(Component, Debug, Copy, Clone, Default, Reflect)]
+#[reflect(Component)]
+#[component(immutable)]
+pub struct GalleryActs;
+
+/// Triggered on a [`Gallery`] with [`GalleryActs`] when one of its cards is activated.
+#[derive(EntityEvent, Debug, Copy, Clone)]
+pub struct GalleryActivated {
+    /// The [`Gallery`].
+    pub entity: Entity,
+    /// The [`Item<GalleryCard>`] of the activated card.
+    pub item: Entity,
 }
 
 /// One card of a [`Gallery`]: picks its item when it is activated.
@@ -134,13 +216,43 @@ impl GalleryCardView {
 pub struct GalleryCardRefs {
     /// The [`Icon`] showing the image.
     pub image: Entity,
+    /// The box holding the picture layers.
+    pub layers: Entity,
     /// The label text.
     pub label: Entity,
+    /// The second line.
+    pub detail: Entity,
 }
 
-/// The groups a [`Gallery`] was built for.
+/// The layout and groups a [`Gallery`] was built for.
 #[derive(Component, Debug, Clone, PartialEq, Eq)]
-struct BuiltGroups(Vec<(String, Vec<Entity>)>);
+struct BuiltGroups {
+    layout: GalleryLayout,
+    groups: Vec<(String, Vec<Entity>)>,
+}
+
+/// The galleries whose [`GalleryLayout`] or [`GalleryActs`] changed.
+#[derive(SystemParam)]
+struct ModeChanges<'w, 's> {
+    layouts: Query<'w, 's, Entity, Changed<GalleryLayout>>,
+    acts: Query<'w, 's, Entity, Changed<GalleryActs>>,
+    removed_layouts: RemovedComponents<'w, 's, GalleryLayout>,
+    removed_acts: RemovedComponents<'w, 's, GalleryActs>,
+}
+
+impl ModeChanges<'_, '_> {
+    fn changed(&mut self) -> EntityHashSet {
+        let mut changed: EntityHashSet = self.layouts.iter().collect();
+        changed.extend(self.acts.iter());
+        changed.extend(self.removed_layouts.read());
+        changed.extend(self.removed_acts.read());
+        changed
+    }
+}
+
+/// Marks the second-line node of a card.
+#[derive(Component, Debug, Copy, Clone)]
+struct GalleryDetail;
 
 /// Marks the groups and dividers the gallery spawned itself.
 #[derive(Component, Debug, Copy, Clone)]
@@ -158,7 +270,17 @@ fn label_font(theme: &Theme) -> TextFont {
 /// Rebuilds the groups and dividers of a [`Gallery`] whose items or groups changed.
 fn sync_cards(
     mut changes: StructureChanges<Gallery, GalleryCard>,
-    galleries: Query<(Option<&Children>, Option<&BuiltGroups>), With<Gallery>>,
+    mut modes: ModeChanges,
+    galleries: Query<
+        (
+            Option<&Children>,
+            Option<&BuiltGroups>,
+            Option<&GalleryLayout>,
+            Has<GalleryActs>,
+        ),
+        With<Gallery>,
+    >,
+    mut roving: Query<&mut RovingGroup>,
     owned: Query<(), With<GalleryOwned>>,
     nodes: Query<&Children>,
     cards: Query<&GalleryCardView>,
@@ -167,10 +289,18 @@ fn sync_cards(
     theme: Res<Theme>,
     mut commands: Commands,
 ) {
-    for gallery in changes.affected(&selections) {
-        let Ok((children, built)) = galleries.get(gallery) else {
+    let mut affected: EntityHashSet = changes.affected(&selections).into_iter().collect();
+    for gallery in modes.changed() {
+        affected.insert(gallery);
+    }
+    for gallery in affected {
+        let Ok((children, built, layout, acts)) = galleries.get(gallery) else {
             continue;
         };
+        if let Ok(mut group) = roving.get_mut(gallery) {
+            group.set_acting(acts);
+        }
+        let layout = layout.copied().unwrap_or_default();
         let values = selections
             .get_items(gallery)
             .map_or(&[][..], |(_, values)| values);
@@ -184,7 +314,16 @@ fn sync_cards(
                 _ => wanted.push((card.data.group.clone(), vec![item])),
             }
         }
-        let wanted = BuiltGroups(wanted);
+        if layout == GalleryLayout::Grid {
+            wanted = vec![(
+                String::new(),
+                wanted.into_iter().flat_map(|(_, cards)| cards).collect(),
+            )];
+        }
+        let wanted = BuiltGroups {
+            layout,
+            groups: wanted,
+        };
         if built == Some(&wanted) {
             continue;
         }
@@ -199,40 +338,63 @@ fn sync_cards(
                 .flat_map(|group| nodes.iter_descendants(*group))
                 .filter_map(|card| Some((card, Some(cards.get(card).ok()?.item())))),
             &wanted
-                .0
+                .groups
                 .iter()
                 .flat_map(|(_, items)| items.iter().copied())
                 .collect::<Vec<_>>(),
         );
         let mut kept = plan.slots.into_iter();
-        for (index, (title, group_cards)) in wanted.0.iter().enumerate() {
-            if index > 0 {
-                commands.spawn((Divider::vertical(), GalleryOwned, ChildOf(gallery)));
-            }
-            let group = commands
-                .spawn((
-                    Name::new("GalleryGroup"),
-                    GalleryOwned,
-                    Node {
-                        flex_direction: FlexDirection::Column,
-                        row_gap: Val::Px(HEADING_GAP),
-                        flex_shrink: 0.0,
-                        ..default()
-                    },
-                    ChildOf(gallery),
-                ))
-                .id();
-            commands.spawn((Label::overline(title.as_str()), ChildOf(group)));
-            let row = commands
-                .spawn((
-                    Name::new("GalleryCards"),
-                    Node {
-                        column_gap: Val::Px(CARDS_GAP),
-                        ..default()
-                    },
-                    ChildOf(group),
-                ))
-                .id();
+        for (index, (title, group_cards)) in wanted.groups.iter().enumerate() {
+            let row = if layout == GalleryLayout::Grid {
+                commands
+                    .spawn((
+                        Name::new("GalleryCards"),
+                        GalleryOwned,
+                        Node {
+                            display: Display::Grid,
+                            width: Val::Percent(100.0),
+                            min_width: Val::Px(0.0),
+                            column_gap: Val::Px(GRID_GAP),
+                            row_gap: Val::Px(GRID_GAP),
+                            grid_template_columns: vec![RepeatedGridTrack::minmax(
+                                GridTrackRepetition::AutoFill,
+                                MinTrackSizingFunction::Px(GRID_COLUMN_WIDTH),
+                                MaxTrackSizingFunction::Fraction(1.0),
+                            )],
+                            ..default()
+                        },
+                        ChildOf(gallery),
+                    ))
+                    .id()
+            } else {
+                if index > 0 {
+                    commands.spawn((Divider::vertical(), GalleryOwned, ChildOf(gallery)));
+                }
+                let group = commands
+                    .spawn((
+                        Name::new("GalleryGroup"),
+                        GalleryOwned,
+                        Node {
+                            flex_direction: FlexDirection::Column,
+                            row_gap: Val::Px(HEADING_GAP),
+                            flex_shrink: 0.0,
+                            ..default()
+                        },
+                        ChildOf(gallery),
+                    ))
+                    .id();
+                commands.spawn((Label::overline(title.as_str()), ChildOf(group)));
+                commands
+                    .spawn((
+                        Name::new("GalleryCards"),
+                        Node {
+                            column_gap: Val::Px(CARDS_GAP),
+                            ..default()
+                        },
+                        ChildOf(group),
+                    ))
+                    .id()
+            };
             for item in group_cards {
                 match kept.next().flatten() {
                     Some(card) => {
@@ -264,6 +426,20 @@ fn spawn_card(commands: &mut Commands, theme: &Theme, gallery: Entity, row: Enti
             ..default()
         })
         .id();
+    let layers = commands
+        .spawn((
+            Name::new("GalleryLayers"),
+            Node {
+                display: Display::None,
+                width: Val::Px(IMAGE_WIDTH),
+                height: Val::Px(IMAGE_HEIGHT),
+                flex_shrink: 0.0,
+                ..default()
+            },
+            Pickable::IGNORE,
+            ChildOf(card),
+        ))
+        .id();
     let label = commands
         .spawn((
             Text::new(""),
@@ -277,11 +453,31 @@ fn spawn_card(commands: &mut Commands, theme: &Theme, gallery: Entity, row: Enti
             ChildOf(card),
         ))
         .id();
+    let detail = commands
+        .spawn((
+            Name::new("GalleryDetail"),
+            GalleryDetail,
+            Node {
+                display: Display::None,
+                align_self: AlignSelf::Center,
+                max_width: Val::Percent(100.0),
+                ..default()
+            },
+            TextLayout::justify(Justify::Center),
+            Pickable::IGNORE,
+            ChildOf(card),
+        ))
+        .id();
     commands.entity(card).insert((
         Name::new("GalleryCard"),
         GalleryCardView::new(item, gallery),
         RovingItem::new(gallery, item),
-        GalleryCardRefs { image, label },
+        GalleryCardRefs {
+            image,
+            layers,
+            label,
+            detail,
+        },
         Button,
         Hovered::default(),
         TabStop,
@@ -311,9 +507,16 @@ struct CardLook {
     ring: bool,
 }
 
-/// The look of a card from its state: picked, hovered or at rest.
-const fn card_look(colors: &ThemeColors, picked: bool, hovered: bool) -> CardLook {
-    if picked {
+/// The look of a card from its state: picked, hovered or at rest. In a gallery that acts, a
+/// hovered card has the accent ring and none is picked.
+const fn card_look(colors: &ThemeColors, picked: bool, hovered: bool, acts: bool) -> CardLook {
+    if acts && hovered {
+        CardLook {
+            background: colors.hovered_item,
+            border: colors.accent,
+            ring: true,
+        }
+    } else if picked {
         CardLook {
             background: colors.hovered_selected_item,
             border: colors.selection_ring,
@@ -332,11 +535,18 @@ const fn card_look(colors: &ThemeColors, picked: bool, hovered: bool) -> CardLoo
     }
 }
 
-/// Puts the image, label, colors and fonts of every card in step with its item and state.
+fn set_if_different<T: PartialEq>(slot: &mut T, value: T) {
+    if *slot != value {
+        *slot = value;
+    }
+}
+
+/// Puts the picture, label, colors and fonts of every card in step with its item and state.
 fn update_cards(
     theme: Res<Theme>,
     selections: SelectionParam,
     items: Query<&Item<GalleryCard>>,
+    galleries: Query<(Option<&GalleryLayout>, Has<GalleryActs>), With<Gallery>>,
     mut cards: Query<(
         &GalleryCardView,
         Ref<GalleryCardRefs>,
@@ -345,17 +555,45 @@ fn update_cards(
         &mut BorderColor,
         &mut Node,
     )>,
-    mut images: Query<&mut ImageNode, Without<GalleryCardView>>,
-    mut labels: Query<(&mut Text, &mut TextColor, &mut TextFont), Without<GalleryCardView>>,
+    mut icons: Query<
+        (&mut ImageNode, &mut Node),
+        (With<Icon>, Without<GalleryCardView>, Without<GalleryDetail>),
+    >,
+    mut layer_boxes: Query<
+        (&mut Node, Option<&Children>),
+        (
+            Without<GalleryCardView>,
+            Without<Icon>,
+            Without<GalleryDetail>,
+            Without<Text>,
+        ),
+    >,
+    mut layer_images: Query<&mut ImageNode, (Without<GalleryCardView>, Without<Icon>)>,
+    mut labels: Query<
+        (&mut Text, &mut TextColor, &mut TextFont),
+        (Without<GalleryCardView>, Without<GalleryDetail>),
+    >,
+    mut details: Query<
+        (Option<&Label>, &mut Node),
+        (With<GalleryDetail>, Without<GalleryCardView>),
+    >,
+    mut commands: Commands,
 ) {
     for (view, refs, hovered, mut background, mut border, mut node) in &mut cards {
         let Ok(item) = items.get(view.item) else {
             continue;
         };
-        let picked = selections
+        let (layout, acts) = galleries
             .get(view.owner())
-            .is_some_and(|selection| selection.is_selected(view.item));
-        let look = card_look(theme.colors(), picked, hovered.get());
+            .map_or((GalleryLayout::Grouped, false), |(layout, acts)| {
+                (layout.copied().unwrap_or_default(), acts)
+            });
+        let grid = layout == GalleryLayout::Grid;
+        let picked = !acts
+            && selections
+                .get(view.owner())
+                .is_some_and(|selection| selection.is_selected(view.item));
+        let look = card_look(theme.colors(), picked, hovered.get(), acts);
         background.set_if_neq(BackgroundColor(look.background));
         border.set_if_neq(BorderColor::all(look.border));
         let thickness = if look.ring {
@@ -369,11 +607,49 @@ fn update_cards(
         if theme.is_changed() {
             node.border_radius = BorderRadius::all(theme.control_radius);
         }
+        let (width, height) = if grid {
+            (Val::Percent(100.0), Val::Auto)
+        } else {
+            (Val::Px(CARD_WIDTH), Val::Px(CARD_HEIGHT))
+        };
+        set_if_different(&mut node.width, width);
+        set_if_different(&mut node.height, height);
 
-        if let Ok(mut image) = images.get_mut(refs.image)
-            && image.image != item.data.image
-        {
-            image.image = item.data.image.clone();
+        let layered = !item.data.layers.is_empty();
+        let (picture_width, picture_height) = if grid {
+            (Val::Percent(100.0), Val::Px(GRID_IMAGE_HEIGHT))
+        } else {
+            (Val::Px(IMAGE_WIDTH), Val::Px(IMAGE_HEIGHT))
+        };
+        if let Ok((mut image, mut picture)) = icons.get_mut(refs.image) {
+            if image.image != item.data.image {
+                image.image = item.data.image.clone();
+            }
+            let display = if layered {
+                Display::None
+            } else {
+                Display::Flex
+            };
+            set_if_different(&mut picture.display, display);
+            set_if_different(&mut picture.width, picture_width);
+            set_if_different(&mut picture.height, picture_height);
+        }
+        if let Ok((mut picture, children)) = layer_boxes.get_mut(refs.layers) {
+            let display = if layered {
+                Display::Flex
+            } else {
+                Display::None
+            };
+            set_if_different(&mut picture.display, display);
+            set_if_different(&mut picture.width, picture_width);
+            set_if_different(&mut picture.height, picture_height);
+            sync_layers(
+                &mut commands,
+                refs.layers,
+                children.map_or(&[][..], |children| &children[..]),
+                &item.data.layers,
+                &mut layer_images,
+            );
         }
         if let Ok((mut text, mut color, mut font)) = labels.get_mut(refs.label) {
             if text.0 != item.data.label {
@@ -388,19 +664,95 @@ fn update_cards(
                 *font = label_font(&theme);
             }
         }
+        if let Ok((label, mut detail_node)) = details.get_mut(refs.detail) {
+            let display = if item.data.detail.is_some() {
+                Display::Flex
+            } else {
+                Display::None
+            };
+            set_if_different(&mut detail_node.display, display);
+            match (&item.data.detail, label) {
+                (Some(wanted), Some(Label::Secondary(shown))) if shown == wanted => {}
+                (Some(wanted), _) => {
+                    commands
+                        .entity(refs.detail)
+                        .insert(Label::secondary(wanted.as_str()));
+                }
+                (None, Some(_)) => {
+                    commands
+                        .entity(refs.detail)
+                        .remove::<(Label, Text, UiLabel)>();
+                }
+                (None, None) => {}
+            }
+        }
     }
 }
 
-/// Keeps the gallery a radio group and each card a radio button. Run after Bevy's button sync.
+/// Makes `layers_box` hold one absolutely placed image per layer, in order.
+fn sync_layers(
+    commands: &mut Commands,
+    layers_box: Entity,
+    children: &[Entity],
+    layers: &[GalleryLayer],
+    images: &mut Query<&mut ImageNode, (Without<GalleryCardView>, Without<Icon>)>,
+) {
+    for (index, layer) in layers.iter().enumerate() {
+        let tint = layer.tint.unwrap_or(Color::WHITE);
+        match children.get(index).map(|child| images.get_mut(*child)) {
+            Some(Ok(mut image)) => {
+                if image.image != layer.image {
+                    image.image = layer.image.clone();
+                }
+                if image.color != tint {
+                    image.color = tint;
+                }
+            }
+            Some(Err(_)) => {}
+            None => {
+                commands.spawn((
+                    Name::new("GalleryLayer"),
+                    ImageNode::new(layer.image.clone()).with_color(tint),
+                    Node {
+                        position_type: PositionType::Absolute,
+                        width: Val::Percent(100.0),
+                        height: Val::Percent(100.0),
+                        ..default()
+                    },
+                    Pickable::IGNORE,
+                    ChildOf(layers_box),
+                ));
+            }
+        }
+    }
+    for extra in children.iter().skip(layers.len()) {
+        commands.entity(*extra).despawn();
+    }
+}
+
+const fn gallery_role(acts: bool) -> Role {
+    if acts { Role::Group } else { Role::RadioGroup }
+}
+
+/// Keeps the gallery a radio group (a group when its cards act) and each card a radio button
+/// (a button). Run after Bevy's button sync.
 fn sync_accessibility(
-    mut galleries: Query<
-        &mut AccessibilityNode,
-        (
-            With<Gallery>,
-            Without<GalleryCardView>,
-            Changed<AccessibilityNode>,
-        ),
-    >,
+    mut modes: ModeChanges,
+    mut galleries: ParamSet<(
+        Query<
+            (&mut AccessibilityNode, Has<GalleryActs>),
+            (
+                With<Gallery>,
+                Without<GalleryCardView>,
+                Changed<AccessibilityNode>,
+            ),
+        >,
+        Query<
+            (&mut AccessibilityNode, Has<GalleryActs>),
+            (With<Gallery>, Without<GalleryCardView>),
+        >,
+    )>,
+    acting: Query<Has<GalleryActs>, With<Gallery>>,
     mut cards: ParamSet<(
         Query<
             (&GalleryCardView, &mut AccessibilityNode),
@@ -412,19 +764,26 @@ fn sync_accessibility(
     selections: SelectionParam,
     mut changes: StructureChanges<Gallery, GalleryCard>,
 ) {
-    for mut node in &mut galleries {
-        sync_role(&mut node, Role::RadioGroup);
+    for (mut node, acts) in &mut galleries.p0() {
+        sync_role(&mut node, gallery_role(acts));
+    }
+    let mode_changed = modes.changed();
+    for gallery in &mode_changed {
+        if let Ok((mut node, acts)) = galleries.p1().get_mut(*gallery) {
+            sync_role(&mut node, gallery_role(acts));
+        }
     }
     for (view, mut node) in &mut cards.p0() {
-        sync_card(view, &mut node, &items, &selections);
+        sync_card(view, &mut node, &items, &selections, &acting);
     }
-    let affected: EntityHashSet = changes.affected(&selections).into_iter().collect();
+    let mut affected: EntityHashSet = changes.affected(&selections).into_iter().collect();
+    affected.extend(mode_changed);
     if affected.is_empty() {
         return;
     }
     for (view, mut node) in &mut cards.p1() {
         if affected.contains(&view.owner()) {
-            sync_card(view, &mut node, &items, &selections);
+            sync_card(view, &mut node, &items, &selections, &acting);
         }
     }
 }
@@ -434,23 +793,44 @@ fn sync_card(
     node: &mut Mut<AccessibilityNode>,
     items: &Query<&Item<GalleryCard>>,
     selections: &SelectionParam,
+    acting: &Query<Has<GalleryActs>, With<Gallery>>,
 ) {
     let Ok(item) = items.get(view.item) else {
         return;
     };
-    let picked = selections
-        .get(view.owner())
-        .is_some_and(|selection| selection.is_selected(view.item));
-    sync_role(node, Role::RadioButton);
+    let acts = acting.get(view.owner()).unwrap_or(false);
     sync_label(node, &item.data.label);
-    sync_toggled(node, Some(picked));
+    if acts {
+        sync_role(node, Role::Button);
+        sync_toggled(node, None);
+    } else {
+        let picked = selections
+            .get(view.owner())
+            .is_some_and(|selection| selection.is_selected(view.item));
+        sync_role(node, Role::RadioButton);
+        sync_toggled(node, Some(picked));
+    }
 }
 
-/// Picks the card that was used (a click, or Enter or Space on it).
-fn on_activate(t: On<Activate>, views: Query<&GalleryCardView>, mut selections: SelectionParam) {
+/// Picks the card that was used (a click, or Enter or Space on it), or reports it when the
+/// gallery acts.
+fn on_activate(
+    t: On<Activate>,
+    views: Query<&GalleryCardView>,
+    acting: Query<(), With<GalleryActs>>,
+    mut selections: SelectionParam,
+    mut commands: Commands,
+) {
     let Ok(view) = views.get(t.event().event_target()) else {
         return;
     };
+    if acting.contains(view.owner()) {
+        commands.trigger(GalleryActivated {
+            entity: view.owner(),
+            item: view.item,
+        });
+        return;
+    }
     selections.update_selection(view.owner(), |selection| {
         selection.toggle_selected(view.item)
     });
@@ -464,7 +844,7 @@ mod tests {
     #[test]
     fn the_picked_card_has_the_selection_ring_and_the_strong_hover_background() {
         for colors in [DEFAULT_LIGHT_THEME_COLORS, DEFAULT_DARK_THEME_COLORS] {
-            let look = card_look(&colors, true, false);
+            let look = card_look(&colors, true, false, false);
             assert_eq!(look.background, colors.hovered_selected_item);
             assert_eq!(look.border, colors.selection_ring);
             assert!(look.ring);
@@ -472,14 +852,23 @@ mod tests {
     }
 
     #[test]
+    fn a_hovered_card_of_a_gallery_that_acts_has_the_accent_ring_and_is_never_picked() {
+        let colors = DEFAULT_LIGHT_THEME_COLORS;
+        let look = card_look(&colors, false, true, true);
+        assert_eq!(look.border, colors.accent);
+        assert!(look.ring);
+        assert!(!card_look(&colors, false, false, true).ring);
+    }
+
+    #[test]
     fn a_card_that_is_not_picked_is_a_surface_and_hovers_to_the_hover_background() {
         let colors = DEFAULT_LIGHT_THEME_COLORS;
-        let rest = card_look(&colors, false, false);
+        let rest = card_look(&colors, false, false, false);
         assert_eq!(rest.background, colors.card_surface);
         assert_eq!(rest.border, colors.border);
         assert!(!rest.ring);
         assert_eq!(
-            card_look(&colors, false, true).background,
+            card_look(&colors, false, true, false).background,
             colors.hovered_item
         );
     }

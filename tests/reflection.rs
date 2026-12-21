@@ -27,7 +27,9 @@ use bevy_pluim::divider::Divider;
 use bevy_pluim::filter_chips::{ChipCount, ChipLabel, ChipRefs, ChipView, FilterChips};
 use bevy_pluim::filter_combo::{FilterCombo, FilterComboRefs};
 use bevy_pluim::float::Float;
-use bevy_pluim::gallery::{Gallery, GalleryCardRefs, GalleryCardView};
+use bevy_pluim::gallery::{
+    Gallery, GalleryActs, GalleryCardRefs, GalleryCardView, GalleryLayer, GalleryLayout,
+};
 use bevy_pluim::icon::Icon;
 use bevy_pluim::icon_button::{IconButton, ToggleState};
 use bevy_pluim::kbd::Kbd;
@@ -167,6 +169,9 @@ fn the_widget_components_are_in_the_type_registry() {
         assert_component::<Gallery>(registry);
         assert_component::<GalleryCardView>(registry);
         assert_component::<GalleryCardRefs>(registry);
+        assert_component::<GalleryActs>(registry);
+        assert_component::<GalleryLayout>(registry);
+        assert_registered::<GalleryLayer>(registry);
         assert_component::<Toolbar>(registry);
         assert_component::<ToolbarButton>(registry);
         assert_component::<ToolbarButtonRefs>(registry);

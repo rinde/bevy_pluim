@@ -38,7 +38,9 @@ use bevy_pluim::combo::{Combo, ComboPlaceholder};
 use bevy_pluim::divider::Divider;
 use bevy_pluim::filter_chips::{Chip, FilterChips};
 use bevy_pluim::filter_combo::FilterCombo;
-use bevy_pluim::gallery::{Gallery, GalleryCard};
+use bevy_pluim::gallery::{
+    Gallery, GalleryActivated, GalleryActs, GalleryCard, GalleryLayer, GalleryLayout,
+};
 use bevy_pluim::icon_button::{IconButton, IconButtonSize, ToggleState, Tone};
 use bevy_pluim::kbd::Kbd;
 use bevy_pluim::label::Label;
