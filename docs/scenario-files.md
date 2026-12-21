@@ -28,7 +28,7 @@ the numbers of a theme slot, build the scenario in Rust and print
 is `setup: App(Buttons)`: a variant of `WidgetsSetup`, the one
 `#[reflect(AppSetup)]` enum of the tests (`Buttons`, `Combos`, `Lists`,
 `ScrollAreas`, `BreadCrumbs`, `Tabs`, `ColorPalette`, `NumericStepper`, `Slider`, `SegmentedControls`, `LightDarkToggle`, `FilterChips`,
-`Panel`, `CollapsibleCard`, `SettingRows`, `Badge`, `LineBadges`, `Gallery`, `Toolbar`, `Tooltip`, `Callout`, `Themed`, `IconButtons`, `TextFields`, `VirtualList`, `SeparatedVirtualList`, `GroupedVirtualList`, `ComboRows`, `FilterComboRows`, `FilterCombos`, `ThemeEditor`), which spawns a `Camera2d`, the one root `Node` and a screen, each
+`Panel`, `CollapsibleCard`, `SettingRows`, `Badge`, `LineBadges`, `Gallery`, `Toolbar`, `Tooltip`, `Callout`, `Themed`, `IconButtons`, `TextFields`, `VirtualList`, `SeparatedVirtualList`, `GroupedVirtualList`, `ComboRows`, `FilterComboRows`, `FilterCombos`, `ThemeEditor`, `Reveal`), which spawns a `Camera2d`, the one root `Node` and a screen, each
 with a "Change theme" button.
 - **A screen is a fixture of its own.** It starts from the example of the
   widget it is named after, then adds names, widgets and sizes for testing
@@ -310,6 +310,10 @@ A `separated virtual list` of ten thousand rows (`VirtualList::separated(RowHeig
 ### The `GroupedVirtualList` screen
 
 A `grouped virtual list` of ten thousand rows in the 240 by 200 `grouped virtual list scroll area`, and "Change theme": 28 px item rows ("Row 2" to "Row 50", then "Row 52", ..) with a 40 px header row ("Group 1", "Group 2", ..) at every 50th index (`VirtualListHeaders`), a `One` selection of its own. It has its own screen because the `VirtualList` screen's files count its single-height list.
+
+### The `Reveal` screen
+
+A 360 px `reveal strip`, a horizontal scroll area holding the `RevealGroup`s `engine`, `wagon` and `tender` (200 px each, so the last is out of view), and "Change theme". Each group has a `RevealControl` with a large `IconButton` named `engine remove` and so on, above a card. `Clicks` counts their `Activate`s.
 
 ### The `VirtualList` screen
 

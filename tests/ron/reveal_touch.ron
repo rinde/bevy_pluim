@@ -1,0 +1,40 @@
+(
+    format_version: 3,
+    name: "a tap on a group reveals its control, which the next tap activates",
+    setup: App(Reveal),
+    steps: [
+        Wait(10),
+        Check(Component(target: Name("engine remove"), path: "Pickable.is_hoverable", is: Eq(false))),
+        // The hidden button takes no hit, so a tap on the group only reveals it.
+        TouchTap(Name("engine")),
+        Check(Resource(path: "Clicks.0", is: Eq(0))),
+        Wait(10),
+        TouchTap(Name("engine remove")),
+        Check(Resource(path: "Clicks.0", is: Eq(1))),
+        // A tap in another group moves the reveal there.
+        TouchTap(Name("wagon")),
+        Wait(10),
+        Check(Component(target: Name("engine remove"), path: "Pickable.is_hoverable", is: Eq(false))),
+        TouchTap(Name("wagon remove")),
+        Check(Resource(path: "Clicks.0", is: Eq(2))),
+        // A pan scrolls the strip and is no tap.
+        TouchDown(at: Name("engine"), finger: 0),
+        TouchMove(to: Name("reveal strip"), finger: 0),
+        TouchMove(to: Name("engine"), finger: 0),
+        TouchUp(finger: 0),
+        Wait(10),
+        TouchTap(Name("wagon remove")),
+        Check(Resource(path: "Clicks.0", is: Eq(3))),
+        // A tap outside every group hides.
+        TouchTap(Role(role: Button, label: "Change theme")),
+        Wait(10),
+        Check(Component(target: Name("wagon remove"), path: "Pickable.is_hoverable", is: Eq(false))),
+        // A mouse press elsewhere hides what a finger revealed.
+        TouchTap(Name("engine")),
+        Wait(10),
+        MoveTo(Role(role: Button, label: "Change theme")), Click(Left),
+        Wait(10),
+        Check(Component(target: Name("engine remove"), path: "Pickable.is_hoverable", is: Eq(false))),
+    ],
+    expect: [],
+)
