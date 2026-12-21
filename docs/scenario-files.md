@@ -28,7 +28,7 @@ the numbers of a theme slot, build the scenario in Rust and print
 is `setup: App(Buttons)`: a variant of `WidgetsSetup`, the one
 `#[reflect(AppSetup)]` enum of the tests (`Buttons`, `Combos`, `Lists`,
 `ScrollAreas`, `BreadCrumbs`, `Tabs`, `ColorPalette`, `NumericStepper`, `Slider`, `SegmentedControls`, `LightDarkToggle`, `FilterChips`,
-`Panel`, `SettingRows`, `Badge`, `LineBadges`, `Gallery`, `Toolbar`, `Tooltip`, `Callout`, `Themed`, `IconButtons`, `TextFields`, `VirtualList`, `SeparatedVirtualList`, `GroupedVirtualList`, `ComboRows`, `FilterComboRows`, `FilterCombos`, `ThemeEditor`), which spawns a `Camera2d`, the one root `Node` and a screen, each
+`Panel`, `CollapsibleCard`, `SettingRows`, `Badge`, `LineBadges`, `Gallery`, `Toolbar`, `Tooltip`, `Callout`, `Themed`, `IconButtons`, `TextFields`, `VirtualList`, `SeparatedVirtualList`, `GroupedVirtualList`, `ComboRows`, `FilterComboRows`, `FilterCombos`, `ThemeEditor`), which spawns a `Camera2d`, the one root `Node` and a screen, each
 with a "Change theme" button.
 - **A screen is a fixture of its own.** It starts from the example of the
   widget it is named after, then adds names, widgets and sizes for testing
@@ -152,6 +152,10 @@ through `ValueRef`), so a file reaches one stepper's button with
 value with `TextOf(Name("u16 stepper"), Exact("11"))`. Move the pointer to the button before every click: a wider
 value moves the buttons. A button at its limit is `InteractionDisabled`, so
 the tester's click on it does nothing (`numeric_stepper_bounds.ron`).
+
+### The `CollapsibleCard` screen
+
+A 300 px bottom-anchored card named "drawer" at (100, 100), with the title "Drawer" and a "Fold" button in its header (it folds or opens the card) over a 100 px spacer and a "Body button" in its body (it counts in `Clicks`), and the theme button. `collapsible_card_folded_body_takes_no_hits.ron` clicks the body button, folds the card, puts the pointer where the button was (`Screen((160, 220))`: nothing is hovered and a click counts nothing), clicks the header's "Fold" and, once open again, clicks the body button again.
 
 ### The `Panel`, `SettingRows`, `Badge`, `LineBadges` and `Tooltip` screens
 

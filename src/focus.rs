@@ -87,6 +87,13 @@ pub(crate) fn sync_toggled(node: &mut Mut<AccessibilityNode>, toggled: Option<bo
     }
 }
 
+/// Sets the expanded state of `node`, writing only on a difference.
+pub(crate) fn sync_expanded(node: &mut Mut<AccessibilityNode>, expanded: bool) {
+    if node.is_expanded() != Some(expanded) {
+        node.set_expanded(expanded);
+    }
+}
+
 /// Sets the label of `node`, writing only on a difference.
 pub(crate) fn sync_label(node: &mut Mut<AccessibilityNode>, label: &str) {
     if node.label() != Some(label) {

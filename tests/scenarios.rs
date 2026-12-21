@@ -1315,6 +1315,7 @@ fn every_widgets_setup_screen_builds_and_shows_its_theme_button() {
         WidgetsSetup::LightDarkToggle,
         WidgetsSetup::FilterChips,
         WidgetsSetup::Panel,
+        WidgetsSetup::CollapsibleCard,
         WidgetsSetup::SettingRows,
         WidgetsSetup::Badge,
         WidgetsSetup::LineBadges,
@@ -4401,7 +4402,7 @@ fn every_page_of_the_overview_is_centerd_in_the_same_area_and_fits_the_window() 
         .iter(world)
         .map(|item| item.data.clone())
         .collect();
-    assert_eq!(tabs.len(), 22);
+    assert_eq!(tabs.len(), 23);
     let mut area = None;
     for tab in &tabs {
         let name = tab.clone();

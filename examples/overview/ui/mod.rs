@@ -33,6 +33,7 @@ use bevy_pluim::badge::{Badge, BadgeTone};
 use bevy_pluim::breadcrumbs::BreadCrumbs;
 use bevy_pluim::callout::{Callout, CalloutAt, CalloutSpan, CalloutTone};
 use bevy_pluim::card::Card;
+use bevy_pluim::collapsible_card::{CollapsibleCard, CollapsibleCardRefs, FoldEdge};
 use bevy_pluim::color_palette::ColorPalette;
 use bevy_pluim::color_palette_combo::ColorPaletteCombo;
 use bevy_pluim::combo::{Combo, ComboPlaceholder};
@@ -75,6 +76,7 @@ impl Plugin for OverviewPlugin {
         app.add_systems(Startup, setup).add_systems(
             Update,
             (
+                cards::fill_drawers,
                 cards::fill_panels,
                 cards::fill_control_panels,
                 cards::fill_setting_rows,
@@ -154,6 +156,10 @@ fn tab_pages(commands: &mut Commands) -> Vec<(Item<String>, StackItem)> {
     add(
         "Cards and panels",
         StackItem::new(commands.register_system(cards::cards)),
+    );
+    add(
+        "Collapsible cards",
+        StackItem::new(commands.register_system(cards::collapsible_cards)),
     );
     add(
         "Setting rows",

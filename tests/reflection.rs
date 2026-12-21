@@ -17,6 +17,7 @@ use bevy_pluim::badge::{Badge, BadgeRef, BadgeTone};
 use bevy_pluim::breadcrumbs::{BreadCrumb, BreadCrumbs};
 use bevy_pluim::callout::{Callout, CalloutAt};
 use bevy_pluim::card::Card;
+use bevy_pluim::collapsible_card::{CollapsibleCard, FoldEdge, FoldState};
 use bevy_pluim::color_palette::ColorPalette;
 use bevy_pluim::color_palette_combo::{
     self, ColorPaletteCombo, ColorPaletteComboButton, ColorPaletteComboFloat, ColorPaletteComboRefs,
@@ -155,6 +156,9 @@ fn the_widget_components_are_in_the_type_registry() {
         assert_component::<TabBarTab>(registry);
         assert_component::<IconButton>(registry);
         assert_component::<Panel>(registry);
+        assert_component::<CollapsibleCard>(registry);
+        assert_component::<FoldState>(registry);
+        assert_registered::<FoldEdge>(registry);
         assert_component::<ToggleState>(registry);
         assert_component::<Kbd>(registry);
         assert_component::<Pill>(registry);
