@@ -127,6 +127,7 @@ which doc to open, and each doc links on to the design notes it relies on.
 - [`line_badge.rs`](docs/modules/line_badge.md): `LineBadge`: short text on a circle (up to 3 characters) or pill in an app-given color, white or near-black text by contrast.
 - [`badge.rs`](docs/modules/badge.md): `Badge`: a count or warning pill in the corner of a button.
 - [`icon.rs`](docs/modules/icon.md): `Icon`: an app-provided image tinted with a theme role.
+- [`reveal.rs`](docs/modules/reveal.md): `RevealGroup` and `RevealControl`: controls that fade in while the pointer or focus is inside their group, keep their layout space and take no hits while hidden.
 - [`divider.rs`](docs/modules/divider.md): `Divider`: a 1 px horizontal or vertical rule.
 
 **Dialogs (a separate crate)**

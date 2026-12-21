@@ -32,6 +32,7 @@ pub mod panel;
 pub mod pill;
 pub(crate) mod popup;
 pub mod push_button;
+pub mod reveal;
 pub mod scroll_area;
 pub mod segmented_control;
 pub mod select;
@@ -86,6 +87,7 @@ use crate::numeric_stepper::NumericStepperPlugin;
 use crate::panel::PanelPlugin;
 use crate::pill::PillPlugin;
 use crate::push_button::PushButtonPlugin;
+use crate::reveal::RevealPlugin;
 use crate::scroll_area::{ScrollAreaPlugin, TouchPans};
 use crate::segmented_control::SegmentedControlPlugin;
 use crate::select::ItemsPlugin;
@@ -154,6 +156,7 @@ impl Plugin for WidgetsPlugin {
             .add_plugins(ThemePlugin)
             .add_plugins(BreadCrumbsPlugin)
             .add_plugins(LinkPlugin)
+            .add_plugins(RevealPlugin)
             .add_systems(PostStartup, setup)
             .add_observer(add_ui_root)
             .add_observer(drop_ui_root_when_parented)

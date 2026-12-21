@@ -45,6 +45,7 @@ use bevy_pluim::numeric_stepper::{NumericStepper, UIntValue, Value, ValueRef, Va
 use bevy_pluim::panel::Panel;
 use bevy_pluim::pill::{Pill, PillTone};
 use bevy_pluim::push_button::{ButtonSize, IconPlacement, PushButton};
+use bevy_pluim::reveal::{RevealControl, RevealGroup};
 use bevy_pluim::scroll_area::{ClearOfCorners, ScrollArea, ScrollBar, ScrollContents};
 use bevy_pluim::segmented_control::{
     ItemIcon, Segment, SegmentIcon, SegmentLabels, SegmentedControl,
@@ -138,6 +139,8 @@ fn the_widget_components_are_in_the_type_registry() {
         assert_component::<Stack>(registry);
         assert_component::<StackItem>(registry);
         assert_component::<Card>(registry);
+        assert_component::<RevealGroup>(registry);
+        assert_component::<RevealControl>(registry);
         assert_component::<Divider>(registry);
         assert_component::<Icon>(registry);
         assert_component::<SegmentedControl>(registry);
