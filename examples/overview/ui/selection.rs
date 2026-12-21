@@ -36,6 +36,11 @@ pub(super) fn segmented(spawner: In<StackChildSpawner>, icon: Res<Icon>, mut com
                         @{Selection::builder().one().scene_with_items(["Dark", "System", "Light"].map(Item::new))}
                     })
                     --
+                    @variant("Clearable, click the picked segment again", bsn! {
+                        SegmentedControl
+                        @{Selection::builder().zero_or_one().scene_with_items(["Locomotives", "Coaches", "Wagons"].map(Item::new))}
+                    })
+                    --
                     @variant("Text and icon", bsn! {
                         SegmentedControl
                         @{Selection::builder().one().scene_with_items(text_and_icon)}
