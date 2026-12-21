@@ -1,7 +1,9 @@
 //! `TextField`: a single line of text a person can type in.
 
 use bevy::a11y::AccessibilityNode;
+use bevy::asset::HandleTemplate;
 use bevy::ecs::lifecycle::HookContext;
+use bevy::ecs::template::OptionTemplate;
 use bevy::ecs::world::DeferredWorld;
 use bevy::input::keyboard::KeyboardInput;
 use bevy::input_focus::{
@@ -15,6 +17,7 @@ use itertools::Either;
 use crate::focus::{
     AccessibilitySync, RingOn, RingTarget, TabStop, clear_label, sync_label, sync_value,
 };
+use crate::icon::{Icon, IconColor};
 use crate::theme::Theme;
 
 /// Registers the systems of [`TextField`].
@@ -32,9 +35,11 @@ impl Plugin for TextFieldPlugin {
         )
         .add_systems(
             PostUpdate,
-            sync_accessibility
-                .in_set(AccessibilitySync)
-                .after(EditableTextSystems),
+            (
+                sync_accessibility.after(EditableTextSystems),
+                remove_icon_accessibility,
+            )
+                .in_set(AccessibilitySync),
         );
     }
 }
@@ -46,6 +51,12 @@ const PADDING: UiRect = UiRect {
     top: Val::Px(7.0),
     bottom: Val::Px(7.0),
 };
+
+/// The side of the leading icon, in logical pixels.
+const ICON_SIZE_PX: f32 = 16.0;
+
+/// The gap between the left border and the leading icon.
+const ICON_INSET_PX: f32 = 10.0;
 
 /// The default [`TextField::min_width`], as `Val::Px` (logical pixels).
 pub const DEFAULT_MIN_WIDTH_PX: f32 = 160.0;
@@ -71,7 +82,7 @@ pub const DEFAULT_MAX_WIDTH_PX: f32 = 320.0;
 ///     }
 /// }
 /// ```
-#[derive(Component, Clone, Debug, Reflect)]
+#[derive(Component, Clone, Debug, Reflect, FromTemplate)]
 #[reflect(Component)]
 #[component(immutable, on_add = Self::on_add, on_insert = Self::on_insert)]
 #[require(
@@ -96,6 +107,16 @@ pub struct TextField {
     pub min_width: Val,
     /// The greatest width of the box, passed to `Node::max_width`.
     pub max_width: Val,
+    /// A decorative image inside the left edge, white on transparent (see [`Icon`]), drawn in
+    /// `text_secondary`; the text and placeholder start after it and a click on it focuses the field.
+    #[template(OptionTemplate<HandleTemplate<Image>>)]
+    pub icon: Option<Handle<Image>>,
+}
+
+impl Default for TextField {
+    fn default() -> Self {
+        Self::new("")
+    }
 }
 
 impl TextField {
@@ -108,7 +129,15 @@ impl TextField {
             name: None,
             min_width: Val::Px(DEFAULT_MIN_WIDTH_PX),
             max_width: Val::Px(DEFAULT_MAX_WIDTH_PX),
+            icon: None,
         }
+    }
+
+    /// The same field, with `icon` inside its left edge.
+    #[must_use]
+    pub fn with_icon(mut self, icon: Handle<Image>) -> Self {
+        self.icon = Some(icon);
+        self
     }
 
     /// The same field, showing `placeholder` while it is empty.
@@ -186,7 +215,11 @@ impl TextField {
             .id();
         commands
             .entity(field)
-            .insert(TextFieldRefs { input, placeholder })
+            .insert(TextFieldRefs {
+                input,
+                placeholder,
+                icon: None,
+            })
             .observe(on_field_acquire_focus);
     }
 
@@ -200,6 +233,20 @@ impl TextField {
     }
 }
 
+/// Marks the decorative icon of a [`TextField`].
+#[derive(Component, Clone, Copy, Debug)]
+struct TextFieldIcon;
+
+/// Bevy gives every changed `ImageNode` an image role; the icon is decoration.
+fn remove_icon_accessibility(
+    icons: Query<Entity, (With<TextFieldIcon>, With<AccessibilityNode>)>,
+    mut commands: Commands,
+) {
+    for icon in &icons {
+        commands.entity(icon).remove::<AccessibilityNode>();
+    }
+}
+
 /// The parts of a [`TextField`].
 #[derive(Component, Clone, Copy, Debug, Reflect)]
 #[reflect(Component)]
@@ -208,6 +255,8 @@ pub struct TextFieldRefs {
     pub input: Entity,
     /// The text shown while the field is empty.
     pub placeholder: Entity,
+    /// The leading icon, while the field has one.
+    pub icon: Option<Entity>,
 }
 
 /// Triggered on a [`TextField`] when its text changes, by typing or by `Escape` putting it
@@ -246,10 +295,49 @@ fn apply_text_field(
     mut fields: Query<(&TextField, &TextFieldRefs, &mut Node)>,
     mut inputs: Query<(&mut TextFieldInput, &mut EditableText)>,
     mut placeholders: Query<(&mut Text, &mut Node), Without<TextField>>,
+    mut icons: Query<&mut ImageNode>,
+    mut commands: Commands,
 ) {
     let Ok((text_field, refs, mut node)) = fields.get_mut(field.0) else {
         return;
     };
+    let icon = match (refs.icon, &text_field.icon) {
+        (Some(icon), Some(image)) => {
+            if let Ok(mut node) = icons.get_mut(icon) {
+                node.image = image.clone();
+            }
+            Some(icon)
+        }
+        (Some(icon), None) => {
+            commands.entity(icon).despawn();
+            None
+        }
+        (None, Some(image)) => {
+            let icon = commands
+                .spawn((
+                    Icon::bundle_with_color(image.clone(), ICON_SIZE_PX, IconColor::TextSecondary),
+                    TextFieldIcon,
+                    ChildOf(field.0),
+                ))
+                .id();
+            commands.entity(icon).insert(Node {
+                width: Val::Px(ICON_SIZE_PX),
+                height: Val::Px(ICON_SIZE_PX),
+                flex_shrink: 0.0,
+                align_self: AlignSelf::Center,
+                margin: UiRect::left(Val::Px(ICON_INSET_PX)),
+                ..default()
+            });
+            commands.entity(field.0).insert_children(0, &[icon]);
+            Some(icon)
+        }
+        (None, None) => None,
+    };
+    if icon != refs.icon {
+        commands
+            .entity(field.0)
+            .insert(TextFieldRefs { icon, ..*refs });
+    }
     node.min_width = text_field.min_width;
     node.max_width = text_field.max_width;
     if let Ok((mut input, mut editable)) = inputs.get_mut(refs.input) {
@@ -263,6 +351,11 @@ fn apply_text_field(
     if let Ok((mut text, mut placeholder_node)) = placeholders.get_mut(refs.placeholder) {
         text.0 = text_field.placeholder.clone().unwrap_or_default();
         placeholder_node.display = placeholder_display(&text_field.value);
+        placeholder_node.left = if icon.is_some() {
+            Val::Px(ICON_SIZE_PX + ICON_INSET_PX)
+        } else {
+            Val::Px(0.0)
+        };
     }
 }
 
