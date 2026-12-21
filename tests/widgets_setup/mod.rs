@@ -38,6 +38,7 @@ use bevy_pluim::list::{CornerStyle, ItemNote, ItemViewCreator, ItemViewSpawner, 
 use bevy_pluim::numeric_stepper::{NumericStepper, Value, ValueError, ValueRef};
 use bevy_pluim::panel::{Panel, PanelClosed, PanelRefs};
 use bevy_pluim::push_button::{ButtonSize, NoDefaultHover, PushButton};
+use bevy_pluim::reveal::{RevealControl, RevealGroup};
 use bevy_pluim::scroll_area::{ClearOfCorners, ScrollArea};
 use bevy_pluim::segmented_control::{ItemIcon, SegmentLabels, SegmentedControl};
 use bevy_pluim::select::{
@@ -97,6 +98,7 @@ pub enum WidgetsSetup {
     FilterComboRows,
     FilterCombos,
     ThemeEditor,
+    Reveal,
 }
 
 impl AppSetup for WidgetsSetup {
@@ -137,6 +139,7 @@ impl AppSetup for WidgetsSetup {
             Self::FilterComboRows => combo_rows(world, true),
             Self::FilterCombos => filter_combos(world),
             Self::ThemeEditor => theme_editor(world),
+            Self::Reveal => reveal(world),
         }
         Ok(())
     }
@@ -2225,4 +2228,67 @@ fn theme_editor(world: &mut World) {
             row.spawn(ThemeEditor);
         });
     });
+}
+
+fn reveal(world: &mut World) {
+    world.init_resource::<Clicks>();
+    let root = row_root(world);
+    world.entity_mut(root).with_children(|root| {
+        root.spawn((
+            Name::new("reveal strip"),
+            Node {
+                width: px(360),
+                height: px(150),
+                ..default()
+            },
+            ScrollArea::bundle(
+                |strip: &mut ChildSpawner| {
+                    for name in ["engine", "wagon", "tender"] {
+                        reveal_group(strip, name);
+                    }
+                },
+                false,
+                true,
+            ),
+        ));
+        spawn_theme_button(root);
+    });
+}
+
+fn reveal_group(strip: &mut ChildSpawner, name: &str) {
+    strip
+        .spawn((
+            Name::new(name.to_owned()),
+            RevealGroup,
+            Node {
+                width: px(200),
+                flex_shrink: 0.0,
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                row_gap: px(6),
+                ..default()
+            },
+        ))
+        .with_children(|group| {
+            group
+                .spawn((RevealControl, Node::default()))
+                .with_children(|control| {
+                    control
+                        .spawn((
+                            IconButton::new(Handle::default(), "Remove", IconButtonSize::Large),
+                            Name::new(format!("{name} remove")),
+                        ))
+                        .observe(|_: On<Activate>, mut count: ResMut<Clicks>| count.0 += 1);
+                });
+            group
+                .spawn((
+                    Card,
+                    Node {
+                        width: px(160),
+                        height: px(60),
+                        ..default()
+                    },
+                ))
+                .with_child(Label::secondary(name));
+        });
 }

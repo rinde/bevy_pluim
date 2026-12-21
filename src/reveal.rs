@@ -1,10 +1,12 @@
-//! `RevealGroup` and `RevealControl`: controls that fade in while the pointer or focus is in their group.
+//! `RevealGroup` and `RevealControl`: controls that fade in while pointer, tap or focus is in their group.
 
 use bevy::ecs::entity::{EntityHashMap, EntityHashSet};
 use bevy::input_focus::InputFocus;
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::ui::UiSystems;
+
+use crate::{MouseEvent, MouseKind};
 
 /// Seconds a control takes to fade in or out.
 pub const REVEAL_FADE_SECS: f32 = 0.12;
@@ -15,7 +17,7 @@ pub struct RevealPlugin;
 
 impl Plugin for RevealPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.add_observer(track_taps).add_systems(
             PostUpdate,
             (
                 track_groups,
@@ -31,7 +33,9 @@ impl Plugin for RevealPlugin {
 }
 
 /// A node whose [`RevealControl`] descendants show while the pointer is over the node or keyboard
-/// focus is inside it. A popup that is a descendant counts as inside.
+/// focus is inside it, or after a finger tapped it, until a tap or mouse press elsewhere.
+///
+/// A popup that is a descendant counts as inside.
 #[derive(Component, Copy, Clone, Debug, Default, Reflect)]
 #[reflect(Component)]
 #[require(Hovered, GroupState)]
@@ -50,11 +54,12 @@ pub struct RevealControl;
 struct GroupState {
     hovered: bool,
     focused: bool,
+    tapped: bool,
 }
 
 impl GroupState {
     const fn hot(self) -> bool {
-        self.hovered || self.focused
+        self.hovered || self.focused || self.tapped
     }
 }
 
@@ -149,10 +154,34 @@ fn track_groups(
         inside_focus.extend(parents.iter_ancestors(focused));
     }
     for (entity, hovered, mut state) in &mut groups {
+        let tapped = state.tapped;
         state.set_if_neq(GroupState {
             hovered: hovered.get(),
             focused: inside_focus.contains(&entity),
+            tapped,
         });
+    }
+}
+
+/// Stands in for hover on touch: a finger tap picks the groups around it.
+fn track_taps(
+    t: On<MouseEvent>,
+    parents: Query<&ChildOf>,
+    mut groups: Query<(Entity, &mut GroupState), With<RevealGroup>>,
+) {
+    let event = t.event();
+    // A tap is a `Click`, which a pan never sends, so scrolling keeps what is shown.
+    let tapped_node = match event.kind {
+        MouseKind::Click(_) if event.touch => Some(event.entity),
+        MouseKind::Pressed if !event.touch => None,
+        _ => return,
+    };
+    for (group, mut state) in &mut groups {
+        let tapped = tapped_node
+            .is_some_and(|node| node == group || parents.iter_ancestors(node).any(|a| a == group));
+        if state.tapped != tapped {
+            state.tapped = tapped;
+        }
     }
 }
 
