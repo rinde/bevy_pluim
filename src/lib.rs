@@ -6,6 +6,7 @@ pub mod badge;
 pub mod breadcrumbs;
 pub mod callout;
 pub mod card;
+pub mod collapsible_card;
 pub mod color_palette;
 pub mod color_palette_combo;
 pub mod color_push_button;
@@ -62,6 +63,7 @@ use crate::badge::BadgePlugin;
 use crate::breadcrumbs::BreadCrumbsPlugin;
 use crate::callout::CalloutPlugin;
 use crate::card::CardPlugin;
+use crate::collapsible_card::CollapsibleCardPlugin;
 use crate::color_palette::ColorPalettePlugin;
 use crate::color_palette_combo::ColorPaletteComboPlugin;
 use crate::color_push_button::ColorPushButtonPlugin;
@@ -147,6 +149,7 @@ impl Plugin for WidgetsPlugin {
             .add_plugins(NumericStepperPlugin)
             .add_plugins(SliderPlugin)
             .add_plugins(PanelPlugin)
+            .add_plugins(CollapsibleCardPlugin)
             .add_plugins(TextFieldPlugin)
             .add_plugins(ThemePlugin)
             .add_plugins(BreadCrumbsPlugin)

@@ -28,7 +28,7 @@ the numbers of a theme slot, build the scenario in Rust and print
 is `setup: App(Buttons)`: a variant of `WidgetsSetup`, the one
 `#[reflect(AppSetup)]` enum of the tests (`Buttons`, `Combos`, `Lists`,
 `ScrollAreas`, `BreadCrumbs`, `Tabs`, `ColorPalette`, `NumericStepper`, `Slider`, `SegmentedControls`, `LightDarkToggle`, `FilterChips`,
-`Panel`, `SettingRows`, `Badge`, `LineBadges`, `Gallery`, `Toolbar`, `Tooltip`, `Callout`, `Themed`, `IconButtons`, `TextFields`, `VirtualList`, `SeparatedVirtualList`, `GroupedVirtualList`, `ComboRows`, `FilterComboRows`, `FilterCombos`, `ThemeEditor`), which spawns a `Camera2d`, the one root `Node` and a screen, each
+`Panel`, `CollapsibleCard`, `SettingRows`, `Badge`, `LineBadges`, `Gallery`, `Toolbar`, `Tooltip`, `Callout`, `Themed`, `IconButtons`, `TextFields`, `VirtualList`, `SeparatedVirtualList`, `GroupedVirtualList`, `ComboRows`, `FilterComboRows`, `FilterCombos`, `ThemeEditor`), which spawns a `Camera2d`, the one root `Node` and a screen, each
 with a "Change theme" button.
 - **A screen is a fixture of its own.** It starts from the example of the
   widget it is named after, then adds names, widgets and sizes for testing
@@ -152,6 +152,10 @@ through `ValueRef`), so a file reaches one stepper's button with
 value with `TextOf(Name("u16 stepper"), Exact("11"))`. Move the pointer to the button before every click: a wider
 value moves the buttons. A button at its limit is `InteractionDisabled`, so
 the tester's click on it does nothing (`numeric_stepper_bounds.ron`).
+
+### The `CollapsibleCard` screen
+
+A 300 px bottom-anchored card named "drawer" with the title "Drawer" and a "Fold" button in its header (it folds or opens the card) over four "Line n" labels in its body, and the theme button.
 
 ### The `Panel`, `SettingRows`, `Badge`, `LineBadges` and `Tooltip` screens
 

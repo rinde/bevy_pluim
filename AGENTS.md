@@ -118,6 +118,7 @@ which doc to open, and each doc links on to the design notes it relies on.
 
 - [`scroll_area.rs`](docs/modules/scroll_area.md): `ScrollArea`: scrolling contents with themed scroll bars, the wheel handler, a finger's pan with its fling (the crate-private `Fling` marker, per-axis velocity, only on flinging areas; no rubber band or bounce, a non-goal) and scroll-into-view.
 - [`card.rs`](docs/modules/card.md): `Card`: themed background, border, radius and shadow; the smallest theming example.
+- [`collapsible_card.rs`](docs/modules/collapsible_card.md): `CollapsibleCard`: a card whose header always shows and whose body folds, animated, toward the edge it is anchored to.
 - [`panel.rs`](docs/modules/panel.md): `Panel`: a card with a header, optional close button, strip, scrolling body and footer.
 - [`setting_row.rs`](docs/modules/setting_row.md): `SettingRow` and `SettingRows`: a title, description and control slot, divided rows.
 - [`label.rs`](docs/modules/label.md): `Label`: themed text in the styles of the type scale.

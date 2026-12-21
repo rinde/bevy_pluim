@@ -67,6 +67,69 @@ pub(super) fn cards(spawner: In<StackChildSpawner>, icon: Res<Icon>, mut command
     );
 }
 
+#[derive(Component, Default, Clone)]
+pub(super) struct Drawer;
+
+pub(super) fn fill_drawers(
+    mut commands: Commands,
+    drawers: Query<(Entity, &CollapsibleCardRefs), (With<Drawer>, Without<Filled>)>,
+) {
+    for (drawer, refs) in &drawers {
+        commands.entity(drawer).insert(Filled);
+        for line in 1..=5 {
+            commands.spawn((
+                Label::regular(format!("Line {line}")),
+                Node {
+                    margin: UiRect::axes(px(18.0), px(2.0)),
+                    ..default()
+                },
+                ChildOf(refs.body()),
+            ));
+        }
+        commands.spawn((Label::title("Drawer"), ChildOf(refs.header())));
+        commands
+            .spawn((
+                PushButton::from_label("Fold or open"),
+                Node {
+                    margin: UiRect::left(Val::Auto),
+                    ..default()
+                },
+                ChildOf(refs.header()),
+            ))
+            .observe(
+                move |_: On<Activate>, cards: Query<&CollapsibleCard>, mut commands: Commands| {
+                    if let Ok(card) = cards.get(drawer) {
+                        commands
+                            .entity(drawer)
+                            .insert(card.with_folded(!card.folded));
+                    }
+                },
+            );
+    }
+}
+
+pub(super) fn collapsible_cards(spawner: In<StackChildSpawner>, mut commands: Commands) {
+    spawner.spawn_scene(
+        &mut commands,
+        bsn! {
+            #Page
+            ~{page()}
+            Children [
+                ~{Label::header("Collapsible cards")}
+                --
+                ~{groups()}
+                Children [
+                    @variant("Collapsible card: a drawer anchored at the bottom", bsn! {
+                        ~{CollapsibleCard::new(FoldEdge::Bottom)}
+                        Node { width: px(300.0) }
+                        Drawer
+                    })
+                ]
+            ]
+        },
+    );
+}
+
 pub(super) fn fill_panels(
     mut commands: Commands,
     panels: Query<(Entity, &PanelRefs, &Lines), Without<Filled>>,

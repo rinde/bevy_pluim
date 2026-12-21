@@ -21,6 +21,7 @@ use bevy_pluim::badge::{Badge, BadgeTone};
 use bevy_pluim::breadcrumbs::BreadCrumbs;
 use bevy_pluim::callout::{Callout, CalloutAt, CalloutSpan, CalloutTone};
 use bevy_pluim::card::Card;
+use bevy_pluim::collapsible_card::{CollapsibleCard, CollapsibleCardRefs, FoldEdge};
 use bevy_pluim::color_palette::ColorPalette;
 use bevy_pluim::color_palette_combo::ColorPaletteCombo;
 use bevy_pluim::color_push_button::{ColorPushButton, ColorSquareRef};
@@ -76,6 +77,7 @@ pub enum WidgetsSetup {
     FilterChips,
     Panel,
     ControlPanel,
+    CollapsibleCard,
     SettingRows,
     Badge,
     LineBadges,
@@ -115,6 +117,7 @@ impl AppSetup for WidgetsSetup {
             Self::FilterChips => filter_chips(world),
             Self::Panel => panel(world),
             Self::ControlPanel => control_panel(world),
+            Self::CollapsibleCard => collapsible_card(world),
             Self::SettingRows => setting_rows(world),
             Self::Badge => badge(world),
             Self::LineBadges => line_badges(world),
@@ -1517,6 +1520,49 @@ fn panel(world: &mut World) {
         for line in 1..=lines {
             world.spawn((Label::regular(format!("Line {line}")), ChildOf(body)));
         }
+    }
+}
+
+fn collapsible_card(world: &mut World) {
+    let root = row_root(world);
+    let card = world
+        .spawn((
+            CollapsibleCard::new(FoldEdge::Bottom),
+            Name::new("drawer"),
+            Node {
+                width: Val::Px(300.0),
+                align_self: AlignSelf::FlexStart,
+                ..default()
+            },
+            ChildOf(root),
+        ))
+        .id();
+    world.entity_mut(root).with_children(spawn_theme_button);
+    world.flush();
+    let Some(refs) = world.get::<CollapsibleCardRefs>(card).copied() else {
+        return;
+    };
+    world.spawn((Label::title("Drawer"), ChildOf(refs.header())));
+    world
+        .spawn((
+            PushButton::from_label("Fold"),
+            Node {
+                margin: UiRect::left(Val::Auto),
+                ..default()
+            },
+            ChildOf(refs.header()),
+        ))
+        .observe(
+            move |_: On<Activate>, mut commands: Commands, cards: Query<&CollapsibleCard>| {
+                if let Ok(value) = cards.get(card) {
+                    commands
+                        .entity(card)
+                        .insert(value.with_folded(!value.folded));
+                }
+            },
+        );
+    for line in 1..=4 {
+        world.spawn((Label::regular(format!("Line {line}")), ChildOf(refs.body())));
     }
 }
 
