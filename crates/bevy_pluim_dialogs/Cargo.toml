@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Native open and save pickers and a Yes/No question for a Bevy app"
+description = "Native open, save and export pickers and a Yes/No question for a Bevy app"
 
 [lints]
 workspace = true
