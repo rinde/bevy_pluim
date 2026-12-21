@@ -55,7 +55,10 @@ use bevy_pluim::divider::Divider;
 use bevy_pluim::filter_chips::{Chip, ChipRefs, ChipView, FilterChips};
 use bevy_pluim::filter_combo::{FilterCombo, FilterComboRefs};
 use bevy_pluim::float::Float;
-use bevy_pluim::gallery::{Gallery, GalleryCard, GalleryCardRefs, GalleryCardView};
+use bevy_pluim::gallery::{
+    Gallery, GalleryActivated, GalleryActs, GalleryCard, GalleryCardRefs, GalleryCardView,
+    GalleryLayer, GalleryLayout,
+};
 use bevy_pluim::icon::{Icon, IconColor};
 use bevy_pluim::icon_button::{IconButton, IconButtonRefs, IconButtonSize, ToggleState, Tone};
 use bevy_pluim::kbd::Kbd;
@@ -19533,4 +19536,226 @@ fn an_item_header_can_be_attached_through_build_with_items() {
         .iter(world)
         .count();
     assert_eq!(rows, 1, "only `ItemHeader(true)` makes a heading row");
+}
+
+fn spawn_cars(app: &mut App, extra: impl Bundle) -> (Entity, Vec<Entity>) {
+    let root = app.world_mut().spawn(Node::default()).id();
+    let cards = [
+        GalleryCard::new(Handle::default(), "Tender", "Cars")
+            .with_layers([
+                GalleryLayer::new(Handle::default()),
+                GalleryLayer::new(Handle::default()).with_tint(Color::srgb(1.0, 0.0, 0.0)),
+            ])
+            .with_detail("Coal"),
+        GalleryCard::new(Handle::default(), "Boxcar", "Cars"),
+    ]
+    .map(|data| Item { data });
+    let gallery = app
+        .world_mut()
+        .spawn((
+            Gallery,
+            Selection::builder().zero_or_one().build_with_items(cards),
+            extra,
+            ChildOf(root),
+        ))
+        .id();
+    for _ in 0..4 {
+        app.update();
+    }
+    let cards = app
+        .world_mut()
+        .query_filtered::<(Entity, &GalleryCardView), ()>()
+        .iter(app.world())
+        .filter(|(_, view)| view.owner() == gallery)
+        .map(|(card, _)| card)
+        .collect::<Vec<_>>();
+    (gallery, cards)
+}
+
+fn card_named(app: &App, cards: &[Entity], label: &str) -> Entity {
+    *cards
+        .iter()
+        .find(|card| card_label(app, **card) == label)
+        .unwrap()
+}
+
+#[test]
+fn a_card_with_layers_draws_them_in_order_with_their_tints_and_hides_the_icon() {
+    let mut app = headless_app();
+    let (_, cards) = spawn_cars(&mut app, ());
+    let tender = card_named(&app, &cards, "Tender");
+    let boxcar = card_named(&app, &cards, "Boxcar");
+    let refs = *app.world().get::<GalleryCardRefs>(tender).unwrap();
+    let layers = children_of(&app, refs.layers);
+    assert_eq!(layers.len(), 2);
+    let tints = layers
+        .iter()
+        .map(|layer| app.world().get::<ImageNode>(*layer).unwrap().color)
+        .collect::<Vec<_>>();
+    assert_eq!(tints, [Color::WHITE, Color::srgb(1.0, 0.0, 0.0)]);
+    let display = |entity: Entity| app.world().get::<Node>(entity).unwrap().display;
+    assert_eq!(display(refs.layers), Display::Flex);
+    assert_eq!(display(refs.image), Display::None);
+
+    let plain = *app.world().get::<GalleryCardRefs>(boxcar).unwrap();
+    assert_eq!(display(plain.layers), Display::None);
+    assert_eq!(display(plain.image), Display::Flex);
+    assert!(children_of(&app, plain.layers).is_empty());
+}
+
+#[test]
+fn changing_the_layers_of_a_card_updates_its_pictures_in_place() {
+    let mut app = headless_app();
+    let (_, cards) = spawn_cars(&mut app, ());
+    let tender = card_named(&app, &cards, "Tender");
+    let refs = *app.world().get::<GalleryCardRefs>(tender).unwrap();
+    let item = app.world().get::<GalleryCardView>(tender).unwrap().item();
+    let first = children_of(&app, refs.layers)[0];
+    let green = Color::srgb(0.0, 1.0, 0.0);
+    app.world_mut()
+        .get_mut::<Item<GalleryCard>>(item)
+        .unwrap()
+        .data
+        .layers = vec![GalleryLayer::new(Handle::default()).with_tint(green)];
+    for _ in 0..3 {
+        app.update();
+    }
+    let layers = children_of(&app, refs.layers);
+    assert_eq!(layers, [first]);
+    assert_eq!(app.world().get::<ImageNode>(first).unwrap().color, green);
+}
+
+#[test]
+fn a_card_shows_its_second_line_in_the_secondary_style_only_when_it_has_one() {
+    let mut app = headless_app();
+    let (_, cards) = spawn_cars(&mut app, ());
+    let detail = |app: &App, label: &str| {
+        let refs = app
+            .world()
+            .get::<GalleryCardRefs>(card_named(app, &cards, label))
+            .unwrap();
+        let entity = app.world().entity(refs.detail);
+        (
+            entity.get::<Node>().unwrap().display,
+            entity
+                .get::<Text>()
+                .map_or_else(String::new, |text| text.0.clone()),
+            matches!(entity.get::<Label>(), Some(Label::Secondary(_))),
+        )
+    };
+    assert_eq!(detail(&app, "Tender"), (Display::Flex, "Coal".into(), true));
+    assert_eq!(detail(&app, "Boxcar").0, Display::None);
+
+    let item = app
+        .world()
+        .get::<GalleryCardView>(card_named(&app, &cards, "Tender"))
+        .unwrap()
+        .item();
+    app.world_mut()
+        .get_mut::<Item<GalleryCard>>(item)
+        .unwrap()
+        .data
+        .detail = Some("Water".into());
+    for _ in 0..3 {
+        app.update();
+    }
+    assert_eq!(detail(&app, "Tender").1, "Water");
+}
+
+#[test]
+fn a_grid_gallery_has_one_grid_of_cards_without_titles_and_keeps_the_cards_when_the_layout_changes()
+{
+    let mut app = headless_app();
+    let (gallery, cards) = spawn_cars(&mut app, GalleryLayout::Grid);
+    let children = children_of(&app, gallery);
+    assert_eq!(children.len(), 1);
+    let grid = app.world().get::<Node>(children[0]).unwrap();
+    assert_eq!(grid.display, Display::Grid);
+    assert_eq!(grid.column_gap, Val::Px(8.0));
+    assert_eq!(grid.row_gap, Val::Px(8.0));
+    assert_eq!(grid.grid_template_columns.len(), 1);
+    assert_eq!(children_of(&app, children[0]).len(), 2);
+    let width = app.world().get::<Node>(cards[0]).unwrap().width;
+    assert_eq!(width, Val::Percent(100.0));
+
+    app.world_mut()
+        .entity_mut(gallery)
+        .insert(GalleryLayout::Grouped);
+    for _ in 0..3 {
+        app.update();
+    }
+    let groups = gallery_groups(&app, gallery);
+    assert_eq!(groups.len(), 1);
+    assert_eq!(groups[0].1.len(), 2);
+    assert!(cards.iter().all(|card| groups[0].1.contains(card)));
+    let width = app.world().get::<Node>(cards[0]).unwrap().width;
+    assert_eq!(width, Val::Px(104.0));
+}
+
+#[test]
+fn activating_a_card_of_a_gallery_that_acts_reports_its_item_and_picks_nothing() {
+    #[derive(Resource, Default)]
+    struct Activated(Vec<(Entity, Entity)>);
+    let mut app = headless_app();
+    app.init_resource::<Activated>();
+    app.add_observer(|t: On<GalleryActivated>, mut seen: ResMut<Activated>| {
+        seen.0.push((t.entity, t.item));
+    });
+    let (gallery, cards) = spawn_cars(&mut app, GalleryActs);
+    let boxcar = card_named(&app, &cards, "Boxcar");
+    let item = app.world().get::<GalleryCardView>(boxcar).unwrap().item();
+
+    activate(&mut app, boxcar);
+    activate(&mut app, boxcar);
+
+    assert_eq!(
+        app.world().get_resource::<Activated>().unwrap().0,
+        [(gallery, item), (gallery, item)]
+    );
+    assert_eq!(picked_card_label(&app, gallery), None);
+    let node = app.world().get::<AccessibilityNode>(boxcar).unwrap();
+    assert_eq!(node.role(), accesskit::Role::Button);
+    assert_eq!(node.toggled(), None);
+    assert_eq!(
+        app.world()
+            .get::<AccessibilityNode>(gallery)
+            .unwrap()
+            .role(),
+        accesskit::Role::Group
+    );
+}
+
+#[test]
+fn a_hovered_card_of_a_gallery_that_acts_has_the_accent_ring() {
+    let mut app = headless_app();
+    let (_, cards) = spawn_cars(&mut app, GalleryActs);
+    let colors = *app.world().get_resource::<Theme>().unwrap().colors();
+    let boxcar = card_named(&app, &cards, "Boxcar");
+    assert_eq!(border_top(&app, boxcar), colors.border);
+
+    app.world_mut().entity_mut(boxcar).insert(Hovered(true));
+    app.world_mut().run_schedule(Update);
+
+    assert_eq!(border_top(&app, boxcar), colors.accent);
+    assert_eq!(
+        app.world().get::<Node>(boxcar).unwrap().border.left,
+        Val::Px(2.0)
+    );
+}
+
+#[test]
+fn a_gallery_that_stops_acting_picks_again() {
+    let mut app = headless_app();
+    let (gallery, cards) = spawn_cars(&mut app, GalleryActs);
+    app.world_mut().entity_mut(gallery).remove::<GalleryActs>();
+    for _ in 0..3 {
+        app.update();
+    }
+    let boxcar = card_named(&app, &cards, "Boxcar");
+    activate(&mut app, boxcar);
+    assert_eq!(picked_card_label(&app, gallery).as_deref(), Some("Boxcar"));
+    assert_eq!(
+        app.world().get::<AccessibilityNode>(boxcar).unwrap().role(),
+        accesskit::Role::RadioButton
+    );
 }

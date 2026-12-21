@@ -86,6 +86,19 @@ pub(super) fn galleries(spawner: In<StackChildSpawner>, icon: Res<Icon>, mut com
     .map(|(label, group)| Item {
         data: GalleryCard::new(icon.0.clone(), label, group),
     });
+    let car = |label: &str, kind: &str, paint: Color| Item {
+        data: GalleryCard::new(icon.0.clone(), label, "Cars")
+            .with_layers([
+                GalleryLayer::new(icon.0.clone()).with_tint(paint),
+                GalleryLayer::new(icon.0.clone()).with_tint(Color::srgb(0.1, 0.1, 0.1)),
+            ])
+            .with_detail(kind),
+    };
+    let trains = vec![
+        car("Steam tender", "Tender", Color::srgb(0.8, 0.2, 0.2)),
+        car("Box wagon", "Freight", Color::srgb(0.2, 0.5, 0.8)),
+        car("Tank wagon", "Freight", Color::srgb(0.9, 0.7, 0.1)),
+    ];
     spawner.spawn_scene(
         &mut commands,
         bsn! {
@@ -99,6 +112,21 @@ pub(super) fn galleries(spawner: In<StackChildSpawner>, icon: Res<Icon>, mut com
                     @variant("Two groups of cards, in a horizontal scroll area", bsn! {
                         Node { width: px(600.0) }
                         @gallery_scroll_area(cards)
+                    })
+                    --
+                    @variant("A grid of layered, tinted pictures with a second line; a card acts", bsn! {
+                        Node { width: px(600.0) }
+                        Children [
+                            Gallery
+                            GalleryLayout::Grid
+                            GalleryActs
+                            @{Selection::builder().one().scene_with_items(trains)}
+                            on(|t: On<GalleryActivated>, items: Query<&Item<GalleryCard>>, mut commands: Commands, root: Single<Entity, With<UiRoot>>| {
+                                if let Ok(item) = items.get(t.item) {
+                                    commands.spawn((Toast::new(format!("Added {}", item.data.label)), ChildOf(*root)));
+                                }
+                            })
+                        ]
                     })
                 ]
             ]
