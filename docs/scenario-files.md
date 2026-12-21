@@ -155,7 +155,7 @@ the tester's click on it does nothing (`numeric_stepper_bounds.ron`).
 
 ### The `CollapsibleCard` screen
 
-A 300 px bottom-anchored card named "drawer" with the title "Drawer" and a "Fold" button in its header (it folds or opens the card) over four "Line n" labels in its body, and the theme button.
+A 300 px bottom-anchored card named "drawer" at (100, 100), with the title "Drawer" and a "Fold" button in its header (it folds or opens the card) over a 100 px spacer and a "Body button" in its body (it counts in `Clicks`), and the theme button. `collapsible_card_folded_body_takes_no_hits.ron` clicks the body button, folds the card, puts the pointer where the button was (`Screen((160, 220))`: nothing is hovered and a click counts nothing), clicks the header's "Fold" and, once open again, clicks the body button again.
 
 ### The `Panel`, `SettingRows`, `Badge`, `LineBadges` and `Tooltip` screens
 

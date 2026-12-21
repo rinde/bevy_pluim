@@ -1,0 +1,27 @@
+(
+    format_version: 3,
+    name: "a folded card's body takes no pointer hits and its header keeps them",
+    setup: App(CollapsibleCard),
+    steps: [
+        Wait(10),
+        MoveTo(Screen((160.0, 220.0))),
+        Check(Hovered(Role(role: Button, label: "Body button"))),
+        Click(Left),
+        Check(Resource(path: "Clicks.0", is: Eq(1))),
+
+        MoveTo(Role(role: Button, label: "Fold")), Click(Left),
+        Wait(30),
+        Check(Not(Visible(Role(role: Button, label: "Body button")))),
+        MoveTo(Screen((160.0, 220.0))),
+        Check(Not(Hovered(Role(role: Button, label: "Body button")))),
+        Click(Left),
+        Check(Resource(path: "Clicks.0", is: Eq(1))),
+
+        MoveTo(Role(role: Button, label: "Fold")),
+        Check(Hovered(Role(role: Button, label: "Fold"))),
+        Click(Left),
+        Wait(30),
+        MoveTo(Role(role: Button, label: "Body button")), Click(Left),
+        Check(Resource(path: "Clicks.0", is: Eq(2))),
+    ],
+)

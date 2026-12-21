@@ -1524,6 +1524,7 @@ fn panel(world: &mut World) {
 }
 
 fn collapsible_card(world: &mut World) {
+    world.init_resource::<Clicks>();
     let root = row_root(world);
     let card = world
         .spawn((
@@ -1531,7 +1532,9 @@ fn collapsible_card(world: &mut World) {
             Name::new("drawer"),
             Node {
                 width: Val::Px(300.0),
-                align_self: AlignSelf::FlexStart,
+                position_type: PositionType::Absolute,
+                left: px(100),
+                top: px(100),
                 ..default()
             },
             ChildOf(root),
@@ -1561,9 +1564,16 @@ fn collapsible_card(world: &mut World) {
                 }
             },
         );
-    for line in 1..=4 {
-        world.spawn((Label::regular(format!("Line {line}")), ChildOf(refs.body())));
-    }
+    world.spawn((
+        Node {
+            height: px(100),
+            ..default()
+        },
+        ChildOf(refs.body()),
+    ));
+    world
+        .spawn((PushButton::from_label("Body button"), ChildOf(refs.body())))
+        .observe(|_: On<Activate>, mut clicks: ResMut<Clicks>| clicks.0 += 1);
 }
 
 fn control_panel(world: &mut World) {
