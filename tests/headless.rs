@@ -45,7 +45,7 @@ use bevy_pluim::WidgetsPlugin;
 use bevy_pluim::badge::{Badge, BadgeTone};
 use bevy_pluim::breadcrumbs::BreadCrumbs;
 use bevy_pluim::card::Card;
-use bevy_pluim::color_palette::ColorPalette;
+use bevy_pluim::color_palette::{ColorName, ColorPalette};
 use bevy_pluim::color_palette_combo::{
     ColorPaletteCombo, ColorPaletteComboButton, ColorPaletteComboFloat, ColorPaletteComboRefs,
     ColorPaletteComboState as PaletteComboState,
@@ -2842,6 +2842,61 @@ fn a_color_palette_combo_button_writes_its_accessibility_node_only_when_the_colo
     app.update();
     app.update();
     assert_eq!(accessibility_changed_at(&app, button), after, "idle again");
+}
+
+#[test]
+fn a_swatch_and_the_combo_button_use_the_name_of_an_item_and_follow_its_changes() {
+    let mut app = headless_app();
+    app.world_mut().spawn((Window::default(), PrimaryWindow));
+    let (combo, button) = spawn_palette_combo(&mut app);
+    let root = app.world_mut().spawn(Node::default()).id();
+    let palette = app
+        .world_mut()
+        .spawn((ColorPalette, Selection::reference(combo), ChildOf(root)))
+        .id();
+    app.update();
+    app.update();
+    let items = app.world().get::<ItemValues>(combo).unwrap().to_vec();
+    let (white, black) = (items[0], items[1]);
+    let swatches = item_views(&app, palette);
+    app.world_mut()
+        .run_system_once(move |mut selections: SelectionParam| {
+            selections.update_selection(combo, |s| s.set_selection([white]));
+        })
+        .unwrap();
+
+    let names = |app: &mut App, expected: [&str; 2]| {
+        app.update();
+        app.update();
+        let labels: Vec<_> = swatches.iter().map(|s| label(app, *s).unwrap()).collect();
+        assert_eq!(labels, expected);
+        let node = app.world().get::<AccessibilityNode>(button).unwrap();
+        assert_eq!(node.value(), Some(expected[0]));
+        let written = |app: &App| {
+            swatches
+                .iter()
+                .chain([&button])
+                .map(|e| accessibility_changed_at(app, *e))
+                .collect::<Vec<_>>()
+        };
+        let before = written(app);
+        app.update();
+        app.update();
+        assert_eq!(written(app), before, "idle");
+    };
+
+    names(&mut app, ["#ffffff", "#000000"]);
+    app.world_mut()
+        .entity_mut(white)
+        .insert(ColorName("Snow".into()));
+    names(&mut app, ["Snow", "#000000"]);
+    app.world_mut().get_mut::<ColorName>(white).unwrap().0 = "Chalk".into();
+    app.world_mut()
+        .entity_mut(black)
+        .insert(ColorName("Soot".into()));
+    names(&mut app, ["Chalk", "Soot"]);
+    app.world_mut().entity_mut(white).remove::<ColorName>();
+    names(&mut app, ["#ffffff", "Soot"]);
 }
 
 #[test]
