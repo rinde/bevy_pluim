@@ -2379,6 +2379,58 @@ fn spawn_palette_combo(app: &mut App) -> (Entity, Entity) {
 }
 
 #[test]
+fn an_open_palette_popup_follows_its_button_when_the_window_resizes() {
+    let mut app = headless_app();
+    let window = app
+        .world_mut()
+        .spawn((
+            Window {
+                resolution: (800, 600).into(),
+                ..default()
+            },
+            PrimaryWindow,
+        ))
+        .id();
+    let (combo, button) = spawn_palette_combo(&mut app);
+    let popup = app
+        .world()
+        .get::<ColorPaletteComboRefs>(combo)
+        .unwrap()
+        .popup();
+    let button_at = |app: &mut App, x: f32| {
+        app.world_mut().entity_mut(button).insert((
+            ComputedNode {
+                size: Vec2::new(40.0, 20.0),
+                inverse_scale_factor: 1.0,
+                ..default()
+            },
+            UiGlobalTransform::from_translation(Vec2::new(x, 100.0)),
+        ));
+    };
+    button_at(&mut app, 390.0);
+    app.world_mut().entity_mut(popup).insert(ComputedNode {
+        size: Vec2::new(100.0, 50.0),
+        inverse_scale_factor: 1.0,
+        ..default()
+    });
+    app.world_mut()
+        .entity_mut(combo)
+        .insert(PaletteComboState::Open);
+    app.update();
+    let left = |app: &App| app.world().get::<Node>(popup).unwrap().left;
+    assert_eq!(left(&app), Val::Px(340.0));
+
+    app.world_mut()
+        .get_mut::<Window>(window)
+        .unwrap()
+        .resolution
+        .set(400.0, 300.0);
+    button_at(&mut app, 190.0);
+    app.update();
+    assert_eq!(left(&app), Val::Px(140.0));
+}
+
+#[test]
 fn the_root_refs_of_a_combo_point_at_its_live_parts() {
     let mut app = headless_app();
     let (combo, button) = spawn_combo(&mut app);
