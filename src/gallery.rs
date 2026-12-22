@@ -535,9 +535,17 @@ const fn card_look(colors: &ThemeColors, picked: bool, hovered: bool, acts: bool
     }
 }
 
-fn set_if_different<T: PartialEq>(slot: &mut T, value: T) {
-    if *slot != value {
-        *slot = value;
+// Compare before writing: a field borrowed from `Mut<Node>` marks it changed.
+fn set_display(node: &mut Mut<Node>, display: Display) {
+    if node.display != display {
+        node.display = display;
+    }
+}
+
+fn set_size(node: &mut Mut<Node>, width: Val, height: Val) {
+    if node.width != width || node.height != height {
+        node.width = width;
+        node.height = height;
     }
 }
 
@@ -605,15 +613,17 @@ fn update_cards(
             node.border = UiRect::all(thickness);
         }
         if theme.is_changed() {
-            node.border_radius = BorderRadius::all(theme.control_radius);
+            let radius = BorderRadius::all(theme.control_radius);
+            node.reborrow()
+                .map_unchanged(|node| &mut node.border_radius)
+                .set_if_neq(radius);
         }
         let (width, height) = if grid {
             (Val::Percent(100.0), Val::Auto)
         } else {
             (Val::Px(CARD_WIDTH), Val::Px(CARD_HEIGHT))
         };
-        set_if_different(&mut node.width, width);
-        set_if_different(&mut node.height, height);
+        set_size(&mut node, width, height);
 
         let layered = !item.data.layers.is_empty();
         let (picture_width, picture_height) = if grid {
@@ -630,9 +640,8 @@ fn update_cards(
             } else {
                 Display::Flex
             };
-            set_if_different(&mut picture.display, display);
-            set_if_different(&mut picture.width, picture_width);
-            set_if_different(&mut picture.height, picture_height);
+            set_display(&mut picture, display);
+            set_size(&mut picture, picture_width, picture_height);
         }
         if let Ok((mut picture, children)) = layer_boxes.get_mut(refs.layers) {
             let display = if layered {
@@ -640,9 +649,8 @@ fn update_cards(
             } else {
                 Display::None
             };
-            set_if_different(&mut picture.display, display);
-            set_if_different(&mut picture.width, picture_width);
-            set_if_different(&mut picture.height, picture_height);
+            set_display(&mut picture, display);
+            set_size(&mut picture, picture_width, picture_height);
             sync_layers(
                 &mut commands,
                 refs.layers,
@@ -661,7 +669,7 @@ fn update_cards(
                 theme.colors().text_secondary
             }));
             if theme.is_changed() || refs.is_added() {
-                *font = label_font(&theme);
+                font.set_if_neq(label_font(&theme));
             }
         }
         if let Ok((label, mut detail_node)) = details.get_mut(refs.detail) {
@@ -670,7 +678,7 @@ fn update_cards(
             } else {
                 Display::None
             };
-            set_if_different(&mut detail_node.display, display);
+            set_display(&mut detail_node, display);
             match (&item.data.detail, label) {
                 (Some(wanted), Some(Label::Secondary(shown))) if shown == wanted => {}
                 (Some(wanted), _) => {

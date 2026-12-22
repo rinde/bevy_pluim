@@ -457,7 +457,7 @@ fn sync_icons(
     {
         return;
     }
-    let mut restyle = Vec::new();
+    let mut restyle = EntityHashSet::default();
     for (segment_id, segment, tooltip, owned, children) in &segments {
         let children = children.map_or(&[][..], |c| &c[..]);
         let icon = item_icons.get(segment.item()).ok();
@@ -489,7 +489,7 @@ fn sync_icons(
                     ))
                     .id();
                 commands.entity(segment_id).insert_children(0, &[id]);
-                restyle.push(segment.owner());
+                restyle.insert(segment.owner());
             }
             (None, Some(id)) => {
                 commands.entity(id).despawn();
@@ -670,8 +670,10 @@ fn sync_segment(
 }
 
 fn hover_change(segments: Query<&Segment, Changed<Hovered>>, mut commands: Commands) {
-    for segment in &segments {
-        commands.run_system_cached_with(theme_segmented_controls, Some(segment.owner()));
+    // A new segment counts as changed: restyle each control once, not once per segment.
+    let controls: EntityHashSet = segments.iter().map(Segment::owner).collect();
+    for control in controls {
+        commands.run_system_cached_with(theme_segmented_controls, Some(control));
     }
 }
 

@@ -527,9 +527,9 @@ steps for 200 areas cost less than the noise; read the result loosely.
 ## Shared item snapshot (#681)
 
 `ItemsChanged::items` is an `Arc<[Entity]>`: `items_change` copies the source's
-items once and every observer (`watch_items`, `List`, `SegmentedControl`,
-`TabBar`, palettes) clones the `Arc`, instead of one copy for the event plus
-one per watcher. The snapshot is taken when the change is detected, so
+items once and every observer clones the `Arc` (at the time one per `List`,
+`SegmentedControl`, `TabBar` and palette, since removed by #904), instead of one
+copy for the event plus one per watcher. The snapshot is taken when the change is detected, so
 ordering and intermediate state are as before. `items-shared-adding` at 5 000
 items, mean `App::update` over 300 frames, optimized build, main against this
 change (two runs of main): 113.1 / 109.4 ms before, 115.0 ms after, memory

@@ -6,9 +6,9 @@
 //! completes, so no thread blocks while it is up. A dialog that cannot be
 //! presented, or is released without a choice, completes with nothing.
 
-use super::mapping::{TypeSpec, answer_for, save_path, type_specs};
+use super::mapping::{answer_for, picker_types, save_path};
 use super::oneshot::{self, Receiver, Sender};
-use super::{Answer, ExportOptions, Level, OpenOptions, Question, SaveOptions};
+use super::{Answer, ExportOptions, FileType, Level, OpenOptions, Question, SaveOptions};
 use block2::RcBlock;
 use dispatch2::DispatchQueue;
 use objc2::rc::{Retained, Weak};
@@ -207,13 +207,13 @@ fn save(mtm: MainThreadMarker, options: &SaveOptions, sender: Sender<PathBuf>) {
     present(mtm, &alert);
 }
 
-/// The type a [`TypeSpec`] names, when the system knows it.
-fn content_type(spec: &TypeSpec) -> Option<Retained<UTType>> {
-    match spec {
-        TypeSpec::Extension(extension) => {
+/// The type a [`FileType`] names, when the system knows it.
+fn content_type(file_type: &FileType) -> Option<Retained<UTType>> {
+    match file_type {
+        FileType::Extension(extension) => {
             UTType::typeWithFilenameExtension(&NSString::from_str(extension))
         }
-        TypeSpec::Identifier(identifier) => {
+        FileType::Identifier(identifier) => {
             UTType::typeWithIdentifier(&NSString::from_str(identifier))
         }
     }
@@ -284,7 +284,7 @@ impl PickerDelegate {
 /// folder (`asCopy`), so the path answered is readable without security-scoped
 /// access.
 fn open(mtm: MainThreadMarker, options: &OpenOptions, sender: Sender<PathBuf>) {
-    let mut types: Vec<Retained<UTType>> = type_specs(&options.filters)
+    let mut types: Vec<Retained<UTType>> = picker_types(&options.filters)
         .iter()
         .filter_map(content_type)
         .collect();

@@ -410,8 +410,10 @@ fn sync_tab_index(
 }
 
 fn hover_change(tabs: Query<&TabBarTab, Changed<Hovered>>, mut commands: Commands) {
-    for tab in &tabs {
-        commands.run_system_cached_with(theme_tab_bars, Some(tab.owner()));
+    // A new tab counts as changed: restyle each bar once, not once per tab.
+    let bars: EntityHashSet = tabs.iter().map(TabBarTab::owner).collect();
+    for bar in bars {
+        commands.run_system_cached_with(theme_tab_bars, Some(bar));
     }
 }
 

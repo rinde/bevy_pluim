@@ -169,10 +169,10 @@ fn theme_labels(
             },
             ..default()
         });
-        *letter_spacing = if overline {
+        letter_spacing.set_if_neq(if overline {
             LetterSpacing::Px(OVERLINE_LETTER_SPACING)
         } else {
             LetterSpacing::default()
-        };
+        });
     }
 }

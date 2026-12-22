@@ -354,8 +354,11 @@ fn place_popups(
         } else {
             above.max(MARGIN)
         };
-        node.left = Val::Px(left);
-        node.top = Val::Px(top);
+        // Compare first: a write through `Mut` marks the `Node` changed.
+        if node.left != Val::Px(left) || node.top != Val::Px(top) {
+            node.left = Val::Px(left);
+            node.top = Val::Px(top);
+        }
         if *visibility != Visibility::Inherited {
             *visibility = Visibility::Inherited;
         }
@@ -371,7 +374,10 @@ fn restyle_popups(
     mut texts: Query<(&mut TextFont, &mut TextColor), With<TooltipText>>,
 ) {
     for (mut node, mut background, mut border, children) in &mut popups {
-        node.border = UiRect::all(theme.border_thickness);
+        let thickness = UiRect::all(theme.border_thickness);
+        if node.border != thickness {
+            node.border = thickness;
+        }
         background.0 = theme.colors().card_surface;
         *border = BorderColor::all(theme.colors().border);
         for child in children {

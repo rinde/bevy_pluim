@@ -15,3 +15,5 @@ It follows its items as a `List` does: at insert, then through `StructureChanges
 **Edited in place (#691):** `sync_item_colors` (change-driven, `Changed<Item<Color>>`) rewrites the square, highlight and hover state of only the swatches of the changed items, without rebuilding them; the accessible name already follows (`editing_an_item_color_in_place_updates_its_swatch_highlight_combo_preview_and_name`).
 
 **Dormant while closed (#680):** a palette that a `ColorPaletteCombo` owns carries the crate-private `PaletteDormant` while its popup is closed and has no `ItemView` children (`sync_swatches` returns early); `wake` removes the marker and builds the swatches, `sleep` inserts it and despawns them, so selection and items stay on the combo and a reopened popup shows the current selection and items
+
+`theme_items` writes a swatch's `Node`s only when they differ, so a new item leaves the other swatches' layout alone (`a_new_swatch_leaves_the_node_of_the_other_swatches_unchanged`).

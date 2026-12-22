@@ -7,8 +7,8 @@ use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, Task, futures::check_ready};
 use bevy::window::{MonitorSelection, WindowMode};
 use bevy_pluim_dialogs::{
-    Answer, ExportOptions, FileFilter, Level, OpenOptions, Question, SaveOptions, ask, export_file,
-    open_file, save_file,
+    Answer, ExportOptions, FileFilter, FileType, Level, OpenOptions, Question, SaveOptions, ask,
+    export_file, open_file, save_file,
 };
 use std::path::PathBuf;
 
@@ -114,7 +114,15 @@ fn start(dialog: Dialog, pending: &Query<(), With<Pending>>, mut commands: Comma
     let pool = IoTaskPool::get();
     let options = OpenOptions {
         title: Some("Pick a file".into()),
-        filters: vec![FileFilter::new("Text", ["txt", "md"])],
+        // Desktop takes the extensions only; iOS takes the identifier too.
+        filters: vec![FileFilter::new(
+            "Text",
+            [
+                FileType::extension("txt"),
+                FileType::extension("md"),
+                FileType::identifier("public.plain-text"),
+            ],
+        )],
         // An iOS app's working directory is `/`; with no start folder, save
         // answers a path in the app's temporary folder.
         start_folder: std::env::current_dir()
