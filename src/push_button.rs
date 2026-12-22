@@ -189,7 +189,8 @@ impl PushButtonRefs {
 #[derive(Component, Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PushButtonIcon;
 
-/// Disables the default hover effect of a [`PushButton`].
+/// Disables the default hover effect of a [`PushButton`] or
+/// [`ColorPushButton`](crate::color_push_button::ColorPushButton).
 #[derive(Component, Clone, Copy, Debug, Eq, PartialEq)]
 pub struct NoDefaultHover;
 
