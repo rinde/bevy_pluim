@@ -8267,6 +8267,69 @@ fn picking_a_color_in_the_theme_editor_in_dark_mode_sets_the_dark_half_only() {
     );
 }
 
+/// The color of the item selected in the theme editor's `background_primary` combo.
+fn background_combo_color(app: &mut App) -> Option<Color> {
+    let world = app.world_mut();
+    let combo = world
+        .query::<(Entity, &bevy_pluim::theme_editor::ThemeColorSlot)>()
+        .iter(world)
+        .find(|(_, slot)| slot.0 == "background_primary")
+        .map(|(e, _)| e)
+        .unwrap();
+    let selected = match world.get::<Selection>(combo).unwrap() {
+        Selection::Value(value) => value.single(),
+        Selection::Ref(_) => None,
+    };
+    selected.map(|item| world.get::<Item<Color>>(item).unwrap().data)
+}
+
+#[derive(Resource, Default)]
+struct ThemeWrites(usize);
+
+#[test]
+fn the_theme_editor_combos_follow_the_theme_without_writing_to_it() {
+    let mut app = theme_editor_app();
+    app.init_resource::<ThemeWrites>().add_systems(
+        Last,
+        (|mut writes: ResMut<ThemeWrites>| writes.0 += 1).run_if(resource_changed::<Theme>),
+    );
+    for _ in 0..3 {
+        app.update();
+    }
+    let background_of = |app: &App, mode| {
+        let theme = app.world().get_resource::<Theme>().unwrap();
+        bevy_pluim::theme_editor::color_slot(&theme.colors_of(mode), "background_primary")
+    };
+    assert_eq!(
+        background_combo_color(&mut app),
+        background_of(&app, ThemeMode::Light)
+    );
+
+    let palette_color = bevy_pluim::tailwind::COLORS[60].color;
+    for (mode, color, shown) in [
+        (ThemeMode::Light, palette_color, Some(palette_color)),
+        (ThemeMode::Light, Color::srgb(0.1, 0.2, 0.3), None),
+        (ThemeMode::Dark, palette_color, Some(palette_color)),
+    ] {
+        app.world_mut().get_resource_mut::<ThemeWrites>().unwrap().0 = 0;
+        let mut theme = app.world_mut().get_resource_mut::<Theme>().unwrap();
+        let mut colors = theme.colors_of(mode);
+        assert!(bevy_pluim::theme_editor::set_color_slot(
+            &mut colors,
+            "background_primary",
+            color
+        ));
+        theme.set_colors(mode, colors);
+        theme.set_mode(mode);
+        for _ in 0..3 {
+            app.update();
+        }
+        assert_eq!(background_combo_color(&mut app), shown);
+        assert_eq!(background_of(&app, mode), Some(color));
+        assert_eq!(app.world().get_resource::<ThemeWrites>().unwrap().0, 1);
+    }
+}
+
 #[test]
 fn the_theme_editor_pair_source_has_both_blocks_and_follows_an_edit_to_the_dark_half() {
     let mut theme = Theme::default();
