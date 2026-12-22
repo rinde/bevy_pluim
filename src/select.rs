@@ -26,6 +26,7 @@ pub struct ItemsPlugin;
 impl Plugin for ItemsPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Update, items_change)
+            .add_systems(PostUpdate, report_dangling_refs)
             .add_observer(report_missing_items)
             .add_observer(on_add_selection)
             .add_observer(repair_selections)
@@ -48,8 +49,8 @@ impl Plugin for ItemsPlugin {
 pub enum Selection {
     /// Use the selection on that entity.
     ///
-    /// One hop only: a missing target, this entity or another `Ref` resolves to nothing, and
-    /// [`SelectionParam`] logs an `error!`.
+    /// One hop only: a missing target, this entity or another `Ref` resolves to nothing. That is
+    /// logged as an `error!` once when the reference is inserted or stops resolving, not per lookup.
     Ref(Entity),
     /// The selection itself.
     Value(SelectionValue),
@@ -264,6 +265,52 @@ fn on_add_selection(
         commands
             .entity(selection_ref)
             .insert(new_value.into_component());
+    }
+}
+
+/// Logs each [`Selection::Ref`] once when it is found not to resolve.
+///
+/// Runs after `Update`, so a target may get its selection after the reference in the same frame.
+fn report_dangling_refs(
+    changed: Query<Entity, Changed<Selection>>,
+    mut removed: RemovedComponents<Selection>,
+    selections: Query<(Entity, &Selection)>,
+    mut reported: Local<EntityHashSet>,
+) {
+    let mut targets: EntityHashSet = changed.iter().collect();
+    for entity in &targets {
+        reported.remove(entity);
+    }
+    let mut referrers = targets.clone();
+    for entity in removed.read() {
+        reported.remove(&entity);
+        targets.insert(entity);
+    }
+    if targets.is_empty() {
+        return;
+    }
+    referrers.extend(selections.iter().filter_map(|(entity, selection)| {
+        matches!(selection, Selection::Ref(target) if targets.contains(target)).then_some(entity)
+    }));
+    for entity in referrers {
+        let Ok((_, &Selection::Ref(target))) = selections.get(entity) else {
+            continue;
+        };
+        let problem = match selections.get(target) {
+            Ok((_, Selection::Value(_))) => {
+                reported.remove(&entity);
+                continue;
+            }
+            _ if target == entity => "itself",
+            Ok(_) => "another Selection::Ref (chains are not followed)",
+            Err(_) => "missing or without a Selection",
+        };
+        if reported.insert(entity) {
+            error!(
+                "Selection::Ref on {entity} points to {target}, which is {problem}; \
+                 a Ref must point to an entity holding a Selection::Value"
+            );
+        }
     }
 }
 
@@ -734,8 +781,7 @@ where
     }
 
     /// Resolves `selection` to the entity holding the value and the value
-    /// itself. `None` if a `Selection::Ref` does not point to a
-    /// `Selection::Value` (logged as an `error!`).
+    /// itself. `None` if a `Selection::Ref` does not point to a `Selection::Value`.
     fn find<'a>(
         &'a self,
         entity: Entity,
@@ -743,25 +789,8 @@ where
     ) -> Option<(Entity, &'a SelectionValue)> {
         match selection {
             Selection::Ref(entity_ref) => {
-                let value = self
-                    .selection_refs
-                    .get(*entity_ref)
-                    .ok()
-                    .and_then(Selection::as_selection);
-                if value.is_none() {
-                    error!(
-                        "Selection::Ref on {entity} points to {entity_ref}, which is {}; \
-                         a Ref must point to an entity holding a Selection::Value",
-                        if *entity_ref == entity {
-                            "itself"
-                        } else if self.selection_refs.contains(*entity_ref) {
-                            "another Selection::Ref (chains are not followed)"
-                        } else {
-                            "missing or without a Selection"
-                        }
-                    );
-                }
-                Some((*entity_ref, value?))
+                let value = self.selection_refs.get(*entity_ref).ok()?.as_selection()?;
+                Some((*entity_ref, value))
             }
             Selection::Value(selection) => Some((entity, selection)),
         }
