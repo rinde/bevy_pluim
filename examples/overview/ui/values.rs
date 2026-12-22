@@ -28,6 +28,7 @@ pub(super) fn values(spawner: In<StackChildSpawner>, mut commands: Commands) {
     let level_value = Value::new_u8(0, 0, 56, 7).expect("a valid level range");
     let u16_value = Value::new_u16(10, 5, 15, 1).expect("a valid u16 range");
     let u32_value = Value::new_u32(10, 5, 15, 1).expect("a valid u32 range");
+    let disabled_value = Value::new_u8(3, 0, 10, 1).expect("a valid disabled range");
     let shared_value = Value::new_f32(5.0, 0.0, 20.0, 0.5).expect("a valid shared range");
     spawner.spawn_scene(
         &mut commands,
@@ -53,6 +54,12 @@ pub(super) fn values(spawner: In<StackChildSpawner>, mut commands: Commands) {
                     })
                     --
                     @variant("Stepper: default", bsn! { NumericStepper })
+                    --
+                    @variant("Stepper: disabled", bsn! {
+                        NumericStepper
+                        ~{disabled_value}
+                        InteractionDisabled
+                    })
                     --
                     @variant("Stepper: float", bsn! {
                         NumericStepper

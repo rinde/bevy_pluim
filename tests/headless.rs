@@ -20747,3 +20747,238 @@ fn palette_swatches_follow_the_order_of_their_items() {
 
     assert_views_follow_item_order(&mut app, palette, new_item);
 }
+
+fn disable(app: &mut App, entity: Entity) {
+    app.world_mut()
+        .entity_mut(entity)
+        .insert(InteractionDisabled);
+    app.update();
+    app.update();
+}
+
+fn enable(app: &mut App, entity: Entity) {
+    app.world_mut()
+        .entity_mut(entity)
+        .remove::<InteractionDisabled>();
+    app.update();
+    app.update();
+}
+
+#[test]
+fn a_disabled_stepper_does_not_step_from_its_buttons() {
+    let mut app = headless_app();
+    count_stepper_changes(&mut app);
+    let (stepper, decrease, increase) = spawn_stepper(&mut app, 1);
+    disable(&mut app, stepper);
+
+    assert!(is_disabled(&app, decrease) && is_disabled(&app, increase));
+    activate(&mut app, increase);
+    activate(&mut app, decrease);
+    assert_eq!(stepper_value(&app, stepper), 1);
+    assert!(
+        app.world()
+            .get_resource::<StepperChanges>()
+            .unwrap()
+            .0
+            .is_empty()
+    );
+}
+
+#[test]
+fn an_activate_in_the_frame_a_stepper_is_disabled_does_not_step() {
+    let mut app = headless_app();
+    let (stepper, _, increase) = spawn_stepper(&mut app, 1);
+    app.world_mut()
+        .entity_mut(stepper)
+        .insert(InteractionDisabled);
+    app.world_mut().trigger(Activate { entity: increase });
+    assert_eq!(stepper_value(&app, stepper), 1);
+}
+
+#[test]
+fn enabling_a_stepper_restores_its_buttons_according_to_the_bounds() {
+    let mut app = headless_app();
+    let (stepper, decrease, increase) = spawn_stepper(&mut app, 0);
+    disable(&mut app, stepper);
+    app.world_mut()
+        .entity_mut(stepper)
+        .insert(Value::new_u8(3, 0, 3, 1).unwrap());
+    app.update();
+    app.update();
+    assert!(is_disabled(&app, decrease) && is_disabled(&app, increase));
+    assert_eq!(stepper_label(&app, stepper), "3");
+
+    enable(&mut app, stepper);
+    assert!(!is_disabled(&app, decrease));
+    assert!(is_disabled(&app, increase));
+}
+
+#[test]
+fn a_stepper_spawned_or_reinserted_disabled_has_disabled_buttons() {
+    let mut app = headless_app();
+    let stepper = app
+        .world_mut()
+        .spawn((
+            NumericStepper::default(),
+            Value::new_u8(1, 0, 3, 1).unwrap(),
+            InteractionDisabled,
+        ))
+        .id();
+    app.update();
+    app.update();
+    for reinsert in [false, true] {
+        if reinsert {
+            app.world_mut()
+                .entity_mut(stepper)
+                .insert(NumericStepper::default());
+            app.update();
+            app.update();
+        }
+        let children = app.world().entity(stepper).get::<Children>().unwrap();
+        assert!(is_disabled(&app, children[1]) && is_disabled(&app, children[3]));
+        assert!(accessibility_node_of(&app, stepper).is_disabled());
+    }
+}
+
+#[test]
+fn a_disabled_stepper_ignores_the_arrow_keys_and_f2() {
+    let (mut app, window, stepper, _) = scrub_stepper_app(3);
+    disable(&mut app, stepper);
+    app.world_mut()
+        .insert_resource(InputFocus::from_entity(stepper));
+    for key in [
+        KeyCode::ArrowUp,
+        KeyCode::ArrowDown,
+        KeyCode::ArrowLeft,
+        KeyCode::ArrowRight,
+        KeyCode::F2,
+    ] {
+        app.world_mut()
+            .write_message(bevy::input::keyboard::KeyboardInput {
+                key_code: key,
+                logical_key: bevy::input::keyboard::Key::F2,
+                state: bevy::input::ButtonState::Pressed,
+                text: None,
+                repeat: false,
+                window,
+            });
+        app.update();
+        app.update();
+        assert_eq!(stepper_value(&app, stepper), 3, "{key:?}");
+    }
+    assert!(scrub_editor_input(&app, stepper).is_none());
+}
+
+#[test]
+fn a_disabled_stepper_cannot_be_scrubbed_or_typed_into() {
+    let (mut app, _, stepper, label) = scrub_stepper_app(3);
+    give_width(&mut app, stepper);
+    disable(&mut app, stepper);
+
+    press_and_drag(&mut app, label, PointerButton::Primary, 100.0);
+    assert_eq!(stepper_value(&app, stepper), 3);
+    click_and_release(&mut app, label);
+    app.update();
+    app.update();
+    assert!(scrub_editor_input(&app, stepper).is_none());
+}
+
+#[test]
+fn disabling_a_stepper_during_a_scrub_ends_it() {
+    use bevy::picking::cursor::OverrideCursor;
+
+    let (mut app, _, stepper, label) = scrub_stepper_app(0);
+    give_width(&mut app, stepper);
+    app.world_mut()
+        .get_resource_mut::<ButtonInput<MouseButton>>()
+        .unwrap()
+        .press(MouseButton::Left);
+    press_and_drag(&mut app, label, PointerButton::Primary, 50.0);
+    let scrubbed = stepper_value(&app, stepper);
+    assert_ne!(scrubbed, 0);
+
+    disable(&mut app, stepper);
+    assert_eq!(
+        app.world().get_resource::<OverrideCursor>().unwrap().0,
+        None
+    );
+    for dx in [100.0, -100.0] {
+        app.world_mut().trigger(PointerDrag {
+            entity: label,
+            pointer: Pointer::new(PointerId::Mouse, pointer_location()),
+            button: PointerButton::Primary,
+            distance: Vec2::new(dx, 0.0),
+            delta: Vec2::new(dx, 0.0),
+        });
+        app.update();
+        assert_eq!(stepper_value(&app, stepper), scrubbed);
+    }
+}
+
+#[test]
+fn disabling_a_stepper_closes_its_number_editor_and_drops_the_typed_number() {
+    let (mut app, _, stepper, label) = scrub_stepper_app(3);
+    open_scrub_editor_and_type(&mut app, stepper, label, "7");
+
+    disable(&mut app, stepper);
+    app.update();
+    assert_eq!(stepper_value(&app, stepper), 3);
+    assert!(scrub_editor_input(&app, stepper).is_none());
+    assert_ne!(
+        app.world().entity(label).get::<Node>().unwrap().display,
+        Display::None
+    );
+}
+
+#[test]
+fn a_disabled_stepper_is_dimmed_marked_in_accessibility_and_keeps_the_default_cursor() {
+    use bevy::picking::cursor::EntityCursor;
+    use bevy::window::SystemCursorIcon;
+
+    let (mut app, _, stepper, label) = scrub_stepper_app(3);
+    let track = app.world().entity(stepper).get::<Children>().unwrap()[0];
+    let fill = app.world().entity(track).get::<Children>().unwrap()[0];
+    let looks = |app: &App| {
+        (
+            app.world().entity(label).get::<TextColor>().unwrap().0,
+            app.world().entity(fill).get::<BackgroundColor>().unwrap().0,
+        )
+    };
+    let dimmed = |app: &App| {
+        let colors = app.world().get_resource::<Theme>().unwrap().colors();
+        let (text, fill) = looks(app);
+        assert_eq!(text, colors.text_disabled);
+        assert_eq!(fill.with_alpha(1.0), colors.text_disabled.with_alpha(1.0));
+    };
+    let cursors = |app: &App| {
+        [stepper, label].map(|entity| app.world().entity(entity).get::<EntityCursor>().cloned())
+    };
+    let enabled_looks = looks(&app);
+    let enabled_cursors = cursors(&app);
+    assert_eq!(
+        enabled_cursors,
+        [SystemCursorIcon::ColResize, SystemCursorIcon::Text]
+            .map(|icon| Some(EntityCursor::System(icon)))
+    );
+    assert!(!accessibility_node_of(&app, stepper).is_disabled());
+
+    disable(&mut app, stepper);
+    dimmed(&app);
+    assert!(accessibility_node_of(&app, stepper).is_disabled());
+    assert_eq!(
+        cursors(&app),
+        [EntityCursor::default(), EntityCursor::default()].map(Some)
+    );
+
+    app.world_mut()
+        .get_resource_mut::<Theme>()
+        .unwrap()
+        .set_changed();
+    app.update();
+    dimmed(&app);
+
+    enable(&mut app, stepper);
+    assert_eq!(looks(&app), enabled_looks);
+    assert_eq!(cursors(&app), enabled_cursors);
+    assert!(!accessibility_node_of(&app, stepper).is_disabled());
+}

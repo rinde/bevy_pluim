@@ -38,6 +38,8 @@ impl Plugin for NumericStepperPlugin {
             .add_observer(on_editor_commit)
             .add_observer(on_editor_focus_lost)
             .add_observer(on_value_source_insert)
+            .add_observer(on_disabled)
+            .add_observer(on_enabled)
             .add_systems(Last, (finish_editors, end_scrub))
             .add_systems(
                 Update,
@@ -62,8 +64,9 @@ pub use crate::slider::DEFAULT_LABEL_MIN_WIDTH_PX;
 ///
 /// The value is on the same entity or, through [`ValueRef`], on another one. With both, the
 /// stepper's own [`Value`] wins and the [`ValueRef`] is removed. A [`ValueChange`] fires
-/// on it when the user steps it, not when the app sets it. The buttons are [`InteractionDisabled`]
-/// at a bound; the stepper owns that component on them.
+/// on it when the user steps it, not when the app sets it. Insert [`InteractionDisabled`] on the
+/// stepper to disable it. The buttons are [`InteractionDisabled`] then and at a bound; the stepper
+/// owns that component on them.
 ///
 /// The component is immutable; insert a new value to change it. A `&mut` query does not compile:
 ///
@@ -376,6 +379,9 @@ impl NumericStepper {
         world
             .commands()
             .run_system_cached_with(theme_numeric_stepper, Some(entity));
+        world
+            .commands()
+            .run_system_cached_with(apply_disabled, entity);
     }
 }
 
@@ -744,25 +750,139 @@ const FILL_ALPHA: f32 = 0.25;
 const SCRUB_CURSOR: EntityCursor = EntityCursor::System(SystemCursorIcon::ColResize);
 const BUTTON_WIDTH_PX: f32 = 30.0;
 
+type DisabledSteppers<'w, 's> =
+    Query<'w, 's, (), (With<NumericStepper>, With<InteractionDisabled>)>;
+
+fn on_disabled(
+    trigger: On<Add<InteractionDisabled>>,
+    steppers: Query<(), With<NumericStepper>>,
+    mut commands: Commands,
+) {
+    if steppers.contains(trigger.entity) {
+        commands.run_system_cached_with(apply_disabled, trigger.entity);
+        commands.run_system_cached_with(theme_numeric_stepper, Some(trigger.entity));
+    }
+}
+
+/// Runs before the component is gone, so the queued system is what sees it removed.
+fn on_enabled(
+    trigger: On<Remove<InteractionDisabled>>,
+    steppers: Query<(), With<NumericStepper>>,
+    mut commands: Commands,
+) {
+    if steppers.contains(trigger.entity) {
+        commands.run_system_cached_with(apply_disabled, trigger.entity);
+        commands.run_system_cached_with(theme_numeric_stepper, Some(trigger.entity));
+    }
+}
+
+/// Brings everything that depends on [`InteractionDisabled`] on the stepper up to date.
+fn apply_disabled(
+    stepper: In<Entity>,
+    mut steppers: Query<
+        (
+            Has<InteractionDisabled>,
+            &Children,
+            Option<&ValueRef>,
+            &mut AccessibilityNode,
+            &mut Scrub,
+        ),
+        With<NumericStepper>,
+    >,
+    values: Query<&Value>,
+    parts: Query<(Has<Decrease>, Has<Increase>, Has<InteractionDisabled>), With<StepperPart>>,
+    labels: Query<(), With<NumericStepperLabel>>,
+    editors: Query<&ScrubEditor>,
+    mut cursor_override: Option<ResMut<OverrideCursor>>,
+    mut hover_lock: Option<ResMut<HoverLock>>,
+    mut commands: Commands,
+) {
+    let Ok((disabled, children, value_ref, mut node, mut scrub)) = steppers.get_mut(stepper.0)
+    else {
+        return;
+    };
+    let value_entity = value_entity(stepper.0, values.contains(stepper.0), value_ref);
+    let Ok(value) = values.get(value_entity) else {
+        return;
+    };
+    if node.is_disabled() != disabled {
+        if disabled {
+            node.set_disabled();
+        } else {
+            node.clear_disabled();
+        }
+    }
+    let (track_cursor, text_cursor) = if disabled {
+        (EntityCursor::default(), EntityCursor::default())
+    } else {
+        (SCRUB_CURSOR, EntityCursor::System(SystemCursorIcon::Text))
+    };
+    commands.entity(stepper.0).insert(track_cursor);
+    for &child in children {
+        if labels.contains(child) {
+            commands.entity(child).insert(text_cursor.clone());
+        }
+        if let Ok((decrease, increase, is_disabled)) = parts.get(child)
+            && (decrease || increase)
+        {
+            let can_step = if decrease {
+                value.can_decrement()
+            } else {
+                value.can_increment()
+            };
+            set_disabled(&mut commands, child, is_disabled, disabled || !can_step);
+        }
+        if disabled && editors.contains(child) {
+            commands.entity(child).insert(EditorDone);
+        }
+    }
+    if !disabled {
+        return;
+    }
+    // `dragged` stays, so a release over a button does not step.
+    scrub.start = None;
+    if scrub.dragged {
+        if let Some(cursor) = cursor_override.as_deref_mut()
+            && cursor.0 == Some(SCRUB_CURSOR)
+        {
+            cursor.0 = None;
+        }
+        if let Some(lock) = hover_lock.as_deref_mut() {
+            lock.0 = false;
+        }
+    }
+}
+
 fn theme_numeric_stepper(
     numeric_stepper_ref: In<Option<Entity>>,
     mut numeric_steppers: Query<(&mut Node, &mut BorderColor), With<NumericStepper>>,
     mut value_texts: Query<(&NumericStepperLabel, &mut TextColor, &mut TextFont)>,
     mut fills: Query<(&ScrubFill, &mut BackgroundColor)>,
+    disabled: DisabledSteppers,
     theme: Res<Theme>,
 ) {
     for (fill, mut background) in &mut fills {
         if numeric_stepper_ref.is_some_and(|stepper| stepper != fill.0) {
             continue;
         }
-        background.0 = theme.colors().slider_fill.with_alpha(FILL_ALPHA);
+        let color = if disabled.contains(fill.0) {
+            theme.colors().text_disabled
+        } else {
+            theme.colors().slider_fill
+        };
+        background.0 = color.with_alpha(FILL_ALPHA);
     }
 
     for (label, mut text_color, mut text_font) in &mut value_texts {
         if numeric_stepper_ref.is_some_and(|stepper| stepper != label.0) {
             continue;
         }
-        text_color.set_if_neq(TextColor(theme.colors().text_primary));
+        let color = if disabled.contains(label.0) {
+            theme.colors().text_disabled
+        } else {
+            theme.colors().text_primary
+        };
+        text_color.set_if_neq(TextColor(color));
         text_font.set_if_neq(TextFont {
             font: theme.body_font.clone().into(),
             font_size: Theme::font_size(theme.font_size_secondary),
@@ -790,14 +910,13 @@ fn on_activate(
     mut values: Query<&mut Value>,
     parents: Query<&ChildOf>,
     scrubs: Query<&Scrub>,
+    disabled: DisabledSteppers,
     mut commands: Commands,
 ) {
     let button = trigger.event().event_target();
-    if parents
-        .get(button)
-        .ok()
-        .and_then(|parent| scrubs.get(parent.parent()).ok())
-        .is_some_and(|scrub| scrub.dragged)
+    if let Ok(parent) = parents.get(button)
+        && (disabled.contains(parent.parent())
+            || scrubs.get(parent.parent()).is_ok_and(|scrub| scrub.dragged))
     {
         return;
     }
@@ -837,6 +956,7 @@ fn on_key_input(
     labels: Query<(Entity, &NumericStepperLabel)>,
     children: Query<&Children>,
     mut nodes: Query<&mut Node>,
+    disabled: DisabledSteppers,
     focus: Res<InputFocus>,
     mut commands: Commands,
 ) {
@@ -853,7 +973,7 @@ fn on_key_input(
     if input.key_code == KeyCode::F2 {
         let opens = input.state == ButtonState::Pressed && !input.repeat;
         trigger.propagate(false);
-        if opens {
+        if opens && !disabled.contains(stepper) {
             let value_entity = value_entity(
                 stepper,
                 values.contains(stepper),
@@ -881,7 +1001,7 @@ fn on_key_input(
     };
     let pressed = input.state == ButtonState::Pressed;
     trigger.propagate(false);
-    if !pressed {
+    if !pressed || disabled.contains(stepper) {
         return;
     }
     let value_entity = value_entity(
@@ -924,6 +1044,7 @@ fn on_mouse(
     trigger: On<MouseEvent>,
     parents: Query<&ChildOf>,
     steppers: Query<(), With<NumericStepper>>,
+    disabled: DisabledSteppers,
     computed: Query<(&ComputedNode, Option<&ValueRef>)>,
     mut scrubs: Query<&mut Scrub>,
     labels: Query<&NumericStepperLabel>,
@@ -946,7 +1067,7 @@ fn on_mouse(
     let Some(stepper) = stepper_of(event.entity, &parents, &steppers) else {
         return;
     };
-    if editors.iter().any(|editor| editor.stepper == stepper) {
+    if disabled.contains(stepper) || editors.iter().any(|editor| editor.stepper == stepper) {
         return;
     }
     let Ok((computed_node, value_ref)) = computed.get(stepper) else {
@@ -1074,11 +1195,15 @@ fn on_editor_commit(
     editors: Query<&ScrubEditor>,
     value_refs: Query<&ValueRef>,
     mut values: Query<&mut Value>,
+    disabled: DisabledSteppers,
     mut commands: Commands,
 ) {
     let Ok(editor) = editors.get(trigger.event().entity) else {
         return;
     };
+    if disabled.contains(editor.stepper) {
+        return;
+    }
     let Some(number) = parse_number(&trigger.event().value) else {
         return;
     };
@@ -1260,8 +1385,9 @@ fn on_change(
     steppers: Query<&NumericStepper>,
     mut spin_buttons: Query<(&NumericStepper, &mut AccessibilityNode)>,
     own_value_steppers: Query<(), (With<NumericStepper>, Without<ValueRef>)>,
-    decrease: Query<Has<InteractionDisabled>, With<Decrease>>,
-    increase: Query<Has<InteractionDisabled>, With<Increase>>,
+    decrease: Query<(&StepperPart, Has<InteractionDisabled>), With<Decrease>>,
+    increase: Query<(&StepperPart, Has<InteractionDisabled>), With<Increase>>,
+    disabled: DisabledSteppers,
     mut fills: Query<&mut Node, (With<ScrubFill>, Without<NumericStepper>)>,
     mut commands: Commands,
 ) {
@@ -1291,11 +1417,13 @@ fn on_change(
             if let Ok((stepper, mut node)) = spin_buttons.get_mut(view) {
                 set_spin_value(&mut node, stepper.format, value);
             }
-            if let Ok(disabled) = decrease.get(view) {
-                set_disabled(&mut commands, view, disabled, !value.can_decrement());
+            if let Ok((part, is_disabled)) = decrease.get(view) {
+                let should_be = disabled.contains(part.0) || !value.can_decrement();
+                set_disabled(&mut commands, view, is_disabled, should_be);
             }
-            if let Ok(disabled) = increase.get(view) {
-                set_disabled(&mut commands, view, disabled, !value.can_increment());
+            if let Ok((part, is_disabled)) = increase.get(view) {
+                let should_be = disabled.contains(part.0) || !value.can_increment();
+                set_disabled(&mut commands, view, is_disabled, should_be);
             }
         }
     }
