@@ -245,7 +245,7 @@ impl NumericStepper {
         let has_own = own.contains::<Value>();
         let value_ref = own.get::<ValueRef>().copied();
         let source = ValueRef(value_entity(entity, has_own, value_ref.as_ref()));
-        let Some(value) = world.entity(source.0).get::<Value>().copied() else {
+        let Some(value) = world.get::<Value>(source.0).copied() else {
             if value_ref.is_some() {
                 error!(
                     "NumericStepper {} points to {} through ValueRef, which has no Value",
