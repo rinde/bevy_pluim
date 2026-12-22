@@ -10,8 +10,7 @@ use bevy::ui_widgets::Button;
 use itertools::Either;
 
 use crate::MouseEvent;
-use crate::button::{ButtonState, changes_look, restyle_on, sync_button};
-use crate::color_palette_combo::ColorPaletteComboButton;
+use crate::button::{ButtonState, OwnsAccessibility, changes_look, restyle_on, sync_button};
 use crate::focus::{AccessibilitySync, TabStop};
 use crate::push_button::NoDefaultHover;
 use crate::tailwind::color_name;
@@ -175,12 +174,11 @@ fn handle_hover(
     }
 }
 
-/// Skips the button of a palette combo: it is a combo box.
 fn sync_accessibility(
     mut buttons: Query<
         (&ColorPushButton, &mut AccessibilityNode),
         (
-            Without<ColorPaletteComboButton>,
+            Without<OwnsAccessibility>,
             Or<(Changed<AccessibilityNode>, Changed<ColorPushButton>)>,
         ),
     >,

@@ -9,8 +9,9 @@ use bevy::ui_widgets::Button;
 use itertools::Either;
 
 use crate::MouseEvent;
-use crate::button::{ButtonName, ButtonState, changes_look, restyle_on, sync_toggle_buttons};
-use crate::combo::ComboButton;
+use crate::button::{
+    ButtonName, ButtonState, OwnsAccessibility, changes_look, restyle_on, sync_toggle_buttons,
+};
 use crate::focus::{AccessibilitySync, TabStop};
 use crate::icon_button::{ToggleState, toggle_on_activate};
 use crate::theme::{Theme, ThemeColors};
@@ -32,8 +33,7 @@ impl Plugin for PushButtonPlugin {
         )
         .add_systems(
             PostUpdate,
-            // A combo's button is a combo box.
-            sync_toggle_buttons::<PushButton, Without<ComboButton>>.in_set(AccessibilitySync),
+            sync_toggle_buttons::<PushButton, Without<OwnsAccessibility>>.in_set(AccessibilitySync),
         );
         restyle_on::<PushButton, InteractionDisabled, _>(app, theme_push_button);
         restyle_on::<PushButton, NoDefaultHover, _>(app, theme_push_button);

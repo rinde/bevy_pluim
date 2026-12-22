@@ -19,6 +19,7 @@ use itertools::Either;
 use crate::focus::{
     AccessibilitySync, TabStop, clear_label, clear_value, sync_label, sync_role, sync_value,
 };
+use crate::scroll_area::OwnsTouchDrag;
 use crate::step_range::{RangeError, StepRange};
 use crate::theme::{Theme, ThemeColors};
 
@@ -128,7 +129,8 @@ const LABEL_GAP_PX: f32 = 12.0;
         orientation: SliderOrientation::Horizontal,
     },
     Hovered,
-    TabStop
+    TabStop,
+    OwnsTouchDrag
 )]
 pub struct Slider {
     value: f32,
