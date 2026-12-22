@@ -1,0 +1,382 @@
+//! `tooltip` tests.
+
+use crate::helpers::{
+    NodeWrites, give_width, headless_app, node_writes, press_and_drag, record_node_writes,
+    scrub_stepper_app, set_render_target, spawn_toolbar, tick, toolbar_buttons, tooltip_app,
+};
+use bevy::picking::hover::Hovered;
+use bevy::picking::pointer::PointerButton;
+use bevy::prelude::*;
+use bevy::ui::{ComputedNode, FixedNode, Pressed, UiGlobalTransform};
+use bevy::window::{PrimaryWindow, Window};
+use bevy_pluim::icon_button::IconButton;
+use bevy_pluim::select::Selection;
+use bevy_pluim::toolbar::ToolbarStyle;
+use bevy_pluim::tooltip::{Tooltip, TooltipPopup};
+
+fn tooltip_popups(app: &mut App) -> Vec<String> {
+    let world = app.world_mut();
+    let mut query = world.query_filtered::<&Children, With<TooltipPopup>>();
+    let children: Vec<Entity> = query
+        .iter(world)
+        .flat_map(RelationshipTarget::iter)
+        .collect();
+    children
+        .into_iter()
+        .filter_map(|c| world.get::<Text>(c).map(|t| t.0.clone()))
+        .collect()
+}
+
+#[test]
+fn hovering_an_icon_button_longer_than_the_delay_shows_its_name_and_leaving_hides_it() {
+    let (mut app, button) = tooltip_app();
+    app.world_mut().entity_mut(button).insert(Hovered(true));
+    tick(&mut app);
+    tick(&mut app);
+    assert!(
+        tooltip_popups(&mut app).is_empty(),
+        "shown before the delay"
+    );
+
+    for _ in 0..3 {
+        tick(&mut app);
+    }
+    assert_eq!(tooltip_popups(&mut app), ["Pause"]);
+
+    app.world_mut().entity_mut(button).insert(Hovered(false));
+    tick(&mut app);
+    tick(&mut app);
+    assert!(tooltip_popups(&mut app).is_empty());
+}
+
+#[test]
+fn a_press_hides_the_tooltip_until_the_pointer_has_left_and_returned() {
+    let (mut app, button) = tooltip_app();
+    app.world_mut().entity_mut(button).insert(Hovered(true));
+    for _ in 0..6 {
+        tick(&mut app);
+    }
+    assert_eq!(tooltip_popups(&mut app), ["Pause"]);
+
+    app.world_mut().entity_mut(button).insert(Pressed);
+    tick(&mut app);
+    tick(&mut app);
+    assert!(tooltip_popups(&mut app).is_empty());
+
+    app.world_mut().entity_mut(button).remove::<Pressed>();
+    for _ in 0..6 {
+        tick(&mut app);
+    }
+    assert!(
+        tooltip_popups(&mut app).is_empty(),
+        "came back while still hovered"
+    );
+
+    app.world_mut().entity_mut(button).insert(Hovered(false));
+    tick(&mut app);
+    app.world_mut().entity_mut(button).insert(Hovered(true));
+    for _ in 0..6 {
+        tick(&mut app);
+    }
+    assert_eq!(tooltip_popups(&mut app), ["Pause"]);
+}
+
+#[test]
+fn a_tooltip_popup_is_a_fixed_child_of_its_node() {
+    let (mut app, button) = tooltip_app();
+    app.world_mut().entity_mut(button).insert(Hovered(true));
+    for _ in 0..6 {
+        tick(&mut app);
+    }
+    let world = app.world_mut();
+    let popups: Vec<(Option<Entity>, bool)> = world
+        .query_filtered::<(Option<&ChildOf>, Has<FixedNode>), With<TooltipPopup>>()
+        .iter(world)
+        .map(|(parent, fixed)| (parent.map(ChildOf::parent), fixed))
+        .collect();
+    assert_eq!(popups, [(Some(button), true)]);
+}
+
+fn placement_app(window: (u32, u32), center: Vec2, size: Vec2) -> (App, Entity) {
+    let mut app = headless_app();
+    app.world_mut().spawn((
+        Window {
+            resolution: window.into(),
+            ..default()
+        },
+        PrimaryWindow,
+    ));
+    let node = app
+        .world_mut()
+        .spawn((
+            Node::default(),
+            Tooltip::new("Tip"),
+            ComputedNode {
+                size,
+                inverse_scale_factor: 1.0,
+                ..default()
+            },
+            UiGlobalTransform::from_translation(center),
+        ))
+        .id();
+    app.world_mut().entity_mut(node).insert(Hovered(true));
+    for _ in 0..4 {
+        tick(&mut app);
+    }
+    (app, node)
+}
+
+fn placed_popup(app: &mut App, popup_size: Vec2) -> (f32, f32) {
+    let popup = {
+        let world = app.world_mut();
+        world
+            .query_filtered::<Entity, With<TooltipPopup>>()
+            .single(world)
+            .unwrap()
+    };
+    app.world_mut().entity_mut(popup).insert(ComputedNode {
+        size: popup_size,
+        inverse_scale_factor: 1.0,
+        ..default()
+    });
+    tick(app);
+    let node = app.world().get::<Node>(popup).unwrap();
+    let px = |val: Val| match val {
+        Val::Px(px) => Some(px),
+        _ => None,
+    };
+    (px(node.left).unwrap(), px(node.top).unwrap())
+}
+
+#[test]
+fn a_tooltip_popup_stays_inside_a_restricted_viewport_not_the_primary_window() {
+    let popup = Vec2::new(100.0, 20.0);
+    let (mut app, _) = placement_app((800, 600), Vec2::new(390.0, 100.0), Vec2::new(20.0, 20.0));
+    assert!((placed_popup(&mut app, popup).0 - 340.0).abs() < 0.01);
+    let (mut app, node) = placement_app((800, 600), Vec2::new(390.0, 100.0), Vec2::new(20.0, 20.0));
+    set_render_target(&mut app, node, UVec2::new(800, 600), 2.0);
+    let (left, _) = placed_popup(&mut app, popup);
+    assert!(
+        (left + popup.x - (400.0 - 6.0)).abs() < 0.01,
+        "left {left} does not keep 6 px from the viewport's right edge"
+    );
+    let (mut app, node) = placement_app((800, 600), Vec2::new(390.0, 100.0), Vec2::new(20.0, 20.0));
+    set_render_target(&mut app, node, UVec2::ZERO, 1.0);
+    assert!((placed_popup(&mut app, popup).0 - 340.0).abs() < 0.01);
+}
+
+#[test]
+fn a_tooltip_popup_keeps_six_pixels_from_the_left_and_right_window_edges() {
+    let popup = Vec2::new(100.0, 20.0);
+    let (mut app, _) = placement_app((800, 600), Vec2::new(10.0, 100.0), Vec2::new(20.0, 20.0));
+    assert!((placed_popup(&mut app, popup).0 - 6.0).abs() < 0.01);
+    let (mut app, _) = placement_app((800, 600), Vec2::new(790.0, 100.0), Vec2::new(20.0, 20.0));
+    let (left, _) = placed_popup(&mut app, popup);
+    assert!(
+        (left + popup.x - (800.0 - 6.0)).abs() < 0.01,
+        "left {left} leaves less than 6 px at the right edge"
+    );
+    let (mut app, _) = placement_app((800, 600), Vec2::new(400.0, 100.0), Vec2::new(20.0, 20.0));
+    assert!(
+        (placed_popup(&mut app, popup).0 - 350.0).abs() < 0.01,
+        "a node away from the edges has its popup centerd"
+    );
+}
+
+#[test]
+fn a_tooltip_popup_is_below_its_node_or_above_it_when_it_would_run_off_the_bottom() {
+    let popup = Vec2::new(100.0, 20.0);
+    let (mut app, _) = placement_app((800, 600), Vec2::new(400.0, 100.0), Vec2::new(20.0, 20.0));
+    assert!((placed_popup(&mut app, popup).1 - 116.0).abs() < 0.01);
+    let (mut app, _) = placement_app((800, 600), Vec2::new(400.0, 580.0), Vec2::new(20.0, 20.0));
+    assert!((placed_popup(&mut app, popup).1 - 544.0).abs() < 0.01);
+}
+
+#[test]
+fn a_tooltip_popup_above_a_node_in_a_short_window_stays_below_the_window_margin() {
+    let (mut app, _) = placement_app((800, 60), Vec2::new(400.0, 30.0), Vec2::new(20.0, 20.0));
+    let (_, top) = placed_popup(&mut app, Vec2::new(100.0, 40.0));
+    assert!(top >= 6.0, "top {top} is above the window margin");
+}
+
+#[test]
+fn a_tooltip_with_empty_text_shows_no_popup() {
+    let (mut app, node) = placement_app((800, 600), Vec2::new(400.0, 100.0), Vec2::new(20.0, 20.0));
+    app.world_mut().entity_mut(node).insert(Tooltip::new(""));
+    for _ in 0..4 {
+        tick(&mut app);
+    }
+    let world = app.world_mut();
+    assert_eq!(
+        world
+            .query_filtered::<Entity, With<TooltipPopup>>()
+            .iter(world)
+            .count(),
+        0,
+        "an empty tooltip shows a popup"
+    );
+    app.world_mut()
+        .entity_mut(node)
+        .insert(Tooltip::new("Back"));
+    tick(&mut app);
+    tick(&mut app);
+    assert_eq!(tooltip_popups(&mut app), ["Back"]);
+}
+
+#[test]
+fn a_tooltip_removed_and_inserted_again_shows_its_popup_on_the_next_hover() {
+    let (mut app, button) = tooltip_app();
+    app.world_mut().entity_mut(button).insert(Hovered(true));
+    for _ in 0..6 {
+        tick(&mut app);
+    }
+    assert_eq!(tooltip_popups(&mut app), ["Pause"]);
+
+    app.world_mut().entity_mut(button).remove::<Tooltip>();
+    tick(&mut app);
+    tick(&mut app);
+    assert!(tooltip_popups(&mut app).is_empty());
+
+    app.world_mut()
+        .entity_mut(button)
+        .insert(Tooltip::new("Again"));
+    for _ in 0..6 {
+        tick(&mut app);
+    }
+    assert_eq!(tooltip_popups(&mut app), ["Again"]);
+}
+
+#[test]
+fn a_showing_tooltip_follows_a_changed_text() {
+    let (mut app, button) = tooltip_app();
+    app.world_mut().entity_mut(button).insert(Hovered(true));
+    for _ in 0..6 {
+        tick(&mut app);
+    }
+    assert_eq!(tooltip_popups(&mut app), ["Pause"]);
+
+    app.world_mut()
+        .entity_mut(button)
+        .insert(Tooltip::new("Resume"));
+    tick(&mut app);
+    tick(&mut app);
+    assert_eq!(tooltip_popups(&mut app), ["Resume"]);
+}
+
+#[test]
+fn a_tooltip_inserted_on_a_node_the_pointer_already_rests_on_shows_after_the_delay() {
+    let (mut app, button) = tooltip_app();
+    app.world_mut().entity_mut(button).insert(Hovered(true));
+    tick(&mut app);
+    tick(&mut app);
+    app.world_mut().entity_mut(button).remove::<Tooltip>();
+    tick(&mut app);
+    app.world_mut()
+        .entity_mut(button)
+        .insert(Tooltip::new("Again"));
+    tick(&mut app);
+    assert!(
+        tooltip_popups(&mut app).is_empty(),
+        "shown before the delay"
+    );
+    for _ in 0..6 {
+        tick(&mut app);
+    }
+    assert_eq!(tooltip_popups(&mut app), ["Again"]);
+}
+
+#[test]
+fn a_tooltip_that_was_left_starts_its_delay_again_on_the_next_hover() {
+    let (mut app, button) = tooltip_app();
+    app.world_mut().entity_mut(button).insert(Hovered(true));
+    tick(&mut app);
+    tick(&mut app);
+    app.world_mut().entity_mut(button).insert(Hovered(false));
+    tick(&mut app);
+    tick(&mut app);
+    app.world_mut().entity_mut(button).insert(Hovered(true));
+    tick(&mut app);
+    tick(&mut app);
+    assert!(tooltip_popups(&mut app).is_empty(), "the delay was kept");
+    for _ in 0..4 {
+        tick(&mut app);
+    }
+    assert_eq!(tooltip_popups(&mut app), ["Pause"]);
+}
+
+#[test]
+fn despawning_the_icon_button_removes_its_tooltip() {
+    let (mut app, button) = tooltip_app();
+    app.world_mut().entity_mut(button).insert(Hovered(true));
+    for _ in 0..6 {
+        tick(&mut app);
+    }
+    assert_eq!(tooltip_popups(&mut app), ["Pause"]);
+
+    app.world_mut().entity_mut(button).despawn();
+    tick(&mut app);
+    assert!(tooltip_popups(&mut app).is_empty());
+}
+
+#[test]
+fn a_tooltip_the_app_put_on_an_underlined_toolbar_button_is_kept() {
+    let mut app = headless_app();
+    let toolbar = spawn_toolbar(
+        &mut app,
+        ToolbarStyle::Underlined,
+        Selection::builder().zero_or_one(),
+    );
+    let select = toolbar_buttons(&app, toolbar)[0];
+    app.world_mut()
+        .entity_mut(select)
+        .insert(Tooltip::new("Select (1)"));
+    app.update();
+    app.update();
+    assert_eq!(
+        app.world().get::<Tooltip>(select).map(|t| t.text.as_str()),
+        Some("Select (1)")
+    );
+}
+
+#[test]
+fn a_tooltip_stays_hidden_while_a_numeric_stepper_is_scrubbed() {
+    let (mut app, _, stepper, label) = scrub_stepper_app(0);
+    give_width(&mut app, stepper);
+    let increase = app
+        .world_mut()
+        .query_filtered::<(Entity, &Tooltip), With<IconButton>>()
+        .iter(app.world())
+        .find(|(_, tip)| tip.text == "Increase")
+        .map(|(entity, _)| entity)
+        .unwrap();
+    // The button stays down, or `end_scrub` ends the drag in the first frame.
+    app.world_mut()
+        .get_resource_mut::<ButtonInput<MouseButton>>()
+        .unwrap()
+        .press(MouseButton::Left);
+    press_and_drag(&mut app, label, PointerButton::Primary, 20.0);
+    app.world_mut().entity_mut(increase).insert(Hovered(true));
+    for _ in 0..8 {
+        tick(&mut app);
+    }
+    assert!(
+        tooltip_popups(&mut app).is_empty(),
+        "a tooltip showed during a scrub"
+    );
+}
+
+#[test]
+fn a_resting_tooltip_marks_no_node_changed() {
+    let (mut app, _) = placement_app((800, 600), Vec2::new(100.0, 100.0), Vec2::new(20.0, 20.0));
+    placed_popup(&mut app, Vec2::new(100.0, 20.0));
+    // `tick` runs only `Update`, so the recorder runs there too.
+    app.init_resource::<NodeWrites>();
+    app.add_systems(Update, record_node_writes);
+    tick(&mut app);
+    let writes = node_writes(&mut app, |app| {
+        for _ in 0..3 {
+            tick(app);
+        }
+    });
+    assert!(writes.is_empty(), "written while resting: {writes:?}");
+}

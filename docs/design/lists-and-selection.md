@@ -100,7 +100,7 @@ A target that is missing, has no `Selection`, is the `Ref`'s own entity, or is
 another `Ref` (a chain) resolves to nothing (`SelectionParam::find` returns
 `None`, so `single` is an error and `get`, `get_ref`, `get_with_ref` return
 `None`) without logging; chains are not followed
-(`a_selection_ref_to_*` in `tests/headless.rs`). The `error!` is logged once per
+(`a_selection_ref_to_*` in `tests/headless/select.rs`). The `error!` is logged once per
 reference, not per lookup: see
 [dangling references](../modules/select.md#dangling-references).
 

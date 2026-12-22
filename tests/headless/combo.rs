@@ -1,0 +1,729 @@
+//! `combo` tests.
+
+use crate::helpers::{
+    accessibility_changed_at, activate, background, click, controls, expanded, headless_app,
+    headless_app_with, hover, item_views, pointer_location, pointer_over_or_out, press,
+    press_key_on, rename, row_text, select_by_text, selected_items, selection_labels,
+    set_render_target, settle_frames, spawn_combo, toggle_theme, views_of_list, wheel_app,
+};
+use bevy::a11y::AccessibilityNode;
+use bevy::input_focus::InputFocus;
+use bevy::input_focus::tab_navigation::TabIndex;
+use bevy::picking::hover::Hovered;
+use bevy::picking::pointer::{PointerButton, PointerId};
+use bevy::prelude::*;
+use bevy::ui::{ComputedNode, InteractionDisabled, Pressed, UiGlobalTransform};
+use bevy::ui_widgets::{ActiveDescendant, ListItem};
+use bevy::window::{PrimaryWindow, Window};
+use bevy_pluim::color_palette_combo::{ColorPaletteCombo, ColorPaletteComboRefs};
+use bevy_pluim::combo::{Combo, ComboButton, ComboList, ComboPlaceholder, ComboRefs, ComboState};
+use bevy_pluim::filter_combo::{FilterCombo, FilterComboRefs};
+use bevy_pluim::icon::Icon;
+use bevy_pluim::list::{ItemHeader, ItemNote, ItemView};
+use bevy_pluim::push_button::PushButtonRefs;
+use bevy_pluim::select::{Item, Selection, SelectionValue};
+use bevy_pluim::theme::{DEFAULT_DARK_THEME_COLORS, DEFAULT_LIGHT_THEME_COLORS, Theme, ThemeMode};
+
+#[test]
+fn hiding_the_panel_of_an_open_combo_hides_its_popup_without_closing_it() {
+    let mut app = headless_app();
+    let panel = app.world_mut().spawn(Node::default()).id();
+    let combo = app
+        .world_mut()
+        .spawn((
+            Combo,
+            Selection::builder()
+                .zero_or_one()
+                .build_with_items(["a", "b"].map(|s| Item::new(s.to_string()))),
+            ChildOf(panel),
+        ))
+        .id();
+    app.update();
+    app.update();
+    let refs = *app.world().entity(combo).get::<ComboRefs>().unwrap();
+    click(&mut app, refs.button());
+    app.update();
+    app.update();
+    let list_index = |app: &App| app.world().entity(refs.list()).get::<TabIndex>().unwrap().0;
+    assert_eq!(
+        app.world().entity(combo).get::<ComboState>(),
+        Some(&ComboState::Open)
+    );
+    assert_eq!(list_index(&app), 0, "an open popup is a tab stop");
+
+    app.world_mut()
+        .entity_mut(panel)
+        .get_mut::<Node>()
+        .unwrap()
+        .display = Display::None;
+    app.update();
+    app.update();
+    assert_eq!(
+        app.world().entity(combo).get::<ComboState>(),
+        Some(&ComboState::Open),
+        "the combo is still open, so the popup is hidden by the panel alone"
+    );
+    assert_eq!(list_index(&app), -1);
+}
+
+#[test]
+fn the_root_refs_of_a_combo_point_at_its_live_parts() {
+    let mut app = headless_app();
+    let (combo, button) = spawn_combo(&mut app);
+    let refs = *app.world().get::<ComboRefs>(combo).unwrap();
+    assert_eq!(refs.button(), button);
+    assert!(app.world().entity(button).contains::<ComboButton>());
+    assert!(app.world().entity(refs.list()).contains::<ComboList>());
+
+    app.world_mut().entity_mut(combo).insert(Combo);
+    app.update();
+    assert_eq!(
+        app.world().get::<ComboRefs>(combo).unwrap().button(),
+        button
+    );
+    let mut buttons = app.world_mut().query::<&ComboButton>();
+    assert_eq!(buttons.iter(app.world()).count(), 1);
+
+    app.world_mut().entity_mut(combo).despawn();
+    app.update();
+    assert_eq!(buttons.iter(app.world()).count(), 0);
+    let mut lists = app.world_mut().query::<&ComboList>();
+    assert_eq!(lists.iter(app.world()).count(), 0);
+}
+
+#[test]
+fn a_combo_state_on_an_entity_that_is_not_a_combo_does_nothing() {
+    let mut app = headless_app();
+    let plain = app.world_mut().spawn(Node::default()).id();
+    let other = app.world_mut().spawn(Node::default()).id();
+    let before = app.world().entity(other).get::<Visibility>().copied();
+    app.world_mut().entity_mut(plain).insert(ComboState::Open);
+    app.update();
+    app.update();
+    assert_eq!(
+        app.world().entity(plain).get::<ComboState>(),
+        Some(&ComboState::Open)
+    );
+    assert_eq!(
+        app.world().entity(other).get::<Visibility>().copied(),
+        before
+    );
+    assert!(
+        app.world()
+            .get_resource::<InputFocus>()
+            .is_none_or(|focus| focus.get().is_none())
+    );
+}
+
+#[test]
+fn a_combo_button_says_whether_its_popup_is_open() {
+    let mut app = headless_app();
+    let (combo, button) = spawn_combo(&mut app);
+    assert_eq!(expanded(&app, button), Some(false), "closed to begin with");
+
+    click(&mut app, button);
+    assert_eq!(
+        app.world().entity(combo).get::<ComboState>(),
+        Some(&ComboState::Open)
+    );
+    assert_eq!(expanded(&app, button), Some(true));
+
+    click(&mut app, button);
+    assert_eq!(
+        app.world().entity(combo).get::<ComboState>(),
+        Some(&ComboState::Closed)
+    );
+    assert_eq!(expanded(&app, button), Some(false));
+}
+
+#[test]
+fn a_combo_button_controls_its_list() {
+    let mut app = headless_app();
+    let (combo, button) = spawn_combo(&mut app);
+    let list = app.world().get::<ComboRefs>(combo).unwrap().list();
+    assert_eq!(controls(&app, button), vec![list.to_bits()]);
+}
+
+#[test]
+fn a_combo_button_shows_a_chevron_image_after_its_label_not_text() {
+    let mut app = headless_app();
+    let (_, button) = spawn_combo(&mut app);
+    let children = app.world().get::<Children>(button).unwrap();
+    assert_eq!(children.len(), 2);
+    let label = children[0];
+    let chevron = children[1];
+    assert!(app.world().get::<Text>(label).is_some());
+    assert!(app.world().get::<Text>(chevron).is_none());
+    assert!(app.world().get::<Icon>(chevron).is_some());
+    assert!(app.world().get::<ImageNode>(chevron).is_some());
+}
+
+#[test]
+fn a_combo_button_writes_its_accessibility_node_only_when_the_shown_text_changes() {
+    let mut app = headless_app();
+    let (combo, button) = spawn_combo(&mut app);
+    let before = accessibility_changed_at(&app, button);
+    app.update();
+    app.update();
+    assert_eq!(accessibility_changed_at(&app, button), before, "idle");
+
+    select_by_text(&mut app, combo, "b");
+    let node = app.world().get::<AccessibilityNode>(button).unwrap();
+    assert_eq!(node.value(), Some("b"));
+    assert_ne!(accessibility_changed_at(&app, button), before, "changed");
+    let after = accessibility_changed_at(&app, button);
+    app.update();
+    app.update();
+    assert_eq!(accessibility_changed_at(&app, button), after, "idle again");
+}
+
+#[test]
+fn a_combo_opens_when_its_button_is_activated_and_not_when_it_is_only_pressed() {
+    let mut app = headless_app();
+    let (combo, button) = spawn_combo(&mut app);
+
+    press(&mut app, button);
+    assert_eq!(
+        app.world().entity(combo).get::<ComboState>(),
+        Some(&ComboState::Closed),
+        "a press is not yet an Activate"
+    );
+    assert_eq!(expanded(&app, button), Some(false));
+
+    activate(&mut app, button);
+    assert_eq!(
+        app.world().entity(combo).get::<ComboState>(),
+        Some(&ComboState::Open),
+        "Enter or Space on a focused button is an Activate too"
+    );
+    assert_eq!(expanded(&app, button), Some(true));
+}
+
+#[test]
+fn a_disabled_combo_button_does_not_open_its_popup() {
+    let mut app = headless_app();
+    let (combo, button) = spawn_combo(&mut app);
+    app.world_mut()
+        .entity_mut(button)
+        .insert(InteractionDisabled);
+    app.update();
+
+    click(&mut app, button);
+
+    assert_eq!(
+        app.world().entity(combo).get::<ComboState>(),
+        Some(&ComboState::Closed)
+    );
+    assert_eq!(expanded(&app, button), Some(false));
+}
+
+#[test]
+fn a_combo_list_stays_inside_the_ui_target_of_its_button_and_falls_back_to_the_window() {
+    let list_left = |target: Option<(UVec2, f32)>| {
+        let mut app = headless_app();
+        app.world_mut().spawn((
+            Window {
+                resolution: (800, 600).into(),
+                ..default()
+            },
+            PrimaryWindow,
+        ));
+        let (combo, button) = spawn_combo(&mut app);
+        let list = app.world().entity(combo).get::<ComboRefs>().unwrap().list();
+        app.world_mut().entity_mut(button).insert((
+            ComputedNode {
+                size: Vec2::new(40.0, 20.0),
+                inverse_scale_factor: 1.0,
+                ..default()
+            },
+            UiGlobalTransform::from_translation(Vec2::new(390.0, 100.0)),
+        ));
+        app.world_mut().entity_mut(list).insert(ComputedNode {
+            size: Vec2::new(100.0, 50.0),
+            inverse_scale_factor: 1.0,
+            ..default()
+        });
+        if let Some((physical, scale)) = target {
+            set_render_target(&mut app, button, physical, scale);
+        }
+        click(&mut app, button);
+        app.update();
+        let Val::Px(left) = app.world().get::<Node>(list).unwrap().left else {
+            return f32::NAN;
+        };
+        left
+    };
+    assert!((list_left(None) - 370.0).abs() < 0.01);
+    assert!((list_left(Some((UVec2::new(400, 300), 1.0))) - 290.0).abs() < 0.01);
+    assert!((list_left(Some((UVec2::new(800, 600), 2.0))) - 290.0).abs() < 0.01);
+    assert!((list_left(Some((UVec2::ZERO, 1.0))) - 370.0).abs() < 0.01);
+}
+
+fn accessible_value(app: &App, entity: Entity) -> Option<String> {
+    app.world()
+        .get::<AccessibilityNode>(entity)
+        .unwrap()
+        .value()
+        .map(str::to_string)
+}
+
+fn combo_label(app: &App, button: Entity) -> String {
+    let label = app.world().get::<PushButtonRefs>(button).unwrap().label();
+    app.world().get::<Text>(label).unwrap().0.clone()
+}
+
+#[test]
+fn a_combo_shows_select_dots_by_default_while_nothing_is_selected() {
+    let mut app = headless_app();
+    let (_, button) = spawn_combo(&mut app);
+    assert_eq!(combo_label(&app, button), "Select..");
+}
+
+#[test]
+fn a_combo_shows_its_placeholder_while_nothing_is_selected_and_the_selection_after() {
+    let mut app = headless_app();
+    let combo = app
+        .world_mut()
+        .spawn((
+            Combo,
+            ComboPlaceholder("Pick a country".to_string()),
+            Selection::builder()
+                .zero_or_one()
+                .build_with_items(["a", "b"].map(|s| Item::new(s.to_string()))),
+        ))
+        .id();
+    app.update();
+    app.update();
+    let button = app.world().get::<ComboRefs>(combo).unwrap().button();
+    assert_eq!(combo_label(&app, button), "Pick a country");
+    assert_eq!(accessible_value(&app, button), Some(String::new()));
+
+    click(&mut app, button);
+    app.update();
+    let list = app.world().get::<ComboRefs>(combo).unwrap().list();
+    let item = app
+        .world()
+        .get::<Children>(list)
+        .unwrap()
+        .iter()
+        .find(|child| app.world().get::<ItemView>(*child).is_some())
+        .unwrap();
+    click(&mut app, item);
+    app.update();
+    app.update();
+    assert_eq!(combo_label(&app, button), "a");
+}
+
+#[test]
+fn inserting_a_placeholder_changes_the_text_of_a_live_combo() {
+    let mut app = headless_app();
+    let (combo, button) = spawn_combo(&mut app);
+    app.world_mut()
+        .entity_mut(combo)
+        .insert(ComboPlaceholder("Nothing yet".to_string()));
+    app.update();
+    app.update();
+    assert_eq!(combo_label(&app, button), "Nothing yet");
+    assert_eq!(accessible_value(&app, button), Some(String::new()));
+}
+
+#[test]
+fn a_combo_pointed_at_another_selection_follows_it_and_picks_into_it_only() {
+    for inserted_late in [false, true] {
+        let mut app = headless_app();
+        let source = |app: &mut App, labels: [&str; 2]| {
+            app.world_mut()
+                .spawn(
+                    Selection::builder()
+                        .one()
+                        .build_with_items(labels.map(Item::new)),
+                )
+                .id()
+        };
+        let first = source(&mut app, ["a", "b"]);
+        let second = source(&mut app, ["c", "d"]);
+        app.update();
+        let combo = if inserted_late {
+            let combo = app.world_mut().spawn(Combo).id();
+            app.update();
+            app.world_mut()
+                .entity_mut(combo)
+                .insert(Selection::reference(first));
+            combo
+        } else {
+            app.world_mut()
+                .spawn((Combo, Selection::reference(first)))
+                .id()
+        };
+        app.update();
+        app.update();
+        let refs = *app.world().get::<ComboRefs>(combo).unwrap();
+        let list_ref = |app: &App| app.world().get::<Selection>(refs.list()).cloned();
+        assert_eq!(combo_label(&app, refs.button()), "a", "{inserted_late}");
+        assert_eq!(list_ref(&app), Some(Selection::reference(first)));
+
+        app.world_mut()
+            .entity_mut(combo)
+            .insert(Selection::reference(second));
+        app.update();
+        app.update();
+        assert_eq!(combo_label(&app, refs.button()), "c", "{inserted_late}");
+        assert_eq!(list_ref(&app), Some(Selection::reference(second)));
+
+        click(&mut app, refs.button());
+        app.update();
+        let row = item_views(&app, refs.list())[1];
+        click(&mut app, row);
+        app.update();
+        app.update();
+        assert_eq!(selection_labels(&app, second), ["d"], "{inserted_late}");
+        assert_eq!(selection_labels(&app, first), ["a"]);
+        assert_eq!(combo_label(&app, refs.button()), "d");
+    }
+}
+
+/// A primary mouse press and release on `target` as `PointerInput` messages, which picking turns
+/// into the pointer events; needs [`wheel_app`].
+fn real_click(app: &mut App, target: Entity) {
+    use bevy::picking::pointer::{PointerAction, PointerInput};
+
+    hover(app, &[(PointerId::Mouse, target)]);
+    app.update();
+    for action in [
+        PointerAction::Press(PointerButton::Primary),
+        PointerAction::Release(PointerButton::Primary),
+    ] {
+        app.world_mut().write_message(PointerInput::new(
+            PointerId::Mouse,
+            pointer_location(),
+            action,
+        ));
+        app.update();
+    }
+    settle_frames(app);
+}
+
+#[test]
+fn renaming_the_selected_item_updates_a_combos_button_and_popup_but_not_its_placeholder() {
+    let mut app = headless_app();
+    let (combo, button) = spawn_combo(&mut app);
+    let list = app.world().get::<ComboRefs>(combo).unwrap().list();
+    assert_eq!(combo_label(&app, button), "Select..");
+    let views = views_of_list(&mut app, list);
+    let a = app.world().get::<ItemView>(views[0]).unwrap().item();
+    let b = app.world().get::<ItemView>(views[1]).unwrap().item();
+
+    rename(&mut app, a, "first");
+    assert_eq!(combo_label(&app, button), "Select..");
+    assert_eq!(row_text(&app, views[0]), "first");
+
+    app.world_mut()
+        .entity_mut(combo)
+        .insert(Selection::Value(SelectionValue::ZeroOrOne(Some(a))));
+    for _ in 0..4 {
+        app.update();
+    }
+    assert_eq!(combo_label(&app, button), "first");
+
+    rename(&mut app, a, "renamed");
+    assert_eq!(combo_label(&app, button), "renamed");
+    assert_eq!(accessible_value(&app, button).as_deref(), Some("renamed"));
+    assert_eq!(row_text(&app, views[0]), "renamed");
+
+    rename(&mut app, b, "other");
+    assert_eq!(combo_label(&app, button), "renamed");
+    assert_eq!(row_text(&app, views[1]), "other");
+}
+
+#[test]
+fn a_combo_popup_skips_a_header_for_keys_and_clicks_and_follows_the_theme() {
+    let mut app = wheel_app();
+    app.world_mut().spawn((Window::default(), PrimaryWindow));
+    let combo = app
+        .world_mut()
+        .spawn((
+            Combo,
+            Selection::builder().zero_or_one().build_with_items([
+                (Item::new("Switches"), ItemNote::new("")),
+                (Item::new("Ordinary"), ItemNote::new("")),
+                (Item::new("Symmetrical"), ItemNote::new("")),
+            ]),
+        ))
+        .id();
+    let world = app.world_mut();
+    let header_item = world
+        .query::<(Entity, &Item<String>)>()
+        .iter(world)
+        .find(|(_, item)| item.data == "Switches")
+        .map(|(item, _)| item)
+        .unwrap();
+    world.entity_mut(header_item).insert(ItemHeader(true));
+    settle_frames(&mut app);
+    app.world_mut().entity_mut(combo).insert(ComboState::Open);
+    settle_frames(&mut app);
+    let list = app.world().get::<ComboRefs>(combo).unwrap().list();
+    let rows: Vec<(Entity, Entity)> = {
+        let world = app.world_mut();
+        let mut views = world.query::<(Entity, &ItemView)>();
+        views
+            .iter(world)
+            .filter(|(_, view)| view.list() == list)
+            .map(|(row, view)| (row, view.item()))
+            .collect()
+    };
+    let row_of = |app: &App, label: &str| {
+        rows.iter()
+            .find(|(_, item)| {
+                app.world()
+                    .get::<Item<String>>(*item)
+                    .is_some_and(|i| i.data == label)
+            })
+            .map(|(row, _)| *row)
+            .unwrap()
+    };
+    let (title, ordinary, symmetrical) = (
+        row_of(&app, "Switches"),
+        row_of(&app, "Ordinary"),
+        row_of(&app, "Symmetrical"),
+    );
+    assert!(!app.world().entity(title).contains::<ListItem>());
+
+    app.world_mut()
+        .get_resource_mut::<InputFocus>()
+        .unwrap()
+        .set(list, bevy::input_focus::FocusCause::Navigated);
+    settle_frames(&mut app);
+    let active = |app: &App| app.world().get::<ActiveDescendant>(list).unwrap().0;
+    assert_eq!(active(&app), Some(ordinary));
+    press_key_on(&mut app, KeyCode::ArrowDown);
+    assert_eq!(active(&app), Some(symmetrical));
+    press_key_on(&mut app, KeyCode::ArrowDown);
+    assert_eq!(active(&app), Some(ordinary), "down wraps past the header");
+    press_key_on(&mut app, KeyCode::ArrowUp);
+    assert_eq!(active(&app), Some(symmetrical), "up wraps past the header");
+
+    real_click(&mut app, title);
+    assert!(selected_items(&app, combo).is_empty());
+    assert_eq!(
+        app.world().get::<ComboState>(combo),
+        Some(&ComboState::Open),
+        "a click on the header leaves the popup open"
+    );
+    real_click(&mut app, ordinary);
+    assert_eq!(
+        app.world().get::<ComboState>(combo),
+        Some(&ComboState::Closed),
+        "picking an item closes the popup"
+    );
+    let ordinary_item = app.world().get::<ItemView>(ordinary).unwrap().item();
+    assert_eq!(selected_items(&app, combo), vec![ordinary_item]);
+
+    let label = app.world().get::<Children>(title).unwrap()[0];
+    for (mode, colors) in [
+        (ThemeMode::Light, DEFAULT_LIGHT_THEME_COLORS),
+        (ThemeMode::Dark, DEFAULT_DARK_THEME_COLORS),
+    ] {
+        app.world_mut()
+            .get_resource_mut::<Theme>()
+            .unwrap()
+            .set_mode(mode);
+        settle_frames(&mut app);
+        assert_eq!(background(&app, title), colors.background_primary);
+        assert_eq!(
+            app.world().get::<TextColor>(label).unwrap().0,
+            colors.text_secondary
+        );
+    }
+}
+
+/// The kinds of combo, each with its button highlighted by the same rule.
+#[derive(Debug, Clone, Copy)]
+enum ComboKind {
+    Plain,
+    Filter,
+    Palette,
+}
+
+const COMBO_KINDS: [ComboKind; 3] = [ComboKind::Plain, ComboKind::Filter, ComboKind::Palette];
+
+fn spawn_look_combo(kind: ComboKind) -> (App, Entity) {
+    let mut app = headless_app_with(|app| {
+        app.add_plugins((bevy::text::TextPlugin, bevy::ui_widgets::TextInputPlugin));
+    });
+    app.world_mut().spawn((Window::default(), PrimaryWindow));
+    let root = app.world_mut().spawn(Node::default()).id();
+    let strings = Selection::builder().zero_or_one();
+    let items = || ["a", "b"].map(|s| Item::new(s.to_string()));
+    let world = app.world_mut();
+    let combo = match kind {
+        ComboKind::Plain => world.spawn((Combo, strings.build_with_items(items()))).id(),
+        ComboKind::Filter => world
+            .spawn((FilterCombo::default(), strings.build_with_items(items())))
+            .id(),
+        ComboKind::Palette => world
+            .spawn((
+                ColorPaletteCombo,
+                strings.build_with_items([Color::WHITE, Color::BLACK].map(|data| Item { data })),
+            ))
+            .id(),
+    };
+    app.world_mut().entity_mut(combo).insert(ChildOf(root));
+    for _ in 0..4 {
+        app.update();
+    }
+    let world = app.world();
+    let button = match kind {
+        ComboKind::Plain => world.get::<ComboRefs>(combo).unwrap().button(),
+        ComboKind::Filter => world.get::<FilterComboRefs>(combo).unwrap().button(),
+        ComboKind::Palette => world.get::<ColorPaletteComboRefs>(combo).unwrap().button(),
+    };
+    (app, button)
+}
+
+fn assert_combo_look(app: &App, button: Entity, highlighted: bool, context: &str) {
+    let colors = *app.world().get_resource::<Theme>().unwrap().colors();
+    let (background_color, border_color) = if highlighted {
+        (colors.background_secondary, colors.border_highlight)
+    } else {
+        (colors.background_primary, colors.border)
+    };
+    assert_eq!(background(app, button), background_color, "{context}");
+    assert_eq!(
+        app.world().get::<BorderColor>(button),
+        Some(&BorderColor::all(border_color)),
+        "{context}"
+    );
+}
+
+fn combo_is_expanded(app: &App, button: Entity) -> bool {
+    expanded(app, button) == Some(true)
+}
+
+fn press_escape(app: &mut App) {
+    use bevy::input::ButtonState;
+    use bevy::input::keyboard::{Key, KeyboardInput};
+
+    let window = app
+        .world_mut()
+        .query_filtered::<Entity, With<PrimaryWindow>>()
+        .single(app.world())
+        .unwrap();
+    app.world_mut().write_message(KeyboardInput {
+        key_code: KeyCode::Escape,
+        logical_key: Key::Escape,
+        state: ButtonState::Pressed,
+        text: None,
+        repeat: false,
+        window,
+    });
+    app.update();
+    app.update();
+}
+
+#[test]
+fn a_combo_button_is_highlighted_from_a_keyboard_open_until_the_keyboard_closes_it() {
+    for kind in COMBO_KINDS {
+        let (mut app, button) = spawn_look_combo(kind);
+        assert_combo_look(&app, button, false, &format!("{kind:?} closed"));
+
+        activate(&mut app, button);
+        assert!(combo_is_expanded(&app, button), "{kind:?}");
+        assert_combo_look(&app, button, true, &format!("{kind:?} open"));
+
+        press_escape(&mut app);
+        assert!(!combo_is_expanded(&app, button), "{kind:?}");
+        assert_combo_look(&app, button, false, &format!("{kind:?} escaped"));
+    }
+}
+
+#[test]
+fn a_combo_button_rests_once_its_popup_loses_the_focus() {
+    for kind in COMBO_KINDS {
+        let (mut app, button) = spawn_look_combo(kind);
+        pointer_over_or_out(&mut app, button, true);
+        activate(&mut app, button);
+        pointer_over_or_out(&mut app, button, false);
+        let other = app.world_mut().spawn(Node::default()).id();
+
+        app.world_mut()
+            .get_resource_mut::<InputFocus>()
+            .unwrap()
+            .set(other, bevy::input_focus::FocusCause::Navigated);
+        for _ in 0..3 {
+            app.update();
+        }
+
+        assert!(!combo_is_expanded(&app, button), "{kind:?}");
+        assert_combo_look(&app, button, false, &format!("{kind:?}"));
+    }
+}
+
+#[test]
+fn a_theme_change_keeps_an_open_combo_button_highlighted() {
+    for kind in COMBO_KINDS {
+        let (mut app, button) = spawn_look_combo(kind);
+        activate(&mut app, button);
+
+        toggle_theme(&mut app);
+        app.update();
+
+        assert!(combo_is_expanded(&app, button), "{kind:?}");
+        assert_combo_look(&app, button, true, &format!("{kind:?}"));
+    }
+}
+
+#[test]
+fn a_combo_button_is_highlighted_while_hovered_or_pressed() {
+    for kind in COMBO_KINDS {
+        let (mut app, button) = spawn_look_combo(kind);
+
+        // `PreUpdate` would reset `Hovered`, as no pointer is over anything here.
+        app.world_mut().entity_mut(button).insert(Hovered(true));
+        app.world_mut().run_schedule(Last);
+        assert_combo_look(&app, button, true, &format!("{kind:?} hovered"));
+        app.world_mut().entity_mut(button).insert(Hovered(false));
+        app.world_mut().run_schedule(Last);
+        assert_combo_look(&app, button, false, &format!("{kind:?} left"));
+
+        press(&mut app, button);
+        assert_combo_look(&app, button, true, &format!("{kind:?} pressed"));
+        app.world_mut().entity_mut(button).remove::<Pressed>();
+        app.update();
+        assert_combo_look(&app, button, false, &format!("{kind:?} let go"));
+    }
+}
+
+#[test]
+fn a_disabled_combo_button_is_not_highlighted() {
+    for kind in COMBO_KINDS {
+        let (mut app, button) = spawn_look_combo(kind);
+        app.world_mut()
+            .entity_mut(button)
+            .insert(InteractionDisabled);
+        app.update();
+
+        pointer_over_or_out(&mut app, button, true);
+        press(&mut app, button);
+        app.world_mut().entity_mut(button).insert(Hovered(true));
+        app.world_mut().run_schedule(Update);
+        app.world_mut().run_schedule(Last);
+
+        let colors = *app.world().get_resource::<Theme>().unwrap().colors();
+        // A color button marks itself disabled with its border.
+        let border = if matches!(kind, ComboKind::Palette) {
+            colors.text_disabled
+        } else {
+            colors.border
+        };
+        assert_eq!(
+            background(&app, button),
+            colors.background_primary,
+            "{kind:?}"
+        );
+        assert_eq!(
+            app.world().get::<BorderColor>(button),
+            Some(&BorderColor::all(border)),
+            "{kind:?}"
+        );
+    }
+}

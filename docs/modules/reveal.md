@@ -19,4 +19,4 @@ Read this before changing `src/reveal.rs`. When the module's behavior changes, u
 
 ## Tests
 
-- `tests/headless.rs` (`a_reveal_control_*`, `a_hidden_reveal_control_*`, `focus_inside_a_group_*`, `an_open_popup_keeps_its_reveal_control_shown`, `a_theme_change_while_a_reveal_control_*`), unit tests in `src/reveal.rs`, `reveal_touch.ron` (`Reveal` screen). The overview's "Reveal" page.
+- `tests/headless/reveal.rs` (`a_reveal_control_*`, `a_hidden_reveal_control_*`, `focus_inside_a_group_*`, `an_open_popup_keeps_its_reveal_control_shown`, `a_theme_change_while_a_reveal_control_*`), unit tests in `src/reveal.rs`, `reveal_touch.ron` (`Reveal` screen). The overview's "Reveal" page.
