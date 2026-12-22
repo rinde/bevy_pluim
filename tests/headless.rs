@@ -3528,6 +3528,60 @@ fn a_stepper_without_a_value_or_with_a_value_ref_to_none_is_not_built_and_gets_n
     }
 }
 
+#[test]
+fn a_stepper_with_a_value_ref_to_a_missing_entity_logs_an_error_and_is_not_built() {
+    use bevy::log::tracing::{self, Level};
+    use bevy::log::tracing_subscriber::{self, layer::SubscriberExt};
+    use std::sync::{Arc, Mutex};
+
+    struct Errors(Arc<Mutex<usize>>);
+    impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Errors {
+        fn on_event(
+            &self,
+            event: &tracing::Event<'_>,
+            _: tracing_subscriber::layer::Context<'_, S>,
+        ) {
+            if *event.metadata().level() == Level::ERROR
+                && let Ok(mut count) = self.0.lock()
+            {
+                *count += 1;
+            }
+        }
+    }
+
+    let mut despawned_app = headless_app();
+    let despawned = despawned_app.world_mut().spawn_empty().id();
+    despawned_app.world_mut().despawn(despawned);
+    // Bevy's own relationship hook fails a command on a never-spawned target.
+    let placeholder_app = headless_app_with(|app| {
+        app.set_error_handler(bevy::ecs::error::ignore);
+    });
+    for (mut app, target) in [
+        (despawned_app, despawned),
+        (placeholder_app, Entity::PLACEHOLDER),
+    ] {
+        for ref_first in [false, true] {
+            let count = Arc::new(Mutex::new(0));
+            let subscriber = tracing_subscriber::registry().with(Errors(count.clone()));
+            let stepper = tracing::subscriber::with_default(subscriber, || {
+                let world = app.world_mut();
+                if ref_first {
+                    world
+                        .spawn((ValueRef(target), NumericStepper::default()))
+                        .id()
+                } else {
+                    world
+                        .spawn((NumericStepper::default(), ValueRef(target)))
+                        .id()
+                }
+            });
+            app.update();
+            assert!(app.world().entity(stepper).get::<Children>().is_none());
+            assert_eq!(*count.lock().unwrap(), 1, "one error should be logged");
+        }
+    }
+}
+
 fn level_text(value: &Value) -> String {
     match value.as_u8() {
         Some(0) => "Ground".to_string(),
