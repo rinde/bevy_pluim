@@ -2,6 +2,7 @@
 
 use accesskit::Role;
 use bevy::a11y::AccessibilityNode;
+use bevy::ecs::entity::EntityHashSet;
 use bevy::ecs::lifecycle::HookContext;
 use bevy::ecs::system::SystemParam;
 use bevy::ecs::world::DeferredWorld;
@@ -29,6 +30,7 @@ pub struct SliderPlugin;
 impl Plugin for SliderPlugin {
     fn build(&self, app: &mut App) {
         app.add_observer(on_value_change)
+            .add_observer(on_insert_value)
             .add_observer(keep_navigation_keys)
             .add_systems(
                 Update,
@@ -100,7 +102,8 @@ const LABEL_GAP_PX: f32 = 12.0;
 /// A horizontal slider over Bevy's headless `bevy::ui_widgets::Slider`.
 ///
 /// Observe `ValueChange<f32>` on it for the value rounded to `step`; insert a `SliderValue` to set
-/// it. A slider with a `format` owns the `margin.right` of its `Node`.
+/// it, which is replaced by its [`snap`](Self::snap) when it differs. A slider with a `format` owns
+/// the `margin.right` of its `Node`.
 ///
 /// The component is immutable; insert a new value to change it. A `&mut` query does not compile:
 ///
@@ -619,6 +622,26 @@ fn on_value_change(
     change.event_mut().value = value;
     if current.0.to_bits() != value.to_bits() {
         commands.entity(source).insert(SliderValue(value));
+    }
+}
+
+fn on_insert_value(
+    insert: On<Insert<SliderValue>>,
+    sliders: Query<(&Slider, &SliderValue)>,
+    mut reinserted: Local<EntityHashSet>,
+    mut commands: Commands,
+) {
+    // Do not snap our own reinsert: `snap` can cycle where the step nears the `f32` spacing.
+    if reinserted.remove(&insert.entity) {
+        return;
+    }
+    let Ok((slider, current)) = sliders.get(insert.entity) else {
+        return;
+    };
+    let value = slider.snap(current.0);
+    if current.0.to_bits() != value.to_bits() {
+        reinserted.insert(insert.entity);
+        commands.entity(insert.entity).insert(SliderValue(value));
     }
 }
 
