@@ -29,14 +29,16 @@ use bevy::picking::input::PointerInputSettings;
 use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
 use bevy::ui::auto_directional_navigation::{AutoDirectionalNavigation, AutoDirectionalNavigator};
-use bevy::ui::{InteractionDisabled, IsDefaultUiCamera, Selected, UiSystems};
+use bevy::ui::{InteractionDisabled, IsDefaultUiCamera, Selected, UiGlobalTransform, UiSystems};
 use bevy::ui_widgets::{Activate, ActiveDescendant, Button, Tab};
-use bevy::window::PrimaryWindow;
+use bevy::window::{PrimaryWindow, WindowResized};
 use bevy_pluim::badge::Badge;
 use bevy_pluim::breadcrumbs::BreadCrumbs;
 use bevy_pluim::color_palette::ColorPalette;
-use bevy_pluim::combo::{Combo, ComboButton, ComboState};
+use bevy_pluim::color_palette_combo::{ColorPaletteCombo, ColorPaletteComboRefs};
+use bevy_pluim::combo::{Combo, ComboButton, ComboRefs, ComboState};
 use bevy_pluim::filter_chips::{Chip, ChipView, FilterChips};
+use bevy_pluim::filter_combo::{FilterCombo, FilterComboRefs};
 use bevy_pluim::gallery::{Gallery, GalleryCard};
 use bevy_pluim::icon_button::{IconButton, IconButtonSize};
 use bevy_pluim::kbd::Kbd;
@@ -4836,4 +4838,295 @@ fn a_line_badge_leaves_the_padding_of_other_text_alone() {
         app.world().get::<Node>(text).unwrap().padding,
         UiRect::default()
     );
+}
+
+#[derive(Copy, Clone, Debug)]
+enum ComboKind {
+    Plain,
+    Filter,
+    Palette,
+}
+
+/// A combo `top` pixels down the root, in a window `window_height` high.
+struct ResizedCombo {
+    app: App,
+    combo: Entity,
+    popup: Entity,
+    button: Entity,
+}
+
+impl ResizedCombo {
+    fn new(kind: ComboKind, window_height: f32, top: f32) -> Self {
+        let mut app = widgets_app();
+        let root = spawn_camera_and_root(app.world_mut());
+        let names = (0..10).map(|i| Item {
+            data: format!("City {i}"),
+        });
+        let mut combo = app.world_mut().spawn((
+            Node {
+                margin: UiRect::top(px(top)),
+                width: px(200),
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+            ChildOf(root),
+        ));
+        match kind {
+            ComboKind::Plain => {
+                combo.insert((
+                    Combo,
+                    Selection::builder().zero_or_one().build_with_items(names),
+                ));
+            }
+            ComboKind::Filter => {
+                combo.insert((
+                    FilterCombo::default(),
+                    Selection::builder().zero_or_one().build_with_items(names),
+                ));
+            }
+            ComboKind::Palette => {
+                combo.insert((
+                    ColorPaletteCombo,
+                    Selection::builder()
+                        .zero_or_one()
+                        .build_with_items([Color::WHITE; 40].map(|data| Item { data })),
+                ));
+            }
+        }
+        let combo = combo.id();
+        let mut scene = Self {
+            app,
+            combo,
+            popup: Entity::PLACEHOLDER,
+            button: Entity::PLACEHOLDER,
+        };
+        scene.resize(window_height, top);
+        let world = scene.app.world();
+        (scene.popup, scene.button) = match kind {
+            ComboKind::Plain => {
+                let refs = world.get::<ComboRefs>(combo).unwrap();
+                (refs.list(), refs.button())
+            }
+            ComboKind::Filter => {
+                let refs = world.get::<FilterComboRefs>(combo).unwrap();
+                (refs.popup(), refs.button())
+            }
+            ComboKind::Palette => {
+                let refs = world.get::<ColorPaletteComboRefs>(combo).unwrap();
+                (refs.popup(), refs.button())
+            }
+        };
+        scene
+    }
+
+    fn settle(&mut self) {
+        for _ in 0..8 {
+            self.app.update();
+        }
+    }
+
+    fn resize(&mut self, window_height: f32, top: f32) {
+        let world = self.app.world_mut();
+        let (window, mut primary) = world
+            .query_filtered::<(Entity, &mut Window), With<PrimaryWindow>>()
+            .single_mut(world)
+            .unwrap();
+        primary.resolution.set(800.0, window_height);
+        // The camera learns the new size of its window from this message.
+        world.write_message(WindowResized {
+            window,
+            width: 800.0,
+            height: window_height,
+        });
+        world.get_mut::<Node>(self.combo).unwrap().margin.top = px(top);
+        self.settle();
+    }
+
+    fn window_height(&mut self) -> f32 {
+        let world = self.app.world_mut();
+        world
+            .query_filtered::<&Window, With<PrimaryWindow>>()
+            .single(world)
+            .unwrap()
+            .height()
+    }
+
+    fn scroll_to_end(&mut self) {
+        let world = self.app.world();
+        let list = world
+            .get::<ComboRefs>(self.combo)
+            .map(ComboRefs::list)
+            .or_else(|| {
+                world
+                    .get::<FilterComboRefs>(self.combo)
+                    .map(FilterComboRefs::list)
+            })
+            .unwrap();
+        self.app
+            .world_mut()
+            .get_mut::<ScrollPosition>(list)
+            .unwrap()
+            .0
+            .y = 10_000.0;
+        self.settle();
+    }
+
+    fn set_state(&mut self, state: ComboState) {
+        self.app.world_mut().entity_mut(self.combo).insert(state);
+        self.settle();
+    }
+
+    /// The top and bottom of a node in logical pixels.
+    fn edges(&self, node: Entity) -> (f32, f32) {
+        let world = self.app.world();
+        let computed = world.get::<ComputedNode>(node).unwrap();
+        let center = world.get::<UiGlobalTransform>(node).unwrap().translation.y;
+        let half = computed.size().y / 2.0;
+        let scale = computed.inverse_scale_factor();
+        ((center - half) * scale, (center + half) * scale)
+    }
+
+    fn assert_below(&self) {
+        let (popup, button) = (self.edges(self.popup), self.edges(self.button));
+        assert!(popup.0 >= button.1 - 1.0, "below: {popup:?} {button:?}");
+    }
+
+    fn assert_whole_above(&self, full_height: f32) {
+        let (popup, button) = (self.edges(self.popup), self.edges(self.button));
+        assert!(popup.1 <= button.0 + 1.0, "above: {popup:?} {button:?}");
+        let height = popup.1 - popup.0;
+        assert!(
+            (height - full_height).abs() < 1.0,
+            "whole: {height} of {full_height}"
+        );
+    }
+}
+
+/// The popup's height with room to spare.
+fn full_popup_height(kind: ComboKind) -> f32 {
+    let mut scene = ResizedCombo::new(kind, 2000.0, 20.0);
+    scene.set_state(ComboState::Open);
+    let (top, bottom) = scene.edges(scene.popup);
+    bottom - top
+}
+
+/// A small window caps the popup below the button; in the large one the capped height would still
+/// fit below, but the whole popup fits only above.
+fn a_capped_popup_moves_above_once_it_fits_there(kind: ComboKind, close_between: bool) {
+    let full = full_popup_height(kind);
+    let button_top = full + 60.0;
+    let mut scene = ResizedCombo::new(kind, 220.0, 0.0);
+    scene.set_state(ComboState::Open);
+    scene.assert_below();
+    let (top, bottom) = scene.edges(scene.popup);
+    assert!(bottom - top < full - 1.0, "capped: {top} {bottom} {full}");
+    let capped = bottom - top;
+    if close_between {
+        scene.set_state(ComboState::Closed);
+    }
+    // Room below for the capped popup and a little more, not for the whole one.
+    let window_height = button_top + 40.0 + capped + 30.0;
+    scene.resize(window_height, button_top - 20.0);
+    if close_between {
+        scene.set_state(ComboState::Open);
+    }
+    scene.assert_whole_above(full);
+}
+
+#[test]
+fn a_capped_combo_popup_moves_above_once_the_window_has_grown() {
+    a_capped_popup_moves_above_once_it_fits_there(ComboKind::Plain, false);
+}
+
+#[test]
+fn a_capped_filter_combo_popup_moves_above_once_the_window_has_grown() {
+    a_capped_popup_moves_above_once_it_fits_there(ComboKind::Filter, false);
+}
+
+#[test]
+fn a_capped_palette_combo_popup_moves_above_once_the_window_has_grown() {
+    a_capped_popup_moves_above_once_it_fits_there(ComboKind::Palette, false);
+}
+
+#[test]
+fn a_combo_popup_opens_above_after_being_capped_while_open_before() {
+    a_capped_popup_moves_above_once_it_fits_there(ComboKind::Plain, true);
+}
+
+#[test]
+fn a_filter_combo_popup_opens_above_after_being_capped_while_open_before() {
+    a_capped_popup_moves_above_once_it_fits_there(ComboKind::Filter, true);
+}
+
+#[test]
+fn a_palette_combo_popup_opens_above_after_being_capped_while_open_before() {
+    a_capped_popup_moves_above_once_it_fits_there(ComboKind::Palette, true);
+}
+
+/// A capped popup, then a window with `spare` more room below the button than the whole popup needs.
+fn barely_fitting_below(kind: ComboKind, spare: f32) -> (ResizedCombo, f32) {
+    let full = full_popup_height(kind);
+    let top = full + 60.0;
+    let mut scene = ResizedCombo::new(kind, 220.0, 0.0);
+    scene.set_state(ComboState::Open);
+    scene.resize(2000.0, top);
+    let button_bottom = scene.edges(scene.button).1;
+    scene.resize(220.0, 0.0);
+    // The palette popup hangs 3 px off its button; the window keeps a 10 px margin below a popup.
+    let gap = if matches!(kind, ComboKind::Palette) {
+        3.0
+    } else {
+        0.0
+    };
+    scene.resize(button_bottom + gap + full + 10.0 + spare, top);
+    (scene, full)
+}
+
+#[test]
+fn a_capped_popup_moves_above_when_it_is_barely_too_tall_for_below() {
+    for kind in [ComboKind::Plain, ComboKind::Filter, ComboKind::Palette] {
+        let (scene, full) = barely_fitting_below(kind, -1.0);
+        scene.assert_whole_above(full);
+    }
+}
+
+#[test]
+fn a_capped_popup_stays_below_when_it_just_fits_there() {
+    for kind in [ComboKind::Plain, ComboKind::Filter, ComboKind::Palette] {
+        let (scene, full) = barely_fitting_below(kind, 0.0);
+        scene.assert_below();
+        let (top, bottom) = scene.edges(scene.popup);
+        assert!(
+            (bottom - top - full).abs() < 0.5,
+            "{kind:?}: {top} {bottom}"
+        );
+    }
+}
+
+/// Shrinking by a pixel leaves the popup capped by less than its borders.
+#[test]
+fn a_popup_capped_by_one_pixel_moves_above() {
+    for kind in [ComboKind::Plain, ComboKind::Filter, ComboKind::Palette] {
+        let (mut scene, full) = barely_fitting_below(kind, 0.0);
+        let window_height = scene.window_height() - 1.0;
+        scene.resize(window_height, full + 60.0);
+        scene.assert_whole_above(full);
+    }
+}
+
+#[test]
+fn a_scrolled_capped_combo_popup_keeps_its_height_once_the_window_has_grown() {
+    for kind in [ComboKind::Plain, ComboKind::Filter] {
+        let full = full_popup_height(kind);
+        let top = full + 60.0;
+        let mut scene = ResizedCombo::new(kind, 220.0, 0.0);
+        scene.set_state(ComboState::Open);
+        scene.scroll_to_end();
+        scene.resize(2000.0, top);
+        let button_bottom = scene.edges(scene.button).1;
+        scene.resize(220.0, 0.0);
+        scene.scroll_to_end();
+        scene.resize(button_bottom + 10.0 + full, top);
+        scene.assert_below();
+    }
 }
