@@ -20799,3 +20799,195 @@ fn palette_swatches_follow_the_order_of_their_items() {
 
     assert_views_follow_item_order(&mut app, palette, new_item);
 }
+
+/// The kinds of combo, each with its button highlighted by the same rule.
+#[derive(Debug, Clone, Copy)]
+enum ComboKind {
+    Plain,
+    Filter,
+    Palette,
+}
+
+const COMBO_KINDS: [ComboKind; 3] = [ComboKind::Plain, ComboKind::Filter, ComboKind::Palette];
+
+fn spawn_look_combo(kind: ComboKind) -> (App, Entity) {
+    let mut app = headless_app_with(|app| {
+        app.add_plugins((bevy::text::TextPlugin, bevy::ui_widgets::TextInputPlugin));
+    });
+    app.world_mut().spawn((Window::default(), PrimaryWindow));
+    let root = app.world_mut().spawn(Node::default()).id();
+    let strings = Selection::builder().zero_or_one();
+    let items = || ["a", "b"].map(|s| Item::new(s.to_string()));
+    let world = app.world_mut();
+    let combo = match kind {
+        ComboKind::Plain => world.spawn((Combo, strings.build_with_items(items()))).id(),
+        ComboKind::Filter => world
+            .spawn((FilterCombo::default(), strings.build_with_items(items())))
+            .id(),
+        ComboKind::Palette => world
+            .spawn((
+                ColorPaletteCombo,
+                strings.build_with_items([Color::WHITE, Color::BLACK].map(|data| Item { data })),
+            ))
+            .id(),
+    };
+    app.world_mut().entity_mut(combo).insert(ChildOf(root));
+    for _ in 0..4 {
+        app.update();
+    }
+    let world = app.world();
+    let button = match kind {
+        ComboKind::Plain => world.get::<ComboRefs>(combo).unwrap().button(),
+        ComboKind::Filter => world.get::<FilterComboRefs>(combo).unwrap().button(),
+        ComboKind::Palette => world.get::<ColorPaletteComboRefs>(combo).unwrap().button(),
+    };
+    (app, button)
+}
+
+fn assert_combo_look(app: &App, button: Entity, highlighted: bool, context: &str) {
+    let colors = *app.world().get_resource::<Theme>().unwrap().colors();
+    let (background_color, border_color) = if highlighted {
+        (colors.background_secondary, colors.border_highlight)
+    } else {
+        (colors.background_primary, colors.border)
+    };
+    assert_eq!(background(app, button), background_color, "{context}");
+    assert_eq!(
+        app.world().get::<BorderColor>(button),
+        Some(&BorderColor::all(border_color)),
+        "{context}"
+    );
+}
+
+fn combo_is_expanded(app: &App, button: Entity) -> bool {
+    expanded(app, button) == Some(true)
+}
+
+fn press_escape(app: &mut App) {
+    use bevy::input::ButtonState;
+    use bevy::input::keyboard::{Key, KeyboardInput};
+
+    let window = app
+        .world_mut()
+        .query_filtered::<Entity, With<PrimaryWindow>>()
+        .single(app.world())
+        .unwrap();
+    app.world_mut().write_message(KeyboardInput {
+        key_code: KeyCode::Escape,
+        logical_key: Key::Escape,
+        state: ButtonState::Pressed,
+        text: None,
+        repeat: false,
+        window,
+    });
+    app.update();
+    app.update();
+}
+
+#[test]
+fn a_combo_button_is_highlighted_from_a_keyboard_open_until_the_keyboard_closes_it() {
+    for kind in COMBO_KINDS {
+        let (mut app, button) = spawn_look_combo(kind);
+        assert_combo_look(&app, button, false, &format!("{kind:?} closed"));
+
+        activate(&mut app, button);
+        assert!(combo_is_expanded(&app, button), "{kind:?}");
+        assert_combo_look(&app, button, true, &format!("{kind:?} open"));
+
+        press_escape(&mut app);
+        assert!(!combo_is_expanded(&app, button), "{kind:?}");
+        assert_combo_look(&app, button, false, &format!("{kind:?} escaped"));
+    }
+}
+
+#[test]
+fn a_combo_button_rests_once_its_popup_loses_the_focus() {
+    for kind in COMBO_KINDS {
+        let (mut app, button) = spawn_look_combo(kind);
+        pointer_over_or_out(&mut app, button, true);
+        activate(&mut app, button);
+        pointer_over_or_out(&mut app, button, false);
+        let other = app.world_mut().spawn(Node::default()).id();
+
+        app.world_mut()
+            .get_resource_mut::<InputFocus>()
+            .unwrap()
+            .set(other, bevy::input_focus::FocusCause::Navigated);
+        for _ in 0..3 {
+            app.update();
+        }
+
+        assert!(!combo_is_expanded(&app, button), "{kind:?}");
+        assert_combo_look(&app, button, false, &format!("{kind:?}"));
+    }
+}
+
+#[test]
+fn a_theme_change_keeps_an_open_combo_button_highlighted() {
+    for kind in COMBO_KINDS {
+        let (mut app, button) = spawn_look_combo(kind);
+        activate(&mut app, button);
+
+        toggle_theme(&mut app);
+        app.update();
+
+        assert!(combo_is_expanded(&app, button), "{kind:?}");
+        assert_combo_look(&app, button, true, &format!("{kind:?}"));
+    }
+}
+
+#[test]
+fn a_combo_button_is_highlighted_while_hovered_or_pressed() {
+    for kind in COMBO_KINDS {
+        let (mut app, button) = spawn_look_combo(kind);
+
+        // `PreUpdate` would reset `Hovered`, as no pointer is over anything here.
+        app.world_mut().entity_mut(button).insert(Hovered(true));
+        app.world_mut().run_schedule(Last);
+        assert_combo_look(&app, button, true, &format!("{kind:?} hovered"));
+        app.world_mut().entity_mut(button).insert(Hovered(false));
+        app.world_mut().run_schedule(Last);
+        assert_combo_look(&app, button, false, &format!("{kind:?} left"));
+
+        press(&mut app, button);
+        assert_combo_look(&app, button, true, &format!("{kind:?} pressed"));
+        app.world_mut().entity_mut(button).remove::<Pressed>();
+        app.update();
+        assert_combo_look(&app, button, false, &format!("{kind:?} let go"));
+    }
+}
+
+#[test]
+fn a_disabled_combo_button_is_not_highlighted() {
+    for kind in COMBO_KINDS {
+        let (mut app, button) = spawn_look_combo(kind);
+        app.world_mut()
+            .entity_mut(button)
+            .insert(InteractionDisabled);
+        app.update();
+
+        pointer_over_or_out(&mut app, button, true);
+        press(&mut app, button);
+        app.world_mut().entity_mut(button).insert(Hovered(true));
+        app.world_mut().run_schedule(Update);
+        app.world_mut().run_schedule(Last);
+
+        let colors = *app.world().get_resource::<Theme>().unwrap().colors();
+        // A color button marks itself disabled with its border.
+        let border = if matches!(kind, ComboKind::Palette) {
+            colors.text_disabled
+        } else {
+            colors.border
+        };
+        assert_eq!(
+            background(&app, button),
+            colors.background_primary,
+            "{kind:?}"
+        );
+        assert_eq!(
+            app.world().get::<BorderColor>(button),
+            Some(&BorderColor::all(border)),
+            "{kind:?}"
+        );
+    }
+}
