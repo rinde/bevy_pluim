@@ -1,9 +1,24 @@
-//! What the `UIKit` backend decides before and after a dialog: which types a
-//! picker offers, where a typed name is saved and which answer a button is.
+//! What the `UIKit` backend decides before and after a dialog: where it is
+//! presented from, which types a picker offers, where a typed name is saved
+//! and which answer a button is.
 //! Plain functions, so the tests run on any host.
 
 use super::{Answer, FileFilter, FileType};
 use std::path::{Path, PathBuf};
+
+/// The controller to present from: the last one `presented` leads to from
+/// `root`, stopping before one that is `dismissing`.
+pub(crate) fn topmost<C>(
+    root: C,
+    presented: impl Fn(&C) -> Option<C>,
+    dismissing: impl Fn(&C) -> bool,
+) -> C {
+    let mut top = root;
+    while let Some(next) = presented(&top).filter(|next| !dismissing(next)) {
+        top = next;
+    }
+    top
+}
 
 /// The types of `filters` the picker is asked to offer, in order and without
 /// repeats. It matches a file by the last part of its extension only, so
@@ -80,6 +95,23 @@ pub(crate) const fn answer_for(safe_answer: Answer, chose_safe: bool) -> Answer 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The topmost of the chain `0, 1, .., last`, `dismissed` being dismissed.
+    fn top_of_chain(last: u8, dismissed: Option<u8>) -> u8 {
+        topmost(0, |&c| (c < last).then(|| c + 1), |&c| dismissed == Some(c))
+    }
+
+    #[test]
+    fn a_dialog_is_presented_from_the_last_presented_controller() {
+        assert_eq!(top_of_chain(0, None), 0);
+        assert_eq!(top_of_chain(2, None), 2);
+    }
+
+    #[test]
+    fn a_controller_being_dismissed_and_those_above_it_are_skipped() {
+        assert_eq!(top_of_chain(1, Some(1)), 0);
+        assert_eq!(top_of_chain(3, Some(2)), 1);
+    }
 
     fn map_filter() -> FileFilter {
         FileFilter::new(

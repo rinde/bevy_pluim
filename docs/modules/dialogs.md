@@ -49,8 +49,10 @@ Futures rather than `Task`s: making a `Task` needs an initialised pool
   built and presented on the main queue (`dispatch2`), and the `async`
   function waits on a small channel (`src/oneshot.rs`) that the dialog's block
   or delegate completes, so nothing blocks while it is up. Presenting is from
-  the topmost view controller of the key window's root; a dialog that cannot be
-  presented, or is released unanswered, answers `None` / the safe answer.
+  the topmost view controller of the key window's root that is not being
+  dismissed. A dialog that cannot be presented (there is no such controller, or
+  UIKit refuses, which leaves the dialog without a presenting controller), or
+  is released unanswered, answers `None` / the safe answer.
   - `ask`: `UIAlertController` (alert style), a Yes and a No action. The safe
     answer's action is `Cancel`; the other is `Destructive` for a `Warning`.
   - `open_file`: `UIDocumentPickerViewController` for opening content types, as
@@ -94,7 +96,7 @@ options, the export's source check, suggested name and copy, and that the
 futures are `Send`. The logic around the UIKit dialogs is
 plain and compiled for tests on every host: `src/mapping.rs` (the types the
 picker is given, the save path from a typed name, the answer of a
-button) and `src/oneshot.rs` (the channel). The dialog itself is
+button, the controller to present from) and `src/oneshot.rs` (the channel). The dialog itself is
 checked by hand with `cargo run -p bevy_pluim_dialogs --example dialogs`:
 its Open, Save, Export and Question buttons (or `O`, `S`, `E`, `Q`) open each
 dialog and the answers go to the log.

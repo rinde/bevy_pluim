@@ -6,7 +6,7 @@
 //! completes, so no thread blocks while it is up. A dialog that cannot be
 //! presented, or is released without a choice, completes with nothing.
 
-use super::mapping::{answer_for, picker_types, save_path};
+use super::mapping::{answer_for, picker_types, save_path, topmost};
 use super::oneshot::{self, Receiver, Sender};
 use super::{Answer, ExportOptions, FileType, Level, OpenOptions, Question, SaveOptions};
 use block2::RcBlock;
@@ -71,8 +71,7 @@ fn complete<T>(slot: &Slot<T>, value: Option<T>) {
     }
 }
 
-/// The view controller to present from: whatever is already presented on the
-/// key window's root view controller.
+/// The view controller to present from: the topmost one of the key window.
 fn presenting_controller(mtm: MainThreadMarker) -> Option<Retained<UIViewController>> {
     let mut scenes = UIApplication::sharedApplication(mtm)
         .connectedScenes()
@@ -88,25 +87,29 @@ fn presenting_controller(mtm: MainThreadMarker) -> Option<Retained<UIViewControl
                 continue;
             };
             if window.isKeyWindow() {
-                return Some(topmost(root));
+                return Some(topmost_of(root));
             }
             fallback.get_or_insert(root);
         }
     }
-    fallback.map(topmost)
+    fallback.map(topmost_of)
 }
 
-fn topmost(mut controller: Retained<UIViewController>) -> Retained<UIViewController> {
-    while let Some(next) = controller.presentedViewController() {
-        controller = next;
-    }
-    controller
+fn topmost_of(root: Retained<UIViewController>) -> Retained<UIViewController> {
+    topmost(
+        root,
+        |controller| controller.presentedViewController(),
+        |controller| controller.isBeingDismissed(),
+    )
 }
 
+/// Presents `controller`; `false` when there is nothing to present from or
+/// `UIKit` refuses.
 fn present(mtm: MainThreadMarker, controller: &UIViewController) -> bool {
     presenting_controller(mtm).is_some_and(|from| {
         from.presentViewController_animated_completion(controller, true, None);
-        true
+        // A refusal is only logged: the controller is left without a presenter.
+        controller.presentingViewController().is_some()
     })
 }
 
