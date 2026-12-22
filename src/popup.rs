@@ -33,6 +33,9 @@ use crate::theme::Theme;
 /// The distance between a palette button and its popup.
 const PALETTE_GAP: f32 = 3.0;
 
+/// The height a palette popup grows to with its content.
+pub(crate) const PALETTE_MAX_HEIGHT: f32 = 250.0;
+
 /// Registers the systems shared by the combos.
 #[derive(Debug, Copy, Clone)]
 pub(crate) struct PopupPlugin;
@@ -115,6 +118,8 @@ pub(crate) struct PopupParts {
     pub(crate) focus: Entity,
     /// The options, whose scroll bar counts as part of the popup.
     pub(crate) list: Entity,
+    /// A second control in the popup that takes the focus.
+    pub(crate) footer: Option<Entity>,
 }
 
 /// What a popup that builds its contents lazily still has to do, on the combo itself.
@@ -182,7 +187,8 @@ pub(crate) fn close_on_focus_lost(
             return;
         };
         // The event bubbles: only the target itself losing the focus counts.
-        if lost.event().entity != parts.focus {
+        let target = lost.event().entity;
+        if target != parts.focus && Some(target) != parts.footer {
             return;
         }
         let open = state == ComboState::Open;
@@ -196,6 +202,13 @@ pub(crate) fn close_on_focus_lost(
                 if parts.kind == PopupKind::Filter {
                     commands.entity(combo).insert(ComboState::Closed);
                 }
+                return;
+            }
+            // Moving between the popup's own controls is not leaving it.
+            if focus
+                .get()
+                .is_some_and(|new| new == parts.focus || Some(new) == parts.footer)
+            {
                 return;
             }
             if pointers.over(None, parts.popup) {
@@ -494,7 +507,11 @@ impl PopupPlacement<'_, '_> {
             target.y,
         );
         let top = Val::Px(fit.top);
-        let max_height = Val::Px(fit.max_height);
+        let max_height = Val::Px(if parts.kind == PopupKind::Palette {
+            fit.max_height.min(PALETTE_MAX_HEIGHT)
+        } else {
+            fit.max_height
+        });
         // The filter popup is as wide as its button at least and scrolls in its list.
         let filter = parts.kind == PopupKind::Filter;
         let min_width = if filter {
@@ -553,10 +570,9 @@ fn show_popup(commands: &mut Commands, open: bool, parts: PopupParts) {
 fn move_focus(focus: &mut InputFocus, open: bool, parts: PopupParts) {
     if open {
         focus.set(parts.focus, FocusCause::Navigated);
-    } else if focus
-        .get()
-        .is_some_and(|focused| focused == parts.focus || focused == parts.list)
-    {
+    } else if focus.get().is_some_and(|focused| {
+        focused == parts.focus || focused == parts.list || Some(focused) == parts.footer
+    }) {
         focus.set(parts.button, FocusCause::Navigated);
     }
 }

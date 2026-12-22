@@ -23,7 +23,7 @@ use bevy_pluim::callout::{Callout, CalloutAt, CalloutSpan, CalloutTone};
 use bevy_pluim::card::Card;
 use bevy_pluim::collapsible_card::{CollapsibleCard, CollapsibleCardRefs, FoldEdge};
 use bevy_pluim::color_palette::ColorPalette;
-use bevy_pluim::color_palette_combo::ColorPaletteCombo;
+use bevy_pluim::color_palette_combo::{ColorPaletteCombo, ColorPaletteDefault};
 use bevy_pluim::color_push_button::ColorPushButton;
 use bevy_pluim::combo::Combo;
 use bevy_pluim::filter_chips::{Chip, FilterChips};
@@ -1198,6 +1198,21 @@ fn color_palette(world: &mut World) {
                 true,
                 false,
             ),
+        ));
+        root.spawn((
+            ColorPaletteCombo,
+            ColorPaletteDefault::default(),
+            Node {
+                flex_direction: FlexDirection::Column,
+                position_type: PositionType::Absolute,
+                top: px(250),
+                left: px(700),
+                ..default()
+            },
+            Selection::builder()
+                .zero_or_one()
+                .build_with_items(color_items().into_iter().take(3)),
+            Name::new("default palette combo"),
         ));
         for (name, left, selection) in [
             (

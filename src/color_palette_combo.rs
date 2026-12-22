@@ -1,10 +1,14 @@
-//! `ColorPaletteCombo`: a [`ColorPalette`] inside a combo-style popup.
+//! `ColorPaletteCombo`: a [`ColorPalette`] inside a combo-style popup, with an optional
+//! [`ColorPaletteDefault`] entry.
 
 use bevy::a11y::AccessibilityNode;
 use bevy::ecs::entity::EntityHashSet;
+use bevy::input::keyboard::KeyboardInput;
+use bevy::input_focus::{FocusCause, FocusedInput, InputFocus};
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::ui::UiSystems;
+use bevy::ui_widgets::Activate;
 use itertools::Either;
 
 use crate::button::OwnsAccessibility;
@@ -13,9 +17,10 @@ use crate::color_push_button::ColorPushButton;
 use crate::combo::ComboState;
 use crate::float::Float;
 use crate::focus::AccessibilitySync;
+use crate::icon_button::ToggleState;
 use crate::list::{ItemView, ListLayout};
-use crate::popup::{self, PopupKind, PopupParts, PopupPhase, PopupPlacement};
-use crate::push_button::NoDefaultHover;
+use crate::popup::{self, PALETTE_MAX_HEIGHT, PopupKind, PopupParts, PopupPhase, PopupPlacement};
+use crate::push_button::{NoDefaultHover, PushButton};
 use crate::scroll_area::ScrollArea;
 use crate::select::{Item, Selection, SelectionParam, SelectionValue};
 use crate::tailwind::color_name;
@@ -36,6 +41,7 @@ impl Plugin for ColorPaletteComboPlugin {
                     .run_if(resource_changed::<Theme>),
                 on_selection_change,
                 sync_edited_item_colors,
+                sync_default_states,
             ),
         )
         .add_systems(Last, sleep_closed_popups)
@@ -49,7 +55,9 @@ impl Plugin for ColorPaletteComboPlugin {
         .add_observer(on_insert_combo)
         .add_observer(on_remove_combo)
         .add_observer(on_insert_state)
-        .add_observer(close_on_swatch_click);
+        .add_observer(close_on_swatch_click)
+        .add_observer(on_insert_default)
+        .add_observer(on_remove_default);
     }
 }
 
@@ -74,6 +82,31 @@ pub struct ColorPaletteCombo;
 #[reflect(Component)]
 #[require(Hovered, OwnsAccessibility)]
 pub struct ColorPaletteComboButton;
+
+/// A labeled entry below the swatches of a [`ColorPaletteCombo`] that stands for no color.
+///
+/// Picking it clears the selection, so it shows only for a selection that may be empty
+/// (`ZeroOrOne` or `ZeroOrMore`), and is on while the selection is empty. Insert it on the combo.
+#[derive(Component, Debug, Clone, PartialEq, Eq, Reflect)]
+#[reflect(Component)]
+#[component(immutable)]
+pub struct ColorPaletteDefault {
+    /// The text of the entry, and the combo's accessible value while nothing is selected.
+    pub label: String,
+}
+
+impl Default for ColorPaletteDefault {
+    fn default() -> Self {
+        Self {
+            label: "Default".to_string(),
+        }
+    }
+}
+
+/// Marks the button of a [`ColorPaletteDefault`] entry.
+#[derive(Component, Debug, Copy, Clone, Reflect)]
+#[reflect(Component)]
+pub struct ColorPaletteDefaultButton;
 
 /// Marks the popup of a [`ColorPaletteCombo`].
 #[derive(Component, Debug, Copy, Clone, Reflect)]
@@ -127,7 +160,7 @@ fn on_insert_combo(
                     left: Val::Px(0.0),
                     top: Val::Px(40.0),
                     position_type: PositionType::Absolute,
-                    height: Val::Px(250.0),
+                    max_height: Val::Px(PALETTE_MAX_HEIGHT),
                     border: UiRect::all(Val::Px(1.0)),
                     ..default()
                 },
@@ -164,6 +197,7 @@ fn on_insert_combo(
         popup: float_id,
         focus: palette_id,
         list: palette_id,
+        footer: None,
     };
     commands.entity(combo).insert((
         ComboState::Closed,
@@ -184,6 +218,156 @@ fn on_insert_combo(
     commands
         .entity(button_id)
         .observe(popup::toggle_on_activate(combo));
+    commands.run_system_cached_with(sync_default_entry, combo);
+}
+
+fn on_insert_default(t: On<Insert<ColorPaletteDefault>>, mut commands: Commands) {
+    commands.run_system_cached_with(sync_default_entry, t.event().event_target());
+}
+
+fn on_remove_default(
+    t: On<Remove<ColorPaletteDefault>>,
+    combos: Query<&PopupParts, With<ColorPaletteCombo>>,
+    states: Query<&ComboState>,
+    focus: Option<ResMut<InputFocus>>,
+    mut commands: Commands,
+) {
+    let combo = t.event().event_target();
+    let Ok(&parts) = combos.get(combo) else {
+        return;
+    };
+    let Some(entry) = parts.footer else {
+        return;
+    };
+    if let Some(mut focus) = focus
+        && focus.get() == Some(entry)
+    {
+        let open = states.get(combo) == Ok(&ComboState::Open);
+        let next = if open { parts.focus } else { parts.button };
+        focus.set(next, FocusCause::Navigated);
+    }
+    commands.entity(entry).try_despawn();
+    commands.entity(combo).try_insert(PopupParts {
+        footer: None,
+        ..parts
+    });
+}
+
+/// Builds or relabels the entry of a combo that has a [`ColorPaletteDefault`].
+fn sync_default_entry(
+    In(combo): In<Entity>,
+    combos: Query<(&ColorPaletteDefault, &PopupParts), With<ColorPaletteCombo>>,
+    parents: Query<&ChildOf>,
+    mut nodes: Query<&mut Node>,
+    mut commands: Commands,
+) {
+    let Ok((entry_config, &parts)) = combos.get(combo) else {
+        return;
+    };
+    let button = PushButton::from_label(entry_config.label.clone());
+    if let Some(entry) = parts.footer {
+        commands.entity(entry).insert(button);
+        return;
+    }
+    let Ok(contents) = parents.get(parts.focus).map(ChildOf::parent) else {
+        return;
+    };
+    // The entry goes below the swatches.
+    if let Ok(mut node) = nodes.get_mut(contents) {
+        node.flex_direction = FlexDirection::Column;
+    }
+    let entry = commands
+        .spawn((
+            button,
+            ColorPaletteDefaultButton,
+            Name::new("ColorPaletteDefaultButton"),
+            Node {
+                align_self: AlignSelf::Stretch,
+                flex_shrink: 0.0,
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+            ToggleState(false),
+            ChildOf(contents),
+        ))
+        .observe(pick_default(combo))
+        .observe(close_entry_on_key(combo))
+        .observe(popup::close_on_focus_lost(combo))
+        .id();
+    commands.entity(combo).insert(PopupParts {
+        footer: Some(entry),
+        ..parts
+    });
+}
+
+/// Clears the selection, closing the popup of a selection of one item at most.
+fn pick_default(
+    combo: Entity,
+) -> impl Fn(On<Activate>, Query<&ComboState>, SelectionParam, Commands) {
+    move |_, states, mut selections, mut commands| {
+        let Some(multiple) = selections.get(combo).map(SelectionValue::allow_multiple) else {
+            return;
+        };
+        selections.update_selection(combo, SelectionValue::clear);
+        if !multiple && states.get(combo) == Ok(&ComboState::Open) {
+            commands.entity(combo).insert(ComboState::Closed);
+        }
+    }
+}
+
+/// Closes the popup on Escape; Enter and Space activate the entry.
+fn close_entry_on_key(
+    combo: Entity,
+) -> impl Fn(On<FocusedInput<KeyboardInput>>, Query<&ComboState>, Commands) {
+    move |mut input, states, mut commands| {
+        let key = &input.event().input;
+        if key.state.is_pressed()
+            && key.key_code == KeyCode::Escape
+            && states.get(combo) == Ok(&ComboState::Open)
+        {
+            input.propagate(false);
+            commands.entity(combo).insert(ComboState::Closed);
+        }
+    }
+}
+
+/// Shows each entry for a selection that may be empty, on while it is.
+fn sync_default_states(
+    changed_selections: Query<(), Changed<Selection>>,
+    changed_entries: Query<(), (With<ColorPaletteDefaultButton>, Changed<ToggleState>)>,
+    combos: Query<(Entity, &PopupParts), (With<ColorPaletteCombo>, With<ColorPaletteDefault>)>,
+    selections: SelectionParam,
+    mut entries: Query<(&mut Node, &ToggleState), With<ColorPaletteDefaultButton>>,
+    mut commands: Commands,
+) {
+    if changed_selections.is_empty() && changed_entries.is_empty() {
+        return;
+    }
+    for (combo, parts) in &combos {
+        let Some(entry) = parts.footer else {
+            continue;
+        };
+        let Ok((mut node, &on)) = entries.get_mut(entry) else {
+            continue;
+        };
+        let selection = selections.get(combo);
+        let offered = matches!(
+            selection,
+            Some(SelectionValue::ZeroOrOne(_) | SelectionValue::ZeroOrMore(_))
+        );
+        let display = if offered {
+            Display::Flex
+        } else {
+            Display::None
+        };
+        if node.display != display {
+            node.display = display;
+        }
+        let empty = ToggleState(selection.is_some_and(SelectionValue::is_empty));
+        if on != empty {
+            commands.entity(entry).insert(empty);
+        }
+    }
 }
 
 fn popup_name(combo_name: Option<&Name>) -> Name {
@@ -376,20 +560,34 @@ fn show_color(
 
 /// Keeps the button of each combo a combo box. Run after Bevy's button sync.
 fn sync_accessibility(
-    combos: Query<(Entity, &ColorPaletteComboRefs), With<ColorPaletteCombo>>,
+    combos: Query<
+        (Entity, &ColorPaletteComboRefs, Option<&ColorPaletteDefault>),
+        With<ColorPaletteCombo>,
+    >,
     selections: SelectionParam,
     items: Query<&Item<Color>>,
     mut nodes: Query<&mut AccessibilityNode>,
 ) {
-    for (combo, refs) in &combos {
+    for (combo, refs, default) in &combos {
         let Ok(mut node) = nodes.get_mut(refs.button) else {
             continue;
         };
         let value = selections.get(combo).map_or_else(String::new, |selection| {
-            selected_colors(selection, &items)
-                .map(color_name)
-                .collect::<Vec<_>>()
-                .join(", ")
+            let empty_label = default.filter(|_| {
+                matches!(
+                    selection,
+                    SelectionValue::ZeroOrOne(_) | SelectionValue::ZeroOrMore(_)
+                ) && selection.is_empty()
+            });
+            empty_label.map_or_else(
+                || {
+                    selected_colors(selection, &items)
+                        .map(color_name)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                },
+                |default| default.label.clone(),
+            )
         });
         popup::sync_combo_box(&mut node, &value, refs.palette);
     }

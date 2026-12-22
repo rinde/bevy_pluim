@@ -20,7 +20,8 @@ use bevy_pluim::card::Card;
 use bevy_pluim::collapsible_card::{CollapsibleCard, FoldEdge, FoldState};
 use bevy_pluim::color_palette::ColorPalette;
 use bevy_pluim::color_palette_combo::{
-    self, ColorPaletteCombo, ColorPaletteComboButton, ColorPaletteComboFloat, ColorPaletteComboRefs,
+    self, ColorPaletteCombo, ColorPaletteComboButton, ColorPaletteComboFloat,
+    ColorPaletteComboRefs, ColorPaletteDefault, ColorPaletteDefaultButton,
 };
 use bevy_pluim::color_push_button::{ColorPushButton, ColorSquare};
 use bevy_pluim::combo::{Combo, ComboButton, ComboList, ComboPlaceholder, ComboRefs, ComboState};
@@ -121,6 +122,8 @@ fn the_widget_components_are_in_the_type_registry() {
         assert_component::<BreadCrumb>(registry);
         assert_component::<ColorPalette>(registry);
         assert_component::<ColorPaletteCombo>(registry);
+        assert_component::<ColorPaletteDefault>(registry);
+        assert_component::<ColorPaletteDefaultButton>(registry);
         assert_component::<FilterCombo>(registry);
         assert_component::<ThemeEditor>(registry);
         assert_component::<ThemeColorSlot>(registry);

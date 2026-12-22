@@ -460,6 +460,10 @@ are `Nth(60, Within(Name("first palette combo popup"),
 Component("ItemView")))`; the combo's state is `Component(target:
 Name("first palette combo"), path: "ComboState", is: Eq(Open))` and the popup's
 position the `UiGlobalTransform.0.translation` (the center) of the float.
+`default palette combo` (absolute, at 700, 250; its own `ZeroOrOne` selection over slate-50 to
+slate-200) has a `ColorPaletteDefault`, whose button is
+`Component("ColorPaletteDefaultButton")` in its popup
+(`color_palette_combo_default_entry_*`).
 The open popup lies over the first row of `palette`: swatch 0 of the popup
 (center 314, 79) is over swatch 7 of `palette`, which is not hovered, pressed
 or selected by a click on it

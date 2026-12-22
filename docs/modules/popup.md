@@ -8,10 +8,10 @@ Cross-cutting design: [popups](../design/popups.md).
 
 ## Behavior
 
-`PopupPlugin` runs it for `Combo`, `FilterCombo` and `ColorPaletteCombo`. Each puts `PopupParts` on its root: `PopupKind`, `button`, `popup` (the placed `Float`), `focus` (a tab stop only while open) and `list` (its scroll bar counts as part of the popup). For a `Combo` the last three are one entity; for a `FilterCombo` they are card, search input and list; for a palette combo they are the float and, twice, the palette.
+`PopupPlugin` runs it for `Combo`, `FilterCombo` and `ColorPaletteCombo`. Each puts `PopupParts` on its root: `PopupKind`, `button`, `popup` (the placed `Float`), `focus` (a tab stop only while open), `footer` (an optional second focusable control, the palette combo's default entry; focus moving between it and `focus` keeps the popup open) and `list` (its scroll bar counts as part of the popup). For a `Combo` the last three are one entity; for a `FilterCombo` they are card, search input and list; for a palette combo they are the float and, twice, the palette.
 
 - **State:** `ComboState` (`Open` / `Closed`), also `combo::ComboState` and `ColorPaletteComboState`. Its `on_insert` hook shows or hides the popup, moves `InputFocus` in or back to the button and sets `expanded`. Widgets observe `Insert<ComboState>` for the rest.
-- **Placement:** `follow_open_popups` (`PostUpdate`, before layout), on `float.rs`'s `keep_in_window_x` and `fit_vertically`, under or above the button. A palette popup is centered, 3 px from the button, and scrolls; a list popup is left-aligned and scrolls; a filter popup is aligned, at least as wide as the button, and leaves scrolling to its list.
+- **Placement:** `follow_open_popups` (`PostUpdate`, before layout), on `float.rs`'s `keep_in_window_x` and `fit_vertically`, under or above the button. A palette popup is centered, 3 px from the button, at most 250 px high, and scrolls; a list popup is left-aligned and scrolls; a filter popup is aligned, at least as wide as the button, and leaves scrolling to its list.
 - **Lazy popups:** `PopupPhase` (`Placing` / `Sleeping`); a `Placing` popup is skipped and placed by its widget after layout.
 - **Button look:** `button_look` (pure; open, hovered, pressed, disabled), applied by `style_buttons` in `Last`, writing only on a difference. A disabled palette button also has a `text_disabled` border.
 - **Accessibility:** `sync_combo_box` (`Role::ComboBox`, value, `controls`, no label), for `Combo` and `ColorPaletteCombo`.

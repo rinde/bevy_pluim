@@ -1,0 +1,18 @@
+(
+    format_version: 3,
+    name: "a palette combo popup is as high as its swatches, up to 250 pixels",
+    setup: App(ColorPalette),
+    steps: [
+        Wait(2),
+        MoveTo(Within(Name("default palette combo"), Component("ColorPushButton"))),
+        Click(Left),
+        Wait(3),
+        Check(Component(target: Name("default palette combo popup"), path: "ComputedNode.size.y", unit: Logical, is: Lt(120.0))),
+        Tap(key: Escape),
+        MoveTo(Within(Name("first palette combo"), Component("ColorPushButton"))),
+        Click(Left),
+        Wait(3),
+        Check(Component(target: Name("first palette combo popup"), path: "ComputedNode.size.y", unit: Logical, is: Eq(250.0))),
+    ],
+    expect: [],
+)
