@@ -6,11 +6,15 @@ use bevy::ecs::lifecycle::HookContext;
 use bevy::ecs::template::OptionTemplate;
 use bevy::ecs::world::DeferredWorld;
 use bevy::input::keyboard::KeyboardInput;
+use bevy::input_focus::tab_navigation::TabIndex;
 use bevy::input_focus::{
     AcquireFocus, FocusCause, FocusGained, FocusLost, FocusedInput, InputFocus,
 };
 use bevy::prelude::*;
-use bevy::text::{EditableText, EditableTextSystems, TextCursorStyle, TextEdit, TextEditChange};
+use bevy::text::{
+    EditableText, EditableTextSystems, TextCursorStyle, TextEdit, TextEditChange, TextReadWriteMode,
+};
+use bevy::ui::InteractionDisabled;
 use bevy::ui_widgets::TextInput;
 use itertools::Either;
 
@@ -40,7 +44,32 @@ impl Plugin for TextFieldPlugin {
                 remove_icon_accessibility,
             )
                 .in_set(AccessibilitySync),
-        );
+        )
+        .add_observer(on_disabled_added)
+        .add_observer(on_disabled_removed);
+    }
+}
+
+fn on_disabled_added(
+    add: On<Add<InteractionDisabled>>,
+    fields: Query<(), With<TextField>>,
+    mut commands: Commands,
+) {
+    refresh_disabled(add.entity, &fields, &mut commands);
+}
+
+fn on_disabled_removed(
+    remove: On<Remove<InteractionDisabled>>,
+    fields: Query<(), With<TextField>>,
+    mut commands: Commands,
+) {
+    refresh_disabled(remove.entity, &fields, &mut commands);
+}
+
+fn refresh_disabled(field: Entity, fields: &Query<(), With<TextField>>, commands: &mut Commands) {
+    if fields.contains(field) {
+        commands.run_system_cached_with(sync_disabled, field);
+        commands.run_system_cached_with(theme_text_fields, Some(field));
     }
 }
 
@@ -68,6 +97,9 @@ pub const DEFAULT_MAX_WIDTH_PX: f32 = 320.0;
 ///
 /// [`TextFieldChange`] fires whenever its text changes and [`TextFieldCommit`] when it gives up
 /// the focus other than by `Escape`. `min_width` and `max_width` are passed to the `Node` as is.
+///
+/// Insert [`InteractionDisabled`] on the field to disable it: it cannot be edited or focused by
+/// a click or Tab, and one that has the focus gives it up without a [`TextFieldCommit`].
 ///
 /// The component is immutable; insert a new value to change it, which sets the text without a
 /// [`TextFieldChange`]. A `&mut` query does not compile:
@@ -227,6 +259,9 @@ impl TextField {
         world
             .commands()
             .run_system_cached_with(apply_text_field, context.entity);
+        world
+            .commands()
+            .run_system_cached_with(sync_disabled, context.entity);
         world
             .commands()
             .run_system_cached_with(theme_text_fields, Some(context.entity));
@@ -399,10 +434,42 @@ const fn placeholder_display(value: &str) -> Display {
     }
 }
 
+/// Forwards the field's [`InteractionDisabled`] to its input, which Bevy and Tab look at.
+fn sync_disabled(
+    field: In<Entity>,
+    fields: Query<(&TextFieldRefs, Has<InteractionDisabled>), With<TextField>>,
+    mut inputs: Query<(&mut TextFieldInput, Has<InteractionDisabled>)>,
+    mut focus: ResMut<InputFocus>,
+    mut commands: Commands,
+) {
+    let Ok((refs, disabled)) = fields.get(field.0) else {
+        return;
+    };
+    let Ok((mut input, was_disabled)) = inputs.get_mut(refs.input) else {
+        return;
+    };
+    let mut entity = commands.entity(refs.input);
+    if disabled {
+        // Bevy's keyboard and pointer editing heed `Static`, not `InteractionDisabled`; a
+        // `TabIndex`, even -1, lets a press focus the input.
+        entity
+            .insert((InteractionDisabled, TextReadWriteMode::Static))
+            .remove::<TabIndex>();
+        if focus.get() == Some(refs.input) {
+            input.on_focus = None;
+            focus.clear();
+        }
+    } else if was_disabled {
+        entity
+            .remove::<InteractionDisabled>()
+            .insert((TextReadWriteMode::Editable, TabIndex(0)));
+    }
+}
+
 /// Gives the box's border the focus too: a press there would bubble on and clear the focus.
 fn on_field_acquire_focus(
     mut trigger: On<AcquireFocus>,
-    fields: Query<&TextFieldRefs>,
+    fields: Query<&TextFieldRefs, Without<InteractionDisabled>>,
     mut focus: ResMut<InputFocus>,
 ) {
     let Ok(refs) = fields.get(trigger.event_target()) else {
@@ -416,7 +483,7 @@ fn on_field_acquire_focus(
 
 fn on_focus_gained(
     trigger: On<FocusGained>,
-    mut inputs: Query<(&mut TextFieldInput, &EditableText)>,
+    mut inputs: Query<(&mut TextFieldInput, &EditableText), Without<InteractionDisabled>>,
 ) {
     let Ok((mut input, editable)) = inputs.get_mut(trigger.event_target()) else {
         return;
@@ -536,7 +603,9 @@ fn theme_text_fields(
         &mut Node,
         &mut BorderColor,
         &mut BackgroundColor,
+        Has<InteractionDisabled>,
     )>,
+    icons: Query<&Icon>,
     mut texts: Query<(&mut TextColor, &mut TextFont, Option<&mut TextCursorStyle>)>,
     mut commands: Commands,
 ) {
@@ -559,14 +628,29 @@ fn theme_text_fields(
         selected_text_color: Some(colors.accent_subtle_text),
         selection_radius: 0.0,
     };
-    for (refs, mut node, mut border, mut background) in iter {
+    for (refs, mut node, mut border, mut background, disabled) in iter {
         node.border_radius = BorderRadius::all(theme.control_radius);
         *border = BorderColor::all(colors.border);
         background.0 = colors.card_surface;
-        for (part, color) in [
-            (refs.input, colors.text_primary),
-            (refs.placeholder, colors.text_tertiary),
-        ] {
+        let (text, placeholder, icon) = if disabled {
+            (
+                colors.text_disabled,
+                colors.text_disabled,
+                IconColor::TextDisabled,
+            )
+        } else {
+            (
+                colors.text_primary,
+                colors.text_tertiary,
+                IconColor::TextSecondary,
+            )
+        };
+        if let Some(part) = refs.icon
+            && icons.get(part).is_ok_and(|shown| shown.color != icon)
+        {
+            commands.entity(part).insert(Icon { color: icon });
+        }
+        for (part, color) in [(refs.input, text), (refs.placeholder, placeholder)] {
             let Ok((mut text_color, mut text_font, cursor_style)) = texts.get_mut(part) else {
                 continue;
             };

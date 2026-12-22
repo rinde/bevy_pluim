@@ -224,7 +224,8 @@ accessibility node is a `Slider`.
 ### The `TextFields` screen
 
 `name field` ("Alpha", named "Name"), `seed field`
-(empty, placeholder "Seed", named "Seed"), an "Other" button and "Change theme". The
+(empty, placeholder "Seed", named "Seed"), `locked field` ("Fixed", named "Locked",
+`InteractionDisabled`), an "Other" button and "Change theme". The
 `FieldEvents` resource counts the fields' `TextFieldChange`s and `TextFieldCommit`s and keeps
 the last value of each (`changes`, `changed`, `commits`, `committed`). Type into a field
 with `Type(text: "42", into: Within(Name("seed field"), Component("TextInput")))` (the
@@ -232,7 +233,7 @@ tester clicks it first), read its text with `TextOf(..)` of the same target and 
 the placeholder shows with `Visible(Within(Name("seed field"), Text("Seed")))`. The
 `text_field_*.ron` files cover typing and `Enter`, `Escape` restoring, a click elsewhere,
 a click on the border (at `Screen((20.5, 32.0))`, the left border of `name field`),
-Tab and the screen reader node, and the text following `RemSize`. The `text_field_touch_*.ron`
+Tab and the screen reader node, a disabled field and the text following `RemSize`. The `text_field_touch_*.ron`
 files repeat the border focus and the commit on a tap elsewhere with `TouchTap`.
 
 ### The `Toast` screen

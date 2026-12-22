@@ -4,9 +4,11 @@ use crate::helpers::{focus_text_input, headless_app_with, input_text, press_text
 use bevy::input_focus::InputFocus;
 use bevy::input_focus::tab_navigation::TabIndex;
 use bevy::prelude::*;
+use bevy::ui::InteractionDisabled;
 use bevy::ui_widgets::Button;
-use bevy::window::{PrimaryWindow, Window};
+use bevy::window::{Ime, PrimaryWindow, Window};
 use bevy_pluim::text_field::{TextField, TextFieldChange, TextFieldCommit, TextFieldRefs};
+use bevy_pluim::theme::Theme;
 
 #[derive(Resource, Default)]
 struct TextFieldLog {
@@ -140,5 +142,146 @@ fn escape_puts_the_text_back_without_a_commit_and_stops_like_enter() {
     assert_eq!(
         app.world().get_resource::<InputFocus>().unwrap().get(),
         None
+    );
+}
+
+fn input_is_unfocusable(app: &App, input: Entity) -> bool {
+    let input = app.world().entity(input);
+    input.contains::<InteractionDisabled>()
+        && !input.contains::<TabIndex>()
+        && input.get::<bevy::text::TextReadWriteMode>()
+            == Some(&bevy::text::TextReadWriteMode::Static)
+}
+
+fn text_field_colors(app: &App, field: Entity) -> (Color, Color, Color) {
+    let world = app.world();
+    let refs = *world.get::<TextFieldRefs>(field).unwrap();
+    (
+        world.get::<TextColor>(refs.input()).unwrap().0,
+        world.get::<TextColor>(refs.placeholder()).unwrap().0,
+        world.get::<ImageNode>(refs.icon().unwrap()).unwrap().color,
+    )
+}
+
+fn type_and_compose(app: &mut App, window: Entity) {
+    app.world_mut()
+        .write_message(bevy::input::keyboard::KeyboardInput {
+            key_code: KeyCode::KeyX,
+            logical_key: bevy::input::keyboard::Key::Character("x".into()),
+            state: bevy::input::ButtonState::Pressed,
+            text: Some("x".into()),
+            repeat: false,
+            window,
+        });
+    app.world_mut().write_message(Ime::Commit {
+        window,
+        value: "y".into(),
+    });
+    for _ in 0..3 {
+        app.update();
+    }
+}
+
+#[test]
+fn a_disabled_text_field_blocks_editing_and_dims_until_it_is_enabled() {
+    let (mut app, window, field, input) = text_field_app("alpha");
+    let icon = Handle::<Image>::default();
+    app.world_mut()
+        .entity_mut(field)
+        .insert(TextField::new("alpha").with_icon(icon));
+    app.update();
+    let enabled_colors = text_field_colors(&app, field);
+
+    app.world_mut()
+        .entity_mut(field)
+        .insert(InteractionDisabled);
+    app.update();
+    app.update();
+    let theme = app.world().get_resource::<Theme>().unwrap();
+    let dimmed = theme.colors().text_disabled;
+    assert!(input_is_unfocusable(&app, input));
+    assert_eq!(text_field_colors(&app, field), (dimmed, dimmed, dimmed));
+    focus_text_input(&mut app, input);
+    type_and_compose(&mut app, window);
+    assert_eq!(input_text(&app, input), "alpha");
+
+    app.world_mut()
+        .entity_mut(field)
+        .remove::<InteractionDisabled>();
+    app.update();
+    app.update();
+    assert_eq!(text_field_colors(&app, field), enabled_colors);
+    let entity = app.world().entity(input);
+    assert!(!entity.contains::<InteractionDisabled>());
+    assert_eq!(entity.get::<TabIndex>().unwrap().0, 0);
+    focus_text_input(&mut app, input);
+    type_and_compose(&mut app, window);
+    let text = input_text(&app, input);
+    assert!(text.contains('x') && text.contains('y'), "{text}");
+}
+
+#[test]
+fn a_text_field_disabled_while_focused_lets_go_without_a_commit() {
+    let (mut app, window, field, input) = text_field_app("alpha");
+    focus_text_input(&mut app, input);
+    type_and_compose(&mut app, window);
+    let typed = input_text(&app, input);
+    app.world_mut()
+        .entity_mut(field)
+        .insert(InteractionDisabled);
+    for _ in 0..3 {
+        app.update();
+    }
+    assert_ne!(
+        app.world().get_resource::<InputFocus>().unwrap().get(),
+        Some(input)
+    );
+    assert_eq!(input_text(&app, input), typed);
+    assert!(
+        app.world()
+            .get_resource::<TextFieldLog>()
+            .unwrap()
+            .commits
+            .is_empty()
+    );
+}
+
+#[test]
+fn a_text_field_disabled_when_spawned_is_disabled() {
+    let (mut app, window, _, _) = text_field_app("alpha");
+    let field = app
+        .world_mut()
+        .spawn((InteractionDisabled, TextField::new("beta")))
+        .id();
+    for _ in 0..3 {
+        app.update();
+    }
+    let input = app.world().get::<TextFieldRefs>(field).unwrap().input();
+    assert!(input_is_unfocusable(&app, input));
+    let dimmed = app
+        .world()
+        .get_resource::<Theme>()
+        .unwrap()
+        .colors()
+        .text_disabled;
+    assert_eq!(app.world().get::<TextColor>(input).unwrap().0, dimmed);
+    focus_text_input(&mut app, input);
+    type_and_compose(&mut app, window);
+    assert_eq!(input_text(&app, input), "beta");
+}
+
+#[test]
+fn enabling_a_text_field_that_was_never_disabled_leaves_its_input_alone() {
+    let (mut app, _, field, input) = text_field_app("alpha");
+    app.world_mut()
+        .entity_mut(input)
+        .insert(bevy::text::TextReadWriteMode::ReadOnly);
+    app.world_mut()
+        .entity_mut(field)
+        .insert(TextField::new("beta"));
+    app.update();
+    assert_eq!(
+        app.world().get::<bevy::text::TextReadWriteMode>(input),
+        Some(&bevy::text::TextReadWriteMode::ReadOnly)
     );
 }
