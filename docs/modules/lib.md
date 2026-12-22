@@ -6,6 +6,10 @@ Read this before changing `src/lib.rs`. When the module's behavior changes, upda
 
 Cross-cutting design: [pointer, touch and buttons](../design/pointer-and-buttons.md).
 
-## Details
+## Behavior
 
-`WidgetsPlugin` (add this one plugin to an app), `UiRoot`, and `MouseEvent` (an entity, its pointer and a `MouseKind` that carries the button and, for a `Drag`, the distance; `Cancel` says whether the system or a widget caused it; `touch()` and `hovered()` are derived, see [touch](../design/pointer-and-buttons.md#touch-793-795)) with the observers that produce it (the crate-private `HoverLock` resource drops `MouseKind::Over` while a `NumericStepper` scrub drag is on, so no other control highlights) and `end_press`, with which a widget takes a press over (`Pressed` removed and a `Cancel` from the pressed node up to a last node)
+- `WidgetsPlugin`: the one plugin an app adds. `UiRoot`: the UI root marker.
+- `MouseEvent` (crate-private): an entity, its pointer and a `MouseKind` that carries the button and, for a `Drag`, the distance. `Cancel` says whether the system or a widget caused it. `touch()` and `hovered()` are derived ([touch](../design/pointer-and-buttons.md#touch-793-795)).
+- The observers here produce it; widgets observe `MouseEvent`, not raw pointer events.
+- `HoverLock` (crate-private) drops `MouseKind::Over` while a `NumericStepper` scrub is on, so no other control highlights.
+- `end_press` lets a widget take a press over: it removes `Pressed` and sends a `Cancel` from the pressed node up to a last node.

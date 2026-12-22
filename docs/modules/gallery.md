@@ -6,18 +6,34 @@ Read this before changing `src/gallery.rs`. When the module's behavior changes, 
 
 Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.md), [lists and selection](../design/lists-and-selection.md).
 
-## Details
+## Behavior
 
-`Gallery` over a `One` `Selection` (own or `Selection::Ref`) of `Item<GalleryCard>` (`GalleryCard { image, label, group }`): neighboring items with the same `group` form a group, an overline `Label` over a row of 104 x 92 px `GalleryCardView`s (6 px gap; each a `Button` that picks its item on `Activate` with `toggle_selected`; the gallery is one tab stop with arrow keys through the cards in the order shown, a `RovingGroup`), groups side by side with a vertical `Divider` between them. A card is a `card_surface` with a 1 px `border` and control radius, a 72 x 30 `Icon` image above a 12 px semibold label that wraps; hover is `hovered_item`; the picked card has a 2 px `selection_ring` border and the `hovered_selected_item` background. The gallery does not shrink, so put it in a horizontal `ScrollArea` to scroll it. Changing the items or their groups rebuilds the cheap group scaffolding (dividers, overline labels, rows) but keeps the card of every item that stays, re-parented into its new row, so its entity, focus and hover survive (`plan_views` over the `GalleryOwned` descendants; `a_structural_change_to_a_gallery_keeps_the_cards_of_the_items_that_stay`; `gallery-editing` bench workload, #690); changing a `GalleryCard` updates in place.
+- Picture cards over a `One` `Selection` (own or `Selection::Ref`) of `Item<GalleryCard>` (`GalleryCard { image, label, group, .. }`).
+- Neighbors with the same `group` form a group: an overline `Label` over a row of 104 x 92 px `GalleryCardView`s (6 px gap), with a vertical `Divider` between groups.
+- A card is a `Button` that picks on `Activate` (`toggle_selected`). The gallery is one tab stop with arrow keys through the cards as shown (a `RovingGroup`).
+- Look: `card_surface`, 1 px `border`, control radius, a 72 x 30 `Icon` image over a wrapping 12 px semibold label. Hover is `hovered_item`; picked is a 2 px `selection_ring` border on `hovered_selected_item`.
+- The gallery does not shrink: put it in a horizontal `ScrollArea` to scroll it.
+- Editing a `GalleryCard` updates in place. Changing items or groups rebuilds dividers, headings and rows but re-parents the cards that stay, keeping entity, focus and hover.
+- Touch: a tap picks, a finger that slides off picks nothing, no hover look stays, and the roving stop follows the tap.
+- Accessibility: `Role::RadioGroup`; each card a `Role::RadioButton` labeled with its item's label, toggled while picked.
 
-**Child ownership:** the gallery owns only the groups and dividers it spawns, marked with the crate-private `GalleryOwned`; a rebuild despawns just those, so children the app puts under the gallery entity (before the first build or later) are kept, with their state. Those present before the first build stay before the gallery's own; a child added later is not reordered, and a rebuild appends the new groups after it (`a_gallery_keeps_children_of_the_app_through_the_first_build_and_rebuilds`). `sync_cards` looks only at the widgets `StructureChanges::affected` names, so a quiet frame builds no groups to compare. To a screen reader the gallery is a `Role::RadioGroup` and each card a `Role::RadioButton` labeled with its item's label, toggled while picked
+## Layers, detail, grid and acting cards
 
-**Pictures, second line, layout, acting.** A `GalleryCard` has two optional parts beyond `{ image, label, group }`: `layers` (`with_layers`) and `detail` (`with_detail`). With no layers the single white-on-transparent `image` follows the theme as before. Layers, the first at the bottom, replace it: each `GalleryLayer { image, tint }` is an absolutely placed `ImageNode` filling the picture box in its own colors, or multiplied by `tint` (`None` draws it as is), so a detail layer plus a body layer tinted with a paint color make a full-color picture. `update_cards` reconciles the layer children of the card's `GalleryCardRefs::layers` box in place (the `image` icon is `Display::None` while layers show). `detail` is a `Label::secondary` under the label (`GalleryCardRefs::detail`), `Display::None` without one.
+- `with_layers`: each `GalleryLayer { image, tint }` (first at the bottom) fills the picture box in its own colors, or multiplied by `tint`. Layers replace the themed `image`; they live in `GalleryCardRefs::layers`.
+- `with_detail`: a secondary `Label` under the label (`GalleryCardRefs::detail`), hidden without one.
+- `GalleryLayout::Grid` (optional immutable component; `Grouped` without it): no headings or dividers, one `GalleryCards` CSS grid (`repeat(auto-fill, minmax(196px, 1fr))`, 8 px gaps), cards at column width with a 64 px picture box. The gallery needs a width, such as 100%.
+- `GalleryActs` (optional immutable marker): activating a card triggers `GalleryActivated { entity, item }` and leaves the selection alone; no card looks picked; a hovered card has a 2 px `accent` ring; arrows only move the focus; roles are `Role::Group` and `Role::Button` without toggled.
+- Changing layout or `GalleryActs` at run time updates the cards in place; the tab-in card of the group updates at its next change.
+- Filtering is the owner's: change the items.
 
-`GalleryLayout` (an optional immutable component; `Grouped` without it) `Grid` builds no group titles or dividers: one `GalleryCards` row (a `GalleryOwned` CSS grid, `repeat(auto-fill, minmax(196px, 1fr))`, 8 px gaps) holds every card, which stretch to the column width (100%, height auto, a 64 px picture box). The gallery needs a width (such as 100%). Changing the layout rebuilds the scaffolding and keeps the cards (`ModeChanges` names the gallery, and `BuiltGroups` carries the layout so the rebuild is not skipped).
+## Edge cases
 
-`GalleryActs` (an optional immutable marker) makes the cards act: activating one (click, Enter, Space) triggers `GalleryActivated { entity: gallery, item }` on the gallery and leaves the `Selection` alone, and a card never looks picked. A hovered card has the accent ring (2 px `accent` border, `hovered_item` background). The arrow keys only move the focus (`RovingGroup::set_acting`, entry is the last focused card), the gallery is a `Role::Group` and each card a `Role::Button` with no toggled state. Filtering stays the owner's: change the items and the cards that stay keep their entities. Insert or remove `GalleryActs` (or change the layout) at run time and the roles, looks and key handling follow; the tab-in card of the group updates at its next change. Tests: `a_card_with_layers_*`, `a_grid_gallery_*`, `activating_a_card_of_a_gallery_that_acts_*` in `tests/headless.rs`; the overview's Gallery page shows each.
+- The gallery owns only what it spawns (`GalleryOwned`). App children of the gallery are kept: those present before the first build stay before the gallery's own, and a rebuild appends its groups after children added later.
+- `sync_cards` looks only at the widgets `StructureChanges::affected` names.
+- `update_cards` runs every frame and writes a `Node` or `TextFont` only on a difference. A field borrowed from `Mut<Node>` marks it changed, so compare first.
 
-Touch: a tap picks as a click does, a finger that slides off before lifting picks nothing, and no hover look stays after the lift (a finger never hovers); the focus, and so the roving stop, follows the tapped item (`gallery_touch.ron`).
+## Tests and benchmarks
 
-`update_cards` runs every frame: it writes a `Node` or `TextFont` only when a value differs, comparing before it borrows a field, because a field borrowed from `Mut<Node>` marks the node changed (`a_resting_gallery_marks_no_node_changed`, `restyling_text_widgets_*`).
+- `a_structural_change_to_a_gallery_keeps_the_cards_of_the_items_that_stay`, `a_gallery_keeps_children_of_the_app_through_the_first_build_and_rebuilds`, `a_resting_gallery_marks_no_node_changed`, `a_card_with_layers_*`, `a_grid_gallery_*`, `activating_a_card_of_a_gallery_that_acts_*`, `a_gallery_clears_and_refills_as_its_source_is_replaced_emptied_and_restored`.
+- `gallery_touch.ron`. The overview's Gallery page shows each variant.
+- Workloads `gallery-editing`, `galleries-idle`.
