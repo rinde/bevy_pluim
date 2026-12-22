@@ -13568,6 +13568,159 @@ fn assert_one_number(app: &App, stepper: Entity, other: Entity, own: u8) {
 }
 
 #[test]
+fn a_value_ref_replaced_on_a_built_stepper_moves_every_input_and_the_display() {
+    use bevy::input::keyboard::Key;
+    for was_held in [false, true] {
+        let (mut app, window, _, _) = scrub_stepper_app(0);
+        let old = app
+            .world_mut()
+            .spawn(Value::new_u8(1, 0, 9, 1).unwrap())
+            .id();
+        let new = app
+            .world_mut()
+            .spawn(Value::new_u8(9, 0, 9, 1).unwrap())
+            .id();
+        let root = app.world_mut().spawn(Node::default()).id();
+        let stepper = app.world_mut().spawn(ChildOf(root)).id();
+        if was_held {
+            app.world_mut().entity_mut(stepper).insert((
+                NumericStepper::default(),
+                Value::new_u8(1, 0, 9, 1).unwrap(),
+            ));
+        } else {
+            app.world_mut()
+                .entity_mut(stepper)
+                .insert((NumericStepper::default(), ValueRef(old)));
+        }
+        for _ in 0..3 {
+            app.update();
+        }
+        let children = app.world().entity(stepper).get::<Children>().unwrap();
+        let (decrease, label, increase) = (children[1], children[2], children[3]);
+
+        app.world_mut()
+            .entity_mut(stepper)
+            .remove::<Value>()
+            .insert(ValueRef(new));
+        app.update();
+        app.update();
+        assert_eq!(stepper_label(&app, stepper), "9");
+        assert_eq!(stepper_spin_text(&app, stepper).as_deref(), Some("9"));
+        assert_eq!(fill_percent(&app, stepper), 100.0);
+        assert!(is_disabled(&app, increase));
+        assert!(!is_disabled(&app, decrease));
+
+        activate(&mut app, decrease);
+        assert_eq!(stepper_value(&app, new), 8);
+        assert_eq!(stepper_label(&app, stepper), "8");
+        activate(&mut app, increase);
+        assert_eq!(stepper_value(&app, new), 9);
+
+        app.world_mut()
+            .insert_resource(InputFocus::from_entity(stepper));
+        press_text_key(&mut app, window, KeyCode::ArrowDown, Key::ArrowDown);
+        app.update();
+        assert_eq!(stepper_value(&app, new), 8);
+
+        give_width(&mut app, stepper);
+        press_and_drag(&mut app, label, PointerButton::Primary, -100.0);
+        app.update();
+        assert_eq!(stepper_value(&app, new), 0);
+        app.world_mut()
+            .get_resource_mut::<ButtonInput<MouseButton>>()
+            .unwrap()
+            .release_all();
+        app.update();
+
+        open_scrub_editor_and_type(&mut app, stepper, label, "7");
+        press_text_key(&mut app, window, KeyCode::Enter, Key::Enter);
+        app.update();
+        app.update();
+        assert_eq!(stepper_value(&app, new), 7);
+        assert_eq!(stepper_label(&app, stepper), "7");
+        if !was_held {
+            assert_eq!(stepper_value(&app, old), 1);
+        }
+    }
+}
+
+#[test]
+fn a_stepper_whose_target_was_despawned_moves_to_the_next_value() {
+    for (insert_value, update_between) in [(false, false), (false, true), (true, true)] {
+        let mut app = headless_app();
+        let old = app
+            .world_mut()
+            .spawn(Value::new_u8(1, 0, 9, 1).unwrap())
+            .id();
+        let stepper = app
+            .world_mut()
+            .spawn((NumericStepper::default(), ValueRef(old)))
+            .id();
+        app.update();
+        app.update();
+        let increase = app.world().entity(stepper).get::<Children>().unwrap()[3];
+
+        app.world_mut().despawn(old);
+        if update_between {
+            app.update();
+        }
+        let value = Value::new_u8(5, 0, 9, 1).unwrap();
+        let target = if insert_value {
+            app.world_mut().entity_mut(stepper).insert(value);
+            stepper
+        } else {
+            let new = app.world_mut().spawn(value).id();
+            app.world_mut().entity_mut(stepper).insert(ValueRef(new));
+            new
+        };
+        app.update();
+        app.update();
+        assert_eq!(stepper_label(&app, stepper), "5");
+
+        activate(&mut app, increase);
+        assert_eq!(stepper_value(&app, target), 6);
+        assert_eq!(stepper_label(&app, stepper), "6");
+        assert_eq!(stepper_spin_text(&app, stepper).as_deref(), Some("6"));
+    }
+}
+
+#[test]
+fn replacing_a_value_ref_drops_an_open_number_editor() {
+    let (mut app, _, _, _) = scrub_stepper_app(0);
+    let old = app
+        .world_mut()
+        .spawn(Value::new_u8(1, 0, 9, 1).unwrap())
+        .id();
+    let new = app
+        .world_mut()
+        .spawn(Value::new_u8(5, 0, 9, 1).unwrap())
+        .id();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let stepper = app
+        .world_mut()
+        .spawn((NumericStepper::default(), ValueRef(old), ChildOf(root)))
+        .id();
+    for _ in 0..3 {
+        app.update();
+    }
+    let label = app.world().entity(stepper).get::<Children>().unwrap()[2];
+    open_scrub_editor_and_type(&mut app, stepper, label, "7");
+
+    app.world_mut().entity_mut(stepper).insert(ValueRef(new));
+    for _ in 0..3 {
+        app.update();
+    }
+    assert!(scrub_editor_input(&app, stepper).is_none());
+    assert_eq!(stepper_value(&app, old), 1);
+    assert_eq!(stepper_value(&app, new), 5);
+    assert_eq!(stepper_label(&app, stepper), "5");
+    assert_ne!(
+        app.world().entity(label).get::<Node>().unwrap().display,
+        Display::None
+    );
+}
+
+#[test]
 fn a_stepper_with_its_own_value_and_a_value_ref_changes_only_its_own_value() {
     use bevy::input::keyboard::Key;
     let (mut app, window, _, _) = scrub_stepper_app(0);

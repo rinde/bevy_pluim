@@ -396,12 +396,16 @@ const fn value_entity(stepper: Entity, has_own: bool, value_ref: Option<&ValueRe
 
 fn on_value_source_insert(
     trigger: On<Insert<(NumericStepper, Value, ValueRef)>>,
-    conflicted: Query<(), (With<NumericStepper>, With<Value>, With<ValueRef>)>,
+    steppers: Query<(Has<Value>, Has<ValueRef>), With<NumericStepper>>,
     mut commands: Commands,
 ) {
-    if conflicted.contains(trigger.entity) {
+    let Ok((has_own, has_ref)) = steppers.get(trigger.entity) else {
+        return;
+    };
+    if has_own && has_ref {
         commands.entity(trigger.entity).queue(drop_value_ref);
     }
+    commands.run_system_cached_with(retarget_parts, trigger.entity);
 }
 
 fn drop_value_ref(mut entity: EntityWorldMut) {
@@ -409,25 +413,88 @@ fn drop_value_ref(mut entity: EntityWorldMut) {
     if !(entity.contains::<Value>() && entity.contains::<ValueRef>()) {
         return;
     }
-    let Some(stepper) = entity.get::<NumericStepper>().cloned() else {
-        return;
-    };
     error!(
         "NumericStepper {} has both a Value and a ValueRef; its own Value wins and the ValueRef is removed",
         entity.id()
     );
-    let id = entity.id();
     entity.remove::<ValueRef>();
-    let shows_another = entity.get::<Children>().is_some_and(|children| {
-        children.iter().any(|child| {
-            let value_ref = entity.world().get::<ValueRef>(child);
-            value_ref.is_some_and(|value_ref| value_ref.0 != id)
+}
+
+/// Points the built parts at the stepper's current value. Does not rebuild them: a button keeps
+/// the focus.
+fn retarget_parts(
+    stepper: In<Entity>,
+    mut steppers: Query<(
+        &NumericStepper,
+        Option<&ValueRef>,
+        &mut AccessibilityNode,
+        &mut Scrub,
+    )>,
+    values: Query<&Value>,
+    children: Query<&Children>,
+    parts: Query<&StepperPart>,
+    views: Query<
+        Option<&ValueRef>,
+        Or<(
+            With<Decrease>,
+            With<Increase>,
+            With<NumericStepperLabel>,
+            With<ScrubFill>,
+        )>,
+    >,
+    editors: Query<&ScrubEditor>,
+    mut labels: Query<&mut Text, With<NumericStepperLabel>>,
+    mut fills: Query<&mut Node, With<ScrubFill>>,
+    mut commands: Commands,
+) {
+    let Ok((config, value_ref, mut node, mut scrub)) = steppers.get_mut(stepper.0) else {
+        return;
+    };
+    let Ok(kids) = children.get(stepper.0) else {
+        return;
+    };
+    let target = value_entity(stepper.0, values.contains(stepper.0), value_ref);
+    let stale: Vec<Entity> = kids
+        .iter()
+        .filter(|kid| parts.get(*kid).is_ok_and(|part| part.0 == stepper.0))
+        .flat_map(|part| std::iter::once(part).chain(children.iter_descendants(part)))
+        // Despawning a target takes the `ValueRef` off every part.
+        .filter(|view| {
+            views
+                .get(*view)
+                .is_ok_and(|shown| shown.is_none_or(|shown| shown.0 != target))
         })
-    });
-    // Inserting the stepper again points its parts at its own value.
-    if shows_another {
-        entity.insert(stepper);
+        .collect();
+    if stale.is_empty() {
+        return;
     }
+    for &view in &stale {
+        commands.entity(view).insert(ValueRef(target));
+    }
+    // What was typed or dragged so far belongs to the old value.
+    scrub.start = None;
+    for &kid in kids {
+        if editors.get(kid).is_ok_and(|e| e.stepper == stepper.0) {
+            commands.entity(kid).insert(EditorDone);
+        }
+    }
+    let Ok(value) = values.get(target) else {
+        error!(
+            "NumericStepper {} points to {target} through ValueRef, which has no Value",
+            stepper.0
+        );
+        return;
+    };
+    for &view in &stale {
+        if let Ok(mut text) = labels.get_mut(view) {
+            text.set_if_neq(Text((config.format)(value)));
+        }
+        if let Ok(mut fill) = fills.get_mut(view) {
+            fill.width = Val::Percent(fraction_percent(value));
+        }
+    }
+    set_spin_value(&mut node, config.format, value);
+    commands.run_system_cached_with(apply_disabled, stepper.0);
 }
 
 fn spin_button(stepper: &NumericStepper, value: &Value) -> AccessNode {
