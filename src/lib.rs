@@ -28,6 +28,7 @@ pub mod light_dark_toggle;
 pub mod line_badge;
 pub mod link;
 pub mod list;
+pub mod modal;
 pub mod numeric_stepper;
 pub mod panel;
 pub mod pill;
@@ -86,6 +87,7 @@ use crate::light_dark_toggle::LightDarkTogglePlugin;
 use crate::line_badge::LineBadgePlugin;
 use crate::link::LinkPlugin;
 use crate::list::ListPlugin;
+use crate::modal::ModalPlugin;
 use crate::numeric_stepper::NumericStepperPlugin;
 use crate::panel::PanelPlugin;
 use crate::pill::PillPlugin;
@@ -156,6 +158,7 @@ impl Plugin for WidgetsPlugin {
             .add_plugins(NumericStepperPlugin)
             .add_plugins(SliderPlugin)
             .add_plugins(PanelPlugin)
+            .add_plugins(ModalPlugin)
             .add_plugins(CollapsibleCardPlugin)
             .add_plugins(TextFieldPlugin)
             .add_plugins(ThemePlugin)

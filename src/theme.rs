@@ -325,6 +325,8 @@ pub struct ThemeColors {
     pub slider_track: Color,
     /// The fill of a slider's track up to its thumb, and the thumb's border.
     pub slider_fill: Color,
+    /// The translucent layer that dims what is behind a `Modal`.
+    pub backdrop: Color,
 }
 
 impl Default for ThemeColors {
@@ -381,6 +383,7 @@ pub const DEFAULT_LIGHT_THEME_COLORS: ThemeColors = ThemeColors {
     chip_on_ink: Color::srgb_u8(0x1E, 0x3F, 0x62),
     slider_track: Color::srgb_u8(0xD3, 0xCE, 0xC2),
     slider_fill: Color::srgb_u8(0xAE, 0x6E, 0x14),
+    backdrop: Color::srgba(0.0, 0.0, 0.0, 0.4),
 };
 /// The default colors of the dark theme.
 pub const DEFAULT_DARK_THEME_COLORS: ThemeColors = ThemeColors {
@@ -430,6 +433,7 @@ pub const DEFAULT_DARK_THEME_COLORS: ThemeColors = ThemeColors {
     chip_on_ink: Color::srgb_u8(0x14, 0x17, 0x1C),
     slider_track: Color::srgb_u8(0x3A, 0x40, 0x48),
     slider_fill: Color::srgb_u8(0xF2, 0xA9, 0x3B),
+    backdrop: Color::srgba(0.0, 0.0, 0.0, 0.65),
 };
 
 /// A small shadow.

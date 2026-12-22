@@ -141,10 +141,14 @@ pub(crate) fn toggle_on_activate(
 pub(crate) fn close_on_key(
     combo: Entity,
 ) -> impl Fn(On<FocusedInput<KeyboardInput>>, Query<&ComboState>, SelectionParam, Commands) {
-    move |input, states, selections, mut commands| {
+    move |mut input, states, selections, mut commands| {
         if states.get(combo) == Ok(&ComboState::Open)
             && key_closes(&input.event().input, selections.get(combo))
         {
+            // An Escape that closed the popup must not also close a modal around it.
+            if input.event().input.key_code == KeyCode::Escape {
+                input.propagate(false);
+            }
             commands.entity(combo).insert(ComboState::Closed);
         }
     }

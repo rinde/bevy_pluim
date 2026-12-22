@@ -23,6 +23,9 @@ list for a click in the popup). On a close by losing the focus the focus goes ba
 button only if nothing took it. `ComboState` stays the one source of truth. The
 `combo_keyboard_*` and `color_palette_combo_keyboard_*` files cover it.
 
+An Escape that closes a popup stops there (`popup::close_on_key`, and the `FilterCombo` search
+box), so it does not also close a `Modal` around the combo.
+
 ## Combo buttons open on `Activate` and say whether the popup is open
 
 The

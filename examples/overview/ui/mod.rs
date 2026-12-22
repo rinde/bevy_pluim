@@ -52,6 +52,7 @@ use bevy_pluim::light_dark_toggle::LightDarkToggle;
 use bevy_pluim::line_badge::{LineBadge, LineBadgeSize};
 use bevy_pluim::link::Link;
 use bevy_pluim::list::{CornerStyle, ItemHeader, ItemNote, List, ListLayout};
+use bevy_pluim::modal::{Modal, ModalClosed, ModalRefs};
 use bevy_pluim::numeric_stepper::{NumericStepper, Value};
 use bevy_pluim::panel::{Panel, PanelRefs};
 use bevy_pluim::pill::{Pill, PillTone};
@@ -83,6 +84,7 @@ impl Plugin for OverviewPlugin {
                 cards::fill_control_panels,
                 cards::fill_setting_rows,
                 feedback::follow_cursor,
+                feedback::fill_modals,
             ),
         );
     }
