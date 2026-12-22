@@ -364,12 +364,18 @@ impl ItemView {
 /// Private relationship from a view to the item it shows.
 #[derive(Component, Debug, Clone, Copy)]
 #[relationship(relationship_target = NoteViews)]
-struct NoteViewOf(Entity);
+pub(crate) struct NoteViewOf(Entity);
 
 /// The views that show an item.
 #[derive(Component, Debug)]
 #[relationship_target(relationship = NoteViewOf)]
-struct NoteViews(Vec<Entity>);
+pub(crate) struct NoteViews(Vec<Entity>);
+
+impl NoteViews {
+    pub(crate) fn iter(&self) -> impl Iterator<Item = Entity> {
+        self.0.iter().copied()
+    }
+}
 
 /// A note shown after the label of an item.
 ///
@@ -581,25 +587,64 @@ fn sync_item_label_text(
 
 /// Names each default row to assistive technology: its label, then its note.
 fn sync_item_labels(
-    mut views: Query<(&ItemView, &mut AccessibilityNode, Has<HeaderRow>), Without<CustomView>>,
+    mut views: ParamSet<(
+        Query<
+            (&ItemView, &mut AccessibilityNode, Has<HeaderRow>),
+            (
+                Without<CustomView>,
+                Or<(
+                    Changed<AccessibilityNode>,
+                    Changed<ItemView>,
+                    Added<HeaderRow>,
+                )>,
+            ),
+        >,
+        Query<(&ItemView, &mut AccessibilityNode, Has<HeaderRow>), Without<CustomView>>,
+    )>,
+    changed_items: Query<&NoteViews, Or<(Changed<Item<String>>, Changed<ItemNote>)>>,
+    mut removed_notes: RemovedComponents<ItemNote>,
+    views_of_item: Query<&NoteViews>,
     items: Query<&Item<String>>,
     notes: Query<&ItemNote>,
 ) {
-    for (ItemView { item_ref, .. }, mut node, is_header) in &mut views {
-        if is_header {
-            sync_role(&mut node, Role::Heading);
+    for (view, mut node, is_header) in &mut views.p0() {
+        sync_item_label(view, &mut node, is_header, &items, &notes);
+    }
+    let unnoted = removed_notes
+        .read()
+        .filter_map(|item| views_of_item.get(item).ok());
+    let mut all = views.p1();
+    for view in changed_items
+        .iter()
+        .chain(unnoted)
+        .flat_map(NoteViews::iter)
+    {
+        if let Ok((view, mut node, is_header)) = all.get_mut(view) {
+            sync_item_label(view, &mut node, is_header, &items, &notes);
         }
-        let Ok(item) = items.get(*item_ref) else {
-            continue;
-        };
-        match notes
-            .get(*item_ref)
-            .ok()
-            .filter(|note| !note.text.is_empty())
-        {
-            Some(note) => sync_label(&mut node, &format!("{} {}", item.data, note.text)),
-            None => sync_label(&mut node, &item.data),
-        }
+    }
+}
+
+fn sync_item_label(
+    view: &ItemView,
+    node: &mut Mut<AccessibilityNode>,
+    is_header: bool,
+    items: &Query<&Item<String>>,
+    notes: &Query<&ItemNote>,
+) {
+    if is_header {
+        sync_role(node, Role::Heading);
+    }
+    let Ok(item) = items.get(view.item_ref) else {
+        return;
+    };
+    match notes
+        .get(view.item_ref)
+        .ok()
+        .filter(|note| !note.text.is_empty())
+    {
+        Some(shown) => sync_label(node, &format!("{} {}", item.data, shown.text)),
+        None => sync_label(node, &item.data),
     }
 }
 

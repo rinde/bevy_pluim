@@ -22639,3 +22639,196 @@ fn closing_a_modal_closes_the_popups_inside_it() {
         );
     }
 }
+
+/// Changes a label without change detection: only a system that visits an unchanged node undoes it.
+fn mislabel(app: &mut App, entity: Entity) {
+    app.world_mut()
+        .get_mut::<AccessibilityNode>(entity)
+        .unwrap()
+        .bypass_change_detection()
+        .set_label("stale");
+}
+
+fn label_of(app: &App, entity: Entity) -> Option<&str> {
+    accessibility_node_of(app, entity).label()
+}
+
+#[test]
+fn list_row_labels_follow_the_item_and_note_and_idle_frames_do_not_visit_them() {
+    let mut app = headless_app();
+    let (_, views, selection) = spawn_list(&mut app, Selection::builder().one(), &["a", "b"]);
+    let item = items_of(&app, selection)[1];
+
+    mislabel(&mut app, views[0]);
+    app.update();
+    assert_eq!(label_of(&app, views[0]), Some("stale"), "idle visit");
+
+    reset_accessibility_node(&mut app, views[0]);
+    app.update();
+    assert_eq!(label_of(&app, views[0]), Some("a"));
+
+    rename(&mut app, item, "c");
+    assert_eq!(label_of(&app, views[1]), Some("c"));
+    app.world_mut()
+        .entity_mut(item)
+        .insert(ItemNote::new("open"));
+    app.update();
+    assert_eq!(label_of(&app, views[1]), Some("c open"));
+    app.world_mut().get_mut::<ItemNote>(item).unwrap().text = "closed".into();
+    app.update();
+    assert_eq!(label_of(&app, views[1]), Some("c closed"));
+    app.world_mut().entity_mut(item).remove::<ItemNote>();
+    app.update();
+    assert_eq!(label_of(&app, views[1]), Some("c"));
+}
+
+#[test]
+fn swatch_names_return_after_a_reset_and_idle_frames_do_not_visit_them() {
+    let mut app = headless_app();
+    let (_, swatches, _) = spawn_palette(&mut app, Selection::builder().one());
+    let name = label_of(&app, swatches[0]).unwrap().to_string();
+
+    mislabel(&mut app, swatches[0]);
+    app.update();
+    assert_eq!(label_of(&app, swatches[0]), Some("stale"), "idle visit");
+
+    reset_accessibility_node(&mut app, swatches[0]);
+    app.update();
+    assert_eq!(label_of(&app, swatches[0]), Some(name.as_str()));
+}
+
+#[test]
+fn combo_values_follow_renames_and_resets_and_idle_frames_do_not_visit_them() {
+    let mut app = headless_app();
+    let (combo, button) = spawn_combo(&mut app);
+    select_by_text(&mut app, combo, "b");
+    let item = items_of(&app, combo)[1];
+
+    mislabel(&mut app, button);
+    app.update();
+    assert_eq!(label_of(&app, button), Some("stale"), "idle visit");
+
+    reset_accessibility_node(&mut app, button);
+    app.update();
+    let node = accessibility_node_of(&app, button);
+    assert_eq!(node.role(), accesskit::Role::ComboBox);
+    assert_eq!(node.value(), Some("b"));
+    assert_eq!(node.label(), None);
+
+    rename(&mut app, item, "c");
+    assert_eq!(accessibility_node_of(&app, button).value(), Some("c"));
+
+    app.world_mut().despawn(item);
+    app.update();
+    app.update();
+    assert_eq!(accessibility_node_of(&app, button).value(), Some(""));
+}
+
+#[test]
+fn filter_combo_nodes_follow_renames_and_resets_and_idle_frames_do_not_visit_them() {
+    let mut app = headless_app();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let combo = app
+        .world_mut()
+        .spawn((
+            FilterCombo::default(),
+            Selection::builder()
+                .zero_or_one()
+                .build_with_items(["a", "b"].map(Item::new)),
+            ChildOf(root),
+        ))
+        .id();
+    for _ in 0..3 {
+        app.update();
+    }
+    select_by_text(&mut app, combo, "b");
+    let refs = *app.world().get::<FilterComboRefs>(combo).unwrap();
+    let item = items_of(&app, combo)[1];
+
+    mislabel(&mut app, refs.button());
+    app.update();
+    assert_eq!(label_of(&app, refs.button()), Some("stale"), "idle visit");
+
+    for node in [refs.button(), refs.input()] {
+        reset_accessibility_node(&mut app, node);
+        app.update();
+        assert_eq!(
+            accessibility_node_of(&app, node).role(),
+            accesskit::Role::ComboBox
+        );
+    }
+    assert_eq!(
+        accessibility_node_of(&app, refs.button()).value(),
+        Some("b")
+    );
+
+    rename(&mut app, item, "c");
+    assert_eq!(
+        accessibility_node_of(&app, refs.button()).value(),
+        Some("c")
+    );
+}
+
+#[test]
+fn a_palette_combo_value_returns_after_a_reset_and_follows_an_edited_color() {
+    let mut app = headless_app();
+    app.world_mut().spawn((Window::default(), PrimaryWindow));
+    let (combo, button) = spawn_palette_combo(&mut app);
+    let item = items_of(&app, combo)[1];
+    app.world_mut()
+        .run_system_once(move |mut selections: SelectionParam| {
+            selections.update_selection(combo, |s| s.set_selection([item]));
+        })
+        .unwrap();
+    app.update();
+    app.update();
+    let value = |app: &App| {
+        accessibility_node_of(app, button)
+            .value()
+            .map(str::to_string)
+    };
+    let black = value(&app);
+
+    mislabel(&mut app, button);
+    app.update();
+    assert_eq!(label_of(&app, button), Some("stale"), "idle visit");
+
+    reset_accessibility_node(&mut app, button);
+    app.update();
+    assert_eq!(value(&app), black);
+    assert_eq!(label_of(&app, button), None);
+
+    app.world_mut().get_mut::<Item<Color>>(item).unwrap().data = Color::WHITE;
+    app.update();
+    assert_ne!(value(&app), black);
+}
+
+#[test]
+fn a_gallery_card_is_redrawn_for_its_own_changes_and_idle_frames_do_not_visit_it() {
+    let mut app = headless_app();
+    let gallery = spawn_gallery(&mut app);
+    let item = items_of(&app, gallery)[1];
+    let card = app
+        .world_mut()
+        .query::<(Entity, &GalleryCardView)>()
+        .iter(app.world())
+        .find(|(_, view)| view.item() == item)
+        .unwrap()
+        .0;
+    let label = app.world().get::<GalleryCardRefs>(card).unwrap().label;
+    app.world_mut()
+        .get_mut::<Text>(label)
+        .unwrap()
+        .bypass_change_detection()
+        .0 = "stale".into();
+    app.update();
+    assert_eq!(app.world().get::<Text>(label).unwrap().0, "stale");
+
+    app.world_mut()
+        .get_mut::<Item<GalleryCard>>(item)
+        .unwrap()
+        .data
+        .label = "Tram".into();
+    app.update();
+    assert_eq!(app.world().get::<Text>(label).unwrap().0, "Tram");
+}

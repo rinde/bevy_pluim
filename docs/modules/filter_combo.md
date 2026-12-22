@@ -4,6 +4,8 @@
 
 Read this before changing `src/filter_combo.rs`. When the module's behavior changes, update this file in the same PR.
 
+**Accessibility sync:** `sync_accessibility` looks only at a combo that is new, whose button or search box node changed, whose `ComboState`, `FilterState` or `FilterCombo` changed, or whose selection or a selected item changed or went (`popup.rs`'s `ValueChanges`) (`filter_combo_nodes_follow_renames_and_resets_and_idle_frames_do_not_visit_them`).
+
 Cross-cutting design: [popups](../design/popups.md), [keyboard focus and navigation](../design/keyboard-focus.md).
 
 ## Details

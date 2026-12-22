@@ -4,6 +4,8 @@
 
 Read this before changing `src/gallery.rs`. When the module's behavior changes, update this file in the same PR.
 
+**Redraw on change:** `update_cards` visits a card that is new or whose `Hovered` changed, the cards of a gallery whose items, selection, `GalleryLayout` or `GalleryActs` changed (`StructureChanges`, `ModeChanges`), and every card on a `Theme` change; an idle frame visits none (`a_gallery_card_is_redrawn_for_its_own_changes_and_idle_frames_do_not_visit_it`).
+
 Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.md), [lists and selection](../design/lists-and-selection.md).
 
 ## Details

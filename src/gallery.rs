@@ -552,10 +552,21 @@ fn set_size(node: &mut Mut<Node>, width: Val, height: Val) {
 /// Puts the picture, label, colors and fonts of every card in step with its item and state.
 fn update_cards(
     theme: Res<Theme>,
+    mut changes: StructureChanges<Gallery, GalleryCard>,
+    mut modes: ModeChanges,
+    changed_cards: Query<
+        Entity,
+        Or<(
+            Changed<GalleryCardView>,
+            Changed<GalleryCardRefs>,
+            Changed<Hovered>,
+        )>,
+    >,
     selections: SelectionParam,
     items: Query<&Item<GalleryCard>>,
     galleries: Query<(Option<&GalleryLayout>, Has<GalleryActs>), With<Gallery>>,
     mut cards: Query<(
+        Entity,
         &GalleryCardView,
         Ref<GalleryCardRefs>,
         &Hovered,
@@ -587,7 +598,23 @@ fn update_cards(
     >,
     mut commands: Commands,
 ) {
-    for (view, refs, hovered, mut background, mut border, mut node) in &mut cards {
+    let mut affected: EntityHashSet = changes.affected(&selections).into_iter().collect();
+    affected.extend(modes.changed());
+    let mut stale: EntityHashSet = changed_cards.iter().collect();
+    if theme.is_changed() || !affected.is_empty() {
+        stale.extend(
+            cards
+                .iter()
+                .filter(|(_, view, ..)| theme.is_changed() || affected.contains(&view.owner()))
+                .map(|(card, ..)| card),
+        );
+    }
+    for card in stale {
+        let Ok((_, view, refs, hovered, mut background, mut border, mut node)) =
+            cards.get_mut(card)
+        else {
+            continue;
+        };
         let Ok(item) = items.get(view.item) else {
             continue;
         };

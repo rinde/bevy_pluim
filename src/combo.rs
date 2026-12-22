@@ -17,7 +17,7 @@ use crate::glyph_images::{GlyphKey, shared};
 use crate::icon::Icon;
 use crate::list::{ItemView, List, NoDefaultItems, OwnsPointer};
 pub use crate::popup::ComboState;
-use crate::popup::{self, PopupKind, PopupParts};
+use crate::popup::{self, ComboPartOf, PopupKind, PopupParts, ValueChanges};
 use crate::push_button::{NoDefaultHover, PushButton, PushButtonLabel, PushButtonRefs};
 use crate::scroll_area::popup_scroll_bar;
 use crate::select::{Item, Selection, SelectionParam, SelectionValue};
@@ -144,6 +144,7 @@ impl Combo {
                 .spawn((
                     PushButton::from_label(placeholder),
                     ComboButton,
+                    ComboPartOf(context.entity),
                     NoDefaultHover,
                     Pickable {
                         should_block_lower: false,
@@ -293,12 +294,24 @@ pub(crate) fn selected_text(selection: &SelectionValue, items: &Query<&Item<Stri
 
 /// Must run after Bevy resets the node to a button.
 fn sync_accessibility(
+    mut nodes: ParamSet<(
+        Query<&ComboPartOf, Changed<AccessibilityNode>>,
+        Query<&mut AccessibilityNode>,
+    )>,
+    built: Query<Entity, Changed<ComboRefs>>,
+    mut changes: ValueChanges<Item<String>>,
     combos: Query<(Entity, &ComboRefs), With<Combo>>,
     selections: SelectionParam,
     items: Query<&Item<String>>,
-    mut nodes: Query<&mut AccessibilityNode>,
 ) {
-    for (combo, sub_refs) in &combos {
+    let mut affected = changes.affected(combos.iter().map(|(combo, _)| combo), &selections);
+    affected.extend(nodes.p0().iter().map(|part| part.0));
+    affected.extend(built.iter());
+    let mut nodes = nodes.p1();
+    for combo in affected {
+        let Ok((_, sub_refs)) = combos.get(combo) else {
+            continue;
+        };
         let Ok(mut node) = nodes.get_mut(sub_refs.button_id) else {
             continue;
         };

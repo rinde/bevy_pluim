@@ -15,7 +15,9 @@ use bevy_pluim::WidgetsPlugin;
 use bevy_pluim::badge::Badge;
 use bevy_pluim::color_palette::ColorPalette;
 use bevy_pluim::color_palette_combo::ColorPaletteCombo;
+use bevy_pluim::combo::Combo;
 use bevy_pluim::filter_chips::{Chip, FilterChips};
+use bevy_pluim::filter_combo::FilterCombo;
 use bevy_pluim::gallery::{Gallery, GalleryCard};
 use bevy_pluim::icon_button::{IconButton, IconButtonSize};
 use bevy_pluim::list::{ItemNote, List, ListLayout};
@@ -253,6 +255,9 @@ enum Workload {
     /// `ListItemsAdding` with a four-column `ListLayout::VerticalGrid`.
     ListItemsGridAdding,
     PaletteCombosIdle,
+    CombosIdle,
+    FilterCombosIdle,
+    PalettesIdle,
     ThemeEditorsIdle,
     /// One item added every frame to a source shared by `SHARED_LISTS` hidden lists.
     ItemsSharedAdding,
@@ -327,7 +332,7 @@ enum Workload {
 }
 
 impl Workload {
-    const ALL: [Self; 69] = [
+    const ALL: [Self; 72] = [
         Self::BevyTexts,
         Self::BevyTextChildren,
         Self::PushButtons,
@@ -350,6 +355,9 @@ impl Workload {
         Self::ListsItemsChanging,
         Self::SteppersIdle,
         Self::PaletteCombosIdle,
+        Self::CombosIdle,
+        Self::FilterCombosIdle,
+        Self::PalettesIdle,
         Self::ThemeEditorsIdle,
         Self::ListItemsInitial,
         Self::ListItemsAdding,
@@ -431,6 +439,9 @@ impl Workload {
             Self::SegmentItemsAdding => "segment-items-adding",
             Self::SteppersIdle => "steppers-idle",
             Self::PaletteCombosIdle => "palette-combos-idle",
+            Self::CombosIdle => "combos-idle",
+            Self::FilterCombosIdle => "filter-combos-idle",
+            Self::PalettesIdle => "palettes-idle",
             Self::ThemeEditorsIdle => "theme-editors-idle",
             Self::SteppersChanging => "steppers-changing",
             Self::SteppersSharedChanging => "steppers-shared-changing",
@@ -516,6 +527,8 @@ impl Workload {
             | Self::SegmentedControlsIdle
             | Self::SegmentedControlsSelectionChanging
             | Self::GalleriesIdle
+            | Self::CombosIdle
+            | Self::FilterCombosIdle
             | Self::IndicatorsAnimating
             | Self::BevyNodesResizing
             | Self::IndicatorsRemoved
@@ -532,6 +545,7 @@ impl Workload {
             | Self::SlidersIdle
             | Self::SlidersPressing => 2_000,
             Self::PaletteCombosIdle => 50,
+            Self::PalettesIdle => 10,
             Self::ThemeEditorsIdle => 1,
             Self::VirtualList
             | Self::VirtualListScrolling
@@ -1482,6 +1496,26 @@ fn spawn(world: &mut World, run: Run) {
                     ));
                 }
             }
+            Workload::CombosIdle => {
+                for row in 0..run.size {
+                    root.spawn((Combo, list_of_three(row)));
+                }
+            }
+            Workload::FilterCombosIdle => {
+                for row in 0..run.size {
+                    root.spawn((FilterCombo::default(), list_of_three(row)));
+                }
+            }
+            Workload::PalettesIdle => {
+                for _ in 0..run.size {
+                    root.spawn((
+                        ColorPalette,
+                        Selection::builder()
+                            .zero_or_one()
+                            .build_with_items(COLORS.iter().map(|c| Item { data: c.color })),
+                    ));
+                }
+            }
             Workload::ThemeEditorsIdle => {
                 for _ in 0..run.size {
                     root.spawn(ThemeEditor);
@@ -1642,6 +1676,12 @@ fn spawn(world: &mut World, run: Run) {
     ) {
         deep_trees(world, root, run.size);
     }
+}
+
+fn list_of_three(row: usize) -> impl Bundle {
+    Selection::builder()
+        .one()
+        .build_with_items((0..3).map(move |item| Item::new(format!("Item {row}.{item}"))))
 }
 
 fn deep_trees(world: &mut World, root: Entity, chains: usize) {

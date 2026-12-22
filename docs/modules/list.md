@@ -4,6 +4,8 @@
 
 Read this before changing `src/list.rs`. When the module's behavior changes, update this file in the same PR.
 
+**Row labels:** `sync_item_labels` (`AccessibilitySync`) writes only the rows that are new or whose node changed, and the rows of an item whose text or `ItemNote` changed or was removed, found through the item's `NoteViews` (`list_row_labels_follow_the_item_and_note_and_idle_frames_do_not_visit_them`).
+
 Cross-cutting design: [lists and selection](../design/lists-and-selection.md), [keyboard focus and navigation](../design/keyboard-focus.md), [scrolling](../design/scrolling.md).
 
 ## Details

@@ -4,6 +4,8 @@
 
 Read this before changing `src/color_palette_combo.rs`. When the module's behavior changes, update this file in the same PR.
 
+**Accessibility sync:** `sync_accessibility` looks only at a combo that is new, whose button node changed, or whose selection or a selected `Item<Color>` changed or went (`popup.rs`'s `ValueChanges`) (`a_palette_combo_value_returns_after_a_reset_and_follows_an_edited_color`).
+
 Cross-cutting design: [popups](../design/popups.md), [lists and selection](../design/lists-and-selection.md).
 
 ## Details
