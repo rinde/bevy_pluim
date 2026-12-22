@@ -9,12 +9,13 @@ use bevy::ui::{InteractionDisabled, Pressed};
 use bevy::ui_widgets::Button;
 use itertools::Either;
 
+use crate::MouseEvent;
+use crate::button::{ButtonState, changes_look, restyle_on, sync_button};
 use crate::color_palette_combo::ColorPaletteComboButton;
-use crate::focus::{AccessibilitySync, TabStop, sync_label};
+use crate::focus::{AccessibilitySync, TabStop};
 use crate::push_button::NoDefaultHover;
 use crate::tailwind::color_name;
 use crate::theme::{Theme, ThemeColors};
-use crate::{MouseEvent, MouseKind};
 
 /// Registers the systems and observers of [`ColorPushButton`].
 #[derive(Debug, Copy, Clone)]
@@ -24,14 +25,13 @@ impl Plugin for ColorPushButtonPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (
-                (|| None::<Entity>)
-                    .pipe(theme_color_push_buttons)
-                    .run_if(resource_changed::<Theme>),
-                restyle_on_marker_change,
-            ),
+            (|| None::<Entity>)
+                .pipe(theme_color_push_buttons)
+                .run_if(resource_changed::<Theme>),
         )
         .add_systems(PostUpdate, sync_accessibility.in_set(AccessibilitySync));
+        restyle_on::<ColorPushButton, InteractionDisabled, _>(app, theme_color_push_buttons);
+        restyle_on::<ColorPushButton, NoDefaultHover, _>(app, theme_color_push_buttons);
     }
 }
 
@@ -133,12 +133,13 @@ impl ColorPushButton {
     }
 }
 
-const fn background_for(
-    colors: &ThemeColors,
-    disabled: bool,
-    pressed: bool,
-    hovered: bool,
-) -> Color {
+const fn background_for(colors: &ThemeColors, state: ButtonState) -> Color {
+    let ButtonState {
+        disabled,
+        pressed,
+        hovered,
+        on: _,
+    } = state;
     if disabled {
         colors.background_primary
     } else if pressed {
@@ -158,19 +159,18 @@ fn handle_hover(
     >,
     theme: Res<Theme>,
 ) {
-    // A `Drag` can arrive after `Out`; only the over, press, release and out events set hover.
-    if matches!(
-        trigger.event().kind,
-        MouseKind::Click(_) | MouseKind::Drag { .. }
-    ) {
+    if !changes_look(trigger.event().kind) {
         return;
     }
     if let Ok(mut background) = buttons.get_mut(trigger.event().event_target()) {
         background.0 = background_for(
             theme.colors(),
-            false,
-            trigger.event().pressed(),
-            trigger.event().hovered(),
+            ButtonState::new(
+                false,
+                trigger.event().pressed(),
+                trigger.event().hovered(),
+                None,
+            ),
         );
     }
 }
@@ -186,30 +186,7 @@ fn sync_accessibility(
     >,
 ) {
     for (button, mut node) in &mut buttons {
-        sync_label(&mut node, &color_name(button.color));
-    }
-}
-
-fn restyle_on_marker_change(
-    added: Query<
-        Entity,
-        (
-            With<ColorPushButton>,
-            Or<(Added<InteractionDisabled>, Added<NoDefaultHover>)>,
-        ),
-    >,
-    mut enabled: RemovedComponents<InteractionDisabled>,
-    mut hovering: RemovedComponents<NoDefaultHover>,
-    buttons: Query<(), With<ColorPushButton>>,
-    mut commands: Commands,
-) {
-    for entity in added.iter().chain(
-        enabled
-            .read()
-            .chain(hovering.read())
-            .filter(|e| buttons.contains(*e)),
-    ) {
-        commands.run_system_cached_with(theme_color_push_buttons, Some(entity));
+        sync_button(&mut node, &color_name(button.color), None);
     }
 }
 
@@ -253,9 +230,12 @@ fn theme_color_push_buttons(
     {
         background_color.0 = background_for(
             theme.colors(),
-            disabled,
-            pressed && !no_default_hover,
-            hovered.get() && !no_default_hover,
+            ButtonState::new(
+                disabled,
+                pressed && !no_default_hover,
+                hovered.get() && !no_default_hover,
+                None,
+            ),
         );
         border_color.set_all(if disabled {
             theme.colors().text_disabled

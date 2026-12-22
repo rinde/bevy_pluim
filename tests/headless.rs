@@ -1169,6 +1169,43 @@ fn activating_a_toggle_icon_button_flips_its_state_and_restyles_it() {
 }
 
 #[test]
+fn a_pressed_toggle_that_is_on_looks_pressed_on_both_buttons() {
+    let mut app = headless_app();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let push = app
+        .world_mut()
+        .spawn((
+            PushButton::from_label("Pin"),
+            ToggleState(true),
+            ChildOf(root),
+        ))
+        .id();
+    let icon = app
+        .world_mut()
+        .spawn((
+            IconButton::new(Handle::default(), "Pause", IconButtonSize::Regular),
+            ToggleState(true),
+            ChildOf(root),
+        ))
+        .id();
+    app.update();
+
+    let colors = DEFAULT_LIGHT_THEME_COLORS;
+    let background = |app: &App, e: Entity| app.world().get::<BackgroundColor>(e).unwrap().0;
+    for button in [push, icon] {
+        assert_eq!(background(&app, button), colors.accent_subtle);
+        // Inserting the state again restyles the button, which then reads `Pressed`.
+        app.world_mut()
+            .entity_mut(button)
+            .insert((Pressed, ToggleState(true)));
+    }
+    app.update();
+    for button in [push, icon] {
+        assert_eq!(background(&app, button), colors.selected_hovered_item);
+    }
+}
+
+#[test]
 fn activating_a_toggle_push_button_flips_its_state_restyles_it_and_sets_its_toggled_state() {
     let mut app = headless_app();
     let root = app.world_mut().spawn(Node::default()).id();

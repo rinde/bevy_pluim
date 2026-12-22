@@ -4,6 +4,7 @@
 
 pub mod badge;
 pub mod breadcrumbs;
+mod button;
 pub mod callout;
 pub mod card;
 pub mod collapsible_card;
