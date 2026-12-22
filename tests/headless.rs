@@ -1951,7 +1951,10 @@ fn widgets_plugin_and_ui_widgets_plugins_work_in_either_order() {
 fn a_disabled_color_push_button_shows_the_disabled_border_and_does_not_activate() {
     let mut app = headless_app();
     app.init_resource::<Activations>();
-    let button = app.world_mut().spawn(ColorPushButton).id();
+    let button = app
+        .world_mut()
+        .spawn(ColorPushButton::new(Color::BLACK))
+        .id();
     app.world_mut()
         .entity_mut(button)
         .observe(|_: On<Activate>, mut n: ResMut<Activations>| n.0 += 1);
@@ -2379,6 +2382,58 @@ fn spawn_palette_combo(app: &mut App) -> (Entity, Entity) {
 }
 
 #[test]
+fn an_open_palette_popup_follows_its_button_when_the_window_resizes() {
+    let mut app = headless_app();
+    let window = app
+        .world_mut()
+        .spawn((
+            Window {
+                resolution: (800, 600).into(),
+                ..default()
+            },
+            PrimaryWindow,
+        ))
+        .id();
+    let (combo, button) = spawn_palette_combo(&mut app);
+    let popup = app
+        .world()
+        .get::<ColorPaletteComboRefs>(combo)
+        .unwrap()
+        .popup();
+    let button_at = |app: &mut App, x: f32| {
+        app.world_mut().entity_mut(button).insert((
+            ComputedNode {
+                size: Vec2::new(40.0, 20.0),
+                inverse_scale_factor: 1.0,
+                ..default()
+            },
+            UiGlobalTransform::from_translation(Vec2::new(x, 100.0)),
+        ));
+    };
+    button_at(&mut app, 390.0);
+    app.world_mut().entity_mut(popup).insert(ComputedNode {
+        size: Vec2::new(100.0, 50.0),
+        inverse_scale_factor: 1.0,
+        ..default()
+    });
+    app.world_mut()
+        .entity_mut(combo)
+        .insert(PaletteComboState::Open);
+    app.update();
+    let left = |app: &App| app.world().get::<Node>(popup).unwrap().left;
+    assert_eq!(left(&app), Val::Px(340.0));
+
+    app.world_mut()
+        .get_mut::<Window>(window)
+        .unwrap()
+        .resolution
+        .set(400.0, 300.0);
+    button_at(&mut app, 190.0);
+    app.update();
+    assert_eq!(left(&app), Val::Px(140.0));
+}
+
+#[test]
 fn the_root_refs_of_a_combo_point_at_its_live_parts() {
     let mut app = headless_app();
     let (combo, button) = spawn_combo(&mut app);
@@ -2602,19 +2657,114 @@ fn a_color_palette_combo_button_controls_its_palette() {
     assert_eq!(controls(&app, button), vec![palette.to_bits()]);
 }
 
-#[test]
-fn a_color_push_button_outside_a_combo_is_named_after_its_color() {
-    let mut app = headless_app();
-    let root = app.world_mut().spawn(Node::default()).id();
-    let button = app.world_mut().spawn((ColorPushButton, ChildOf(root))).id();
-    app.update();
+fn square_colors(app: &App, button: Entity) -> (Color, Color) {
     let square = app.world().get::<ColorSquareRef>(button).unwrap().entity();
-    app.world_mut().entity_mut(square).insert(BackgroundColor(
-        bevy::color::palettes::tailwind::RED_500.into(),
-    ));
+    let square = app.world().entity(square);
+    (
+        square.get::<BackgroundColor>().unwrap().0,
+        square.get::<BorderColor>().unwrap().top,
+    )
+}
+
+fn label(app: &App, entity: Entity) -> Option<&str> {
+    app.world()
+        .get::<AccessibilityNode>(entity)
+        .unwrap()
+        .label()
+}
+
+fn spawn_color_button(app: &mut App, color: Color) -> Entity {
+    let root = app.world_mut().spawn(Node::default()).id();
+    let button = app
+        .world_mut()
+        .spawn((ColorPushButton::new(color), ChildOf(root)))
+        .id();
     app.update();
-    let node = app.world().get::<AccessibilityNode>(button).unwrap();
-    assert_eq!(node.label(), Some("red-500"));
+    button
+}
+
+#[test]
+fn a_new_color_updates_the_square_the_border_and_the_name_of_a_color_push_button() {
+    use bevy::color::palettes::tailwind::{AMBER_100, RED_900};
+    let (dark, light): (Color, Color) = (RED_900.into(), AMBER_100.into());
+    let mut app = headless_app();
+    let button = spawn_color_button(&mut app, dark);
+    let square = app.world().get::<ColorSquareRef>(button).unwrap().entity();
+    assert_eq!(square_colors(&app, button), (dark, dark.lighter(0.1)));
+    assert_eq!(label(&app, button), Some("red-900"));
+
+    app.world_mut()
+        .entity_mut(button)
+        .insert(ColorPushButton::new(light));
+    app.update();
+
+    assert_eq!(square_colors(&app, button), (light, light.darker(0.1)));
+    assert_eq!(label(&app, button), Some("amber-100"));
+    assert_eq!(
+        app.world().get::<ColorSquareRef>(button).unwrap().entity(),
+        square,
+        "the square is kept"
+    );
+}
+
+#[test]
+fn two_inserts_of_a_color_push_button_in_one_command_batch_build_one_square() {
+    let mut app = headless_app();
+    let button = app.world_mut().spawn(Node::default()).id();
+    app.world_mut().commands().insert_batch([
+        (button, ColorPushButton::new(Color::BLACK)),
+        (button, ColorPushButton::new(Color::WHITE)),
+    ]);
+    app.world_mut().flush();
+    app.update();
+
+    assert_eq!(app.world().get::<Children>(button).unwrap().len(), 1);
+    assert_eq!(square_colors(&app, button).0, Color::WHITE);
+    assert_eq!(label(&app, button), Some("#ffffff"));
+}
+
+#[test]
+fn a_color_push_button_is_colored_while_hovered_and_pressed() {
+    let mut app = headless_app();
+    let button = spawn_color_button(&mut app, Color::BLACK);
+    let colors = *app.world().get_resource::<Theme>().unwrap().colors();
+    assert_eq!(background(&app, button), colors.background_primary);
+
+    pointer_over_or_out(&mut app, button, true);
+    assert_eq!(background(&app, button), colors.hovered_item);
+    press(&mut app, button);
+    assert_eq!(background(&app, button), colors.selected_hovered_item);
+    click_and_release(&mut app, button);
+    assert_eq!(background(&app, button), colors.hovered_item);
+    pointer_over_or_out(&mut app, button, false);
+    assert_eq!(background(&app, button), colors.background_primary);
+}
+
+#[test]
+fn changing_the_theme_under_a_hovered_color_push_button_keeps_it_hovered() {
+    let mut app = headless_app();
+    let button = spawn_color_button(&mut app, Color::BLACK);
+
+    hover_and_toggle_theme(&mut app, button);
+
+    assert_eq!(
+        background(&app, button),
+        DEFAULT_DARK_THEME_COLORS.hovered_item
+    );
+}
+
+#[test]
+fn a_color_push_button_without_default_hover_stays_at_rest() {
+    let mut app = headless_app();
+    let button = spawn_color_button(&mut app, Color::BLACK);
+    app.world_mut().entity_mut(button).insert(NoDefaultHover);
+    app.update();
+    let colors = *app.world().get_resource::<Theme>().unwrap().colors();
+
+    pointer_over_or_out(&mut app, button, true);
+    press(&mut app, button);
+
+    assert_eq!(background(&app, button), colors.background_primary);
 }
 
 fn two_color_selection() -> impl Bundle {
@@ -8215,6 +8365,69 @@ fn picking_a_color_in_the_theme_editor_in_dark_mode_sets_the_dark_half_only() {
     );
 }
 
+/// The color of the item selected in the theme editor's `background_primary` combo.
+fn background_combo_color(app: &mut App) -> Option<Color> {
+    let world = app.world_mut();
+    let combo = world
+        .query::<(Entity, &bevy_pluim::theme_editor::ThemeColorSlot)>()
+        .iter(world)
+        .find(|(_, slot)| slot.0 == "background_primary")
+        .map(|(e, _)| e)
+        .unwrap();
+    let selected = match world.get::<Selection>(combo).unwrap() {
+        Selection::Value(value) => value.single(),
+        Selection::Ref(_) => None,
+    };
+    selected.map(|item| world.get::<Item<Color>>(item).unwrap().data)
+}
+
+#[derive(Resource, Default)]
+struct ThemeWrites(usize);
+
+#[test]
+fn the_theme_editor_combos_follow_the_theme_without_writing_to_it() {
+    let mut app = theme_editor_app();
+    app.init_resource::<ThemeWrites>().add_systems(
+        Last,
+        (|mut writes: ResMut<ThemeWrites>| writes.0 += 1).run_if(resource_changed::<Theme>),
+    );
+    for _ in 0..3 {
+        app.update();
+    }
+    let background_of = |app: &App, mode| {
+        let theme = app.world().get_resource::<Theme>().unwrap();
+        bevy_pluim::theme_editor::color_slot(&theme.colors_of(mode), "background_primary")
+    };
+    assert_eq!(
+        background_combo_color(&mut app),
+        background_of(&app, ThemeMode::Light)
+    );
+
+    let palette_color = bevy_pluim::tailwind::COLORS[60].color;
+    for (mode, color, shown) in [
+        (ThemeMode::Light, palette_color, Some(palette_color)),
+        (ThemeMode::Light, Color::srgb(0.1, 0.2, 0.3), None),
+        (ThemeMode::Dark, palette_color, Some(palette_color)),
+    ] {
+        app.world_mut().get_resource_mut::<ThemeWrites>().unwrap().0 = 0;
+        let mut theme = app.world_mut().get_resource_mut::<Theme>().unwrap();
+        let mut colors = theme.colors_of(mode);
+        assert!(bevy_pluim::theme_editor::set_color_slot(
+            &mut colors,
+            "background_primary",
+            color
+        ));
+        theme.set_colors(mode, colors);
+        theme.set_mode(mode);
+        for _ in 0..3 {
+            app.update();
+        }
+        assert_eq!(background_combo_color(&mut app), shown);
+        assert_eq!(background_of(&app, mode), Some(color));
+        assert_eq!(app.world().get_resource::<ThemeWrites>().unwrap().0, 1);
+    }
+}
+
 #[test]
 fn the_theme_editor_pair_source_has_both_blocks_and_follows_an_edit_to_the_dark_half() {
     let mut theme = Theme::default();
@@ -9042,6 +9255,159 @@ fn settled_slider() -> (App, Entity, Entity, Entity) {
     app.update();
     let refs = *app.world().entity(slider).get::<SliderRefs>().unwrap();
     (app, slider, refs.thumb, refs.fill)
+}
+
+#[test]
+fn an_inserted_slider_value_is_brought_into_the_range_and_onto_a_step() {
+    #[derive(Resource, Default)]
+    struct Inserts(usize);
+
+    let mut app = headless_app();
+    app.init_resource::<Inserts>();
+    app.add_observer(|_: On<Insert<SliderValue>>, mut inserts: ResMut<Inserts>| inserts.0 += 1);
+    let world = app.world_mut();
+    world.spawn((Camera2d, UiRoot));
+    let slider = world
+        .spawn(
+            Slider::new(20.0, 10.0, 110.0)
+                .unwrap()
+                .with_step(5.0)
+                .unwrap()
+                .with_format(|value| format!("{value} km")),
+        )
+        .id();
+    app.update();
+    app.update();
+    let refs = *app.world().get::<SliderRefs>(slider).unwrap();
+    let text = app.world().get::<Children>(refs.label.unwrap()).unwrap()[0];
+
+    for (inserted, expected, percent, reinserts) in [
+        (150.0, 110.0, 100.0, 1),
+        (-50.0, 10.0, 0.0, 1),
+        (62.0, 60.0, 50.0, 1),
+        (85.0, 85.0, 75.0, 0),
+        (f32::NAN, 10.0, 0.0, 1),
+        (f32::INFINITY, 10.0, 0.0, 1),
+    ] {
+        app.world_mut().get_resource_mut::<Inserts>().unwrap().0 = 0;
+        app.world_mut()
+            .entity_mut(slider)
+            .insert(SliderValue(inserted));
+        app.update();
+        let world = app.world();
+        assert_eq!(
+            world.get::<SliderValue>(slider),
+            Some(&SliderValue(expected)),
+            "{inserted}"
+        );
+        assert_eq!(
+            world.get_resource::<Inserts>().unwrap().0,
+            1 + reinserts,
+            "{inserted}"
+        );
+        assert_eq!(
+            world.get::<Node>(refs.thumb).unwrap().left,
+            Val::Percent(percent),
+            "{inserted}"
+        );
+        assert_eq!(
+            world.get::<Node>(refs.fill).unwrap().width,
+            Val::Percent(percent),
+            "{inserted}"
+        );
+        assert_eq!(world.get::<Text>(text).unwrap().0, format!("{expected} km"));
+        assert_eq!(
+            world
+                .get::<AccessibilityNode>(slider)
+                .unwrap()
+                .numeric_value(),
+            Some(f64::from(expected))
+        );
+    }
+}
+
+#[test]
+fn an_inserted_slider_value_is_reinserted_once_even_where_snapping_cycles() {
+    #[derive(Resource, Default)]
+    struct Inserts(usize);
+
+    let mut app = headless_app();
+    app.init_resource::<Inserts>();
+    app.add_observer(|_: On<Insert<SliderValue>>, mut inserts: ResMut<Inserts>| inserts.0 += 1);
+    let world = app.world_mut();
+    world.spawn((Camera2d, UiRoot));
+    let config = Slider::new(0.0, -1_352_857.1, 4.2e10)
+        .unwrap()
+        .with_step(0.25)
+        .unwrap();
+    let once = config.snap(4_080_000.0);
+    assert_ne!(config.snap(once), once, "the case no longer cycles");
+    let slider = world.spawn(config).id();
+    app.update();
+    app.update();
+
+    app.world_mut().get_resource_mut::<Inserts>().unwrap().0 = 0;
+    for _ in 0..2 {
+        app.world_mut()
+            .entity_mut(slider)
+            .insert(SliderValue(4_080_000.0));
+        app.update();
+        assert_eq!(
+            app.world().get::<SliderValue>(slider),
+            Some(&SliderValue(once))
+        );
+    }
+    assert_eq!(app.world().get_resource::<Inserts>().unwrap().0, 4);
+}
+
+fn value_slider() -> Slider {
+    Slider::new(20.0, 10.0, 110.0)
+        .unwrap()
+        .with_step(5.0)
+        .unwrap()
+}
+
+#[test]
+fn the_configured_value_wins_over_a_slider_value_spawned_beside_the_slider() {
+    let mut app = headless_app();
+    app.world_mut().spawn((Camera2d, UiRoot));
+    for spawned in [60.0, 62.0, 150.0, f32::NAN] {
+        let slider = app
+            .world_mut()
+            .spawn((value_slider(), SliderValue(spawned)))
+            .id();
+        app.update();
+        assert_eq!(
+            app.world().get::<SliderValue>(slider),
+            Some(&SliderValue(20.0)),
+            "{spawned}"
+        );
+    }
+}
+
+#[test]
+fn two_inserts_of_a_slider_value_in_one_batch_end_on_the_last() {
+    let mut app = headless_app();
+    app.world_mut().spawn((Camera2d, UiRoot));
+    let slider = app.world_mut().spawn(value_slider()).id();
+    app.update();
+    for (first, second, expected) in [
+        (150.0, 50.0, 50.0),
+        (50.0, 150.0, 110.0),
+        (150.0, 62.0, 60.0),
+    ] {
+        let world = app.world_mut();
+        world.commands().queue(move |world: &mut World| {
+            world.insert_batch([(slider, SliderValue(first)), (slider, SliderValue(second))]);
+        });
+        world.flush();
+        app.update();
+        assert_eq!(
+            app.world().get::<SliderValue>(slider),
+            Some(&SliderValue(expected)),
+            "{first} then {second}"
+        );
+    }
 }
 
 #[test]
@@ -16532,6 +16898,71 @@ fn a_track_that_gains_its_widget_later_gets_one_indicator() {
     );
 }
 
+/// Inserts `widget` on a selection that is already there, a frame later or in the same frame.
+fn widgets_added_after_their_selection<W: Component + Default>(
+    app: &mut App,
+    frame_between: bool,
+    texts: fn(&App, Entity) -> Vec<String>,
+) {
+    let root = app.world_mut().spawn(Node::default()).id();
+    let source = app
+        .world_mut()
+        .spawn(
+            Selection::builder()
+                .one()
+                .build_with_items(["a", "b"].map(Item::new)),
+        )
+        .id();
+    app.update();
+    let observers = observers_of(app, source);
+    let widget = app
+        .world_mut()
+        .spawn((Selection::reference(source), ChildOf(root)))
+        .id();
+    if frame_between {
+        settle_frames(app);
+    }
+    app.world_mut().entity_mut(widget).insert(W::default());
+    settle_frames(app);
+    assert_eq!(texts(app, widget), ["a", "b"]);
+    assert_eq!(observers_of(app, source), observers + 1);
+
+    let together = app
+        .world_mut()
+        .spawn((W::default(), Selection::reference(source), ChildOf(root)))
+        .id();
+    settle_frames(app);
+    assert_eq!(texts(app, together), ["a", "b"]);
+    assert_eq!(observers_of(app, source), observers + 2);
+}
+
+#[test]
+fn a_segmented_control_added_after_its_selection_shows_its_segments() {
+    for frame_between in [true, false] {
+        widgets_added_after_their_selection::<SegmentedControl>(
+            &mut headless_app(),
+            frame_between,
+            segment_texts,
+        );
+    }
+}
+
+#[test]
+fn a_tab_bar_added_after_its_selection_shows_its_tabs() {
+    for frame_between in [true, false] {
+        widgets_added_after_their_selection::<TabBar>(
+            &mut headless_app(),
+            frame_between,
+            |app, bar| {
+                tabs_of(app, bar)
+                    .into_iter()
+                    .map(|tab| segment_text(app, tab))
+                    .collect()
+            },
+        );
+    }
+}
+
 fn view_labels(app: &App, list: Entity) -> Vec<String> {
     item_views(app, list)
         .into_iter()
@@ -20746,6 +21177,198 @@ fn palette_swatches_follow_the_order_of_their_items() {
     let new_item = app.world_mut().spawn(Item { data: Color::WHITE }).id();
 
     assert_views_follow_item_order(&mut app, palette, new_item);
+}
+
+/// The kinds of combo, each with its button highlighted by the same rule.
+#[derive(Debug, Clone, Copy)]
+enum ComboKind {
+    Plain,
+    Filter,
+    Palette,
+}
+
+const COMBO_KINDS: [ComboKind; 3] = [ComboKind::Plain, ComboKind::Filter, ComboKind::Palette];
+
+fn spawn_look_combo(kind: ComboKind) -> (App, Entity) {
+    let mut app = headless_app_with(|app| {
+        app.add_plugins((bevy::text::TextPlugin, bevy::ui_widgets::TextInputPlugin));
+    });
+    app.world_mut().spawn((Window::default(), PrimaryWindow));
+    let root = app.world_mut().spawn(Node::default()).id();
+    let strings = Selection::builder().zero_or_one();
+    let items = || ["a", "b"].map(|s| Item::new(s.to_string()));
+    let world = app.world_mut();
+    let combo = match kind {
+        ComboKind::Plain => world.spawn((Combo, strings.build_with_items(items()))).id(),
+        ComboKind::Filter => world
+            .spawn((FilterCombo::default(), strings.build_with_items(items())))
+            .id(),
+        ComboKind::Palette => world
+            .spawn((
+                ColorPaletteCombo,
+                strings.build_with_items([Color::WHITE, Color::BLACK].map(|data| Item { data })),
+            ))
+            .id(),
+    };
+    app.world_mut().entity_mut(combo).insert(ChildOf(root));
+    for _ in 0..4 {
+        app.update();
+    }
+    let world = app.world();
+    let button = match kind {
+        ComboKind::Plain => world.get::<ComboRefs>(combo).unwrap().button(),
+        ComboKind::Filter => world.get::<FilterComboRefs>(combo).unwrap().button(),
+        ComboKind::Palette => world.get::<ColorPaletteComboRefs>(combo).unwrap().button(),
+    };
+    (app, button)
+}
+
+fn assert_combo_look(app: &App, button: Entity, highlighted: bool, context: &str) {
+    let colors = *app.world().get_resource::<Theme>().unwrap().colors();
+    let (background_color, border_color) = if highlighted {
+        (colors.background_secondary, colors.border_highlight)
+    } else {
+        (colors.background_primary, colors.border)
+    };
+    assert_eq!(background(app, button), background_color, "{context}");
+    assert_eq!(
+        app.world().get::<BorderColor>(button),
+        Some(&BorderColor::all(border_color)),
+        "{context}"
+    );
+}
+
+fn combo_is_expanded(app: &App, button: Entity) -> bool {
+    expanded(app, button) == Some(true)
+}
+
+fn press_escape(app: &mut App) {
+    use bevy::input::ButtonState;
+    use bevy::input::keyboard::{Key, KeyboardInput};
+
+    let window = app
+        .world_mut()
+        .query_filtered::<Entity, With<PrimaryWindow>>()
+        .single(app.world())
+        .unwrap();
+    app.world_mut().write_message(KeyboardInput {
+        key_code: KeyCode::Escape,
+        logical_key: Key::Escape,
+        state: ButtonState::Pressed,
+        text: None,
+        repeat: false,
+        window,
+    });
+    app.update();
+    app.update();
+}
+
+#[test]
+fn a_combo_button_is_highlighted_from_a_keyboard_open_until_the_keyboard_closes_it() {
+    for kind in COMBO_KINDS {
+        let (mut app, button) = spawn_look_combo(kind);
+        assert_combo_look(&app, button, false, &format!("{kind:?} closed"));
+
+        activate(&mut app, button);
+        assert!(combo_is_expanded(&app, button), "{kind:?}");
+        assert_combo_look(&app, button, true, &format!("{kind:?} open"));
+
+        press_escape(&mut app);
+        assert!(!combo_is_expanded(&app, button), "{kind:?}");
+        assert_combo_look(&app, button, false, &format!("{kind:?} escaped"));
+    }
+}
+
+#[test]
+fn a_combo_button_rests_once_its_popup_loses_the_focus() {
+    for kind in COMBO_KINDS {
+        let (mut app, button) = spawn_look_combo(kind);
+        pointer_over_or_out(&mut app, button, true);
+        activate(&mut app, button);
+        pointer_over_or_out(&mut app, button, false);
+        let other = app.world_mut().spawn(Node::default()).id();
+
+        app.world_mut()
+            .get_resource_mut::<InputFocus>()
+            .unwrap()
+            .set(other, bevy::input_focus::FocusCause::Navigated);
+        for _ in 0..3 {
+            app.update();
+        }
+
+        assert!(!combo_is_expanded(&app, button), "{kind:?}");
+        assert_combo_look(&app, button, false, &format!("{kind:?}"));
+    }
+}
+
+#[test]
+fn a_theme_change_keeps_an_open_combo_button_highlighted() {
+    for kind in COMBO_KINDS {
+        let (mut app, button) = spawn_look_combo(kind);
+        activate(&mut app, button);
+
+        toggle_theme(&mut app);
+        app.update();
+
+        assert!(combo_is_expanded(&app, button), "{kind:?}");
+        assert_combo_look(&app, button, true, &format!("{kind:?}"));
+    }
+}
+
+#[test]
+fn a_combo_button_is_highlighted_while_hovered_or_pressed() {
+    for kind in COMBO_KINDS {
+        let (mut app, button) = spawn_look_combo(kind);
+
+        // `PreUpdate` would reset `Hovered`, as no pointer is over anything here.
+        app.world_mut().entity_mut(button).insert(Hovered(true));
+        app.world_mut().run_schedule(Last);
+        assert_combo_look(&app, button, true, &format!("{kind:?} hovered"));
+        app.world_mut().entity_mut(button).insert(Hovered(false));
+        app.world_mut().run_schedule(Last);
+        assert_combo_look(&app, button, false, &format!("{kind:?} left"));
+
+        press(&mut app, button);
+        assert_combo_look(&app, button, true, &format!("{kind:?} pressed"));
+        app.world_mut().entity_mut(button).remove::<Pressed>();
+        app.update();
+        assert_combo_look(&app, button, false, &format!("{kind:?} let go"));
+    }
+}
+
+#[test]
+fn a_disabled_combo_button_is_not_highlighted() {
+    for kind in COMBO_KINDS {
+        let (mut app, button) = spawn_look_combo(kind);
+        app.world_mut()
+            .entity_mut(button)
+            .insert(InteractionDisabled);
+        app.update();
+
+        pointer_over_or_out(&mut app, button, true);
+        press(&mut app, button);
+        app.world_mut().entity_mut(button).insert(Hovered(true));
+        app.world_mut().run_schedule(Update);
+        app.world_mut().run_schedule(Last);
+
+        let colors = *app.world().get_resource::<Theme>().unwrap().colors();
+        // A color button marks itself disabled with its border.
+        let border = if matches!(kind, ComboKind::Palette) {
+            colors.text_disabled
+        } else {
+            colors.border
+        };
+        assert_eq!(
+            background(&app, button),
+            colors.background_primary,
+            "{kind:?}"
+        );
+        assert_eq!(
+            app.world().get::<BorderColor>(button),
+            Some(&BorderColor::all(border)),
+            "{kind:?}"
+        );
+    }
 }
 
 fn disable(app: &mut App, entity: Entity) {

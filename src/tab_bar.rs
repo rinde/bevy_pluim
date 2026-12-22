@@ -65,6 +65,7 @@ impl Plugin for TabBarPlugin {
             ),
         )
         .add_observer(on_insert_selection)
+        .add_observer(on_insert_bar)
         .add_observer(on_value_change)
         .add_observer(keep_navigation_keys)
         .register_type::<TabBar>()
@@ -582,15 +583,25 @@ fn clear_dangling_tab_bars(
     }
 }
 
-fn on_insert_selection(
-    t: On<Insert<Selection>>,
+fn on_insert_selection(t: On<Insert<Selection>>, mut commands: Commands) {
+    commands.run_system_cached_with(watch_tab_bar, t.event().event_target());
+}
+
+/// A bar inserted after its selection and items starts watching them now.
+fn on_insert_bar(t: On<Insert<TabBar>>, mut commands: Commands) {
+    commands.run_system_cached_with(watch_tab_bar, t.event().event_target());
+}
+
+/// Starts watching the items of `bar_ref`; deferred so two in one frame add one observer.
+fn watch_tab_bar(
+    bar: In<Entity>,
     bars: Query<(), With<TabBar>>,
     selections: SelectionParam,
     mut commands: Commands,
     watches: Query<&ItemsObserver>,
     observers: Query<(), With<Observer>>,
 ) {
-    let bar_ref = t.event().event_target();
+    let bar_ref = bar.0;
     if bars.get(bar_ref).is_err() {
         return;
     }

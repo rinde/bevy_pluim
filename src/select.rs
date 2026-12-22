@@ -5,7 +5,7 @@ use std::sync::Arc;
 use bevy::ecs::entity::EntityHashSet;
 use bevy::ecs::lifecycle::HookContext;
 use bevy::ecs::query::{QueryData, QueryFilter, QuerySingleError, ROQueryItem};
-use bevy::ecs::relationship::RelatedSpawner;
+use bevy::ecs::relationship::{RelatedSpawner, RelationshipTarget};
 use bevy::ecs::spawn::SpawnIter;
 use bevy::ecs::system::SystemParam;
 use bevy::ecs::world::DeferredWorld;
@@ -17,19 +17,20 @@ use itertools::{Either, Itertools};
 use smallvec::{SmallVec, smallvec};
 use strum::EnumIs;
 
+use crate::list::ItemHeader;
+
 /// Registers the systems and observers of the selection model.
 #[derive(Copy, Clone, Debug, Default)]
 pub struct ItemsPlugin;
 
 impl Plugin for ItemsPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<SelectionResource>()
-            .add_systems(Update, items_change)
+        app.add_systems(Update, items_change)
+            .add_observer(report_missing_items)
             .add_observer(on_add_selection)
-            .add_observer(repair_pending_selections)
+            .add_observer(repair_selections)
             .add_observer(on_replace_items_ref)
             .add_observer(on_add_items_ref)
-            .add_observer(forget_removed_selection)
             .register_type::<Item<String>>()
             .register_type::<ItemOf>()
             .register_type::<ItemValues>()
@@ -96,7 +97,7 @@ pub struct SelectionBuilderWithValue {
 }
 
 impl SelectionBuilder {
-    /// Exactly one item is selected; the first item until the user picks one.
+    /// Exactly one item is selected; the first non-header item until the user picks one.
     #[must_use]
     pub const fn one(self) -> SelectionBuilderWithValue {
         SelectionBuilderWithValue {
@@ -128,7 +129,7 @@ impl SelectionBuilder {
         }
     }
 
-    /// At least one item is selected; the first item until the user picks others.
+    /// At least one item is selected; the first non-header item until the user picks others.
     #[must_use]
     pub fn one_or_more(self) -> SelectionBuilderWithValue {
         SelectionBuilderWithValue {
@@ -186,95 +187,83 @@ impl SelectionBuilderWithValue {
     }
 }
 
-fn on_add_selection(
-    t: On<Insert<Selection>>,
-    selections: Query<(&Selection, Option<&ItemsRef>, Option<&ItemValues>)>,
-    item_values_query: Query<&ItemValues>,
-    mut commands: Commands,
-    mut r: ResMut<SelectionResource>,
-) {
-    let selection_ref = t.event().event_target();
-    let Ok((selection, selection_of, item_values)) = selections.get(selection_ref) else {
-        return;
-    };
-    match (selection, selection_of, item_values) {
-        (Selection::Value(SelectionValue::One(one)), items_ref, item_values)
-            if items_ref.is_some() != item_values.is_some() && one == &Entity::PLACEHOLDER =>
-        {
-            let items_entity = items_ref.map_or(selection_ref, |ItemsRef(items_ref)| *items_ref);
-            let Some(values) = items_ref
-                .and_then(|ItemsRef(items_ref)| item_values_query.get(*items_ref).ok())
-                .or(item_values)
-            else {
-                return;
-            };
+/// The first of `items` that a user can pick.
+fn first_selectable(items: &[Entity], headers: &Query<&ItemHeader>) -> Option<Entity> {
+    items
+        .iter()
+        .copied()
+        .find(|item| !headers.get(*item).is_ok_and(|header| header.0))
+}
 
-            if let Some(first_item) = values.iter().next() {
-                commands
-                    .entity(selection_ref)
-                    .insert(Selection::Value(SelectionValue::One(first_item)));
-            } else {
-                r.add_pending(PendingSelection {
-                    selection: selection_ref,
-                    items: items_entity,
-                });
+/// `value` without the selected entities that are not in `items`. A `One` or `OneOrMore` that
+/// would be left empty takes `fallback`, and is pending without one.
+fn retain_items(
+    value: &SelectionValue,
+    items: &EntityHashSet,
+    fallback: Option<Entity>,
+) -> SelectionValue {
+    let kept = |selected: &Entity| items.contains(selected);
+    match value {
+        SelectionValue::One(x) if kept(x) => SelectionValue::One(*x),
+        SelectionValue::One(_) => SelectionValue::One(fallback.unwrap_or(Entity::PLACEHOLDER)),
+        SelectionValue::ZeroOrOne(x) => SelectionValue::ZeroOrOne(x.filter(kept)),
+        SelectionValue::OneOrMore(selected) => {
+            let mut kept_items: SelectionVec = selected.iter().copied().filter(kept).collect();
+            if kept_items.is_empty() {
+                kept_items.extend(fallback);
             }
+            SelectionValue::OneOrMore(kept_items)
         }
-        (Selection::Value(SelectionValue::OneOrMore(selected)), items_ref, item_values)
-            if items_ref.is_some() != item_values.is_some() && selected.is_empty() =>
-        {
-            let items_entity = items_ref.map_or(selection_ref, |ItemsRef(items_ref)| *items_ref);
-            let Some(values) = items_ref
-                .and_then(|ItemsRef(items_ref)| item_values_query.get(*items_ref).ok())
-                .or(item_values)
-            else {
-                return;
-            };
-
-            if let Some(first_item) = values.iter().next() {
-                commands
-                    .entity(selection_ref)
-                    .insert(Selection::Value(SelectionValue::OneOrMore(smallvec![
-                        first_item
-                    ])));
-            } else {
-                r.add_pending(PendingSelection {
-                    selection: selection_ref,
-                    items: items_entity,
-                });
-            }
-        }
-        (Selection::Ref(_), _, _)
-        | (Selection::Value(_), Some(_), None)
-        | (Selection::Value(_), None, Some(_)) => (), // no action required
-        (Selection::Value(_), None, None) => {
-            error!("Selection has no item values {selection_ref}");
-        }
-        (Selection::Value(_), Some(_), Some(_)) => {
-            error!("Ambiguous selection config for {selection_ref}");
+        SelectionValue::ZeroOrMore(selected) => {
+            SelectionValue::ZeroOrMore(selected.iter().copied().filter(kept).collect())
         }
     }
 }
 
-/// A selection waiting for the first item of `items`.
-#[derive(Debug, Clone, Copy)]
-struct PendingSelection {
-    selection: Entity,
-    items: Entity,
+/// On `Add` only: a source that lost its last item has no [`ItemValues`] either.
+fn report_missing_items(
+    t: On<Add<Selection>>,
+    selections: Query<(&Selection, Has<ItemsRef>, Has<ItemValues>)>,
+) {
+    let entity = t.event_target();
+    if matches!(
+        selections.get(entity),
+        Ok((Selection::Value(_), false, false))
+    ) {
+        error!("Selection has no item values {entity}");
+    }
 }
 
-/// The selections waiting for their first item.
-///
-#[derive(Resource, Default)]
-struct SelectionResource {
-    pending: Vec<PendingSelection>,
-}
-
-impl SelectionResource {
-    /// Remembers `pending`, once per selection: a selection waits for one set of items only.
-    fn add_pending(&mut self, pending: PendingSelection) {
-        self.pending.retain(|p| p.selection != pending.selection);
-        self.pending.push(pending);
+fn on_add_selection(
+    t: On<Insert<Selection>>,
+    selections: Query<(&Selection, Option<&ItemsRef>, Option<&ItemValues>)>,
+    item_values_query: Query<&ItemValues>,
+    headers: Query<&ItemHeader>,
+    mut commands: Commands,
+) {
+    let selection_ref = t.event().event_target();
+    let Ok((Selection::Value(value), items_ref, item_values)) = selections.get(selection_ref)
+    else {
+        return;
+    };
+    if items_ref.is_some() && item_values.is_some() {
+        error!("Ambiguous selection config for {selection_ref}");
+        return;
+    }
+    if !value.is_pending() {
+        return;
+    }
+    let Some(values) = items_ref
+        .and_then(|ItemsRef(items_ref)| item_values_query.get(*items_ref).ok())
+        .or(item_values)
+    else {
+        return;
+    };
+    if let Some(first) = first_selectable(values, &headers) {
+        let new_value = retain_items(value, &EntityHashSet::default(), Some(first));
+        commands
+            .entity(selection_ref)
+            .insert(new_value.into_component());
     }
 }
 
@@ -299,7 +288,7 @@ fn refresh_selection_items(
     selections: Query<(&Selection, Option<&ItemsRef>)>,
     referrers: Query<(Entity, &Selection)>,
     item_values: Query<&ItemValues>,
-    mut r: ResMut<SelectionResource>,
+    headers: Query<&ItemHeader>,
     mut commands: Commands,
 ) {
     let Ok((selection, items_ref)) = selections.get(entity) else {
@@ -316,69 +305,49 @@ fn refresh_selection_items(
         return;
     };
     let items: &[Entity] = item_values.get(*items_entity).map_or(&[], |v| &v.0);
-    let first = items.first().copied();
-    let kept = |selected: &Entity| items.contains(selected);
-    let new_value = match value {
-        SelectionValue::One(x) if items.contains(x) => SelectionValue::One(*x),
-        SelectionValue::One(_) => SelectionValue::One(first.unwrap_or(Entity::PLACEHOLDER)),
-        SelectionValue::ZeroOrOne(x) => SelectionValue::ZeroOrOne(x.filter(kept)),
-        SelectionValue::OneOrMore(selected) => {
-            let mut kept_items: SelectionVec = selected.iter().copied().filter(kept).collect();
-            if kept_items.is_empty() {
-                kept_items.extend(first);
-            }
-            SelectionValue::OneOrMore(kept_items)
-        }
-        SelectionValue::ZeroOrMore(selected) => {
-            SelectionValue::ZeroOrMore(selected.iter().copied().filter(kept).collect())
-        }
-    };
-    if new_value.is_pending() {
-        r.add_pending(PendingSelection {
-            selection: entity,
-            items: *items_entity,
-        });
-    }
+    let new_value = retain_items(
+        value,
+        &items.iter().copied().collect(),
+        first_selectable(items, &headers),
+    );
     commands.entity(entity).insert(new_value.into_component());
 }
 
-/// Gives the pending selections of the changed items their first item.
-fn repair_pending_selections(
+/// Drops the items that left a source from every selection over it, and gives a `One` or
+/// `OneOrMore` left without an item the first selectable one.
+fn repair_selections(
     changed: On<ItemsChanged>,
-    mut r: ResMut<SelectionResource>,
-    selections: Query<&Selection>,
+    sources: Query<(Option<&ItemValues>, Option<&ItemSelections>)>,
+    selections: Query<(&Selection, Has<ItemsRef>)>,
+    headers: Query<&ItemHeader>,
     mut commands: Commands,
 ) {
-    let event = changed.event();
-    let Some(first_item) = event.items.first().copied() else {
+    let source = changed.entity;
+    let Ok((values, sharing)) = sources.get(source) else {
         return;
     };
-    r.pending.retain(|pending| {
-        if pending.items != event.entity {
-            return true;
+    let own = matches!(selections.get(source), Ok((_, false))).then_some(source);
+    let over_source: Vec<(Entity, &SelectionValue)> = own
+        .into_iter()
+        .chain(sharing.into_iter().flat_map(RelationshipTarget::iter))
+        .filter_map(|entity| {
+            let (selection, _) = selections.get(entity).ok()?;
+            Some((entity, selection.as_selection()?))
+        })
+        .collect();
+    if over_source.is_empty() {
+        return;
+    }
+    // Read the live items: the event's snapshot can predate a newly selected item.
+    let items: &[Entity] = values.map_or(&[], |v| &v.0);
+    let fallback = first_selectable(items, &headers);
+    let items: EntityHashSet = items.iter().copied().collect();
+    for (entity, value) in over_source {
+        let new_value = retain_items(value, &items, fallback);
+        if new_value != *value {
+            commands.entity(entity).insert(new_value.into_component());
         }
-        let new_value = match selections.get(pending.selection) {
-            Ok(Selection::Value(SelectionValue::One(x))) if *x == Entity::PLACEHOLDER => {
-                Some(SelectionValue::One(first_item))
-            }
-            Ok(Selection::Value(SelectionValue::OneOrMore(selected))) if selected.is_empty() => {
-                Some(SelectionValue::OneOrMore(smallvec![first_item]))
-            }
-            _ => None,
-        };
-        if let Some(new_value) = new_value {
-            commands
-                .entity(pending.selection)
-                .insert(Selection::Value(new_value));
-        }
-        false
-    });
-}
-
-/// Drops the pending entry of a selection whose [`Selection`] is gone.
-fn forget_removed_selection(removed: On<Remove<Selection>>, mut r: ResMut<SelectionResource>) {
-    let entity = removed.event_target();
-    r.pending.retain(|pending| pending.selection != entity);
+    }
 }
 
 const DANGLING_SELECTION_REF: &str = "a `Selection::Ref` that points to a `Selection::Value`";
@@ -425,7 +394,8 @@ impl SelectionValue {
     /// Whether this is a mandatory selection still waiting for its first item.
     ///
     /// A pending selection selects nothing and consumers never look up a view for the
-    /// placeholder. The first `ItemsChanged` that brings an item selects it.
+    /// placeholder. The first `ItemsChanged` that brings a non-header
+    /// item selects it.
     #[must_use]
     pub fn is_pending(&self) -> bool {
         match self {
@@ -2148,14 +2118,8 @@ mod tests {
             .map_or_default(|items| items.iter().collect())
     }
 
-    fn pending_count(app: &App) -> usize {
-        app.world()
-            .get_resource::<SelectionResource>()
-            .map_or(0, |r| r.pending.len())
-    }
-
     #[test]
-    fn a_pending_one_is_repaired_by_the_first_item_and_then_forgotten() {
+    fn a_pending_one_is_repaired_by_the_first_item() {
         let mut app = items_app();
         let id = app
             .world_mut()
@@ -2166,45 +2130,9 @@ mod tests {
             )
             .id();
         app.update();
-        assert_eq!(pending_count(&app), 1);
         let item = app.world_mut().spawn((Item::new("a"), ItemOf(id))).id();
         app.update();
         assert_eq!(selection_value(&app, id), Some(SelectionValue::One(item)));
-        assert_eq!(pending_count(&app), 0);
-    }
-
-    #[test]
-    fn a_pending_selection_that_is_despawned_is_dropped_without_polling() {
-        let mut app = items_app();
-        let id = app
-            .world_mut()
-            .spawn(
-                Selection::builder()
-                    .one_or_more()
-                    .build_with_items(std::iter::empty::<Item<String>>()),
-            )
-            .id();
-        app.update();
-        assert_eq!(pending_count(&app), 1);
-        app.world_mut().despawn(id);
-        assert_eq!(pending_count(&app), 0);
-        app.update();
-        assert_eq!(pending_count(&app), 0);
-    }
-
-    #[test]
-    fn a_pending_selection_whose_shared_items_are_despawned_goes_with_them() {
-        let mut app = items_app();
-        let items = app.world_mut().spawn(ItemValues::default()).id();
-        let sharing = app
-            .world_mut()
-            .spawn(Selection::builder().one().build_with_items_ref(items))
-            .id();
-        app.update();
-        assert_eq!(pending_count(&app), 1);
-        app.world_mut().despawn(items);
-        assert!(app.world().get_entity(sharing).is_err());
-        assert_eq!(pending_count(&app), 0);
     }
 
     #[test]
@@ -2228,19 +2156,19 @@ mod tests {
     }
 
     #[test]
-    fn a_one_with_builder_selects_the_given_entity() {
+    fn a_one_with_builder_selects_the_given_item() {
         let mut app = items_app();
-        let chosen = app.world_mut().spawn_empty().id();
+        let (source, [_, second]) = source_of(&mut app, [false, false]);
         let id = app
             .world_mut()
             .spawn(
                 Selection::builder()
-                    .one_with(chosen)
-                    .build_with_items(["a"].map(Item::new)),
+                    .one_with(second)
+                    .build_with_items_ref(source),
             )
             .id();
         app.update();
-        assert_eq!(selection_value(&app, id), Some(SelectionValue::One(chosen)));
+        assert_eq!(selection_value(&app, id), Some(SelectionValue::One(second)));
     }
 
     #[test]
@@ -2496,5 +2424,197 @@ mod tests {
             found,
             Some((items.get(1).copied(), None, Some("c".to_owned())))
         );
+    }
+
+    // Headers and items that leave their source
+
+    /// An entity with one item per flag, a header where the flag is set, and no selection.
+    fn source_of<const N: usize>(app: &mut App, headers: [bool; N]) -> (Entity, [Entity; N]) {
+        let source = app.world_mut().spawn_empty().id();
+        let items = headers.map(|header| {
+            app.world_mut()
+                .spawn((Item::new("item"), ItemHeader(header), ItemOf(source)))
+                .id()
+        });
+        (source, items)
+    }
+
+    fn sharing(app: &mut App, source: Entity, value: SelectionValue) -> Entity {
+        app.world_mut()
+            .spawn((value.into_component(), ItemsRef(source)))
+            .id()
+    }
+
+    #[test]
+    fn a_header_in_front_is_skipped_by_own_and_shared_mandatory_selections() {
+        let mut app = items_app();
+        let (source, [_, first]) = source_of(&mut app, [true, false]);
+        // Over existing items, so selected at once.
+        let one = sharing(&mut app, source, SelectionValue::One(Entity::PLACEHOLDER));
+        let more = sharing(&mut app, source, SelectionValue::OneOrMore(smallvec![]));
+        // Over its own items, which arrive after the selection.
+        let own = app
+            .world_mut()
+            .spawn(Selection::builder().one().build_with_items([
+                (Item::new("header"), ItemHeader(true)),
+                (Item::new("a"), ItemHeader(false)),
+            ]))
+            .id();
+        app.update();
+        assert_eq!(selection_value(&app, one), Some(SelectionValue::One(first)));
+        assert_eq!(
+            selection_value(&app, more),
+            Some(SelectionValue::OneOrMore(smallvec![first]))
+        );
+        assert_eq!(
+            selection_value(&app, own),
+            item_entities(&app, own)
+                .get(1)
+                .map(|item| SelectionValue::One(*item))
+        );
+    }
+
+    #[test]
+    fn a_mandatory_selection_over_headers_only_stays_pending_until_an_option_arrives() {
+        let mut app = items_app();
+        let (source, _) = source_of(&mut app, [true, true]);
+        let one = sharing(&mut app, source, SelectionValue::One(Entity::PLACEHOLDER));
+        let more = sharing(&mut app, source, SelectionValue::OneOrMore(smallvec![]));
+        app.update();
+        assert!(selection_value(&app, one).is_some_and(|v| v.is_pending()));
+        assert!(selection_value(&app, more).is_some_and(|v| v.is_pending()));
+
+        let option = app.world_mut().spawn((Item::new("a"), ItemOf(source))).id();
+        app.update();
+        assert_eq!(
+            selection_value(&app, one),
+            Some(SelectionValue::One(option))
+        );
+        assert_eq!(
+            selection_value(&app, more),
+            Some(SelectionValue::OneOrMore(smallvec![option]))
+        );
+    }
+
+    #[test]
+    fn a_despawned_item_is_dropped_from_every_kind_of_selection_over_its_source() {
+        let mut app = items_app();
+        let (source, [_, a, b, c]) = source_of(&mut app, [true, false, false, false]);
+        app.world_mut()
+            .entity_mut(source)
+            .insert(SelectionValue::One(b).into_component());
+        let one = sharing(&mut app, source, SelectionValue::One(b));
+        let kept_one = sharing(&mut app, source, SelectionValue::One(c));
+        let zero_or_one = sharing(&mut app, source, SelectionValue::ZeroOrOne(Some(b)));
+        let only = sharing(&mut app, source, SelectionValue::OneOrMore(smallvec![b]));
+        let several = sharing(&mut app, source, SelectionValue::OneOrMore(smallvec![c, b]));
+        let any = sharing(
+            &mut app,
+            source,
+            SelectionValue::ZeroOrMore(smallvec![b, c]),
+        );
+        app.update();
+
+        app.world_mut().despawn(b);
+        app.update();
+
+        assert_eq!(selection_value(&app, source), Some(SelectionValue::One(a)));
+        assert_eq!(selection_value(&app, one), Some(SelectionValue::One(a)));
+        assert_eq!(
+            selection_value(&app, kept_one),
+            Some(SelectionValue::One(c))
+        );
+        assert_eq!(
+            selection_value(&app, zero_or_one),
+            Some(SelectionValue::ZeroOrOne(None))
+        );
+        assert_eq!(
+            selection_value(&app, only),
+            Some(SelectionValue::OneOrMore(smallvec![a]))
+        );
+        assert_eq!(
+            selection_value(&app, several),
+            Some(SelectionValue::OneOrMore(smallvec![c]))
+        );
+        assert_eq!(
+            selection_value(&app, any),
+            Some(SelectionValue::ZeroOrMore(smallvec![c]))
+        );
+    }
+
+    #[test]
+    fn an_item_moved_to_another_source_is_dropped_from_the_selections_over_the_old_one() {
+        let mut app = items_app();
+        let (source, [a, b]) = source_of(&mut app, [false, false]);
+        let (other, [c]) = source_of(&mut app, [false]);
+        let one = sharing(&mut app, source, SelectionValue::One(a));
+        let elsewhere = sharing(&mut app, other, SelectionValue::One(c));
+        app.update();
+
+        app.world_mut().entity_mut(a).insert(ItemOf(other));
+        app.update();
+
+        assert_eq!(selection_value(&app, one), Some(SelectionValue::One(b)));
+        assert_eq!(
+            selection_value(&app, elsewhere),
+            Some(SelectionValue::One(c))
+        );
+    }
+
+    #[test]
+    fn a_source_that_loses_its_last_item_empties_its_selections_until_one_returns() {
+        let mut app = items_app();
+        let (source, [a]) = source_of(&mut app, [false]);
+        app.world_mut()
+            .entity_mut(source)
+            .insert(SelectionValue::OneOrMore(smallvec![a]).into_component());
+        let zero_or_more = sharing(&mut app, source, SelectionValue::ZeroOrMore(smallvec![a]));
+        app.update();
+
+        app.world_mut().despawn(a);
+        app.update();
+        assert!(selection_value(&app, source).is_some_and(|v| v.is_pending()));
+        assert_eq!(
+            selection_value(&app, zero_or_more),
+            Some(SelectionValue::ZeroOrMore(smallvec![]))
+        );
+
+        let b = app.world_mut().spawn((Item::new("b"), ItemOf(source))).id();
+        app.update();
+        assert_eq!(
+            selection_value(&app, source),
+            Some(SelectionValue::OneOrMore(smallvec![b]))
+        );
+    }
+
+    #[test]
+    fn an_item_that_becomes_a_header_stays_selected_but_is_not_fallen_back_to() {
+        let mut app = items_app();
+        let (source, [a, b]) = source_of(&mut app, [false, false]);
+        let holds_a = sharing(&mut app, source, SelectionValue::One(a));
+        let holds_b = sharing(&mut app, source, SelectionValue::One(b));
+        app.update();
+
+        app.world_mut().entity_mut(a).insert(ItemHeader(true));
+        let c = app.world_mut().spawn((Item::new("c"), ItemOf(source))).id();
+        app.update();
+        assert_eq!(selection_value(&app, holds_a), Some(SelectionValue::One(a)));
+
+        app.world_mut().despawn(b);
+        app.update();
+        assert_eq!(selection_value(&app, holds_b), Some(SelectionValue::One(c)));
+    }
+
+    #[test]
+    fn a_replaced_items_ref_falls_back_past_a_header() {
+        let mut app = items_app();
+        let (first, [a]) = source_of(&mut app, [false]);
+        let (second, [_, b]) = source_of(&mut app, [true, false]);
+        let one = sharing(&mut app, first, SelectionValue::One(a));
+        app.update();
+
+        app.world_mut().entity_mut(one).insert(ItemsRef(second));
+        app.update();
+        assert_eq!(selection_value(&app, one), Some(SelectionValue::One(b)));
     }
 }

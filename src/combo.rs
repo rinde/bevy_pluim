@@ -14,13 +14,12 @@ use bevy::ui::{ComputedNode, UiGlobalTransform, UiSystems};
 use bevy::ui_widgets::Activate;
 use itertools::Itertools;
 
-use crate::MouseEvent;
 use crate::float::{Float, UiViewport, fit_vertically, keep_in_window_x};
 use crate::focus::{AccessibilitySync, popup_focus_lost, popup_key_closes};
 use crate::glyph_images::{GlyphKey, shared};
 use crate::icon::Icon;
 use crate::list::{List, NoDefaultItems};
-use crate::popup::{self, ButtonLook, PopupPointers};
+use crate::popup::{self, AncestorScroll, PopupPointers};
 use crate::push_button::{NoDefaultHover, PushButton, PushButtonLabel, PushButtonRefs};
 use crate::scroll_area::{popup_scroll_bar, step_flings, update_scroll_position};
 use crate::select::{Item, Selection, SelectionParam, SelectionValue};
@@ -46,6 +45,8 @@ impl Plugin for ComboPlugin {
                 .after(update_scroll_position)
                 .after(step_flings),
         )
+        // After every system that restyles or changes a button.
+        .add_systems(Last, style_combo_buttons)
         .add_systems(
             PostUpdate,
             (
@@ -246,8 +247,7 @@ impl Combo {
         world
             .commands()
             .entity(combo_id)
-            .insert((ComboState::Closed, ComboRefs { button_id, list_id }))
-            .observe(handle_combo_button_mouse_events);
+            .insert((ComboState::Closed, ComboRefs { button_id, list_id }));
         world.commands().entity(button_id).observe(
             move |_: On<Activate>, states: Query<&ComboState>, mut commands: Commands| {
                 if let Ok(state) = states.get(combo_id) {
@@ -301,16 +301,11 @@ fn close_on_focus_lost(
 
 fn close_on_ancestor_scroll(
     combos: Query<(Entity, &ComboState), With<Combo>>,
-    parents: Query<&ChildOf>,
-    scrolled: Query<(), Changed<ScrollPosition>>,
+    scroll: AncestorScroll,
     mut commands: Commands,
 ) {
     for (entity, state) in &combos {
-        if *state == ComboState::Open
-            && parents
-                .iter_ancestors(entity)
-                .any(|ancestor| scrolled.contains(ancestor))
-        {
+        if *state == ComboState::Open && scroll.above(entity) {
             commands.entity(entity).insert(ComboState::Closed);
         }
     }
@@ -485,8 +480,6 @@ fn close_combos_on_outside_click(
     pointers: PopupPointers,
     combos: Query<(Entity, &ComboState, &ComboRefs), With<Combo>>,
     selections: SelectionParam,
-    mut combo_buttons: Query<(&mut BackgroundColor, &mut BorderColor), With<ComboButton>>,
-    theme: Res<Theme>,
     mut commands: Commands,
 ) {
     for pointer in popup::primary_releases(&mut inputs) {
@@ -497,11 +490,6 @@ fn close_combos_on_outside_click(
             let Some(selection_value) = selections.get(combo_ref) else {
                 continue;
             };
-            let Ok((mut background_color, mut border_color)) =
-                combo_buttons.get_mut(subs.button_id)
-            else {
-                continue;
-            };
             let over_list = pointers.over(Some(pointer), subs.list_id);
             if popup::closes_on_outside_release(
                 combo_state == ComboState::Open,
@@ -509,37 +497,20 @@ fn close_combos_on_outside_click(
                 (selection_value.allow_multiple() && over_list)
                     || pointers.over_scroll_bar(Some(pointer), subs.list_id),
             ) {
-                popup::apply_look(
-                    ButtonLook::Resting,
-                    &theme,
-                    &mut background_color,
-                    &mut border_color,
-                );
                 commands.entity(combo_ref).insert(ComboState::Closed);
             }
         }
     }
 }
 
-fn handle_combo_button_mouse_events(
-    trigger: On<MouseEvent>,
-    combos: Query<(&ComboRefs, &ComboState), With<Combo>>,
-    mut combo_buttons: Query<(&mut BackgroundColor, &mut BorderColor), With<ComboButton>>,
+/// Colors the button of each [`Combo`] and `FilterCombo` for its state.
+fn style_combo_buttons(
+    mut buttons: Query<(&ChildOf, popup::LookParts), With<ComboButton>>,
+    states: Query<&ComboState>,
     theme: Res<Theme>,
 ) {
-    let Ok((ComboRefs { button_id, .. }, combo_state)) = combos.get(trigger.event().event_target())
-    else {
-        return;
-    };
-    let Ok((mut background_color, mut border_color)) = combo_buttons.get_mut(*button_id) else {
-        return;
-    };
-
-    if let Some(look) = popup::button_look(
-        trigger.event().kind,
-        trigger.event().hovered(),
-        *combo_state == ComboState::Open,
-    ) {
-        popup::apply_look(look, &theme, &mut background_color, &mut border_color);
+    for (&ChildOf(combo), parts) in &mut buttons {
+        let open = states.get(combo) == Ok(&ComboState::Open);
+        popup::style_button(open, parts, theme.colors().border, &theme);
     }
 }

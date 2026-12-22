@@ -29,9 +29,11 @@ The
 `ComboButton` and the `ColorPushButton` of a `ColorPaletteCombo` are `Button`s;
 the combo toggles its `ComboState` (the palette combo its `ColorPaletteComboState`) on their
 `Activate`, so on release and on Enter / Space for a focused button, and a
-press alone opens nothing. Hover and press colors stay `MouseEvent`, observed
-on the combo, which gets the pointer because the button has `should_block_lower:
-false`. The outside-click systems read the primary-button releases of `PointerInput`
+press alone opens nothing. The button's colors follow its state, not pointer
+events: one function (`popup::button_look`) highlights it while the popup is
+open or the button is `Hovered` or `Pressed`, and rests it when it is
+`InteractionDisabled`; it is applied in `Last`, so a theme change or another
+restyle never leaves a stale look. The outside-click systems read the primary-button releases of `PointerInput`
 (a mouse click or a tap) and the hover map of the pointer that released
 (`PopupPointers`), not `Activate` or `Hovered`, which follows the mouse only, and a click on the
 button is inside the combo, so they never close what the same click opens. A
@@ -55,6 +57,16 @@ and `Expanded` / `Collapsed`; `controls` is checked headless. The popup is still
 home-made `Float`, not `bevy_ui_widgets`' `MenuButton` / popover: that would
 change positioning, z-index and outside-click behavior, so it is a ticket of
 its own if wanted.
+
+## An ancestor scrolling closes a combo's popup; a resize does not
+
+`Combo`, `FilterCombo` and `ColorPaletteCombo` share one policy. When the `ScrollPosition` of
+an ancestor of the combo changes, the popup closes (`popup.rs`'s `AncestorScroll`, run after
+the wheel and fling systems). Scrolling inside the popup does not: the popup is a descendant.
+On anything else that moves the button, such as a window resize, the popup stays open and is
+placed again under the button before the next layout (`place_open_lists`, `place_open_popups`,
+`follow_open_popups`). Scenarios: `panel_scroll_closes_combo.ron`,
+`filter_combo_scroll_closes.ron` and `color_palette_combo_scroll_closes.ron`.
 
 ## Popups are placed against the UI target of their widget, not the primary window (#669)
 
