@@ -62,7 +62,7 @@ Selection: `List`, `VirtualList` (thousands of rows), `Combo`, `ColorPalette`,
 `ColorPaletteCombo`, `SegmentedControl`, `TabBar`, `FilterChips`, `Gallery`,
 `Toolbar`, `BreadCrumbs`, `Stack`.
 Inputs: `Slider`, `NumericStepper`, `TextField`, `LightDarkToggle`.
-Layout: `Card`, `Panel`, `ScrollArea`, `SettingRow`, `Divider`.
+Layout: `Card`, `Panel`, `Modal`, `ScrollArea`, `SettingRow`, `Divider`.
 Display: `Label`, `Icon`, `Kbd`, `Badge`, `LineBadge`, `Pill`, `Tooltip`, `Toast`.
 
 Colors, fonts and radii come from the `Theme` resource; switch modes with

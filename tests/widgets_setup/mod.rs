@@ -37,6 +37,7 @@ use bevy_pluim::link::Link;
 use bevy_pluim::list::{
     CornerStyle, ItemHeader, ItemNote, ItemViewCreator, ItemViewSpawner, List, ListLayout,
 };
+use bevy_pluim::modal::{Modal, ModalClosed, ModalRefs, ModalState};
 use bevy_pluim::numeric_stepper::{NumericStepper, Value, ValueError, ValueRef};
 use bevy_pluim::panel::{Panel, PanelClosed, PanelRefs};
 use bevy_pluim::push_button::{ButtonSize, NoDefaultHover, PushButton};
@@ -101,6 +102,7 @@ pub enum WidgetsSetup {
     FilterCombos,
     ThemeEditor,
     Reveal,
+    Modal,
 }
 
 impl AppSetup for WidgetsSetup {
@@ -120,6 +122,7 @@ impl AppSetup for WidgetsSetup {
             Self::LightDarkToggle => light_dark_toggle(world),
             Self::FilterChips => filter_chips(world),
             Self::Panel => panel(world),
+            Self::Modal => modal(world),
             Self::ControlPanel => control_panel(world),
             Self::CollapsibleCard => collapsible_card(world),
             Self::SettingRows => setting_rows(world),
@@ -1554,6 +1557,74 @@ fn panel(world: &mut World) {
             world.spawn((Label::regular(format!("Line {line}")), ChildOf(body)));
         }
     }
+}
+
+fn modal(world: &mut World) {
+    world.init_resource::<Clicks>();
+    let root = row_root(world);
+    let palette = color_items().into_iter().take(8).collect::<Vec<_>>();
+    let modal = world
+        .spawn((
+            Modal::new(Panel::new("Edit line").with_close_icon(Handle::default())),
+            ModalState::Closed,
+            Name::new("modal"),
+            ChildOf(root),
+        ))
+        .observe(|_: On<ModalClosed>, mut clicks: ResMut<Clicks>| clicks.0 += 1)
+        .id();
+    world.entity_mut(root).with_children(|root| {
+        root.spawn((PushButton::from_label("Open"), Name::new("open")))
+            .observe(move |_: On<Activate>, mut commands: Commands| {
+                commands.entity(modal).insert(ModalState::Open);
+            });
+        // At fixed places, so a scenario can press them through a backdrop by position.
+        let at = |top| Node {
+            position_type: PositionType::Absolute,
+            left: px(20),
+            top: px(top),
+            width: px(160),
+            height: px(40),
+            ..default()
+        };
+        root.spawn((PushButton::from_label("Behind"), Name::new("behind")))
+            .insert(at(600))
+            .observe(|_: On<Activate>, mut clicks: ResMut<Clicks>| clicks.0 += 100);
+        root.spawn((
+            Combo,
+            Name::new("behind combo"),
+            at(500),
+            Selection::builder()
+                .zero_or_one()
+                .build_with_items(countries()),
+        ));
+        spawn_theme_button(root);
+    });
+    world.flush();
+    let Some(body) = world
+        .get::<ModalRefs>(modal)
+        .and_then(|refs| world.get::<PanelRefs>(refs.panel()))
+        .map(PanelRefs::body)
+    else {
+        return;
+    };
+    world.entity_mut(body).with_children(|body| {
+        body.spawn((
+            Combo,
+            Name::new("modal combo"),
+            Selection::builder()
+                .zero_or_one()
+                .build_with_items(countries()),
+        ));
+        body.spawn((
+            ColorPaletteCombo,
+            Name::new("modal palette"),
+            Selection::builder().one().build_with_items(palette),
+        ));
+        body.spawn((PushButton::from_label("Save"), Name::new("save")));
+        for line in 1..=8 {
+            body.spawn(Label::regular(format!("Line {line}")));
+        }
+    });
 }
 
 fn collapsible_card(world: &mut World) {

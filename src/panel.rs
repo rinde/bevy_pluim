@@ -432,6 +432,8 @@ fn spawn_parts(commands: &mut Commands, panel: Entity) {
             ),
             Node {
                 width: Val::Percent(100.0),
+                // Lets the body shrink, and so scroll, in a panel shorter than its content.
+                min_height: Val::ZERO,
                 ..default()
             },
             ChildOf(panel),
