@@ -936,13 +936,15 @@ fn on_mouse(
     mut hover_lock: Option<ResMut<HoverLock>>,
 ) {
     let event = *trigger.event();
-    if !matches!(
-        event.kind,
-        MouseKind::Pressed | MouseKind::Drag | MouseKind::Click(_)
-    ) || event.button != Some(PointerButton::Primary)
-    {
+    let (MouseKind::Pressed(PointerButton::Primary)
+    | MouseKind::Click(PointerButton::Primary)
+    | MouseKind::Drag {
+        button: PointerButton::Primary,
+        ..
+    }) = event.kind
+    else {
         return;
-    }
+    };
     let Some(stepper) = stepper_of(event.entity, &parents, &steppers) else {
         return;
     };
@@ -957,7 +959,7 @@ fn on_mouse(
         return;
     };
     match event.kind {
-        MouseKind::Pressed => {
+        MouseKind::Pressed(_) => {
             if scrub.start.is_some() && scrub.pointer != Some(event.pointer) {
                 return;
             }
@@ -965,14 +967,14 @@ fn on_mouse(
             scrub.pointer = Some(event.pointer);
             scrub.start = values.get(value_entity).ok().map(Value::fraction);
         }
-        MouseKind::Drag => {
+        MouseKind::Drag { distance, .. } => {
             let Some(start) = scrub.start else {
                 return;
             };
             if scrub.pointer != Some(event.pointer) {
                 return;
             }
-            if !scrub.dragged && event.distance.x.abs() < crate::DRAG_THRESHOLD {
+            if !scrub.dragged && distance.x.abs() < crate::DRAG_THRESHOLD {
                 return;
             }
             if !scrub.dragged {
@@ -992,7 +994,7 @@ fn on_mouse(
             let Ok(mut value) = values.get_mut(value_entity) else {
                 return;
             };
-            let target = start + f64::from(event.distance.x) / width;
+            let target = start + f64::from(distance.x) / width;
             // Look first, so a drag that does not move the value does not mark it changed.
             let mut moved = *value;
             if moved.set_fraction(target) {

@@ -328,7 +328,7 @@ fn handle_hover(
     mut commands: Commands,
 ) {
     let kind = trigger.event().kind;
-    if matches!(kind, MouseKind::Click(_) | MouseKind::Drag) {
+    if matches!(kind, MouseKind::Click(_) | MouseKind::Drag { .. }) {
         return;
     }
     let pressed = trigger.event().pressed();

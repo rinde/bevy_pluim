@@ -7,7 +7,7 @@ use bevy::ui::{ComputedNode, Pressed, UiGlobalTransform};
 
 use crate::float::{Float, UiViewport};
 use crate::theme::Theme;
-use crate::{DRAG_THRESHOLD, HoverLock, MouseEvent, MouseKind};
+use crate::{CancelCause, DRAG_THRESHOLD, HoverLock, MouseEvent, MouseKind, end_press};
 
 /// Seconds the pointer must rest on a [`Tooltip`] node before the popup shows.
 pub const TOOLTIP_DELAY_SECS: f32 = 0.5;
@@ -149,10 +149,10 @@ fn track_touch(
     mut commands: Commands,
 ) {
     let event = t.event();
-    if !event.touch {
+    if !event.touch() {
         return;
     }
-    if matches!(event.kind, MouseKind::Pressed) {
+    if matches!(event.kind, MouseKind::Pressed(_)) {
         let node = std::iter::successors(Some(event.entity), |e| {
             parents.get(*e).ok().map(ChildOf::parent)
         })
@@ -178,9 +178,9 @@ fn track_touch(
             continue;
         }
         let ends = match event.kind {
-            MouseKind::Released | MouseKind::Cancel => true,
+            MouseKind::Released(_) | MouseKind::Cancel(CancelCause::System) => true,
             MouseKind::Out => event.entity == touch.target,
-            MouseKind::Drag => !shown && event.distance.length() > DRAG_THRESHOLD,
+            MouseKind::Drag { distance, .. } => !shown && distance.length() > DRAG_THRESHOLD,
             _ => false,
         };
         if ends {
@@ -244,7 +244,13 @@ fn update_tooltips(
                 commands.entity(entity).insert(TooltipRef(popup));
                 if let Some(touch) = clock.touch.filter(|_| touched) {
                     commands.entity(popup).insert(TouchPopup);
-                    end_press(&mut commands, &parents, touch, entity);
+                    end_press(
+                        &mut commands,
+                        touch.pointer,
+                        touch.target,
+                        entity,
+                        |child| parents.get(child).ok().map(ChildOf::parent),
+                    );
                 }
             }
             (true, Some(TooltipRef(popup))) => {
@@ -267,30 +273,6 @@ fn update_tooltips(
         if !hovered.get() && clock.touch.is_none() && !wanted && popup.is_none() {
             commands.entity(entity).remove::<TooltipActive>();
         }
-    }
-}
-
-/// Removes `Pressed` from the pressed node up to the tooltip node, so the lift fires no `Activate`.
-fn end_press(commands: &mut Commands, parents: &Query<&ChildOf>, touch: TouchPress, node: Entity) {
-    let mut entity = touch.target;
-    loop {
-        commands.entity(entity).try_remove::<Pressed>();
-        commands.trigger(MouseEvent {
-            entity,
-            kind: MouseKind::Cancel,
-            distance: Vec2::ZERO,
-            button: None,
-            // Not a touch event, or `track_touch` would end the popup.
-            touch: false,
-            pointer: PointerId::Mouse,
-        });
-        if entity == node {
-            break;
-        }
-        let Ok(parent) = parents.get(entity) else {
-            break;
-        };
-        entity = parent.parent();
     }
 }
 
@@ -495,13 +477,22 @@ mod tests {
         assert_eq!(written(&app), before, "an idle tooltip's clock was written");
     }
 
-    fn touch_event(app: &mut App, entity: Entity, kind: MouseKind, distance: Vec2) {
+    const PRESSED: MouseKind = MouseKind::Pressed(PointerButton::Primary);
+    const RELEASED: MouseKind = MouseKind::Released(PointerButton::Primary);
+    const SYSTEM_CANCEL: MouseKind = MouseKind::Cancel(CancelCause::System);
+    const WIDGET_CANCEL: MouseKind = MouseKind::Cancel(CancelCause::Widget);
+
+    const fn drag(x: f32) -> MouseKind {
+        MouseKind::Drag {
+            button: PointerButton::Primary,
+            distance: Vec2::new(x, 0.0),
+        }
+    }
+
+    fn touch_event(app: &mut App, entity: Entity, kind: MouseKind) {
         app.world_mut().trigger(MouseEvent {
             entity,
             kind,
-            distance,
-            button: Some(PointerButton::Primary),
-            touch: true,
             pointer: PointerId::Touch(0),
         });
         app.world_mut().flush();
@@ -517,7 +508,7 @@ mod tests {
         tick(&mut app);
         assert_eq!(active(&mut app), 0);
 
-        touch_event(&mut app, node, MouseKind::Pressed, Vec2::ZERO);
+        touch_event(&mut app, node, PRESSED);
         assert_eq!(active(&mut app), 1, "only the touched tooltip is marked");
         tick(&mut app);
         assert!(app.world().get::<TooltipRef>(node).is_none());
@@ -529,7 +520,7 @@ mod tests {
             "no long press popup"
         );
 
-        touch_event(&mut app, node, MouseKind::Released, Vec2::ZERO);
+        touch_event(&mut app, node, RELEASED);
         tick(&mut app);
         tick(&mut app);
         assert!(app.world().get::<TooltipRef>(node).is_none());
@@ -540,19 +531,19 @@ mod tests {
     fn a_short_tap_or_a_moving_touch_shows_no_popup() {
         let mut app = app();
         let node = app.world_mut().spawn(Tooltip::new("Tip")).id();
-        touch_event(&mut app, node, MouseKind::Pressed, Vec2::ZERO);
+        touch_event(&mut app, node, PRESSED);
         tick(&mut app);
-        touch_event(&mut app, node, MouseKind::Released, Vec2::ZERO);
+        touch_event(&mut app, node, RELEASED);
         for _ in 0..4 {
             tick(&mut app);
         }
         assert!(app.world().get::<TooltipRef>(node).is_none(), "a short tap");
         assert_eq!(active(&mut app), 0);
 
-        touch_event(&mut app, node, MouseKind::Pressed, Vec2::ZERO);
+        touch_event(&mut app, node, PRESSED);
         tick(&mut app);
-        touch_event(&mut app, node, MouseKind::Drag, Vec2::new(2.0, 0.0));
-        touch_event(&mut app, node, MouseKind::Drag, Vec2::new(4.0, 0.0));
+        touch_event(&mut app, node, drag(2.0));
+        touch_event(&mut app, node, drag(4.0));
         for _ in 0..4 {
             tick(&mut app);
         }
@@ -567,20 +558,24 @@ mod tests {
     fn only_the_first_finger_counts_and_a_cancel_ends_it() {
         let mut app = app();
         let node = app.world_mut().spawn(Tooltip::new("Tip")).id();
-        touch_event(&mut app, node, MouseKind::Pressed, Vec2::ZERO);
+        touch_event(&mut app, node, PRESSED);
         app.world_mut().trigger(MouseEvent {
             entity: node,
-            kind: MouseKind::Released,
-            distance: Vec2::ZERO,
-            button: Some(PointerButton::Primary),
-            touch: true,
+            kind: RELEASED,
             pointer: PointerId::Touch(1),
         });
         for _ in 0..4 {
             tick(&mut app);
         }
         assert!(app.world().get::<TooltipRef>(node).is_some());
-        touch_event(&mut app, node, MouseKind::Cancel, Vec2::ZERO);
+        touch_event(&mut app, node, WIDGET_CANCEL);
+        tick(&mut app);
+        tick(&mut app);
+        assert!(
+            app.world().get::<TooltipRef>(node).is_some(),
+            "a widget's cancel ended the touch"
+        );
+        touch_event(&mut app, node, SYSTEM_CANCEL);
         tick(&mut app);
         tick(&mut app);
         assert!(app.world().get::<TooltipRef>(node).is_none());
