@@ -8731,6 +8731,11 @@ fn the_overview_example_builds_and_every_page_runs() {
             .filter(|text| text.0 == page)
             .count();
         assert_eq!(texts, 2, "the {page} page has its header");
+        let unbuilt = world
+            .query_filtered::<(), (With<NumericStepper>, Without<Children>)>()
+            .iter(world)
+            .count();
+        assert_eq!(unbuilt, 0, "every stepper on the {page} page is built");
     }
     assert_eq!(ui_root_count(&mut app), 1);
 }
