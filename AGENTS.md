@@ -358,7 +358,8 @@ through the `justfile` and so do not use it.
 | --- | --- | --- |
 | Format | `just fmt` | `cargo fmt --all` |
 | Lint | `just lint` | `cargo fmt --all --check`, `cargo clippy --all-targets --locked -- -D warnings`, `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --document-private-items` |
-| Test | `just test` | `cargo test --all-targets` then `cargo test --doc` |
+| Test (one shuffle seed) | `just test` | `cargo nextest run --workspace --all-targets` then `cargo test --workspace --doc` |
+| Test (all shuffle seeds) | `just test-all-seeds` | `cargo test --all-targets` then `cargo test --doc` |
 | Run an example | `just example NAME` | `cargo run --example NAME` |
 | Play every scenario in a real window | `just gallery-test` | `cargo run --example gallery -- --run-all` |
 | Benchmark CPU and memory | `just bench -- --workload tooltips --size 5000` | `cargo run --release --example bench -- ...`, see `docs/benchmarks.md` |

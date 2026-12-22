@@ -133,8 +133,8 @@ file and see the test fail before trusting it.
 ## Every file is played more than once
 
 Generated libtest cases play it as
-three variants, draw it to an image, and run each schedule/seed combination
-(see [Determinism](testing.md#determinism)). Standard test filters select each case.
+three variants, draw it to an image, and run it under each shuffled schedule
+(see [Determinism](testing.md#determinism) for which seeds run). Standard test filters select each case.
 
 ## Screens
 

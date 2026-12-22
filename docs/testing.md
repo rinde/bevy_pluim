@@ -137,10 +137,16 @@ seeds `[1, 2, 3, 0x5eed_cafe]` (never the clock), with that schedule built with
 order is the seed's alone. The `debug` Bevy feature that provides the seed is
 in `[dev-dependencies]` only.
 
+- **Which seeds run.** Pull requests and `just test` run seed 1 for all four
+  schedules. Pushes to `main`, manual CI runs and `just test-all-seeds` run all
+  four seeds. The default filter of `.config/nextest.toml` leaves out the other
+  three, and `--ignore-default-filter` runs them. Every case is still built, and
+  plain `cargo test`, which does not read that filter, runs them all.
 - **Reproduce a failure** with the generated test filter, for example
   `cargo test --test scenarios scenario_combo_opens_list_postupdate_seed_5eedcafe
   -- --exact`. The test runs that file with `shuffle(&mut app, schedule,
   seed)` after `Registry::install`, so its name is enough to replay the failure.
+  With nextest a seed other than 1 needs `just test-all-seeds NAME`.
 - **Fix it by ordering** the system through the data it touches (`.after(..)`
   or a set). Never widen the seed list or skip the file.
 
