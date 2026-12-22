@@ -1,6 +1,5 @@
 //! `IconButton`: a borderless button showing only an icon, with an accessible name.
 
-use bevy::a11y::AccessibilityNode;
 use bevy::ecs::lifecycle::HookContext;
 use bevy::ecs::world::DeferredWorld;
 use bevy::picking::hover::Hovered;
@@ -9,11 +8,12 @@ use bevy::ui::{InteractionDisabled, Pressed};
 use bevy::ui_widgets::{Activate, Button};
 use itertools::Either;
 
-use crate::focus::{AccessibilitySync, TabStop, sync_label, sync_toggled};
+use crate::MouseEvent;
+use crate::button::{ButtonName, ButtonState, changes_look, restyle_on, sync_toggle_buttons};
+use crate::focus::{AccessibilitySync, TabStop};
 use crate::icon::{Icon, IconColor};
 use crate::theme::{Theme, ThemeColors};
 use crate::tooltip::Tooltip;
-use crate::{MouseEvent, MouseKind};
 
 /// Registers the systems and observers of [`IconButton`].
 #[derive(Copy, Clone, Debug)]
@@ -21,18 +21,19 @@ pub struct IconButtonPlugin;
 
 impl Plugin for IconButtonPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(restyle_on_toggle)
-            .add_observer(restyle_on_untoggle);
         app.add_systems(
             Update,
-            (
-                (|| None::<Entity>)
-                    .pipe(theme_icon_buttons)
-                    .run_if(resource_changed::<Theme>),
-                restyle_on_disabled_change,
-            ),
+            (|| None::<Entity>)
+                .pipe(theme_icon_buttons)
+                .run_if(resource_changed::<Theme>),
         )
-        .add_systems(PostUpdate, sync_accessibility.in_set(AccessibilitySync));
+        .add_systems(
+            PostUpdate,
+            // Bevy clears the label of a button without text.
+            sync_toggle_buttons::<IconButton, ()>.in_set(AccessibilitySync),
+        );
+        restyle_on::<IconButton, InteractionDisabled, _>(app, theme_icon_buttons);
+        restyle_on::<IconButton, ToggleState, _>(app, theme_icon_buttons);
     }
 }
 
@@ -124,6 +125,12 @@ pub struct IconButton {
     pub tone: Tone,
 }
 
+impl ButtonName for IconButton {
+    fn button_name(&self) -> &str {
+        &self.name
+    }
+}
+
 /// Whether a toggle [`IconButton`] is on. Inserting it makes the button a toggle; an
 /// [`Activate`] inserts the flipped value.
 #[derive(Component, Copy, Clone, Debug, Default, PartialEq, Eq, Reflect)]
@@ -208,18 +215,6 @@ impl IconButton {
     }
 }
 
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "four independent facts of a button's state"
-)]
-#[derive(Copy, Clone, Debug, Default)]
-struct ButtonState {
-    disabled: bool,
-    pressed: bool,
-    hovered: bool,
-    on: bool,
-}
-
 #[derive(Copy, Clone, Debug, PartialEq)]
 struct Look {
     background: Color,
@@ -269,10 +264,10 @@ fn look(colors: &ThemeColors, tone: Tone, size: IconButtonSize, state: ButtonSta
             bar: None,
         },
         Tone::Danger | Tone::Neutral => {
-            let background = if on {
-                colors.accent_subtle
-            } else if pressed {
+            let background = if pressed {
                 colors.selected_hovered_item
+            } else if on {
+                colors.accent_subtle
             } else if hovered {
                 colors.hovered_item
             } else {
@@ -309,14 +304,6 @@ pub(crate) fn toggle_on_activate(
     }
 }
 
-fn restyle_on_toggle(t: On<Insert<ToggleState>>, mut commands: Commands) {
-    commands.run_system_cached_with(theme_icon_buttons, Some(t.event().event_target()));
-}
-
-fn restyle_on_untoggle(t: On<Remove<ToggleState>>, mut commands: Commands) {
-    commands.run_system_cached_with(theme_icon_buttons, Some(t.event().event_target()));
-}
-
 fn handle_hover(
     trigger: On<MouseEvent>,
     mut buttons: Query<
@@ -332,69 +319,20 @@ fn handle_hover(
     theme: Res<Theme>,
     mut commands: Commands,
 ) {
-    let kind = trigger.event().kind;
-    if matches!(kind, MouseKind::Click(_) | MouseKind::Drag { .. }) {
+    if !changes_look(trigger.event().kind) {
         return;
     }
     let pressed = trigger.event().pressed();
     let hovered = trigger.event().hovered();
     let target = trigger.event().event_target();
     if let Ok((button, refs, mut background, mut border, toggle)) = buttons.get_mut(target) {
-        let on = toggle.is_some_and(|t| t.0);
-        let state = ButtonState {
-            disabled: false,
-            pressed,
-            hovered,
-            on,
-        };
+        let state = ButtonState::new(false, pressed, hovered, toggle);
         let look = look(theme.colors(), button.tone, button.size, state);
         *background = BackgroundColor(look.background);
         border.set_all(look.border.unwrap_or(Color::NONE));
         commands
             .entity(refs.icon_id)
             .insert(Icon { color: look.icon });
-    }
-}
-
-fn restyle_on_disabled_change(
-    added: Query<Entity, (With<IconButton>, Added<InteractionDisabled>)>,
-    mut removed: RemovedComponents<InteractionDisabled>,
-    buttons: Query<(), With<IconButton>>,
-    mut commands: Commands,
-) {
-    for entity in added
-        .iter()
-        .chain(removed.read().filter(|e| buttons.contains(*e)))
-    {
-        commands.run_system_cached_with(theme_icon_buttons, Some(entity));
-    }
-}
-
-/// Runs after Bevy clears the label of a button without text.
-fn sync_accessibility(
-    mut buttons: ParamSet<(
-        Query<
-            (&IconButton, Option<&ToggleState>, &mut AccessibilityNode),
-            Or<(
-                Changed<AccessibilityNode>,
-                Changed<IconButton>,
-                Changed<ToggleState>,
-            )>,
-        >,
-        Query<(&IconButton, Option<&ToggleState>, &mut AccessibilityNode)>,
-    )>,
-    mut untoggled: RemovedComponents<ToggleState>,
-) {
-    for (button, toggle, mut node) in &mut buttons.p0() {
-        sync_label(&mut node, &button.name);
-        sync_toggled(&mut node, toggle.map(|toggle| toggle.0));
-    }
-    let mut all = buttons.p1();
-    for entity in untoggled.read() {
-        if let Ok((button, toggle, mut node)) = all.get_mut(entity) {
-            sync_label(&mut node, &button.name);
-            sync_toggled(&mut node, toggle.map(|toggle| toggle.0));
-        }
     }
 }
 
@@ -439,13 +377,7 @@ fn theme_icon_buttons(
         bar,
     ) in it
     {
-        let on = toggle.is_some_and(|t| t.0);
-        let state = ButtonState {
-            disabled,
-            pressed,
-            hovered: hovered.get(),
-            on,
-        };
+        let state = ButtonState::new(disabled, pressed, hovered.get(), toggle);
         let Look {
             background: color,
             border: border_color,

@@ -10,9 +10,10 @@ use bevy::ui::{InteractionDisabled, Pressed};
 use bevy::ui_widgets::Button;
 use itertools::Either;
 
-use crate::focus::{AccessibilitySync, TabStop, sync_label, sync_role};
+use crate::MouseEvent;
+use crate::button::{ButtonState, changes_look, restyle_on, sync_button};
+use crate::focus::{AccessibilitySync, TabStop, sync_role};
 use crate::theme::{Theme, ThemeColors};
-use crate::{MouseEvent, MouseKind};
 
 /// Registers the systems and observers of [`Link`].
 #[derive(Debug, Copy, Clone)]
@@ -26,8 +27,8 @@ impl Plugin for LinkPlugin {
                 .pipe(theme_link)
                 .run_if(resource_changed::<Theme>),
         )
-        .add_systems(Update, restyle_on_disabled_change)
         .add_systems(PostUpdate, sync_accessibility.in_set(AccessibilitySync));
+        restyle_on::<Link, InteractionDisabled, _>(app, theme_link);
     }
 }
 
@@ -109,20 +110,6 @@ impl Link {
     }
 }
 
-fn restyle_on_disabled_change(
-    added: Query<Entity, (With<Link>, Added<InteractionDisabled>)>,
-    mut removed: RemovedComponents<InteractionDisabled>,
-    links: Query<(), With<Link>>,
-    mut commands: Commands,
-) {
-    for entity in added
-        .iter()
-        .chain(removed.read().filter(|e| links.contains(*e)))
-    {
-        commands.run_system_cached_with(theme_link, Some(entity));
-    }
-}
-
 /// Runs after Bevy makes a node a button again when its `Button` changes.
 fn sync_accessibility(
     mut links: Query<
@@ -132,23 +119,17 @@ fn sync_accessibility(
 ) {
     for (link, mut node) in &mut links {
         sync_role(&mut node, Role::Link);
-        sync_label(&mut node, &link.label);
+        sync_button(&mut node, &link.label, None);
     }
 }
 
-#[derive(Clone, Copy)]
-struct LinkLook {
-    disabled: bool,
-    pressed: bool,
-    hovered: bool,
-}
-
-const fn colors_for(colors: &ThemeColors, look: LinkLook) -> (Color, Color) {
-    let LinkLook {
+const fn colors_for(colors: &ThemeColors, state: ButtonState) -> (Color, Color) {
+    let ButtonState {
         disabled,
         pressed,
         hovered,
-    } = look;
+        on: _,
+    } = state;
     if disabled {
         (colors.background_primary, colors.text_primary)
     } else if pressed {
@@ -166,18 +147,17 @@ fn handle_hover(
     mut link_texts: Query<&mut TextColor, With<LinkText>>,
     theme: Res<Theme>,
 ) {
-    // A `Drag` can arrive after `Out`; only the over, press, release and out events set hover.
-    let kind = trigger.event().kind;
-    if matches!(kind, MouseKind::Click(_) | MouseKind::Drag { .. }) {
+    if !changes_look(trigger.event().kind) {
         return;
     }
     let (bg_color, link_color) = colors_for(
         theme.colors(),
-        LinkLook {
-            disabled: false,
-            pressed: trigger.event().pressed(),
-            hovered: trigger.event().hovered(),
-        },
+        ButtonState::new(
+            false,
+            trigger.event().pressed(),
+            trigger.event().hovered(),
+            None,
+        ),
     );
     let Ok((mut link_bg, children)) = links.get_mut(trigger.event().event_target()) else {
         return;
@@ -216,11 +196,7 @@ fn theme_link(
     for (mut link_bg, children, interaction_disabled, pressed, hovered) in it {
         let (bg_color, link_color) = colors_for(
             theme.colors(),
-            LinkLook {
-                disabled: interaction_disabled,
-                pressed,
-                hovered: hovered.get(),
-            },
+            ButtonState::new(interaction_disabled, pressed, hovered.get(), None),
         );
         link_bg.0 = bg_color;
         let Some(text_id) = children.iter().find(|child| link_texts.contains(*child)) else {

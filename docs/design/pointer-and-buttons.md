@@ -114,7 +114,8 @@ thing. A disabled `PushButton` (insert
 ignores hover. A `Link` is disabled the same way: insert `InteractionDisabled`
 to disable it and remove it to enable it again (there is no `LinkState`); it
 keeps its `Button` and `Role::Link`, shows plain text in `text_primary`, ignores
-hover and press, and `restyle_on_disabled_change` in `link.rs` restyles it when
-the marker is added or removed, also under the pointer.
+hover and press, and it restyles when the marker is added or removed, also under
+the pointer (`restyle_on` in [`button.rs`](../modules/button.md), which every
+button uses).
 The crumbs of `BreadCrumbs` observe `Activate`; the current crumb is a
 `Link` with `InteractionDisabled`.

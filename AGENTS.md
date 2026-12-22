@@ -100,6 +100,7 @@ which doc to open, and each doc links on to the design notes it relies on.
 
 **Buttons and inputs**
 
+- [`button.rs`](docs/modules/button.md): Crate-private state, marker restyle and accessibility shared by the button widgets.
 - [`push_button.rs`](docs/modules/push_button.md): `PushButton`: a label and optional icon; the reference widget to copy.
 - [`icon_button.rs`](docs/modules/icon_button.md): `IconButton`: an icon-only button with sizes, tones and an optional toggle state.
 - [`link.rs`](docs/modules/link.md): `Link`: clickable text, a button with `Role::Link`.
