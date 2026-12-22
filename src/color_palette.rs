@@ -11,8 +11,8 @@ use bevy::ui_widgets::ListBoxMultiSelect;
 use itertools::Either;
 
 use crate::list::{
-    CornerStyle, ItemView, ItemsChangedInput, List, ListLayout, NoDefaultItems, sync_multi_select,
-    sync_selected, watch_list_items,
+    CornerStyle, ItemView, ItemsChangedInput, List, ListLayout, NoDefaultItems, order_item_views,
+    sync_multi_select, sync_selected, watch_list_items,
 };
 use crate::select::{
     Item, ItemsObserver, ItemsRef, Selection, SelectionParam, SelectionValue,
@@ -202,6 +202,13 @@ fn on_items_changed(
         });
     }
 
+    commands.run_system_cached_with(
+        order_item_views,
+        ItemsChangedInput {
+            list_ref: *list_ref,
+            items: Arc::clone(items),
+        },
+    );
     commands.run_system_cached_with(theme_items, Some(*list_ref));
 }
 
