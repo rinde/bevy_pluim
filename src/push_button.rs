@@ -34,12 +34,24 @@ impl Plugin for PushButtonPlugin {
             ),
         )
         .add_observer(restyle_on_toggle)
+        .add_observer(restyle_on_untoggle)
         .add_systems(PostUpdate, sync_accessibility.in_set(AccessibilitySync));
     }
 }
 
 fn restyle_on_toggle(
     t: On<Insert<ToggleState>>,
+    buttons: Query<(), With<PushButton>>,
+    mut commands: Commands,
+) {
+    let target = t.event().event_target();
+    if buttons.contains(target) {
+        commands.run_system_cached_with(theme_push_button, Some(target));
+    }
+}
+
+fn restyle_on_untoggle(
+    t: On<Remove<ToggleState>>,
     buttons: Query<(), With<PushButton>>,
     mut commands: Commands,
 ) {
