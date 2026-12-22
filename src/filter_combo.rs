@@ -27,9 +27,9 @@ use crate::focus::{
 use crate::glyph_images::{GlyphKey, shared};
 use crate::icon::Icon;
 use crate::list::{CornerStyle, HeaderRow, ItemView, ItemViewCreator, ItemViewSpawner, List};
-use crate::popup::{self, ButtonLook, PopupPointers};
+use crate::popup::{self, AncestorScroll, ButtonLook, PopupPointers};
 use crate::push_button::{NoDefaultHover, PushButton, PushButtonLabel, PushButtonRefs};
-use crate::scroll_area::popup_scroll_bar;
+use crate::scroll_area::{popup_scroll_bar, step_flings, update_scroll_position};
 use crate::select::{Item, ItemOf, Selection, SelectionParam, SelectionValue};
 use crate::text_field::{OwnKeys, TextField, TextFieldChange, TextFieldRefs};
 use crate::theme::Theme;
@@ -51,6 +51,12 @@ impl Plugin for FilterComboPlugin {
                     .pipe(theme_filter_combos)
                     .run_if(resource_changed::<Theme>),
             ),
+        )
+        .add_systems(
+            Update,
+            close_on_ancestor_scroll
+                .after(update_scroll_position)
+                .after(step_flings),
         )
         .add_systems(
             PostUpdate,
@@ -835,6 +841,18 @@ fn close_on_outside_click(
                 }
                 commands.entity(root).insert(ComboState::Closed);
             }
+        }
+    }
+}
+
+fn close_on_ancestor_scroll(
+    combos: Query<(Entity, &ComboState), With<FilterCombo>>,
+    scroll: AncestorScroll,
+    mut commands: Commands,
+) {
+    for (entity, state) in &combos {
+        if *state == ComboState::Open && scroll.above(entity) {
+            commands.entity(entity).insert(ComboState::Closed);
         }
     }
 }

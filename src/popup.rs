@@ -1,5 +1,5 @@
-//! What `Combo` and `ColorPaletteCombo` share: button look, popup open/close effects, outside
-//! click rule and accessibility node.
+//! What the combos share: button look, popup open/close effects, outside click and ancestor scroll
+//! rules and accessibility node.
 
 #![expect(
     clippy::redundant_pub_crate,
@@ -130,6 +130,21 @@ impl PopupPointers<'_, '_> {
         self.pressing
             .iter()
             .any(|(&id, press)| press.is_primary_pressed() && self.over(Some(id), entity))
+    }
+}
+
+/// Finds combos under a scroll area that scrolled: their popups close.
+#[derive(SystemParam)]
+pub(crate) struct AncestorScroll<'w, 's> {
+    parents: Query<'w, 's, &'static ChildOf>,
+    scrolled: Query<'w, 's, (), Changed<ScrollPosition>>,
+}
+
+impl AncestorScroll<'_, '_> {
+    pub(crate) fn above(&self, combo: Entity) -> bool {
+        self.parents
+            .iter_ancestors(combo)
+            .any(|ancestor| self.scrolled.contains(ancestor))
     }
 }
 

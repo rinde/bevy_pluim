@@ -1,0 +1,17 @@
+(
+    format_version: 3,
+    name: "scrolling an area closes its nested palette combo",
+    setup: App(ColorPalette),
+    steps: [
+        Wait(3),
+        MoveTo(Within(Name("scrolled palette combo"), Component("ColorPushButton"))),
+        Click(Left),
+        Wait(2),
+        Check(Component(target: Name("scrolled palette combo"), path: "ColorPaletteComboState", is: Eq(Open))),
+        Wheel(x: 0.0, y: -30.0),
+        Wait(2),
+        Check(Component(target: Nth(0, Within(Name("palette combo scroll area"), Component("ScrollContents"))), path: "ScrollPosition.0.y", is: Eq(30.0))),
+        Check(Component(target: Name("scrolled palette combo"), path: "ColorPaletteComboState", is: Eq(Closed))),
+    ],
+    expect: [],
+)
