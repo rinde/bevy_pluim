@@ -25,6 +25,7 @@ use itertools::Either;
 use crate::combo::Combo;
 use crate::filter_combo::FilterCombo;
 use crate::focus::{AccessibilitySync, TabStop, sync_label, sync_role};
+use crate::scroll_area::TouchPans;
 use crate::select::{
     Item, ItemsObserver, ItemsRef, Selection, SelectionParam, SelectionValue, items_in_order,
     order_views, unwatch_dangling_items, watch_items,
@@ -72,6 +73,7 @@ impl Plugin for ListPlugin {
             .add_observer(on_insert_list)
             .add_observer(on_value_change)
             .add_observer(on_reselect_row)
+            .add_observer(keep_panned_clicks_from_list)
             .add_observer(keep_navigation_keys)
             .add_observer(pass_first_presses_from_descendants)
             .add_observer(handle_custom_view_mouse_events)
@@ -772,6 +774,18 @@ fn on_value_change(
     selections.update_selection(source, |selection| {
         selection.toggle_selected(item_view.item_ref)
     });
+}
+
+/// Stops the click that follows a finger's pan at the row: the `ListBox` observes `PointerClick`
+/// itself and would pick the row the finger lifts on.
+fn keep_panned_clicks_from_list(
+    mut click: On<PointerClick>,
+    rows: Query<(), With<ItemView>>,
+    pans: Res<TouchPans>,
+) {
+    if rows.contains(click.entity) && pans.panned(click.pointer.id) {
+        click.propagate(false);
+    }
 }
 
 /// Toggles the already-selected row the `ListBox` reports as chosen again; a `One` keeps it.

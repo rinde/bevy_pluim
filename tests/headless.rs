@@ -23,6 +23,7 @@ use bevy::picking::DefaultPickingPlugins;
 use bevy::picking::backend::HitData;
 use bevy::picking::events::{
     Pointer, PointerClick, PointerDrag, PointerOut, PointerOver, PointerPress, PointerRelease,
+    pointer_events,
 };
 use bevy::picking::hover::Hovered;
 use bevy::picking::pointer::{Location, PointerButton, PointerId};
@@ -17716,7 +17717,7 @@ fn an_image_the_app_removed_is_generated_again() {
 }
 
 /// Entities the pointers are on, for [`wheel_app`]: the headless app has no picking backend, so
-/// the hover map is written by hand after picking has rebuilt it.
+/// the hover map is written by hand after picking has rebuilt it, before picking reads it.
 #[derive(Resource, Default)]
 struct FakeHover(Vec<(PointerId, Entity)>);
 
@@ -17734,7 +17735,9 @@ fn wheel_app() -> App {
         app.init_resource::<FakeHover>();
         app.add_systems(
             PreUpdate,
-            write_fake_hover.after(bevy::picking::PickingSystems::Hover),
+            write_fake_hover
+                .after(bevy::picking::hover::generate_hovermap)
+                .before(pointer_events),
         );
     });
     app.update();
@@ -17743,6 +17746,27 @@ fn wheel_app() -> App {
 
 fn hover(app: &mut App, pointers: &[(PointerId, Entity)]) {
     app.world_mut().get_resource_mut::<FakeHover>().unwrap().0 = pointers.to_vec();
+}
+
+/// A primary mouse press and release on `target` as `PointerInput` messages, which picking turns
+/// into the pointer events; needs [`wheel_app`].
+fn real_click(app: &mut App, target: Entity) {
+    use bevy::picking::pointer::{PointerAction, PointerInput};
+
+    hover(app, &[(PointerId::Mouse, target)]);
+    app.update();
+    for action in [
+        PointerAction::Press(PointerButton::Primary),
+        PointerAction::Release(PointerButton::Primary),
+    ] {
+        app.world_mut().write_message(PointerInput::new(
+            PointerId::Mouse,
+            pointer_location(),
+            action,
+        ));
+        app.update();
+    }
+    settle_frames(app);
 }
 
 fn wheel(app: &mut App, unit: bevy::input::mouse::MouseScrollUnit, x: f32, y: f32) {
@@ -20125,6 +20149,95 @@ fn fling_app() -> (App, Entity, Entity) {
     (app, area, target)
 }
 
+/// One finger press that lands on all of `under`, in that order, then a 20 px drag up.
+fn press_and_pan(app: &mut App, under: &[Entity]) {
+    let pointer = || Pointer::new(PointerId::Touch(1), pointer_location());
+    for &entity in under {
+        app.world_mut().trigger(PointerPress {
+            entity,
+            pointer: pointer(),
+            count: 1,
+            button: PointerButton::Primary,
+            hit: HitData::new(Entity::PLACEHOLDER, 0.0, None, None),
+        });
+    }
+    app.update();
+    let distance = Vec2::new(0.0, -20.0);
+    for &entity in under {
+        app.world_mut().trigger(PointerDrag {
+            entity,
+            pointer: pointer(),
+            button: PointerButton::Primary,
+            distance,
+            delta: distance,
+        });
+    }
+    app.update();
+}
+
+#[test]
+fn a_press_pans_the_same_area_whatever_order_it_reaches_the_nodes_under_the_finger() {
+    for reversed in [false, true] {
+        let (mut app, area, row) = fling_app();
+        let beside = target_at(&mut app, None, Vec2::ZERO, 1.0);
+        app.update();
+        let mut under = [row, beside];
+        if reversed {
+            under.reverse();
+        }
+        press_and_pan(&mut app, &under);
+        assert_eq!(
+            scroll_of(&app, area),
+            Vec2::new(0.0, 20.0),
+            "reversed: {reversed}"
+        );
+    }
+}
+
+#[test]
+fn a_press_pans_the_innermost_of_nested_areas_under_the_finger() {
+    for reversed in [false, true] {
+        let (mut app, outer, beside) = fling_app();
+        let inner =
+            scrolling_contents(&mut app, Some(outer), Overflow::scroll_y(), Vec2::ZERO, 1.0);
+        let row = target_at(&mut app, Some(inner), Vec2::ZERO, 1.0);
+        app.update();
+        let mut under = [row, beside];
+        if reversed {
+            under.reverse();
+        }
+        press_and_pan(&mut app, &under);
+        assert_eq!(
+            scroll_of(&app, inner),
+            Vec2::new(0.0, 20.0),
+            "reversed: {reversed}"
+        );
+        assert_eq!(scroll_of(&app, outer), Vec2::ZERO, "reversed: {reversed}");
+    }
+}
+
+#[test]
+fn a_press_on_a_scroll_bar_pans_nothing_and_the_next_press_starts_over() {
+    for reversed in [false, true] {
+        let (mut app, area, row) = fling_app();
+        let bar = app.world_mut().spawn((ScrollBar, ChildOf(area))).id();
+        app.update();
+        let mut under = [row, bar];
+        if reversed {
+            under.reverse();
+        }
+        press_and_pan(&mut app, &under);
+        assert_eq!(scroll_of(&app, area), Vec2::ZERO, "reversed: {reversed}");
+
+        press_and_pan(&mut app, &[row]);
+        assert_eq!(scroll_of(&app, area), Vec2::new(0.0, 20.0));
+
+        let beside = target_at(&mut app, None, Vec2::ZERO, 1.0);
+        press_and_pan(&mut app, &[beside]);
+        assert_eq!(scroll_of(&app, area), Vec2::new(0.0, 20.0));
+    }
+}
+
 #[test]
 fn a_fast_pan_flings_on_after_the_finger_lifts_and_stops_inside_the_area() {
     let (mut app, area, target) = fling_app();
@@ -20627,7 +20740,7 @@ fn a_filter_combo_never_activates_or_picks_a_header_and_hides_it_while_typing() 
 
 #[test]
 fn a_combo_popup_skips_a_header_for_keys_and_clicks_and_follows_the_theme() {
-    let mut app = headless_app();
+    let mut app = wheel_app();
     app.world_mut().spawn((Window::default(), PrimaryWindow));
     let combo = app
         .world_mut()
@@ -20692,14 +20805,19 @@ fn a_combo_popup_skips_a_header_for_keys_and_clicks_and_follows_the_theme() {
     press_key_on(&mut app, KeyCode::ArrowUp);
     assert_eq!(active(&app), Some(symmetrical), "up wraps past the header");
 
-    click_and_release(&mut app, title);
+    real_click(&mut app, title);
     assert!(selected_items(&app, combo).is_empty());
     assert_eq!(
         app.world().get::<ComboState>(combo),
         Some(&ComboState::Open),
         "a click on the header leaves the popup open"
     );
-    click_and_release(&mut app, ordinary);
+    real_click(&mut app, ordinary);
+    assert_eq!(
+        app.world().get::<ComboState>(combo),
+        Some(&ComboState::Closed),
+        "picking an item closes the popup"
+    );
     let ordinary_item = app.world().get::<ItemView>(ordinary).unwrap().item_ref;
     assert_eq!(selected_items(&app, combo), vec![ordinary_item]);
 

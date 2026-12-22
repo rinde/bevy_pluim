@@ -6,6 +6,8 @@
         Wait(2),
         TouchDown(at: Within(Name("list scroll area"), Role(role: ListItem, label: "Row 2")), finger: 0),
         TouchMove(to: Within(Name("list scroll area"), Role(role: ListItem, label: "Row 1")), finger: 0),
+        // Resting lets the content settle under the finger before the lift.
+        Wait(3),
         TouchUp(finger: 0),
         Wait(2),
         Check(Component(target: Within(Name("list scroll area"), Component("ScrollContents")), path: "ScrollPosition.0.y", is: Gt(0.0))),

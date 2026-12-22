@@ -34,7 +34,9 @@ use bevy_pluim::label::Label;
 use bevy_pluim::light_dark_toggle::LightDarkToggle;
 use bevy_pluim::line_badge::{LineBadge, LineBadgeSize};
 use bevy_pluim::link::Link;
-use bevy_pluim::list::{CornerStyle, ItemNote, ItemViewCreator, ItemViewSpawner, List, ListLayout};
+use bevy_pluim::list::{
+    CornerStyle, ItemHeader, ItemNote, ItemViewCreator, ItemViewSpawner, List, ListLayout,
+};
 use bevy_pluim::numeric_stepper::{NumericStepper, Value, ValueError, ValueRef};
 use bevy_pluim::panel::{Panel, PanelClosed, PanelRefs};
 use bevy_pluim::push_button::{ButtonSize, NoDefaultHover, PushButton};
@@ -408,6 +410,23 @@ fn combos(world: &mut World) {
             Selection::builder()
                 .zero_or_one()
                 .build_with_items((1..=80).map(|n| Item::new(format!("Option {n}")))),
+        ));
+        root.spawn((
+            Combo,
+            Name::new("header combo"),
+            Node {
+                position_type: PositionType::Absolute,
+                flex_direction: FlexDirection::Column,
+                width: px(200),
+                top: px(200),
+                left: px(420),
+                ..default()
+            },
+            Selection::builder().zero_or_one().build_with_items([
+                (Item::new("Switches"), ItemHeader(true)),
+                (Item::new("Ordinary"), ItemHeader(false)),
+                (Item::new("Symmetrical"), ItemHeader(false)),
+            ]),
         ));
     });
 }

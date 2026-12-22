@@ -16,7 +16,7 @@ use bevy::ui_widgets::{Activate, ActiveDescendant};
 
 use crate::combo::{
     CHEVRON_SIZE, ComboButton, ComboList, ComboPlaceholder, ComboState, PLACEHOLDER_TEXT, chevron,
-    selected_text,
+    close_on_picks, selected_text,
 };
 use crate::float::{Float, UiViewport, fit_vertically, keep_in_window_x};
 use crate::focus::{
@@ -26,7 +26,7 @@ use crate::focus::{
 use crate::glyph_images::{GlyphKey, shared};
 use crate::icon::Icon;
 use crate::list::{CornerStyle, HeaderRow, ItemView, ItemViewCreator, ItemViewSpawner, List};
-use crate::popup::{self, AncestorScroll, PopupPointers};
+use crate::popup::{self, AncestorScroll, PopupPointers, Presses};
 use crate::push_button::{NoDefaultHover, PushButton, PushButtonLabel, PushButtonRefs};
 use crate::scroll_area::{popup_scroll_bar, step_flings, update_scroll_position};
 use crate::select::{Item, ItemOf, Selection, SelectionParam, SelectionValue};
@@ -383,6 +383,7 @@ fn finish_setup(parts: In<Parts>, fields: Query<&TextFieldRefs>, mut commands: C
         .observe(on_key)
         .observe(on_focus_lost);
     commands.entity(list).observe(on_list_focus);
+    close_on_picks(&mut commands, root, list);
     commands.entity(button).observe(
         move |_: On<Activate>, states: Query<&ComboState>, mut commands: Commands| {
             if let Ok(state) = states.get(root) {
@@ -804,32 +805,25 @@ fn on_list_focus(
     }
 }
 
-/// Closes an open combo on a primary release outside it. The list counts as inside for a
-/// selection of many items.
+/// Closes an open combo on a primary press and release outside it.
 fn close_on_outside_click(
     mut inputs: MessageReader<PointerInput>,
+    mut presses: Local<Presses>,
     pointers: PopupPointers,
     combos: Query<(Entity, &ComboState, &FilterComboRefs), With<FilterCombo>>,
-    selections: SelectionParam,
     mut commands: Commands,
 ) {
-    for pointer in popup::primary_releases(&mut inputs) {
-        if pointers.panned(pointer) {
+    for release in popup::primary_releases(&mut inputs, &pointers, &mut presses) {
+        if pointers.panned(release.pointer) {
             continue;
         }
-        let over = |entity: Entity| pointers.over(Some(pointer), entity);
         for (root, &state, refs) in &combos {
-            if state != ComboState::Open {
-                continue;
-            }
-            let multiple = selections
-                .get(refs.list)
-                .is_some_and(SelectionValue::allow_multiple);
-            let inside = over(refs.popup)
-                && (multiple
-                    || !over(refs.list)
-                    || pointers.over_scroll_bar(Some(pointer), refs.list));
-            if popup::closes_on_outside_release(true, over(refs.button), inside) {
+            if popup::closes_on_outside_release(
+                state == ComboState::Open,
+                pointers.touched(&release, refs.button),
+                pointers.touched(&release, refs.popup)
+                    || pointers.touched_scroll_bar(&release, refs.list),
+            ) {
                 commands.entity(root).insert(ComboState::Closed);
             }
         }
