@@ -16585,6 +16585,71 @@ fn a_track_that_gains_its_widget_later_gets_one_indicator() {
     );
 }
 
+/// Inserts `widget` on a selection that is already there, a frame later or in the same frame.
+fn widgets_added_after_their_selection<W: Component + Default>(
+    app: &mut App,
+    frame_between: bool,
+    texts: fn(&App, Entity) -> Vec<String>,
+) {
+    let root = app.world_mut().spawn(Node::default()).id();
+    let source = app
+        .world_mut()
+        .spawn(
+            Selection::builder()
+                .one()
+                .build_with_items(["a", "b"].map(Item::new)),
+        )
+        .id();
+    app.update();
+    let observers = observers_of(app, source);
+    let widget = app
+        .world_mut()
+        .spawn((Selection::reference(source), ChildOf(root)))
+        .id();
+    if frame_between {
+        settle_frames(app);
+    }
+    app.world_mut().entity_mut(widget).insert(W::default());
+    settle_frames(app);
+    assert_eq!(texts(app, widget), ["a", "b"]);
+    assert_eq!(observers_of(app, source), observers + 1);
+
+    let together = app
+        .world_mut()
+        .spawn((W::default(), Selection::reference(source), ChildOf(root)))
+        .id();
+    settle_frames(app);
+    assert_eq!(texts(app, together), ["a", "b"]);
+    assert_eq!(observers_of(app, source), observers + 2);
+}
+
+#[test]
+fn a_segmented_control_added_after_its_selection_shows_its_segments() {
+    for frame_between in [true, false] {
+        widgets_added_after_their_selection::<SegmentedControl>(
+            &mut headless_app(),
+            frame_between,
+            segment_texts,
+        );
+    }
+}
+
+#[test]
+fn a_tab_bar_added_after_its_selection_shows_its_tabs() {
+    for frame_between in [true, false] {
+        widgets_added_after_their_selection::<TabBar>(
+            &mut headless_app(),
+            frame_between,
+            |app, bar| {
+                tabs_of(app, bar)
+                    .into_iter()
+                    .map(|tab| segment_text(app, tab))
+                    .collect()
+            },
+        );
+    }
+}
+
 fn view_labels(app: &App, list: Entity) -> Vec<String> {
     item_views(app, list)
         .into_iter()
