@@ -20,7 +20,7 @@ use crate::focus::{AccessibilitySync, popup_focus_lost, popup_key_closes};
 use crate::glyph_images::{GlyphKey, shared};
 use crate::icon::Icon;
 use crate::list::{List, NoDefaultItems};
-use crate::popup::{self, ButtonLook, PopupPointers};
+use crate::popup::{self, AncestorScroll, ButtonLook, PopupPointers};
 use crate::push_button::{NoDefaultHover, PushButton, PushButtonLabel, PushButtonRefs};
 use crate::scroll_area::{popup_scroll_bar, step_flings, update_scroll_position};
 use crate::select::{Item, Selection, SelectionParam, SelectionValue};
@@ -301,16 +301,11 @@ fn close_on_focus_lost(
 
 fn close_on_ancestor_scroll(
     combos: Query<(Entity, &ComboState), With<Combo>>,
-    parents: Query<&ChildOf>,
-    scrolled: Query<(), Changed<ScrollPosition>>,
+    scroll: AncestorScroll,
     mut commands: Commands,
 ) {
     for (entity, state) in &combos {
-        if *state == ComboState::Open
-            && parents
-                .iter_ancestors(entity)
-                .any(|ancestor| scrolled.contains(ancestor))
-        {
+        if *state == ComboState::Open && scroll.above(entity) {
             commands.entity(entity).insert(ComboState::Closed);
         }
     }
@@ -366,41 +361,29 @@ fn place_open_lists(
     }
 }
 
-fn on_insert_combo(t: On<Insert<Combo>>, selections: SelectionParam, mut commands: Commands) {
-    let combo_ref = t.event().event_target();
-    let Some(combo_selection) = selections.get_ref(combo_ref) else {
-        return;
-    };
-    commands.run_system_cached_with(update_selection, (combo_selection, combo_ref));
+fn on_insert_combo(t: On<Insert<Combo>>, mut commands: Commands) {
+    commands.run_system_cached_with(update_selection, t.event().event_target());
 }
 
-fn on_insert_placeholder(
-    t: On<Insert<ComboPlaceholder>>,
-    selections: SelectionParam,
-    mut commands: Commands,
-) {
-    let combo_ref = t.event().event_target();
-    let Some(combo_selection) = selections.get_ref(combo_ref) else {
-        return;
-    };
-    commands.run_system_cached_with(update_selection, (combo_selection, combo_ref));
+fn on_insert_placeholder(t: On<Insert<ComboPlaceholder>>, mut commands: Commands) {
+    commands.run_system_cached_with(update_selection, t.event().event_target());
 }
 
 fn selection_change(
-    q: Query<Entity, Changed<Selection>>,
+    changed: Query<(), Changed<Selection>>,
     combos: Query<(Entity, &Selection), (With<Combo>, Without<NoDefaultItems>)>,
     mut commands: Commands,
 ) {
-    for changed_selection_ref in q {
-        for (combo_ref, combo_selection) in combos {
-            let is_changed = match combo_selection {
-                Selection::Ref(entity) => changed_selection_ref == *entity,
-                Selection::Value(_selection) => changed_selection_ref == combo_ref,
-            };
-            if is_changed {
-                commands
-                    .run_system_cached_with(update_selection, (changed_selection_ref, combo_ref));
-            }
+    if changed.is_empty() {
+        return;
+    }
+    for (combo, selection) in &combos {
+        if changed.contains(combo)
+            || selection
+                .as_ref()
+                .is_some_and(|source| changed.contains(*source))
+        {
+            commands.run_system_cached_with(update_selection, combo);
         }
     }
 }
@@ -416,16 +399,16 @@ fn item_text_change(
     }
     let renamed: Vec<Entity> = renamed.iter().collect();
     for combo in &combos {
-        if let Some((selection_ref, selection)) = selections.get_with_ref(combo)
+        if let Some(selection) = selections.get(combo)
             && selection.iter().any(|item| renamed.contains(&item))
         {
-            commands.run_system_cached_with(update_selection, (selection_ref, combo));
+            commands.run_system_cached_with(update_selection, combo);
         }
     }
 }
 
 fn update_selection(
-    input: In<(Entity, Entity)>,
+    In(combo): In<Entity>,
     selections: SelectionParam,
     combo_sub_refs: Query<&ComboRefs>,
     pblr: Query<&PushButtonRefs>,
@@ -434,9 +417,8 @@ fn update_selection(
     mut labels: Query<&mut Text, With<PushButtonLabel>>,
     mut commands: Commands,
 ) {
-    let (selection_ref, combo_ref) = *input;
-    let (Ok(sub_refs), Some(selection)) =
-        (combo_sub_refs.get(combo_ref), selections.get(selection_ref))
+    let (Ok(sub_refs), Some((selection_ref, selection))) =
+        (combo_sub_refs.get(combo), selections.get_with_ref(combo))
     else {
         return;
     };
@@ -458,7 +440,7 @@ fn update_selection(
     };
     let label = if selection.is_empty() {
         placeholders
-            .get(combo_ref)
+            .get(combo)
             .map_or_else(|_| PLACEHOLDER_TEXT.to_string(), |p| p.0.clone())
     } else {
         selected_text(selection, &items)

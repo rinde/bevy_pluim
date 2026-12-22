@@ -25,7 +25,10 @@ use itertools::Either;
 use crate::combo::Combo;
 use crate::filter_combo::FilterCombo;
 use crate::focus::{AccessibilitySync, TabStop, sync_label, sync_role};
-use crate::select::{Item, ItemsChanged, ItemsRef, Selection, SelectionParam, SelectionValue};
+use crate::select::{
+    Item, ItemsObserver, ItemsRef, Selection, SelectionParam, SelectionValue, items_in_order,
+    order_views, unwatch_dangling_items, watch_items,
+};
 use crate::theme::{Theme, ThemeColors, contrast_ratio};
 use crate::{MouseEvent, MouseKind};
 
@@ -372,8 +375,8 @@ pub enum NoteTone {
 /// creator for it. The flag is a field so that one array of items, which has one bundle type,
 /// can hold headers and options: `(Item::new("Ordinary"), ItemHeader(false))` next to
 /// `(Item::new("Switches"), ItemHeader(true))`. Changing it on an item that already has a row
-/// does not change that row. Nothing stops an app from selecting a header in code: the widgets
-/// only never pick it.
+/// does not change that row. A selection never picks a header on its own, but nothing stops an
+/// app from selecting one in code.
 #[derive(Component, Debug, Copy, Clone, Default, PartialEq, Eq, Reflect)]
 #[reflect(Component)]
 pub struct ItemHeader(pub bool);
@@ -582,7 +585,7 @@ fn handle_mouse_events(
     theme: Res<Theme>,
 ) {
     // A drag can arrive after the pointer left the view, so it must not recolor it.
-    if matches!(t.event().kind, MouseKind::Click(_) | MouseKind::Drag) {
+    if matches!(t.event().kind, MouseKind::Click(_) | MouseKind::Drag { .. }) {
         return;
     }
     let Ok((
@@ -661,7 +664,7 @@ fn handle_custom_view_mouse_events(
     let kind = t.event().kind;
     if !matches!(
         kind,
-        MouseKind::Pressed | MouseKind::Released | MouseKind::Cancel
+        MouseKind::Pressed(_) | MouseKind::Released(_) | MouseKind::Cancel(_)
     ) {
         return;
     }
@@ -682,7 +685,7 @@ fn handle_custom_view_mouse_events(
         .get(item_view.list_ref)
         .copied()
         .unwrap_or(CornerStyle::None);
-    if matches!(kind, MouseKind::Pressed) {
+    if matches!(kind, MouseKind::Pressed(_)) {
         background_color.0 = item_background(theme.colors(), style, true, hovered.get());
         return;
     }
@@ -1057,17 +1060,37 @@ fn on_items_changed(
     for (create, spawner) in commands_run {
         commands.run_system_with(create, spawner);
     }
+    commands.run_system_cached_with(
+        order_item_views,
+        ItemsChangedInput {
+            list_ref: *list_ref,
+            items: Arc::clone(items),
+        },
+    );
     commands.run_system_cached_with(theme_items, Some(*list_ref));
 }
 
-/// The `ItemsChanged` observer that keeps a list or palette in step with its items entity.
-#[derive(Component, Debug, Clone, Copy)]
-#[component(immutable)]
-pub(crate) struct ItemsWatch {
-    /// The items entity being watched.
-    values: Entity,
-    /// The observer on `values`.
-    observer: Entity,
+/// Puts the item views of a list or palette in the order of its items; other children keep
+/// their side of the views.
+pub(crate) fn order_item_views(
+    input: In<ItemsChangedInput>,
+    lists: Query<&Children>,
+    item_views: Query<&ItemView>,
+    mut commands: Commands,
+) {
+    let ItemsChangedInput { list_ref, items } = &*input;
+    let Ok(children) = lists.get(*list_ref) else {
+        return;
+    };
+    let is_view = |child| item_views.contains(child);
+    let views = items_in_order(
+        children.iter().filter(|child| is_view(*child)),
+        items,
+        |child| item_views.get(child).ok().map(|view| view.item_ref),
+    );
+    if let Some(ordered) = order_views(children, is_view, &views, &[]) {
+        commands.entity(*list_ref).replace_children(&ordered);
+    }
 }
 
 fn on_insert_selection(t: On<Insert<Selection>>, mut commands: Commands) {
@@ -1082,14 +1105,26 @@ fn on_insert_list(t: On<Insert<List>>, mut commands: Commands) {
 /// Starts watching the items of `list_ref`; deferred so two in one frame add one observer.
 fn watch_list(
     list: In<Entity>,
-    lists: Query<Option<&ItemsWatch>, (With<List>, With<Selection>, Without<NoDefaultItems>)>,
+    lists: Query<(), (With<List>, With<Selection>, Without<NoDefaultItems>)>,
     selections: SelectionParam,
-    commands: Commands,
+    mut commands: Commands,
+    watches: Query<&ItemsObserver>,
+    observers: Query<(), With<Observer>>,
 ) {
-    let Ok(watch) = lists.get(list.0) else {
-        return;
-    };
-    watch_items(list.0, watch, &selections, commands, on_items_changed);
+    if lists.contains(list.0) {
+        watch_list_items(
+            list.0,
+            &selections,
+            &mut commands,
+            &watches,
+            &observers,
+            run_items_changed,
+        );
+    }
+}
+
+fn run_items_changed(commands: &mut Commands, list_ref: Entity, items: Arc<[Entity]>) {
+    commands.run_system_cached_with(on_items_changed, ItemsChangedInput { list_ref, items });
 }
 
 /// Clears the views of the lists whose items no longer resolve, as if their source had none.
@@ -1099,83 +1134,35 @@ fn watch_list(
 fn clear_dangling_lists(
     mut removed_selections: RemovedComponents<Selection>,
     mut removed_refs: RemovedComponents<ItemsRef>,
-    lists: Query<(Entity, &ItemsWatch), (With<List>, Without<NoDefaultItems>)>,
+    lists: Query<(Entity, &ItemsObserver), (With<List>, Without<NoDefaultItems>)>,
     selections: SelectionParam,
-    commands: Commands,
+    mut commands: Commands,
 ) {
     let removed = removed_selections.read().count() + removed_refs.read().count() > 0;
     if removed {
-        unwatch_dangling(&lists, &selections, commands, on_items_changed);
+        unwatch_dangling_items(&lists, &selections, &mut commands, |commands, list_ref| {
+            run_items_changed(commands, list_ref, Arc::from([]));
+        });
     }
 }
 
-/// Despawns the observer and drops the [`ItemsWatch`] of each list whose items no longer resolve.
-pub(crate) fn unwatch_dangling<M: 'static, F: bevy::ecs::query::QueryFilter>(
-    lists: &Query<(Entity, &ItemsWatch), F>,
-    selections: &SelectionParam,
-    mut commands: Commands,
-    on_items_changed: impl IntoSystem<In<ItemsChangedInput>, (), M> + Copy + Send + Sync + 'static,
-) {
-    for (list, watch) in lists {
-        if selections.get_items(list).is_some() {
-            continue;
-        }
-        commands.entity(watch.observer).despawn();
-        commands.entity(list).remove::<ItemsWatch>();
-        commands.run_system_cached_with(
-            on_items_changed,
-            ItemsChangedInput {
-                list_ref: list,
-                items: Arc::from(Vec::<Entity>::new()),
-            },
-        );
-    }
-}
-
-/// Makes `on_items_changed` run for `list_ref` whenever its items change, and once now.
-pub(crate) fn watch_items<M: 'static>(
+/// Makes `on_changed` run for `list_ref` whenever its items change, and once now.
+pub(crate) fn watch_list_items(
     list_ref: Entity,
-    watch: Option<&ItemsWatch>,
     selections: &SelectionParam,
-    mut commands: Commands,
-    on_items_changed: impl IntoSystem<In<ItemsChangedInput>, (), M> + Copy + Send + Sync + 'static,
+    commands: &mut Commands,
+    watches: &Query<&ItemsObserver>,
+    observers: &Query<(), With<Observer>>,
+    on_changed: fn(&mut Commands, Entity, Arc<[Entity]>),
 ) {
     let Some((values_ref, all_items)) = selections.get_items(list_ref) else {
         return;
     };
-    if watch.is_some_and(|watch| watch.values == values_ref) {
-        return;
+    if watch_items(
+        commands, watches, observers, list_ref, values_ref, on_changed,
+    ) {
+        on_changed(commands, list_ref, all_items.iter().copied().collect());
     }
-    if let Some(old) = watch {
-        commands.entity(old.observer).despawn();
-    }
-
-    let observer = commands
-        .spawn(
-            Observer::new(move |t: On<ItemsChanged>, mut commands: Commands| {
-                commands.run_system_cached_with(
-                    on_items_changed,
-                    ItemsChangedInput {
-                        list_ref,
-                        items: Arc::clone(&t.event().items),
-                    },
-                );
-            })
-            .with_entity(values_ref),
-        )
-        .id();
-    commands.entity(list_ref).insert(ItemsWatch {
-        values: values_ref,
-        observer,
-    });
-
-    commands.run_system_cached_with(
-        on_items_changed,
-        ItemsChangedInput {
-            list_ref,
-            items: all_items.iter().copied().collect(),
-        },
-    );
 }
 
 fn theme_items(

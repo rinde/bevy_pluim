@@ -42,6 +42,10 @@ Work is tracked in GitHub issues. Issues ready for implementation use the
 description; ask for clarification if its scope is genuinely ambiguous.
 Changes should be made through pull requests.
 
+When asked to file tickets, follow [`docs/filing-tickets.md`](docs/filing-tickets.md):
+file all of them first, then add the dependencies, and only when that is done
+for the whole set mark them `ready for agent` and `Ready` on the project board.
+
 Run `just ci` locally to check the same lint, test and unused-dependency
 recipes used by CI.
 
@@ -61,6 +65,7 @@ which doc to open, and each doc links on to the design notes it relies on.
 | [`docs/examples.md`](docs/examples.md) | the examples, building trees with `bsn!`, the scenario gallery |
 | [`docs/testing.md`](docs/testing.md) | test targets, headless tests, writing a scenario, determinism, recording |
 | [`docs/scenario-files.md`](docs/scenario-files.md) | the `tests/ron/` format and checks, and what each `WidgetsSetup` screen holds |
+| [`docs/filing-tickets.md`](docs/filing-tickets.md) | before filing issues: what a ticket holds, dependencies, when to mark it ready |
 | [`docs/benchmarks.md`](docs/benchmarks.md) | the `bench` example, its workloads and recorded numbers |
 
 ### Modules
@@ -73,6 +78,7 @@ which doc to open, and each doc links on to the design notes it relies on.
 - [`tailwind.rs`](docs/modules/tailwind.md): The 242 Tailwind colors and `color_name`, for color pickers and accessible names.
 - [`focus.rs`](docs/modules/focus.md): Crate-private keyboard focus: tab stops, roving groups, the focus ring, hidden-state tracking and the accessibility sync helpers.
 - [`glyph_images.rs`](docs/modules/glyph_images.md): Crate-private per-app cache of the images the library draws (chevron, minus, plus, sun, computer, moon).
+- [`step_range.rs`](docs/modules/step_range.md): Crate-private bounds and step that `Slider` and a float `Value` snap and step within.
 
 **Selection and lists**
 
@@ -152,7 +158,8 @@ which doc to open, and each doc links on to the design notes it relies on.
 - **`sync_accessibility` systems look at what changed.** Bevy resets a node's role and
   label in `UiSystems::PostLayout` through `DerefMut`, so `Changed<AccessibilityNode>` catches
   every reset before `AccessibilitySync` runs. Gallery, filter chips, toolbar, segmented
-  control, tab bar, light-dark toggle, push button, icon button and link therefore query only
+  control, tab bar, light-dark toggle, push button, icon button,
+  color push button and link therefore query only
   `Or<(Changed<AccessibilityNode>, Changed<View>, ..)>` (a `ParamSet` holds the unfiltered
   query for the rest); the selection widgets add the owners `StructureChanges::affected` names,
   a `SegmentedControl` also `Added<Selected>`, removed `Selected` and changed `Item<String>`,
@@ -166,7 +173,7 @@ which doc to open, and each doc links on to the design notes it relies on.
   `Selection`) or a key press, not to the frame. A `List` spawns a view per item, so use a
   `VirtualList` for long lists.
 - **Deferred construction decides at run time.** A hook that builds parts on first insert
-  (`PushButton`, `Link`, `IconButton`, `Panel`, `SettingRow`) never tests the world for its refs
+  (`PushButton`, `Link`, `IconButton`, `ColorPushButton`, `Panel`, `SettingRow`) never tests the world for its refs
   while it queues the work: two inserts applied in one flush (`World::insert_batch`) both run
   their hooks before either hook's commands, so both would build. The test for existing parts
   sits inside the queued command or system, so one set of parts and observers is built and the
@@ -226,9 +233,8 @@ which doc to open, and each doc links on to the design notes it relies on.
 - **No hard-coded colors outside `theme.rs` and `tailwind.rs`.** Add a slot
   to `ThemeColors` (both default themes) rather than inlining a color.
 - **Setup lives in component hooks and `#[require(…)]`.** `on_add` for
-  one-time setup (`PushButton`, `Combo`, `Link`, `ColorPushButton`),
-  `on_insert` where re-inserting should re-run it (`Card`, `Label`, `List`,
-  `ScrollArea`, `Float`, `NumericStepper`, `ComboState`). Default `Node`
+  one-time setup (`Combo`), `on_insert` where re-inserting should re-run it (`PushButton`,
+  `Link`, `ColorPushButton`, `Card`, `Label`, `List`, `ScrollArea`, `Float`, `NumericStepper`, `ComboState`). Default `Node`
   styling and a `Name` go in `#[require(…)]`.
 - **Public widget components, their state and `Theme` derive `Reflect`**, with
   `#[reflect(Component)]` (`#[reflect(Resource)]` for `Theme`), so the type
@@ -238,10 +244,10 @@ which doc to open, and each doc links on to the design notes it relies on.
   The short type paths `Label`, `ScrollArea` and `Slider` are also Bevy's own, so a
   lookup by short path is ambiguous for those three; use the full path
   (`bevy_pluim::slider::Slider`).
-- **Insert-time configuration is immutable; refs are read-only.** `PushButton`, `IconButton` and
-  `Link` are `#[component(immutable)]`: a live button is changed by building or cloning a value,
-  editing it outside the world and inserting it again, which updates the children in place (no
-  `Changed<..>` synchronization). `PushButtonRefs`, `IconButtonRefs` and `ColorSquareRef` are
+- **Insert-time configuration is immutable; refs are read-only.** `PushButton`, `IconButton`,
+  `Link` and `ColorPushButton` are `#[component(immutable)]`: a live button is changed by building
+  or cloning a value, editing it outside the world and inserting it again, which updates the
+  children in place (no `Changed<..>` synchronization). `PushButtonRefs`, `IconButtonRefs` and `ColorSquareRef` are
   immutable, queryable records with private fields and no public constructor; read them through
   `PushButtonRefs::label()` / `icon()`, `IconButtonRefs::icon()` and `ColorSquareRef::entity()`.
   `compile_fail` doctests on the types guard both.

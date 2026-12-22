@@ -8,7 +8,9 @@ Cross-cutting design: [lists and selection](../design/lists-and-selection.md).
 
 ## Details
 
-`ColorPalette`: a grid of color swatches (`ListItem`s, `Selected` when in the selection) over a selection of `Item<Color>`; a swatch's accessible name (label of its `AccessibilityNode`, kept up to date) is the name of its color, `tailwind::color_name`; its `on_items_changed` reconciles linearly like a `List`'s (a set of wanted and a set of shown items, a second swatch of one item is despawned, #679; `palette-items-adding` bench workload): the Tailwind name (`blue-500`) when it equals one of `COLORS`, else its lowercase sRGB hex (`#3b82f6`, alpha appended only when not 1).
+`ColorPalette`: a grid of color swatches (`ListItem`s, `Selected` when in the selection) over a selection of `Item<Color>`; a swatch's accessible name (label of its `AccessibilityNode`, kept up to date) is the name of its color, `tailwind::color_name`; its `on_items_changed` reconciles linearly like a `List`'s (a set of wanted and a set of shown items, a second swatch of one item is despawned, #679; `palette-items-adding` bench workload) and then orders the swatches like a `List`'s views (`palette_swatches_follow_the_order_of_their_items`): the Tailwind name (`blue-500`) when it equals one of `COLORS`, else its lowercase sRGB hex (`#3b82f6`, alpha appended only when not 1).
+
+It follows its items as a `List` does (`watch_list_items`), with one `ItemsObserver` on the items entity that goes with the palette (`despawning_a_list_or_color_palette_leaves_no_items_observer_on_shared_items`).
 
 **Edited in place (#691):** `sync_item_colors` (change-driven, `Changed<Item<Color>>`) rewrites the square, highlight and hover state of only the swatches of the changed items, without rebuilding them; the accessible name already follows (`editing_an_item_color_in_place_updates_its_swatch_highlight_combo_preview_and_name`).
 

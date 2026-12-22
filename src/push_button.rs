@@ -201,7 +201,8 @@ impl PushButtonRefs {
 #[derive(Component, Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PushButtonIcon;
 
-/// Disables the default hover effect of a [`PushButton`].
+/// Disables the default hover effect of a [`PushButton`] or
+/// [`ColorPushButton`](crate::color_push_button::ColorPushButton).
 #[derive(Component, Clone, Copy, Debug, Eq, PartialEq)]
 pub struct NoDefaultHover;
 
@@ -347,7 +348,7 @@ fn handle_hover(
 ) {
     // A `Drag` can arrive after `Out`; only the over, press, release and out events set hover.
     let kind = trigger.event().kind;
-    if matches!(kind, MouseKind::Click(_) | MouseKind::Drag) {
+    if matches!(kind, MouseKind::Click(_) | MouseKind::Drag { .. }) {
         return;
     }
     let pressed = trigger.event().pressed();

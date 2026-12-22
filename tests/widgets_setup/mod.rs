@@ -24,7 +24,7 @@ use bevy_pluim::card::Card;
 use bevy_pluim::collapsible_card::{CollapsibleCard, CollapsibleCardRefs, FoldEdge};
 use bevy_pluim::color_palette::ColorPalette;
 use bevy_pluim::color_palette_combo::ColorPaletteCombo;
-use bevy_pluim::color_push_button::{ColorPushButton, ColorSquareRef};
+use bevy_pluim::color_push_button::ColorPushButton;
 use bevy_pluim::combo::Combo;
 use bevy_pluim::filter_chips::{Chip, FilterChips};
 use bevy_pluim::filter_combo::FilterCombo;
@@ -570,6 +570,16 @@ fn squares(num: usize, grid_auto_flow: GridAutoFlow) -> impl FnOnce(&mut ChildSp
 }
 
 const SCROLL_AREA_SIZE: f32 = 200.0;
+
+/// Makes a small scroll area's contents taller than the area.
+fn scroll_filler() -> Node {
+    Node {
+        width: px(10),
+        height: px(200),
+        flex_shrink: 0.0,
+        ..default()
+    }
+}
 
 fn sized_scroll_area(name: &'static str, area: impl Bundle) -> impl Bundle {
     (
@@ -1161,6 +1171,7 @@ fn color_palette(world: &mut World) {
                             .build_with_items_ref(selection_ref),
                         Name::new("scrolled palette combo"),
                     ));
+                    contents.spawn(scroll_filler());
                 },
                 true,
                 false,
@@ -1928,21 +1939,12 @@ fn button_names(world: &mut World) {
     world.entity_mut(root).with_children(|root| {
         root.spawn((Name::new("plain button"), PushButton::from_label("Add")));
         root.spawn((Name::new("icon push button"), PushButton::new("Save", "+")));
-        root.spawn((Name::new("color button"), ColorPushButton))
+        root.spawn((Name::new("color button"), ColorPushButton::new(RED_500)))
             .observe(|_: On<Activate>, mut taps: ResMut<TouchTaps>| taps.color += 1);
         root.spawn((Name::new("link"), Link::new("Docs")))
             .observe(|_: On<Activate>, mut taps: ResMut<TouchTaps>| taps.link += 1);
         spawn_theme_button(root);
     });
-    world.flush();
-    let button = world
-        .query_filtered::<&ColorSquareRef, With<ColorPushButton>>()
-        .iter(world)
-        .next()
-        .map(ColorSquareRef::entity);
-    if let Some(mut color) = button.and_then(|square| world.get_mut::<BackgroundColor>(square)) {
-        color.0 = RED_500.into();
-    }
 }
 
 fn themed(world: &mut World) {
@@ -2211,6 +2213,31 @@ fn filter_combos(world: &mut World) {
                     }
                 }
             });
+        root.spawn((
+            Name::new("filter combo scroll area"),
+            Node {
+                position_type: PositionType::Absolute,
+                left: px(1050),
+                top: px(450),
+                width: px(200),
+                height: px(SMALL_SCROLL_AREA_HEIGHT),
+                ..default()
+            },
+            ScrollArea::bundle(
+                |contents| {
+                    contents.spawn((
+                        FilterCombo::default(),
+                        Name::new("scrolled filter combo"),
+                        Selection::builder()
+                            .zero_or_one()
+                            .build_with_items(cities()),
+                    ));
+                    contents.spawn(scroll_filler());
+                },
+                true,
+                false,
+            ),
+        ));
     });
 }
 
