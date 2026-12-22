@@ -37,10 +37,14 @@ example NAME *ARGS:
 gallery-test:
     cargo run --quiet --example gallery -- --run-all
 
-# Run the whole test suite, doc tests included.
+# Run the test suite, doc tests included, with one shuffle seed, as pull requests do.
 test *ARGS:
     cargo nextest run --workspace --all-targets {{ARGS}}
     cargo test --quiet --workspace --doc
+
+# Run the test suite with all four shuffle seeds, as pushes to `main` do.
+test-all-seeds *ARGS:
+    just test --ignore-default-filter {{ARGS}}
 
 # Check formatting and run clippy at the project's settings.
 lint: fmt-check

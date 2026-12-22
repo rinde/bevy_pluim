@@ -19,8 +19,7 @@ use crate::focus::{AccessibilitySync, HiddenDirty, collect_hidden_changes, is_hi
 use crate::indicator::{self, Indicator};
 use crate::segmented_control::segment_colors;
 use crate::select::{
-    Item, ItemsObserver, ItemsRef, Selection, SelectionParam, items_in_order,
-    unwatch_dangling_items, watch_items,
+    Item, NoData, Selection, SelectionParam, StructureChanges, items_change, items_in_order,
 };
 use crate::theme::Theme;
 
@@ -43,8 +42,10 @@ impl Plugin for TabBarPlugin {
                 (|| None::<Entity>)
                     .pipe(theme_tab_bars)
                     .run_if(resource_changed::<Theme>),
-                clear_dangling_tab_bars,
-                selection_change,
+                sync_bar_views
+                    .run_if(any_with_component::<TabBar>)
+                    .after(items_change),
+                selection_change.after(sync_bar_views),
                 hover_change,
                 sync_label_text,
                 (
@@ -454,11 +455,7 @@ fn selection_change(
         return;
     }
     for bar in &bars {
-        if !changed.contains(&bar)
-            && !selections
-                .get_ref(bar)
-                .is_some_and(|r| changed.contains(&r))
-        {
+        if !selections.is_changed(bar, |e| changed.contains(&e)) {
             continue;
         }
         commands.run_system_cached_with(sync_selected_tab, bar);
@@ -466,22 +463,44 @@ fn selection_change(
     }
 }
 
-struct ItemsChangedInput {
-    bar_ref: Entity,
-    items: Arc<[Entity]>,
+fn sync_bar_views(
+    mut changes: StructureChanges<TabBar, NoData>,
+    selections: SelectionParam,
+    mut commands: Commands,
+) {
+    for bar in changes.affected(&selections) {
+        commands.run_system_cached_with(sync_tabs, bar);
+    }
 }
 
-fn on_items_changed(
-    input: In<ItemsChangedInput>,
+/// Spawns, drops and orders the tabs of `bar_ref` to match its items.
+fn sync_tabs(
+    bar_ref: In<Entity>,
     items_query: Query<&Item<String>>,
     bars: Query<Option<&Children>, With<TabBar>>,
     tabs: Query<(Entity, &TabBarTab)>,
+    selections: SelectionParam,
     mut commands: Commands,
 ) {
-    let ItemsChangedInput { bar_ref, items } = &*input;
+    let bar_ref = &bar_ref.0;
     let Ok(children) = bars.get(*bar_ref) else {
         return;
     };
+    let items = selections
+        .get_items(*bar_ref)
+        .map_or(&[][..], |(_, items)| items);
+    if children
+        .into_iter()
+        .flat_map(RelationshipTarget::iter)
+        .filter_map(|c| tabs.get(c).ok())
+        .map(|(_, tab)| tab.item())
+        .eq(items
+            .iter()
+            .copied()
+            .filter(|item| items_query.contains(*item)))
+    {
+        return;
+    }
 
     let wanted: HashSet<Entity> = items.iter().copied().collect();
     let mut shown = HashSet::new();
@@ -513,23 +532,28 @@ fn on_items_changed(
     }
     commands.run_system_cached_with(
         order_tabs,
-        ItemsChangedInput {
+        TabOrder {
             bar_ref: *bar_ref,
-            items: Arc::clone(items),
+            items: items.into(),
         },
     );
     commands.run_system_cached_with(sync_selected_tab, *bar_ref);
     commands.run_system_cached_with(theme_tab_bars, Some(*bar_ref));
 }
 
+struct TabOrder {
+    bar_ref: Entity,
+    items: Arc<[Entity]>,
+}
+
 /// Puts the tabs of a bar in the order of its items.
 fn order_tabs(
-    input: In<ItemsChangedInput>,
+    input: In<TabOrder>,
     bars: Query<&Children, With<TabBar>>,
     tabs: Query<&TabBarTab>,
     mut commands: Commands,
 ) {
-    let ItemsChangedInput { bar_ref, items } = &*input;
+    let TabOrder { bar_ref, items } = &*input;
     let Ok(children) = bars.get(*bar_ref) else {
         return;
     };
@@ -563,72 +587,11 @@ fn sync_label_text(
     }
 }
 
-/// Clears the tabs of the bars whose items no longer resolve.
-fn clear_dangling_tab_bars(
-    mut removed_selections: RemovedComponents<Selection>,
-    mut removed_refs: RemovedComponents<ItemsRef>,
-    bars: Query<(Entity, &ItemsObserver), With<TabBar>>,
-    selections: SelectionParam,
-    mut commands: Commands,
-) {
-    let removed = removed_selections.read().count() + removed_refs.read().count() > 0;
-    if removed {
-        unwatch_dangling_items(&bars, &selections, &mut commands, |commands, bar_ref| {
-            commands.run_system_cached_with(
-                on_items_changed,
-                ItemsChangedInput {
-                    bar_ref,
-                    items: Arc::from(Vec::<Entity>::new()),
-                },
-            );
-        });
-    }
-}
-
 fn on_insert_selection(t: On<Insert<Selection>>, mut commands: Commands) {
-    commands.run_system_cached_with(watch_tab_bar, t.event().event_target());
+    commands.run_system_cached_with(sync_tabs, t.event().event_target());
 }
 
-/// A bar inserted after its selection and items starts watching them now.
+/// A bar inserted after its selection and items builds its tabs now.
 fn on_insert_bar(t: On<Insert<TabBar>>, mut commands: Commands) {
-    commands.run_system_cached_with(watch_tab_bar, t.event().event_target());
-}
-
-/// Starts watching the items of `bar_ref`; deferred so two in one frame add one observer.
-fn watch_tab_bar(
-    bar: In<Entity>,
-    bars: Query<(), With<TabBar>>,
-    selections: SelectionParam,
-    mut commands: Commands,
-    watches: Query<&ItemsObserver>,
-    observers: Query<(), With<Observer>>,
-) {
-    let bar_ref = bar.0;
-    if bars.get(bar_ref).is_err() {
-        return;
-    }
-    let Some((values_ref, all_items)) = selections.get_items(bar_ref) else {
-        return;
-    };
-    let on_changed: fn(&mut Commands, Entity, Arc<[Entity]>) = |commands, bar_ref, items| {
-        commands.run_system_cached_with(on_items_changed, ItemsChangedInput { bar_ref, items });
-    };
-    if !watch_items(
-        &mut commands,
-        &watches,
-        &observers,
-        bar_ref,
-        values_ref,
-        on_changed,
-    ) {
-        return;
-    }
-
-    commands.run_system_cached_with(
-        on_items_changed,
-        ItemsChangedInput {
-            bar_ref,
-            items: all_items.iter().copied().collect(),
-        },
-    );
+    commands.run_system_cached_with(sync_tabs, t.event().event_target());
 }

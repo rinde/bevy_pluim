@@ -1,0 +1,20 @@
+(
+    format_version: 3,
+    name: "a finger that rests before lifting from a panned filter combo popup picks nothing and leaves it open",
+    setup: App(FilterCombos),
+    steps: [
+        Wait(2),
+        TouchTap(Within(Name("long filter combo"), Component("ComboButton"))),
+        Wait(3),
+        TouchDown(at: Within(Name("long filter combo"), Role(role: ListItem, label: "Option 4")), finger: 0),
+        TouchMove(to: Within(Name("long filter combo"), Role(role: ListItem, label: "Option 1")), finger: 0),
+        // Resting lets the content settle under the finger before the lift.
+        Wait(3),
+        TouchUp(finger: 0),
+        Wait(2),
+        Check(Component(target: Within(Name("long filter combo"), Component("ComboList")), path: "ScrollPosition.0.y", is: Gt(0.0))),
+        Check(Component(target: Name("long filter combo"), path: "ComboState", is: Eq(Open))),
+        Check(App(Selected(of: Name("long filter combo"), items: []))),
+    ],
+    expect: [],
+)

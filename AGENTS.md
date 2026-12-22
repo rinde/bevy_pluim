@@ -100,6 +100,7 @@ which doc to open, and each doc links on to the design notes it relies on.
 
 **Buttons and inputs**
 
+- [`button.rs`](docs/modules/button.md): Crate-private state, marker restyle and accessibility shared by the button widgets.
 - [`push_button.rs`](docs/modules/push_button.md): `PushButton`: a label and optional icon; the reference widget to copy.
 - [`icon_button.rs`](docs/modules/icon_button.md): `IconButton`: an icon-only button with sizes, tones and an optional toggle state.
 - [`link.rs`](docs/modules/link.md): `Link`: clickable text, a button with `Role::Link`.
@@ -250,6 +251,8 @@ which doc to open, and each doc links on to the design notes it relies on.
   children in place (no `Changed<..>` synchronization). `PushButtonRefs`, `IconButtonRefs` and `ColorSquareRef` are
   immutable, queryable records with private fields and no public constructor; read them through
   `PushButtonRefs::label()` / `icon()`, `IconButtonRefs::icon()` and `ColorSquareRef::entity()`.
+  `SettingRowRefs`, `SliderRefs` and `TextFieldRefs` are the same, and `ItemView` too but for
+  `ItemView::new`; `Icon` and `SettingRow` are immutable.
   `compile_fail` doctests on the types guard both.
 - **Input is owned by the app, derived state by the widget.** `Item<T>::data` is edited in place; `ItemOf` is reparented through Bevy's relationship API; `ItemsRef` and `Stack` are immutable, so changing them means inserting a new value, which refreshes their consumers. Nothing hands out `&mut ItemValues`.
 - **Configuration is immutable; live state is not.** `Slider`, `NumericStepper` and
@@ -358,7 +361,8 @@ through the `justfile` and so do not use it.
 | --- | --- | --- |
 | Format | `just fmt` | `cargo fmt --all` |
 | Lint | `just lint` | `cargo fmt --all --check`, `cargo clippy --all-targets --locked -- -D warnings`, `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --document-private-items` |
-| Test | `just test` | `cargo test --all-targets` then `cargo test --doc` |
+| Test (one shuffle seed) | `just test` | `cargo nextest run --workspace --all-targets` then `cargo test --workspace --doc` |
+| Test (all shuffle seeds) | `just test-all-seeds` | `cargo test --all-targets` then `cargo test --doc` |
 | Run an example | `just example NAME` | `cargo run --example NAME` |
 | Play every scenario in a real window | `just gallery-test` | `cargo run --example gallery -- --run-all` |
 | Benchmark CPU and memory | `just bench -- --workload tooltips --size 5000` | `cargo run --release --example bench -- ...`, see `docs/benchmarks.md` |

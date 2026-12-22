@@ -10,7 +10,7 @@ When the behavior described here changes, update this file in the same PR.
 `List`, a registered system, like `Stack`'s `StackChildSpawner`) is run once
 per item with an `ItemViewSpawner { item, view }` and spawns the contents
 under the `ItemView`, which the list still owns, spawns and despawns with
-`ItemsChanged` and themes. The items need not be `Item<String>`. Such a view
+the items and themes. The items need not be `Item<String>`. Such a view
 is `CustomView`: its children take the pointer, so hover colors come from
 `Hovered` (`custom_view_hover`) and press and release from a global
 `MouseEvent` observer that walks up from the target to the view
@@ -50,7 +50,7 @@ deselects it as far as the selection allows (`One` keeps its item) and the `List
 events are the only path: no `MouseEvent::Released` deselects, or a click on the first
 selected row would toggle twice (`list_click_deselects_once.ron`,
 `list_keyboard_deselects.ron`, `color_palette_keyboard_deselects.ron`). A tap is a click here: the same path picks and deselects once by touch (`list_touch_taps_pick.ron`, `list_touch_looks.ron`, `list_touch_custom_views.ron`, `virtual_list_touch_taps_pick.ron`, `virtual_list_touch_separated.ron`, `color_palette_touch_taps_pick.ron`), and a tap on a nested button, list, combo or filter combo in a custom row is not the row's. Both ignore a row
-whose `ItemView::list_ref` is not the event's source list: a nested list (a combo's popup
+whose `ItemView::list()` is not the event's source list: a nested list (a combo's popup
 in a custom view) reports the row of the list around it, because `listbox_on_row_click`
 searches above the popup when the click's target is the popup itself. Hover and
 selected colors stay on `MouseEvent`. A `ListBox` also sets an

@@ -37,6 +37,7 @@ impl Plugin for ScrollAreaPlugin {
         app.init_resource::<TouchPans>()
             .add_observer(scroll_into_view)
             .add_observer(pan_with_finger)
+            .add_systems(First, close_presses)
             .add_systems(Update, update_scroll_position)
             .add_systems(Update, step_flings.run_if(any_with_component::<Fling>))
             .add_systems(
@@ -606,14 +607,24 @@ impl TouchPans {
     }
 }
 
-#[derive(Debug)]
+/// What the drag of a press moves.
+#[derive(Debug, Default, Copy, Clone, PartialEq, Eq)]
+enum PanTarget {
+    #[default]
+    Nothing,
+    /// The innermost scroll area above any node the finger went down on.
+    Area(Entity),
+    /// The finger went down on a slider, a stepper or a scroll bar, which keeps the drag.
+    OwnDrag,
+}
+
+#[derive(Debug, Default)]
 struct Pan {
-    /// The node the finger went down on.
-    started_on: Entity,
-    /// The innermost scrollable ancestor of `started_on`, or `None` when the finger went down
-    /// on a control that is dragged itself (a slider, a stepper, a scroll bar) or on nothing
-    /// that scrolls.
-    target: Option<Entity>,
+    /// The nodes under the finger when it went down that `target` scrolls.
+    started_on: Vec<Entity>,
+    target: PanTarget,
+    /// The press may still reach further nodes; one press sends each its own event.
+    pressing: bool,
     /// How much of the finger's travel since the press has been scrolled.
     applied: Vec2,
     panning: bool,
@@ -623,6 +634,48 @@ struct Pan {
     /// The finger's travel since the press at the times it was seen (seconds of [`Time`]),
     /// the last ~[`VELOCITY_WINDOW`] of it, from which the fling starts.
     samples: VecDeque<(f32, Vec2)>,
+}
+
+impl Pan {
+    /// Takes in one node of the press. The nodes arrive in no particular order.
+    fn add(
+        &mut self,
+        entity: Entity,
+        found: PanTarget,
+        hierarchy: &Query<(Option<&ChildOf>, Has<FixedNode>)>,
+    ) {
+        let inside = |mut node: Entity, outer: Entity| {
+            while let Ok((Some(parent), _)) = hierarchy.get(node) {
+                node = parent.parent();
+                if node == outer {
+                    return true;
+                }
+            }
+            false
+        };
+        match (self.target, found) {
+            (PanTarget::OwnDrag, _) | (_, PanTarget::Nothing) => {}
+            (_, PanTarget::OwnDrag) => {
+                self.target = found;
+                self.started_on.clear();
+            }
+            (PanTarget::Area(old), PanTarget::Area(new)) if old == new => {
+                self.started_on.push(entity);
+            }
+            (PanTarget::Area(old), PanTarget::Area(new)) if !inside(new, old) => {}
+            (_, PanTarget::Area(_)) => {
+                self.target = found;
+                self.started_on = vec![entity];
+            }
+        }
+    }
+}
+
+/// Ends the gathering of last frame's presses, so the next press starts over.
+fn close_presses(mut pans: ResMut<TouchPans>) {
+    for pan in pans.pans.values_mut() {
+        pan.pressing = false;
+    }
 }
 
 /// Scrolls the innermost scroll area under a finger as the finger drags, once it has moved
@@ -648,24 +701,27 @@ fn pan_with_finger(
     }
     match event.kind {
         MouseKind::Pressed(PointerButton::Primary) => {
-            let target = find_pan_target(event.entity, &hierarchy, &own_drag, &scrolled);
+            let found = find_pan_target(event.entity, &hierarchy, &own_drag, &scrolled);
+            let area = match found {
+                PanTarget::Area(area) => Some(area),
+                PanTarget::Nothing | PanTarget::OwnDrag => None,
+            };
             // As on iOS, a finger landing on a flinging area stops it and is not a tap.
-            let caught = target.is_some_and(|area| flinging.contains(area));
-            if let Some(area) = target.filter(|_| caught) {
+            let caught = area.is_some_and(|area| flinging.contains(area));
+            if let Some(area) = area.filter(|_| caught) {
                 commands.entity(area).try_remove::<Fling>();
                 pans.caught.push((event.pointer, event.entity, area));
             }
-            pans.pans.insert(
-                event.pointer,
-                Pan {
-                    started_on: event.entity,
-                    target,
-                    applied: Vec2::ZERO,
-                    panning: false,
-                    caught,
+            let pan = pans.pans.entry(event.pointer).or_default();
+            if !pan.pressing {
+                *pan = Pan {
+                    pressing: true,
                     samples: VecDeque::from([(now, Vec2::ZERO)]),
-                },
-            );
+                    ..default()
+                };
+            }
+            pan.caught |= caught;
+            pan.add(event.entity, found, &hierarchy);
         }
         MouseKind::Drag {
             button: PointerButton::Primary,
@@ -674,7 +730,7 @@ fn pan_with_finger(
             let Some(pan) = pans.pans.get_mut(&event.pointer) else {
                 return;
             };
-            let Some(target) = pan.target else {
+            let PanTarget::Area(target) = pan.target else {
                 return;
             };
             record_sample(&mut pan.samples, now, distance);
@@ -683,13 +739,11 @@ fn pan_with_finger(
                     return;
                 }
                 pan.panning = true;
-                end_press(
-                    &mut commands,
-                    event.pointer,
-                    pan.started_on,
-                    target,
-                    |child| parent_in(&hierarchy, child),
-                );
+                for &started_on in &pan.started_on {
+                    end_press(&mut commands, event.pointer, started_on, target, |child| {
+                        parent_in(&hierarchy, child)
+                    });
+                }
             }
             let delta = distance - pan.applied;
             pan.applied = distance;
@@ -709,7 +763,7 @@ fn pan_with_finger(
                 return;
             };
             let samples = std::mem::take(&mut pan.samples);
-            let Some(area) = pan.target.filter(|_| pan.panning) else {
+            let (PanTarget::Area(area), true) = (pan.target, pan.panning) else {
                 return;
             };
             let Ok((scroll_position, _, node)) = scrolled.get(area) else {
@@ -876,18 +930,18 @@ fn end_caught_presses(
     }
 }
 
-/// The scroll area a finger that went down on `entity` pans, if any.
+/// What a finger that went down on `entity` pans.
 fn find_pan_target(
     entity: Entity,
     hierarchy: &Query<(Option<&ChildOf>, Has<FixedNode>)>,
     own_drag: &Query<(), Or<(With<Slider>, With<NumericStepper>, With<ScrollBar>)>>,
     scrolled: &Query<(&mut ScrollPosition, &ComputedNode, &Node)>,
-) -> Option<Entity> {
+) -> PanTarget {
     let mut found = None;
     let mut current = Some(entity);
     while let Some(entity) = current {
         if own_drag.contains(entity) {
-            return None;
+            return PanTarget::OwnDrag;
         }
         if found.is_none()
             && scrolled.get(entity).is_ok_and(|(_, _, node)| {
@@ -896,13 +950,15 @@ fn find_pan_target(
         {
             found = Some(entity);
         }
-        let (parent, fixed) = hierarchy.get(entity).ok()?;
+        let Ok((parent, fixed)) = hierarchy.get(entity) else {
+            return PanTarget::Nothing;
+        };
         if found.is_some() || fixed {
             break;
         }
         current = parent.map(ChildOf::parent);
     }
-    found
+    found.map_or(PanTarget::Nothing, PanTarget::Area)
 }
 
 fn parent_in(
@@ -1065,6 +1121,8 @@ pub(crate) fn popup_scroll_bar(list: Entity) -> impl Bundle {
             position_type: PositionType::Absolute,
             ..default()
         },
+        // Over the rows, or a press on the bar also picks the row behind it.
+        ZIndex(1),
         Visibility::Hidden,
         ChildOf(list),
     )

@@ -11,15 +11,15 @@ use bevy::picking::pointer::PointerInput;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::ui::{ComputedNode, UiGlobalTransform, UiSystems};
-use bevy::ui_widgets::Activate;
+use bevy::ui_widgets::{Activate, ReselectListRow, ValueChange};
 use itertools::Itertools;
 
 use crate::float::{Float, UiViewport, fit_vertically, keep_in_window_x};
 use crate::focus::{AccessibilitySync, popup_focus_lost, popup_key_closes};
 use crate::glyph_images::{GlyphKey, shared};
 use crate::icon::Icon;
-use crate::list::{List, NoDefaultItems};
-use crate::popup::{self, AncestorScroll, PopupPointers};
+use crate::list::{ItemView, List, NoDefaultItems};
+use crate::popup::{self, AncestorScroll, PopupPointers, Presses};
 use crate::push_button::{NoDefaultHover, PushButton, PushButtonLabel, PushButtonRefs};
 use crate::scroll_area::{popup_scroll_bar, step_flings, update_scroll_position};
 use crate::select::{Item, Selection, SelectionParam, SelectionValue};
@@ -244,6 +244,7 @@ impl Combo {
             .entity(list_id)
             .observe(close_on_key(combo_id))
             .observe(close_on_focus_lost(combo_id));
+        close_on_picks(&mut world.commands(), combo_id, list_id);
         world
             .commands()
             .entity(combo_id)
@@ -378,11 +379,7 @@ fn selection_change(
         return;
     }
     for (combo, selection) in &combos {
-        if changed.contains(combo)
-            || selection
-                .as_ref()
-                .is_some_and(|source| changed.contains(*source))
-        {
+        if selection.is_changed(combo, |e| changed.contains(e)) {
             commands.run_system_cached_with(update_selection, combo);
         }
     }
@@ -473,29 +470,63 @@ fn sync_accessibility(
     }
 }
 
-/// Closes an open combo on a primary release outside it. The list counts as inside for a
-/// selection of many items.
-fn close_combos_on_outside_click(
-    mut inputs: MessageReader<PointerInput>,
-    pointers: PopupPointers,
-    combos: Query<(Entity, &ComboState, &ComboRefs), With<Combo>>,
+#[derive(Debug, Copy, Clone)]
+struct Pick {
+    combo: Entity,
+    list: Entity,
+    row: Entity,
+}
+
+/// Closes a combo whose selection holds one item at most once its list picks a row.
+pub(crate) fn close_on_picks(commands: &mut Commands, combo: Entity, list: Entity) {
+    let pick = move |row| Pick { combo, list, row };
+    commands
+        .entity(list)
+        .observe(move |t: On<ValueChange<Entity>>, mut commands: Commands| {
+            commands.run_system_cached_with(close_on_pick, pick(t.value));
+        })
+        .observe(move |t: On<ReselectListRow>, mut commands: Commands| {
+            commands.run_system_cached_with(close_on_pick, pick(t.row));
+        });
+}
+
+fn close_on_pick(
+    pick: In<Pick>,
+    item_views: Query<&ItemView>,
+    states: Query<&ComboState>,
     selections: SelectionParam,
     mut commands: Commands,
 ) {
-    for pointer in popup::primary_releases(&mut inputs) {
-        if pointers.panned(pointer) {
+    let Pick { combo, list, row } = pick.0;
+    // A nested list can report a row of the list around it.
+    if item_views.get(row).is_ok_and(|view| view.list() == list)
+        && states.get(combo) == Ok(&ComboState::Open)
+        && selections
+            .get(list)
+            .is_some_and(|selection| !selection.allow_multiple())
+    {
+        commands.entity(combo).insert(ComboState::Closed);
+    }
+}
+
+/// Closes an open combo on a primary press and release outside it.
+fn close_combos_on_outside_click(
+    mut inputs: MessageReader<PointerInput>,
+    mut presses: Local<Presses>,
+    pointers: PopupPointers,
+    combos: Query<(Entity, &ComboState, &ComboRefs), With<Combo>>,
+    mut commands: Commands,
+) {
+    for release in popup::primary_releases(&mut inputs, &pointers, &mut presses) {
+        if pointers.panned(release.pointer) {
             continue;
         }
         for (combo_ref, &combo_state, subs) in combos.iter() {
-            let Some(selection_value) = selections.get(combo_ref) else {
-                continue;
-            };
-            let over_list = pointers.over(Some(pointer), subs.list_id);
             if popup::closes_on_outside_release(
                 combo_state == ComboState::Open,
-                pointers.over(Some(pointer), subs.button_id),
-                (selection_value.allow_multiple() && over_list)
-                    || pointers.over_scroll_bar(Some(pointer), subs.list_id),
+                pointers.touched(&release, subs.button_id),
+                pointers.touched(&release, subs.list_id)
+                    || pointers.touched_scroll_bar(&release, subs.list_id),
             ) {
                 commands.entity(combo_ref).insert(ComboState::Closed);
             }

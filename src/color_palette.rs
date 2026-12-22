@@ -1,8 +1,7 @@
 //! `ColorPalette`: a grid of color swatches over a selection of [`Item<Color>`](crate::select::Item).
 
-use std::sync::Arc;
-
 use bevy::a11y::AccessibilityNode;
+use bevy::ecs::entity::EntityHashSet;
 use bevy::picking::hover::Hovered;
 use bevy::platform::collections::HashSet;
 use bevy::prelude::*;
@@ -11,12 +10,11 @@ use bevy::ui_widgets::ListBoxMultiSelect;
 use itertools::Either;
 
 use crate::list::{
-    CornerStyle, ItemView, ItemsChangedInput, List, ListLayout, NoDefaultItems, order_item_views,
-    sync_multi_select, sync_selected, watch_list_items,
+    CornerStyle, ItemView, List, ListLayout, NoDefaultItems, ViewOrder, order_item_views,
+    sync_multi_select, sync_selected,
 };
 use crate::select::{
-    Item, ItemsObserver, ItemsRef, Selection, SelectionParam, SelectionValue,
-    unwatch_dangling_items,
+    Item, NoData, Selection, SelectionParam, SelectionValue, StructureChanges, items_change,
 };
 use crate::tailwind::color_name;
 use crate::theme::Theme;
@@ -36,10 +34,12 @@ impl Plugin for ColorPalettePlugin {
                 (|| None::<Entity>)
                     .pipe(theme_items)
                     .run_if(resource_changed::<Theme>),
-                on_selection_change,
+                sync_palette_views
+                    .run_if(any_with_component::<ColorPalette>)
+                    .after(items_change),
+                on_selection_change.after(sync_palette_views),
                 sync_item_colors,
                 sync_accessible_names,
-                clear_dangling_palettes,
             ),
         )
         .add_observer(on_insert_selection)
@@ -68,20 +68,9 @@ pub struct ColorPalette;
 pub(crate) struct PaletteDormant;
 
 /// Builds the swatches of a dormant palette.
-pub(crate) fn wake(palette: In<Entity>, selections: SelectionParam, mut commands: Commands) {
-    let Some((_, values)) = selections.get_items(palette.0) else {
-        commands.entity(palette.0).remove::<PaletteDormant>();
-        return;
-    };
-    let items = values.iter().copied().collect();
+pub(crate) fn wake(palette: In<Entity>, mut commands: Commands) {
     commands.entity(palette.0).remove::<PaletteDormant>();
-    commands.run_system_cached_with(
-        on_items_changed,
-        ItemsChangedInput {
-            list_ref: palette.0,
-            items,
-        },
-    );
+    commands.run_system_cached_with(sync_swatches, palette.0);
 }
 
 /// Despawns the swatches of a palette and makes it dormant.
@@ -102,40 +91,26 @@ pub(crate) fn sleep(
     }
 }
 
-/// Clears the swatches of the palettes whose items no longer resolve.
-fn clear_dangling_palettes(
-    mut removed_selections: RemovedComponents<Selection>,
-    mut removed_refs: RemovedComponents<ItemsRef>,
-    palettes: Query<(Entity, &ItemsObserver), With<ColorPalette>>,
+fn sync_palette_views(
+    mut changes: StructureChanges<ColorPalette, NoData>,
     selections: SelectionParam,
     mut commands: Commands,
 ) {
-    let removed = removed_selections.read().count() + removed_refs.read().count() > 0;
-    if removed {
-        unwatch_dangling_items(
-            &palettes,
-            &selections,
-            &mut commands,
-            |commands, list_ref| {
-                run_items_changed(commands, list_ref, Arc::from([]));
-            },
-        );
+    for palette in changes.affected(&selections) {
+        commands.run_system_cached_with(sync_swatches, palette);
     }
 }
 
-fn run_items_changed(commands: &mut Commands, list_ref: Entity, items: Arc<[Entity]>) {
-    commands.run_system_cached_with(on_items_changed, ItemsChangedInput { list_ref, items });
-}
-
-fn on_items_changed(
-    input: In<ItemsChangedInput>,
+/// Spawns, drops and orders the swatches of an awake palette to match its items.
+fn sync_swatches(
+    list_ref: In<Entity>,
     items_query: Query<&Item<Color>>,
     mut commands: Commands,
     lists: Query<(Option<&Children>, Has<PaletteDormant>), With<ColorPalette>>,
     item_views: Query<(Entity, &ItemView)>,
     selections: SelectionParam,
 ) {
-    let ItemsChangedInput { list_ref, items } = &*input;
+    let list_ref = &list_ref.0;
     let Ok((children, dormant)) = lists.get(*list_ref) else {
         return;
     };
@@ -143,6 +118,9 @@ fn on_items_changed(
         return;
     }
     let selection = selections.get(*list_ref);
+    let items = selections
+        .get_items(*list_ref)
+        .map_or(&[][..], |(_, items)| items);
 
     let existing = children.map_or_default(|c| {
         c.iter()
@@ -150,10 +128,18 @@ fn on_items_changed(
             .collect::<Vec<_>>()
     });
 
+    if existing.iter().map(|(_, view)| view.item()).eq(items
+        .iter()
+        .copied()
+        .filter(|item| items_query.contains(*item)))
+    {
+        return;
+    }
+
     let wanted: HashSet<Entity> = items.iter().copied().collect();
     let mut shown = HashSet::with_capacity(existing.len());
-    for (view_ref, ItemView { item_ref, .. }) in existing {
-        if !wanted.contains(item_ref) || !shown.insert(*item_ref) {
+    for (view_ref, view) in existing {
+        if !wanted.contains(&view.item()) || !shown.insert(view.item()) {
             commands.entity(view_ref).despawn();
         }
     }
@@ -178,10 +164,7 @@ fn on_items_changed(
                     padding: UiRect::ZERO,
                     ..default()
                 },
-                ItemView {
-                    item_ref: item_id,
-                    list_ref: *list_ref,
-                },
+                ItemView::new(item_id, *list_ref),
             ));
             view.observe(handle_mouse_events).with_children(|parent| {
                 parent.spawn((
@@ -204,9 +187,9 @@ fn on_items_changed(
 
     commands.run_system_cached_with(
         order_item_views,
-        ItemsChangedInput {
+        ViewOrder {
             list_ref: *list_ref,
-            items: Arc::clone(items),
+            items: items.into(),
         },
     );
     commands.run_system_cached_with(theme_items, Some(*list_ref));
@@ -227,10 +210,10 @@ fn sync_item_colors(
         return;
     }
     for (view_id, view, children, hovered) in &views {
-        if !changed.contains(&view.item_ref) || !palettes.contains(view.list_ref) {
+        if !changed.contains(&view.item()) || !palettes.contains(view.list()) {
             continue;
         }
-        let Ok(Item { data }) = items.get(view.item_ref) else {
+        let Ok(Item { data }) = items.get(view.item()) else {
             continue;
         };
         if let Some(mut square) = children
@@ -241,8 +224,8 @@ fn sync_item_colors(
             square.0 = *data;
         }
         let selected = selections
-            .get(view.list_ref)
-            .is_some_and(|selection| selection.is_selected(view.item_ref));
+            .get(view.list())
+            .is_some_and(|selection| selection.is_selected(view.item()));
         commands.run_system_cached_with(
             set_highlight,
             (view_id, *data, HoverState::of(selected, hovered.get())),
@@ -258,10 +241,10 @@ fn sync_accessible_names(
     mut nodes: Query<&mut AccessibilityNode>,
 ) {
     for (entity, view) in &swatches {
-        if !palettes.contains(view.list_ref) {
+        if !palettes.contains(view.list()) {
             continue;
         }
-        let (Ok(Item { data }), Ok(mut node)) = (items.get(view.item_ref), nodes.get_mut(entity))
+        let (Ok(Item { data }), Ok(mut node)) = (items.get(view.item()), nodes.get_mut(entity))
         else {
             continue;
         };
@@ -273,32 +256,11 @@ fn sync_accessible_names(
 }
 
 fn on_insert_selection(t: On<Insert<Selection>>, mut commands: Commands) {
-    commands.run_system_cached_with(watch_palette, t.event().event_target());
+    commands.run_system_cached_with(sync_swatches, t.event().event_target());
 }
 
 fn on_insert_palette(t: On<Insert<ColorPalette>>, mut commands: Commands) {
-    commands.run_system_cached_with(watch_palette, t.event().event_target());
-}
-
-/// Starts watching the items of the palette. Keep it deferred: of two inserts in one frame, the second must see the first's `ItemsObserver`.
-pub(crate) fn watch_palette(
-    palette: In<Entity>,
-    color_palettes: Query<(), (With<ColorPalette>, With<Selection>)>,
-    selections: SelectionParam,
-    mut commands: Commands,
-    watches: Query<&ItemsObserver>,
-    observers: Query<(), With<Observer>>,
-) {
-    if color_palettes.contains(palette.0) {
-        watch_list_items(
-            palette.0,
-            &selections,
-            &mut commands,
-            &watches,
-            &observers,
-            run_items_changed,
-        );
-    }
+    commands.run_system_cached_with(sync_swatches, t.event().event_target());
 }
 
 fn handle_mouse_events(
@@ -308,21 +270,18 @@ fn handle_mouse_events(
     item_views: Query<&ItemView>,
     mut commands: Commands,
 ) {
-    let Ok(ItemView {
-        item_ref: target_item_ref,
-        list_ref: target_list_ref,
-    }) = item_views.get(t.event().event_target())
-    else {
+    let Ok(view) = item_views.get(t.event().event_target()) else {
         return;
     };
-    let Ok(Item { data: item_color }) = color_items.get(*target_item_ref) else {
+    let (target_item_ref, target_list_ref) = (view.item(), view.list());
+    let Ok(Item { data: item_color }) = color_items.get(target_item_ref) else {
         return;
     };
-    let Some(selection) = selections.get(*target_list_ref) else {
+    let Some(selection) = selections.get(target_list_ref) else {
         return;
     };
 
-    let is_selected = selection.is_selected(*target_item_ref);
+    let is_selected = selection.is_selected(target_item_ref);
 
     let highlight = match t.event().kind {
         MouseKind::Pressed(_) => Some(HoverState::of(true, t.event().hovered())),
@@ -369,13 +328,8 @@ fn theme_items(
         let selection = selections.get(color_palette_ref).unwrap_or(&no_selection);
 
         for item_view_id in children {
-            let Ok((
-                children,
-                ItemView { item_ref, .. },
-                hovered,
-                mut outer_node,
-                mut outer_background_color,
-            )) = item_views.get_mut(*item_view_id)
+            let Ok((children, view, hovered, mut outer_node, mut outer_background_color)) =
+                item_views.get_mut(*item_view_id)
             else {
                 continue;
             };
@@ -398,8 +352,8 @@ fn theme_items(
             wanted.border_radius = BorderRadius::all(Val::Px(5.0));
             inner_node.set_if_neq(wanted);
 
-            let hover_state = HoverState::of(selection.is_selected(*item_ref), hovered.get());
-            let Ok(Item { data: item_color }) = color_items.get(*item_ref) else {
+            let hover_state = HoverState::of(selection.is_selected(view.item()), hovered.get());
+            let Ok(Item { data: item_color }) = color_items.get(view.item()) else {
                 continue;
             };
             commands
@@ -416,38 +370,36 @@ fn on_selection_change(
     color_items: Query<&Item<Color>>,
     mut commands: Commands,
 ) {
-    for changed_selection_ref in q {
-        for (color_palette_ref, children, is_multi) in color_palettes {
-            let Some((selection_ref, selection)) = selections.get_with_ref(color_palette_ref)
-            else {
+    let changed: EntityHashSet = q.iter().collect();
+    if changed.is_empty() {
+        return;
+    }
+    for (color_palette_ref, children, is_multi) in color_palettes {
+        if !selections.is_changed(color_palette_ref, |e| changed.contains(&e)) {
+            continue;
+        }
+        let Some(selection) = selections.get(color_palette_ref) else {
+            continue;
+        };
+        sync_multi_select(&mut commands, color_palette_ref, is_multi, selection);
+
+        for item_view_id in children.map_or_default(RelationshipTarget::iter) {
+            let Ok((item_view, hovered, was_selected)) = item_views.get(item_view_id) else {
                 continue;
             };
-            if selection_ref != changed_selection_ref && color_palette_ref != changed_selection_ref
-            {
+            sync_selected(
+                &mut commands,
+                item_view_id,
+                was_selected,
+                selection.is_selected(item_view.item()),
+            );
+            let Ok(Item { data: item_color }) = color_items.get(item_view.item()) else {
                 continue;
-            }
-            sync_multi_select(&mut commands, color_palette_ref, is_multi, selection);
-
-            for item_view_id in children.map_or_default(RelationshipTarget::iter) {
-                let Ok((item_view, hovered, was_selected)) = item_views.get(item_view_id) else {
-                    continue;
-                };
-                sync_selected(
-                    &mut commands,
-                    item_view_id,
-                    was_selected,
-                    selection.is_selected(item_view.item_ref),
-                );
-                let Ok(Item { data: item_color }) = color_items.get(item_view.item_ref) else {
-                    continue;
-                };
-                let hover_state =
-                    HoverState::of(selection.is_selected(item_view.item_ref), hovered.get());
-                commands.run_system_cached_with(
-                    set_highlight,
-                    (item_view_id, *item_color, hover_state),
-                );
-            }
+            };
+            let hover_state =
+                HoverState::of(selection.is_selected(item_view.item()), hovered.get());
+            commands
+                .run_system_cached_with(set_highlight, (item_view_id, *item_color, hover_state));
         }
     }
 }

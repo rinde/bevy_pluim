@@ -11,5 +11,5 @@
         Wait(2),
         Check(Component(target: Name("long combo"), path: "ComboState", is: Eq(Open))),
     ],
-    expect: [],
+    expect: [App(Selected(of: Name("long combo"), items: []))],
 )

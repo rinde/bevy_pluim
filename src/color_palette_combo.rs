@@ -1,6 +1,7 @@
 //! `ColorPaletteCombo`: a [`ColorPalette`] inside a combo-style popup.
 
 use bevy::a11y::AccessibilityNode;
+use bevy::ecs::entity::EntityHashSet;
 use bevy::ecs::system::SystemParam;
 use bevy::input::keyboard::KeyboardInput;
 use bevy::input_focus::{FocusLost, FocusedInput, InputFocus};
@@ -11,12 +12,12 @@ use bevy::ui::UiSystems;
 use bevy::ui_widgets::Activate;
 use itertools::Either;
 
-use crate::color_palette::{ColorPalette, PaletteDormant, sleep, wake, watch_palette};
+use crate::color_palette::{ColorPalette, PaletteDormant, sleep, wake};
 use crate::color_push_button::ColorPushButton;
 use crate::float::{Float, UiViewport, fit_vertically, keep_in_window_x};
 use crate::focus::{AccessibilitySync, popup_focus_lost, popup_key_closes};
 use crate::list::{ItemView, ListLayout};
-use crate::popup::{self, AncestorScroll, PopupPointers};
+use crate::popup::{self, AncestorScroll, PopupPointers, Presses};
 use crate::push_button::NoDefaultHover;
 use crate::scroll_area::{ScrollArea, step_flings, update_scroll_position};
 use crate::select::{Item, Selection, SelectionParam, SelectionValue};
@@ -503,31 +504,29 @@ fn on_selection_change(
     items: Query<&Item<Color>>,
     mut commands: Commands,
 ) {
-    for changed_selection_ref in q {
-        for (color_palette_combo_ref, sub_refs) in combos {
-            let Some((selection_ref, selection)) = selections.get_with_ref(color_palette_combo_ref)
-            else {
-                continue;
-            };
-            if selection_ref != changed_selection_ref
-                && color_palette_combo_ref != changed_selection_ref
-            {
-                continue;
-            }
-
-            if selections
-                .get_ref(sub_refs.palette)
-                .is_none_or(|existing_ref| existing_ref != selection_ref)
-            {
-                commands
-                    .entity(sub_refs.palette)
-                    .insert(Selection::reference(selection_ref));
-            } else {
-                commands.run_system_cached_with(watch_palette, sub_refs.palette);
-            }
-
-            show_color(sub_refs.button, selection, &items, &buttons, &mut commands);
+    let changed: EntityHashSet = q.iter().collect();
+    if changed.is_empty() {
+        return;
+    }
+    for (color_palette_combo_ref, sub_refs) in combos {
+        if !selections.is_changed(color_palette_combo_ref, |e| changed.contains(&e)) {
+            continue;
         }
+        let Some((selection_ref, selection)) = selections.get_with_ref(color_palette_combo_ref)
+        else {
+            continue;
+        };
+
+        if selections
+            .get_ref(sub_refs.palette)
+            .is_none_or(|existing_ref| existing_ref != selection_ref)
+        {
+            commands
+                .entity(sub_refs.palette)
+                .insert(Selection::reference(selection_ref));
+        }
+
+        show_color(sub_refs.button, selection, &items, &buttons, &mut commands);
     }
 }
 
@@ -590,24 +589,25 @@ fn sync_accessibility(
     }
 }
 
-/// Closes an open combo when a pointer lifts its primary button, or a finger, outside of it.
+/// Closes an open combo when a primary button or finger goes down and lifts outside of it.
 ///
 /// The button toggles on [`Activate`] and a swatch pick closes through [`close_on_swatch_click`].
 fn close_combos_on_outside_click(
     mut inputs: MessageReader<PointerInput>,
+    mut presses: Local<Presses>,
     pointers: PopupPointers,
     combos: Query<(Entity, &ColorPaletteComboState, &SubRefs), With<ColorPaletteCombo>>,
     mut commands: Commands,
 ) {
-    for pointer in popup::primary_releases(&mut inputs) {
-        if pointers.panned(pointer) {
+    for release in popup::primary_releases(&mut inputs, &pointers, &mut presses) {
+        if pointers.panned(release.pointer) {
             continue;
         }
         for (combo_id, &combo_state, subs) in combos.iter() {
             if popup::closes_on_outside_release(
                 combo_state == ColorPaletteComboState::Open,
-                pointers.over(Some(pointer), subs.button),
-                pointers.over(Some(pointer), subs.float_id),
+                pointers.touched(&release, subs.button),
+                pointers.touched(&release, subs.float_id),
             ) {
                 commands
                     .entity(combo_id)
@@ -635,10 +635,10 @@ fn close_on_swatch_click(
     if button != PointerButton::Primary {
         return;
     }
-    let Ok(ItemView { list_ref, .. }) = swatches.get(t.event().event_target()) else {
+    let Ok(list_ref) = swatches.get(t.event().event_target()).map(ItemView::list) else {
         return;
     };
-    let Ok(subs) = palettes.get(*list_ref) else {
+    let Ok(subs) = palettes.get(list_ref) else {
         return;
     };
     let Some(selection) = selections.get(subs.parent) else {
