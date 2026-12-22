@@ -2021,6 +2021,11 @@ fn text_fields(world: &mut World) {
         ))
         .observe(count_change)
         .observe(count_commit);
+        root.spawn((
+            TextField::new("Fixed").with_name("Locked"),
+            InteractionDisabled,
+            Name::new("locked field"),
+        ));
         root.spawn(PushButton::from_label("Other"));
         spawn_theme_button(root);
     });

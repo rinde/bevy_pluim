@@ -1,0 +1,22 @@
+(
+    format_version: 3,
+    name: "a disabled text field takes no focus from a click and keeps its text",
+    setup: App(TextFields),
+    steps: [
+        Wait(2),
+        Type(text: "1", into: Within(Name("name field"), Component("TextInput"))),
+        Wait(2),
+        // The tester refuses to target a disabled node, so aim at its place.
+        MoveTo(Screen((460.0, 32.0))),
+        Check(Hovered(Name("locked field"))),
+        Click(Left),
+        Wait(2),
+        Check(Not(App(Focused(of: Within(Name("locked field"), Component("TextInput")))))),
+        Check(Not(App(Focused(of: Within(Name("name field"), Component("TextInput")))))),
+        Check(Resource(path: "FieldEvents.commits", is: Eq(1))),
+        Type(text: "7"),
+        Wait(2),
+        Check(TextOf(Within(Name("locked field"), Component("TextInput")), Exact("Fixed"))),
+    ],
+    expect: [],
+)
