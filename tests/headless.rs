@@ -20931,6 +20931,25 @@ fn disabling_a_stepper_closes_its_number_editor_and_drops_the_typed_number() {
 }
 
 #[test]
+fn a_commit_in_the_frame_a_stepper_is_disabled_does_not_change_the_value() {
+    let (mut app, _, stepper, label) = scrub_stepper_app(3);
+    open_scrub_editor_and_type(&mut app, stepper, label, "7");
+    let editor = app
+        .world_mut()
+        .query_filtered::<Entity, With<TextFieldRefs>>()
+        .single(app.world())
+        .unwrap();
+    app.world_mut()
+        .entity_mut(stepper)
+        .insert(InteractionDisabled);
+    app.world_mut().trigger(TextFieldCommit {
+        entity: editor,
+        value: "7".into(),
+    });
+    assert_eq!(stepper_value(&app, stepper), 3);
+}
+
+#[test]
 fn a_disabled_stepper_is_dimmed_marked_in_accessibility_and_keeps_the_default_cursor() {
     use bevy::picking::cursor::EntityCursor;
     use bevy::window::SystemCursorIcon;
