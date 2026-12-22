@@ -20462,19 +20462,28 @@ fn fling_app() -> (App, Entity, Entity) {
 
 /// One finger press that lands on all of `under`, in that order, then a 20 px drag up.
 fn press_and_pan(app: &mut App, under: &[Entity]) {
+    let under: Vec<_> = under
+        .iter()
+        .map(|&entity| (entity, Entity::PLACEHOLDER, 0.0))
+        .collect();
+    press_hits_and_pan(app, &under);
+}
+
+/// [`press_and_pan`] with the camera and depth of each node's hit.
+fn press_hits_and_pan(app: &mut App, under: &[(Entity, Entity, f32)]) {
     let pointer = || Pointer::new(PointerId::Touch(1), pointer_location());
-    for &entity in under {
+    for &(entity, camera, depth) in under {
         app.world_mut().trigger(PointerPress {
             entity,
             pointer: pointer(),
             count: 1,
             button: PointerButton::Primary,
-            hit: HitData::new(Entity::PLACEHOLDER, 0.0, None, None),
+            hit: HitData::new(camera, depth, None, None),
         });
     }
     app.update();
     let distance = Vec2::new(0.0, -20.0);
-    for &entity in under {
+    for &(entity, ..) in under {
         app.world_mut().trigger(PointerDrag {
             entity,
             pointer: pointer(),
@@ -20524,6 +20533,92 @@ fn a_press_pans_the_innermost_of_nested_areas_under_the_finger() {
             "reversed: {reversed}"
         );
         assert_eq!(scroll_of(&app, outer), Vec2::ZERO, "reversed: {reversed}");
+    }
+}
+
+/// A scroll area beside any other, and a node inside it.
+fn unrelated_area(app: &mut App) -> (Entity, Entity) {
+    let area = scrolling_contents(app, None, Overflow::scroll_y(), Vec2::ZERO, 1.0);
+    let row = target_at(app, Some(area), Vec2::ZERO, 1.0);
+    app.update();
+    (area, row)
+}
+
+#[test]
+fn a_press_pans_the_front_most_of_unrelated_areas_under_the_finger() {
+    for reversed in [false, true] {
+        let (mut app, behind, behind_row) = fling_app();
+        let (front, front_row) = unrelated_area(&mut app);
+        let mut under = [
+            (front_row, Entity::PLACEHOLDER, 0.0),
+            (behind_row, Entity::PLACEHOLDER, 0.000_01),
+        ];
+        if reversed {
+            under.reverse();
+        }
+        press_hits_and_pan(&mut app, &under);
+        assert_eq!(
+            scroll_of(&app, front),
+            Vec2::new(0.0, 20.0),
+            "reversed: {reversed}"
+        );
+        assert_eq!(scroll_of(&app, behind), Vec2::ZERO, "reversed: {reversed}");
+    }
+}
+
+#[test]
+fn a_hit_on_a_higher_camera_is_in_front_whatever_its_depth() {
+    for reversed in [false, true] {
+        let (mut app, behind, behind_row) = fling_app();
+        let (front, front_row) = unrelated_area(&mut app);
+        let low = app.world_mut().spawn(Camera::default()).id();
+        let high = app
+            .world_mut()
+            .spawn(Camera {
+                order: 1,
+                ..default()
+            })
+            .id();
+        let mut under = [(front_row, high, 0.000_01), (behind_row, low, 0.0)];
+        if reversed {
+            under.reverse();
+        }
+        press_hits_and_pan(&mut app, &under);
+        assert_eq!(
+            scroll_of(&app, front),
+            Vec2::new(0.0, 20.0),
+            "reversed: {reversed}"
+        );
+        assert_eq!(scroll_of(&app, behind), Vec2::ZERO, "reversed: {reversed}");
+    }
+}
+
+#[test]
+fn nesting_and_depth_pick_the_same_area_in_every_order_of_three() {
+    for order in [
+        [0, 1, 2],
+        [0, 2, 1],
+        [1, 0, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+    ] {
+        let (mut app, outer, outer_row) = fling_app();
+        let inner =
+            scrolling_contents(&mut app, Some(outer), Overflow::scroll_y(), Vec2::ZERO, 1.0);
+        let inner_row = target_at(&mut app, Some(inner), Vec2::ZERO, 1.0);
+        let (_, unrelated_row) = unrelated_area(&mut app);
+        let hits = [
+            (outer_row, Entity::PLACEHOLDER, 0.0),
+            (unrelated_row, Entity::PLACEHOLDER, 0.000_01),
+            (inner_row, Entity::PLACEHOLDER, 0.000_02),
+        ];
+        press_hits_and_pan(&mut app, &order.map(|i| hits[i]));
+        assert_eq!(
+            scroll_of(&app, inner),
+            Vec2::new(0.0, 20.0),
+            "order: {order:?}"
+        );
     }
 }
 
