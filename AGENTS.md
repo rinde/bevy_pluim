@@ -148,7 +148,7 @@ which doc to open, and each doc links on to the design notes it relies on.
   benchmark; `scroll-flings-idle` and `scroll-flings-active` cover flings) and `gallery` (plays the scenario files in a window). See
   [`docs/examples.md`](docs/examples.md).
 - Tests: `tests/headless.rs` (behavior in a headless `App`),
-  `tests/reflection.rs` (type registry), `tests/scenarios.rs` and
+  `tests/reflection.rs` (type registry), `tests/selection_ref_logs.rs` (errors logged for a dangling `Selection::Ref`), `tests/scenarios.rs` and
   `tests/ron_scenarios.rs` (scripted scenarios, `tests/ron/*.ron`), and the
   GPU-only `tests/recorded_scenarios_gpu.rs`. See
   [`docs/testing.md`](docs/testing.md).

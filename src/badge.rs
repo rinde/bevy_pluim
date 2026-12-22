@@ -248,7 +248,7 @@ fn sync_badges(
             color.set_if_neq(TextColor(text_color));
             fill.set_if_neq(BackgroundColor(background));
             if theme.is_changed() {
-                *font = badge_font(&theme);
+                font.set_if_neq(badge_font(&theme));
             }
         } else if badge_ref.is_none() {
             let label = commands

@@ -2,35 +2,27 @@
 //! picker offers, where a typed name is saved and which answer a button is.
 //! Plain functions, so the tests run on any host.
 
-use super::{Answer, FileFilter, normalized_filters};
+use super::{Answer, FileFilter, FileType};
 use std::path::{Path, PathBuf};
 
-/// One type a picker is asked to offer.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum TypeSpec {
-    /// A file name extension, without the dot, to map to a type.
-    Extension(String),
-    /// A type identifier such as `com.example.map`, declared by the app.
-    Identifier(String),
-}
-
-/// The types of `filters`, in order and without repeats. An entry with a dot
-/// inside it is an identifier, the others are extensions.
-pub(crate) fn type_specs(filters: &[FileFilter]) -> Vec<TypeSpec> {
-    let mut specs = Vec::new();
-    for (_, entries) in normalized_filters(filters) {
-        for entry in entries {
-            let spec = if entry.contains('.') {
-                TypeSpec::Identifier(entry)
-            } else {
-                TypeSpec::Extension(entry)
-            };
-            if !specs.contains(&spec) {
-                specs.push(spec);
+/// The types of `filters` the picker is asked to offer, in order and without
+/// repeats. It matches a file by the last part of its extension only, so
+/// `tar.gz` asks for `gz`.
+pub(crate) fn picker_types(filters: &[FileFilter]) -> Vec<FileType> {
+    let mut types = Vec::new();
+    for file_type in filters.iter().flat_map(|filter| &filter.types) {
+        let file_type = match file_type {
+            FileType::Extension(extension) => {
+                FileType::extension(extension.rsplit('.').next().unwrap_or_default())
             }
+            FileType::Identifier(identifier) => FileType::identifier(identifier),
+        };
+        let (FileType::Extension(text) | FileType::Identifier(text)) = &file_type;
+        if !text.is_empty() && !types.contains(&file_type) {
+            types.push(file_type);
         }
     }
-    specs
+    types
 }
 
 /// The file the save dialog answers for the name the user typed: `folder`
@@ -47,10 +39,10 @@ pub(crate) fn save_path(
     if matches!(name.as_str(), "" | "." | "..") {
         return None;
     }
-    let extension = type_specs(filters).into_iter().find_map(|spec| match spec {
-        TypeSpec::Extension(extension) => Some(extension),
-        TypeSpec::Identifier(_) => None,
-    });
+    let extension = filters
+        .iter()
+        .flat_map(|filter| &filter.types)
+        .find_map(FileType::bare_extension);
     let name = match extension {
         Some(extension)
             if !name
@@ -89,39 +81,83 @@ pub(crate) const fn answer_for(safe_answer: Answer, chose_safe: bool) -> Answer 
 mod tests {
     use super::*;
 
+    fn map_filter() -> FileFilter {
+        FileFilter::new(
+            "Map",
+            [
+                FileType::identifier("com.example.map"),
+                FileType::extension(".map"),
+                FileType::extension("bak"),
+            ],
+        )
+    }
+
     #[test]
-    fn extensions_and_identifiers_are_told_apart_and_not_repeated() {
+    fn the_picker_gets_both_kinds_without_repeats() {
         let filters = [
-            FileFilter::new("Maps", [".map", "com.example.map"]),
-            FileFilter::new("More", ["map", "txt"]),
+            map_filter(),
+            FileFilter::new("More", ["map", "txt"].map(FileType::extension)),
         ];
         assert_eq!(
-            type_specs(&filters),
+            picker_types(&filters),
             [
-                TypeSpec::Extension("map".into()),
-                TypeSpec::Identifier("com.example.map".into()),
-                TypeSpec::Extension("txt".into()),
+                FileType::identifier("com.example.map"),
+                FileType::extension("map"),
+                FileType::extension("bak"),
+                FileType::extension("txt"),
             ]
         );
     }
 
     #[test]
-    fn no_filters_mean_no_types() {
-        assert!(type_specs(&[]).is_empty());
+    fn the_picker_gets_the_last_part_of_a_compound_extension() {
+        let filters = [FileFilter::new(
+            "Archives",
+            [".tar.gz", "gz"].map(FileType::extension),
+        )];
+        assert_eq!(picker_types(&filters), [FileType::extension("gz")]);
+    }
+
+    #[test]
+    fn an_entry_is_what_it_says_whatever_its_dots() {
+        let filters = [FileFilter::new("Odd", [FileType::identifier("map")])];
+        assert_eq!(picker_types(&filters), [FileType::identifier("map")]);
+    }
+
+    #[test]
+    fn empty_entries_and_no_filters_mean_no_types() {
+        assert!(picker_types(&[]).is_empty());
+        let filters = [FileFilter::new(
+            "Empty",
+            [
+                FileType::extension("."),
+                FileType::extension(""),
+                FileType::identifier(""),
+            ],
+        )];
+        assert!(picker_types(&filters).is_empty());
     }
 
     #[test]
     fn a_saved_name_gets_the_first_extension() {
-        let filters = [FileFilter::new("Map", ["com.example.map", "map", "bak"])];
         assert_eq!(
-            save_path(Some(Path::new("/docs")), " level ", &filters),
+            save_path(Some(Path::new("/docs")), " level ", &[map_filter()]),
             Some(PathBuf::from("/docs/level.map"))
         );
     }
 
     #[test]
+    fn a_saved_name_gets_a_compound_extension_whole() {
+        let filters = [FileFilter::new("Archive", [FileType::extension("tar.gz")])];
+        assert_eq!(
+            save_path(Some(Path::new("/docs")), "level", &filters),
+            Some(PathBuf::from("/docs/level.tar.gz"))
+        );
+    }
+
+    #[test]
     fn a_name_that_has_the_extension_keeps_it() {
-        let filters = [FileFilter::new("Map", ["map"])];
+        let filters = [FileFilter::new("Map", [FileType::extension("map")])];
         assert_eq!(
             save_path(Some(Path::new("/docs")), "Level.MAP", &filters),
             Some(PathBuf::from("/docs/Level.MAP"))
@@ -134,7 +170,10 @@ mod tests {
             save_path(Some(Path::new("/docs")), "notes", &[]),
             Some(PathBuf::from("/docs/notes"))
         );
-        let identifiers_only = [FileFilter::new("Map", ["com.example.map"])];
+        let identifiers_only = [FileFilter::new(
+            "Map",
+            [FileType::identifier("com.example.map")],
+        )];
         assert_eq!(
             save_path(Some(Path::new("/docs")), "notes", &identifiers_only),
             Some(PathBuf::from("/docs/notes"))

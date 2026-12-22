@@ -1221,6 +1221,102 @@ fn activating_a_toggle_push_button_flips_its_state_restyles_it_and_sets_its_togg
     assert_eq!(background(&app, plain), colors.background_primary);
 }
 
+#[test]
+fn removing_the_toggle_state_of_an_icon_button_gives_it_the_look_of_one_never_toggled() {
+    let mut app = headless_app();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let pairs = [Tone::Neutral, Tone::Warning, Tone::Danger].map(|tone| {
+        let button =
+            IconButton::new(Handle::default(), "Pause", IconButtonSize::Regular).with_tone(tone);
+        let world = app.world_mut();
+        let toggled = world
+            .spawn((button.clone(), ToggleState(true), ChildOf(root)))
+            .id();
+        let never = world.spawn((button, ChildOf(root))).id();
+        (toggled, never)
+    });
+    app.update();
+    app.update();
+    let look = |app: &App, e: Entity| {
+        let world = app.world();
+        let icon = world.get::<IconButtonRefs>(e).unwrap().icon();
+        let shown_bars = world
+            .get::<Children>(e)
+            .unwrap()
+            .iter()
+            .filter(|child| *child != icon)
+            .filter(|child| world.get::<Node>(*child).unwrap().display != Display::None)
+            .count();
+        (
+            background(app, e),
+            *world.get::<BorderColor>(e).unwrap(),
+            world.get::<BoxShadow>(e).unwrap().clone(),
+            world.get::<Node>(e).unwrap().clone(),
+            world.get::<ImageNode>(icon).unwrap().color,
+            world.get::<AccessibilityNode>(e).unwrap().toggled(),
+            shown_bars,
+        )
+    };
+
+    for (toggled, never) in pairs {
+        assert_ne!(look(&app, toggled), look(&app, never));
+        app.world_mut().entity_mut(toggled).remove::<ToggleState>();
+    }
+    app.update();
+    app.update();
+    for (toggled, never) in pairs {
+        assert_eq!(look(&app, toggled), look(&app, never));
+    }
+
+    toggle_theme(&mut app);
+    for (toggled, never) in pairs {
+        assert_eq!(look(&app, toggled), look(&app, never));
+    }
+
+    let (neutral, _) = pairs[0];
+    app.world_mut()
+        .entity_mut(neutral)
+        .insert(ToggleState(true));
+    app.update();
+    app.update();
+    assert_eq!(look(&app, neutral).6, 1);
+    assert_eq!(app.world().get::<Children>(neutral).unwrap().len(), 2);
+}
+
+#[test]
+fn removing_the_toggle_state_of_a_push_button_gives_it_the_look_of_one_never_toggled() {
+    let mut app = headless_app();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let button = PushButton::new("Grid", "#");
+    let toggled = app
+        .world_mut()
+        .spawn((button.clone(), ToggleState(true), ChildOf(root)))
+        .id();
+    let never = app.world_mut().spawn((button, ChildOf(root))).id();
+    app.update();
+    app.update();
+    let look = |app: &App, e: Entity| {
+        let world = app.world();
+        let refs = world.get::<PushButtonRefs>(e).unwrap();
+        let color = |e: Entity| world.get::<TextColor>(e).unwrap().0;
+        (
+            background(app, e),
+            color(refs.label()),
+            color(refs.icon().unwrap()),
+            world.get::<AccessibilityNode>(e).unwrap().toggled(),
+        )
+    };
+    assert_ne!(look(&app, toggled), look(&app, never));
+
+    app.world_mut().entity_mut(toggled).remove::<ToggleState>();
+    app.update();
+    app.update();
+    assert_eq!(look(&app, toggled), look(&app, never));
+
+    toggle_theme(&mut app);
+    assert_eq!(look(&app, toggled), look(&app, never));
+}
+
 fn pointer_over_or_out(app: &mut App, target: Entity, over: bool) {
     let hit = HitData::new(Entity::PLACEHOLDER, 0.0, None, None);
     if over {
@@ -5277,6 +5373,29 @@ fn a_hovered_selected_segment_keeps_the_selected_text() {
         app.world().entity(label).get::<TextColor>().unwrap().0,
         DEFAULT_LIGHT_THEME_COLORS.segmented_selected_text
     );
+}
+
+#[test]
+fn segments_of_two_controls_hovered_in_one_frame_are_both_restyled() {
+    let mut app = headless_app();
+    let controls = [
+        spawn_segmented_control(&mut app),
+        spawn_segmented_control(&mut app),
+    ];
+    let hovered = controls.map(|control| segments_of(&app, control)[1]);
+
+    for segment in hovered {
+        app.world_mut().entity_mut(segment).insert(Hovered(true));
+    }
+    app.world_mut().run_schedule(Update);
+
+    for segment in hovered {
+        let label = app.world().entity(segment).get::<Children>().unwrap()[0];
+        assert_eq!(
+            app.world().entity(label).get::<TextColor>().unwrap().0,
+            DEFAULT_LIGHT_THEME_COLORS.text_primary
+        );
+    }
 }
 
 #[test]
@@ -19129,6 +19248,13 @@ fn spawn_text_widgets(app: &mut App) {
     world.spawn((Label::regular("Label"), ChildOf(root)));
     world.spawn((Pill::new("running"), ChildOf(root)));
     world.spawn((SettingRow::new("Theme", "Light or dark"), ChildOf(root)));
+    world.spawn((Label::overline("Overline"), ChildOf(root)));
+    world.spawn((
+        IconButton::new(Handle::default(), "Trains", IconButtonSize::Regular),
+        Badge::count(3),
+        ChildOf(root),
+    ));
+    spawn_gallery(app);
     settle(app);
 }
 
@@ -19156,9 +19282,147 @@ fn restyling_text_widgets_with_a_changed_font_still_writes_it() {
     let writes = font_writes_of_a_restyle(&mut app, |theme| {
         theme.body_font = bevy::asset::uuid_handle!("7a10b3c4-5d6e-4f70-8a91-b2c3d4e5f607");
     });
+    // The badge and the five gallery cards are among them.
     assert!(
-        writes >= 10,
+        writes >= 16,
         "every kind of text takes the new font: {writes}"
+    );
+}
+
+#[derive(Resource, Default)]
+struct SpacingWrites(usize);
+
+fn count_spacing_writes(
+    changed: Query<(), Changed<LetterSpacing>>,
+    mut writes: ResMut<SpacingWrites>,
+) {
+    writes.0 += changed.iter().count();
+}
+
+#[test]
+fn restyling_text_widgets_writes_no_letter_spacing() {
+    let mut app = headless_app();
+    app.init_resource::<SpacingWrites>();
+    app.add_systems(Last, count_spacing_writes);
+    spawn_text_widgets(&mut app);
+    app.world_mut()
+        .get_resource_mut::<SpacingWrites>()
+        .unwrap()
+        .0 = 0;
+    for change in [
+        |_: &mut Theme| (),
+        |theme: &mut Theme| theme.set_mode(ThemeMode::Dark),
+        |theme: &mut Theme| theme.font_size_overline += 2.0,
+    ] {
+        let mut theme = app.world_mut().get_resource_mut::<Theme>().unwrap();
+        theme.set_changed();
+        change(&mut theme);
+        settle(&mut app);
+    }
+    assert_eq!(app.world().get_resource::<SpacingWrites>().unwrap().0, 0);
+}
+
+#[derive(Resource, Default)]
+struct NodeWrites(Vec<Entity>);
+
+fn record_node_writes(changed: Query<Entity, Changed<Node>>, mut writes: ResMut<NodeWrites>) {
+    writes.0.extend(&changed);
+}
+
+/// The entities whose `Node` is written while `run` runs; `record_node_writes` must be added.
+fn node_writes(app: &mut App, run: impl FnOnce(&mut App)) -> Vec<Entity> {
+    app.world_mut()
+        .get_resource_mut::<NodeWrites>()
+        .unwrap()
+        .0
+        .clear();
+    run(app);
+    std::mem::take(&mut app.world_mut().get_resource_mut::<NodeWrites>().unwrap().0)
+}
+
+#[test]
+fn a_resting_tooltip_marks_no_node_changed() {
+    let (mut app, _) = placement_app((800, 600), Vec2::new(100.0, 100.0), Vec2::new(20.0, 20.0));
+    placed_popup(&mut app, Vec2::new(100.0, 20.0));
+    // `tick` runs only `Update`, so the recorder runs there too.
+    app.init_resource::<NodeWrites>();
+    app.add_systems(Update, record_node_writes);
+    tick(&mut app);
+    let writes = node_writes(&mut app, |app| {
+        for _ in 0..3 {
+            tick(app);
+        }
+    });
+    assert!(writes.is_empty(), "written while resting: {writes:?}");
+}
+
+#[test]
+fn a_resting_gallery_marks_no_node_changed() {
+    let mut app = headless_app();
+    app.init_resource::<NodeWrites>();
+    app.add_systems(Last, record_node_writes);
+    spawn_gallery(&mut app);
+    settle(&mut app);
+    let writes = node_writes(&mut app, settle);
+    assert!(writes.is_empty(), "written while resting: {writes:?}");
+}
+
+#[test]
+fn a_new_row_leaves_the_node_of_the_rows_that_keep_their_corners_unchanged() {
+    let mut app = headless_app();
+    app.init_resource::<NodeWrites>();
+    app.add_systems(Last, record_node_writes);
+    let (list, _, source) = spawn_list(
+        &mut app,
+        Selection::builder().zero_or_more(),
+        &["a", "b", "c"],
+    );
+    settle(&mut app);
+    let rows = item_views(&app, list);
+
+    let writes = node_writes(&mut app, |app| {
+        app.world_mut().spawn((Item::new("d"), ItemOf(source)));
+        settle(app);
+    });
+
+    assert_eq!(item_views(&app, list).len(), 4);
+    // The former last row loses its rounded bottom corners.
+    let written: Vec<bool> = rows.iter().map(|row| writes.contains(row)).collect();
+    assert_eq!(written, [false, false, true]);
+}
+
+#[test]
+fn a_new_swatch_leaves_the_node_of_the_other_swatches_unchanged() {
+    let mut app = headless_app();
+    app.init_resource::<NodeWrites>();
+    app.add_systems(Last, record_node_writes);
+    let root = app.world_mut().spawn(Node::default()).id();
+    let palette = app
+        .world_mut()
+        .spawn((
+            ColorPalette,
+            Selection::builder()
+                .one()
+                .build_with_items([Color::WHITE, Color::BLACK].map(|data| Item { data })),
+            ChildOf(root),
+        ))
+        .id();
+    settle(&mut app);
+    let swatches = item_views(&app, palette);
+    let squares: Vec<Entity> = swatches
+        .iter()
+        .flat_map(|view| app.world().get::<Children>(*view).unwrap().iter())
+        .collect();
+
+    let writes = node_writes(&mut app, |app| {
+        app.world_mut().spawn((Item { data: RED }, ItemOf(palette)));
+        settle(app);
+    });
+
+    assert_eq!(item_views(&app, palette).len(), 3);
+    assert!(
+        swatches.iter().chain(&squares).all(|e| !writes.contains(e)),
+        "an old swatch was written"
     );
 }
 
@@ -19464,13 +19728,6 @@ fn a_color_palette_is_cleared_when_the_source_behind_its_selection_is_despawned(
         [Color::WHITE, Color::BLACK, Color::srgb(1.0, 0.0, 0.0)],
         |app, palette| item_views(app, palette).len(),
     );
-}
-
-#[derive(Resource, Default)]
-struct NodeWrites(Vec<Entity>);
-
-fn record_node_writes(changed: Query<Entity, Changed<Node>>, mut writes: ResMut<NodeWrites>) {
-    writes.0.extend(&changed);
 }
 
 #[test]
