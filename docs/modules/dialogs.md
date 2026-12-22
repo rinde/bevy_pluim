@@ -11,7 +11,7 @@ Four `async` functions, each taking a plain options struct and returning a
 blocking a frame (see the `dialogs` example).
 
 - `open_file(OpenOptions) -> Option<PathBuf>`: title, `FileFilter`s (name and
-  extensions) and a start folder.
+  `FileType`s) and a start folder.
 - `save_file(SaveOptions) -> Option<PathBuf>`: the same plus a suggested file
   name.
 - `export_file(ExportOptions) -> io::Result<bool>`: title, the file to export
@@ -23,6 +23,11 @@ blocking a frame (see the `dialogs` example).
   the app cannot read the destination without security-scoped access.
 - `ask(Question) -> Answer`: title, text, a `Level` (info, warning) and Yes/No
   buttons.
+
+A `FileType` is `Extension` (leading dots are ignored; it may be compound, such
+as `tar.gz`) or `Identifier` (a type identifier such as `com.example.map`),
+never guessed from the text. Only iOS can use an identifier, so give an
+extension next to it for the file to be pickable on every platform.
 
 `Question::safe_answer` is part of the API: the answer given when the dialog
 is dismissed without a choice or cannot be shown. The UIKit backend styles
@@ -66,27 +71,29 @@ Futures rather than `Task`s: making a `Task` needs an initialised pool
     as a copy, under the file's own name, with the same delegate as
     `open_file`. The system writes the copy and reports its own failures, so
     the only error here is the missing source file.
-  - Types: a `FileFilter` entry with a dot inside is a type identifier the app
-    declares in its `Info.plist` (`UTExportedTypeDeclarations` or
-    `UTImportedTypeDeclarations`), looked up with `UTType::typeWithIdentifier`;
-    any other entry is an extension, mapped with
-    `UTType::typeWithFilenameExtension`. Unknown types are skipped; with none
-    left the picker offers `public.item` (any file). Button titles are English.
+  - Types: an `Identifier` is one the app declares in its `Info.plist`
+    (`UTExportedTypeDeclarations` or `UTImportedTypeDeclarations`), or one of
+    the system's, looked up with `UTType::typeWithIdentifier`. An `Extension`
+    is mapped with `UTType::typeWithFilenameExtension`; the picker matches a
+    file by its last extension, so `tar.gz` offers every `gz` file (the save
+    dialog still appends `.tar.gz`). Unknown types are skipped; with none left
+    the picker offers `public.item` (any file). Button titles are English.
 
 On desktop `export_file` is rfd's save picker suggesting the file's name,
 followed by a copy of the contents (safe when the user picks the file itself);
 a failed write is its error.
 
-Filters are normalised before they reach rfd: leading dots and empty
-extensions are dropped, and a filter left with no extension is omitted.
+rfd takes extensions only, so desktop leaves identifiers out, along with
+leading dots and empty extensions. A filter left with no extension is omitted:
+when it was the only one, the picker offers any file.
 
 ## Tests
 
-Unit tests in `src/lib.rs`: filter normalisation, building the rfd dialogs from
+Unit tests in `src/lib.rs`: the filters rfd is given, building the rfd dialogs from
 options, the export's source check, suggested name and copy, and that the
 futures are `Send`. The logic around the UIKit dialogs is
-plain and compiled for tests on every host: `src/mapping.rs` (filters to
-extension or identifier, the save path from a typed name, the answer of a
+plain and compiled for tests on every host: `src/mapping.rs` (the types the
+picker is given, the save path from a typed name, the answer of a
 button) and `src/oneshot.rs` (the channel). The dialog itself is
 checked by hand with `cargo run -p bevy_pluim_dialogs --example dialogs`:
 its Open, Save, Export and Question buttons (or `O`, `S`, `E`, `Q`) open each
