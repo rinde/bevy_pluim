@@ -6,12 +6,35 @@ Read this before changing `src/text_field.rs`. When the module's behavior change
 
 Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.md).
 
-## Details
+## Behavior
 
-`TextField::new(value)` with `with_placeholder`, `with_name`, `with_min_width` / `with_max_width` (`Val`s, `Val::Px(160.0)` / `Val::Px(320.0)` by default: Bevy layout constraints passed unchanged to the field's `Node`, so `Auto`, percentages of the parent, viewport units and the rest work and are resolved by layout, logical pixels only for `Val::Px`; nothing is converted to pixels or compared before layout, and when both resolve with the minimum above the maximum the minimum wins as in Bevy's layout, so a 400 px minimum with the default 320 px maximum is 400 px wide: a documented rule, not an error, neither bound is clamped nor logged; `a_text_field_with_a_minimum_above_its_maximum_is_as_wide_as_the_minimum` and the neighboring layout tests in `tests/scenarios.rs`; inserting a new `TextField` replaces the widths in place, without respawning the input or a `TextFieldChange`): a single-line text input over Bevy's `TextInput` / `EditableText`. The field is a bordered box (1 px `border`, `card_surface`, control radius, 10 / 7 px padding) holding a `TextInput` child (`TextFieldRefs::input()`, a tab stop, body text in `text_primary`, no wrap, so the text scrolls inside the box instead of growing it) and an absolutely placed placeholder (`TextFieldRefs::placeholder()`, `text_tertiary`, shown while the text is empty). Bevy's `PointerFocusPlugin` gives the input the focus on a click and takes it on a press elsewhere, and an observer of `AcquireFocus` on the box gives it to the input for a click on the box's border too (`text_field_border_click_focuses.ron`); `Enter` (also `NumpadEnter`) gives it up, `Escape` puts back the text from when it took the focus and gives it up (both by key code, so the tester's `Tap` works; Bevy's own `Escape` reads the logical key); both call `propagate(false)`, so neither key bubbles to the field's ancestors (`enter_and_numpad_enter_commit_the_text_and_stop_there`, `escape_puts_the_text_back_without_a_commit_and_stops_like_enter`, `tab_commits_the_text_even_when_it_did_not_change`, `inserting_a_new_text_field_sets_the_text_without_a_change_event` in `tests/headless.rs`, which adds `TextPlugin` so edits apply). Entity events on the field: `TextFieldChange { value }` on every edit (and an `Escape` restore), `TextFieldCommit { value }` when the focus leaves other than by `Escape` (Enter, Tab, a press elsewhere), changed or not. The focus ring is on the box, after a click too (`RingOn` / `RingTarget` in `focus.rs`). `TextFieldRefs` is immutable with private fields. Insert a new `TextField` to set the text (no change event), placeholder, name or widths. To a screen reader the input is a `Role::TextInput` with its text as value and `name` as label (`text_field_accessible_text_input.ron`). It needs `TextInputPlugin` and `PointerFocusPlugin` from `UiWidgetsPlugins` (in `DefaultPlugins` and the tester's `HeadlessPlugins`); `WidgetsPlugin` does not add them
+- `TextField::new(value)`, `with_placeholder`, `with_name`, `with_min_width`, `with_max_width`, `with_icon`: a single-line input over Bevy's `TextInput` / `EditableText`.
+- A bordered box (1 px `border`, `card_surface`, control radius, 10 / 7 px padding) holding the input (`TextFieldRefs::input()`, a tab stop, body text, no wrap, scrolls inside) and a placeholder (`placeholder()`, `text_tertiary`, shown while empty).
+- A click or tap on the box or its border focuses the input; a press elsewhere takes focus off. Enter (also numpad) gives it up; Escape restores the text from focus and gives it up. Both are matched by key code and do not propagate.
+- Events on the field: `TextFieldChange { value }` on every edit (and an Escape restore); `TextFieldCommit { value }` when focus leaves other than by Escape, changed or not.
+- Insert a new `TextField` to set text (no change event), placeholder, name or widths.
+- The focus ring is on the box, after a click too (`RingOn` / `RingTarget`).
+- Accessibility: `Role::TextInput` with the text as value and `name` as label.
 
-**Leading icon:** `TextField::with_icon(image)` (`icon: Option<Handle<Image>>`, white on transparent like any `Icon`) puts a 16 px `Icon` first in the box, 10 px inside the left border, vertically centered (`align_self: Center`) and tinted `text_secondary`. The input follows it in the row, so the text starts after it, and the absolutely placed placeholder is moved right by the icon's width plus inset. It is `TextFieldRefs::icon()`, spawned, updated or despawned when a new `TextField` is inserted. A press on it bubbles `AcquireFocus` to the box like a press on the border, so it focuses the input. It is decoration: the library removes the `AccessibilityNode` Bevy's `ImageNode` handling gives it (`remove_icon_accessibility`). `TextField` derives `FromTemplate` (with `Default`) so `bsn!` writes `TextField { placeholder: {Some(..)}, icon: {Some(HandleTemplate::Handle(h))} }`; `~{TextField::new(..)}` no longer compiles because `Handle` is not `Unpin`. Tests: `a_text_field_icon_sits_at_the_left_edge_and_the_text_and_placeholder_start_after_it`, `clicking_the_icon_of_a_text_field_focuses_its_input` in `tests/scenarios.rs`; the overview's "Search icon" variant.
+## Widths
 
-**Touch (#803):** a tap behaves as a click: Bevy's `PointerFocusPlugin` focuses the input on a touch press (the box's `AcquireFocus` covers the border), a tap elsewhere takes the focus off and commits (`TextFieldCommit`), and `RingOn` / `RingTarget` follow. No on-screen keyboard is shown: Bevy has no API for it on these targets. Scenarios: `text_field_touch_border_tap_focuses.ron`, `text_field_touch_tap_elsewhere_commits.ron`.
+- `min_width` / `max_width` are `Val`s (160 and 320 px by default) passed to the field's `Node` as they are, so `Auto`, percentages and viewport units work.
+- When the minimum resolves above the maximum it wins, as in Bevy's layout. This is not an error.
 
-The focus ring after a tap is checked by `Outline` in `text_field_touch_border_tap_focuses.ron`. Caret placement by a tap is not tested: placing the caret from a pointer position needs Bevy's text layout (glyph positions), which the headless harness does not produce, so whether a tap puts the caret where a click would rests on Bevy's `EditableText` handling the pointer press for any pointer, not on code of this crate.
+## Leading icon
+
+- `with_icon(image)` (white on transparent): a 16 px `Icon` first in the box, 10 px in, `text_secondary`; input and placeholder start after it. `TextFieldRefs::icon()`.
+- It is decoration: its `AccessibilityNode` is removed, and a press on it focuses the input.
+- `TextField` derives `FromTemplate`, so `bsn!` writes `TextField { icon: {Some(HandleTemplate::Handle(h))} }`; `~{TextField::new(..)}` does not compile as `Handle` is not `Unpin`.
+
+## Edge cases
+
+- It needs `TextInputPlugin` and `PointerFocusPlugin` from `UiWidgetsPlugins`; `WidgetsPlugin` does not add them.
+- No on-screen keyboard: Bevy has no API for it.
+- Caret placement by tap is untested (headless has no glyph layout); it is left to Bevy's `EditableText`.
+
+## Tests
+
+- `enter_and_numpad_enter_commit_the_text_and_stop_there`, `escape_puts_the_text_back_without_a_commit_and_stops_like_enter`, `tab_commits_the_text_even_when_it_did_not_change`, `inserting_a_new_text_field_sets_the_text_without_a_change_event` in `tests/headless.rs` (with `TextPlugin` so edits apply).
+- `a_text_field_with_a_minimum_above_its_maximum_is_as_wide_as_the_minimum`, `a_text_field_icon_sits_at_the_left_edge_and_the_text_and_placeholder_start_after_it`, `clicking_the_icon_of_a_text_field_focuses_its_input` in `tests/scenarios.rs`.
+- `text_field_accessible_text_input.ron`, `text_field_border_click_focuses.ron`, `text_field_touch_border_tap_focuses.ron`, `text_field_touch_tap_elsewhere_commits.ron`.

@@ -46,10 +46,10 @@ impl Plugin for LineBadgePlugin {
 /// How big a [`LineBadge`] is. Both sizes are in rem, so they follow [`RemSize`].
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Reflect)]
 pub enum LineBadgeSize {
-    /// For list rows: 2 rem high at the default rem size.
+    /// For list rows: 1.6 rem high at the default rem size.
     #[default]
     Regular,
-    /// For inline use: 1.5 rem high at the default rem size.
+    /// For inline use: 1.2 rem high at the default rem size.
     Small,
 }
 

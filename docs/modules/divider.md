@@ -4,6 +4,7 @@
 
 Read this before changing `src/divider.rs`. When the module's behavior changes, update this file in the same PR.
 
-## Details
+## Behavior
 
-`Divider::horizontal()` / `Divider::vertical()`: a 1 px rule in `ThemeColors::divider`, stretching along the other axis unless the caller sets a length
+- `Divider::horizontal()` / `vertical()`: a 1 px rule in `ThemeColors::divider`, stretching along the other axis unless the caller sets a length.
+- `horizontal_scene()` / `vertical_scene()` are the same for `bsn!`.
