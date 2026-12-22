@@ -392,20 +392,62 @@ impl Slider {
     }
 }
 
-/// The parts of a [`Slider`].
+/// The parts of a [`Slider`], for reading.
+///
+/// ```compile_fail
+/// # use bevy::prelude::*;
+/// # use bevy_pluim::slider::SliderRefs;
+/// # let e = Entity::PLACEHOLDER;
+/// let _ = SliderRefs { track: e, fill: e, travel: e, thumb: e, label: None };
+/// ```
+///
+/// ```compile_fail
+/// use bevy::prelude::*;
+/// use bevy_pluim::slider::SliderRefs;
+/// fn change(mut q: Query<&mut SliderRefs>) {}
+/// bevy::ecs::system::assert_is_system(change);
+/// ```
 #[derive(Component, Clone, Copy, Debug, Eq, PartialEq, Reflect)]
 #[reflect(Component)]
+#[component(immutable)]
 pub struct SliderRefs {
+    track: Entity,
+    fill: Entity,
+    travel: Entity,
+    thumb: Entity,
+    label: Option<Entity>,
+}
+
+impl SliderRefs {
     /// The track, the full width of the slider.
-    pub track: Entity,
+    #[must_use]
+    pub const fn track(&self) -> Entity {
+        self.track
+    }
+
     /// The fill over the track, from the left end to the thumb.
-    pub fill: Entity,
+    #[must_use]
+    pub const fn fill(&self) -> Entity {
+        self.fill
+    }
+
     /// The node the thumb moves along.
-    pub travel: Entity,
+    #[must_use]
+    pub const fn travel(&self) -> Entity {
+        self.travel
+    }
+
     /// The thumb, a `SliderThumb`.
-    pub thumb: Entity,
+    #[must_use]
+    pub const fn thumb(&self) -> Entity {
+        self.thumb
+    }
+
     /// The node of the value label, when the slider has a `format`.
-    pub label: Option<Entity>,
+    #[must_use]
+    pub const fn label(&self) -> Option<Entity> {
+        self.label
+    }
 }
 
 struct Look {

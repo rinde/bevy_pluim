@@ -245,7 +245,7 @@ pub(super) fn fill_setting_rows(
 ) -> Result {
     for (row, refs, control) in &rows {
         commands.entity(row).insert(Filled);
-        let slot = refs.control_slot;
+        let slot = refs.control_slot();
         match control {
             Control::Appearance => {
                 commands.spawn((

@@ -294,18 +294,54 @@ fn apply_layout(world: &mut DeferredWorld, entity: Entity) {
 }
 
 /// One item of a [`List`] (or [`ColorPalette`](crate::color_palette::ColorPalette)).
+///
+/// Its relationships are read-only; a list with [`NoDefaultItems`] builds its rows with
+/// [`new`](Self::new).
+///
+/// ```compile_fail
+/// # use bevy::prelude::*;
+/// # use bevy_pluim::list::ItemView;
+/// # let (item_ref, list_ref) = (Entity::PLACEHOLDER, Entity::PLACEHOLDER);
+/// let _ = ItemView { item_ref, list_ref };
+/// ```
+///
+/// ```compile_fail
+/// use bevy::prelude::*;
+/// use bevy_pluim::list::ItemView;
+/// fn change(mut q: Query<&mut ItemView>) {}
+/// bevy::ecs::system::assert_is_system(change);
+/// ```
 #[derive(Component, Debug, Copy, Clone, Reflect)]
 #[reflect(Component)]
 #[require(Hovered, ListItem)]
-#[component(on_insert = ItemView::on_insert)]
+#[component(immutable, on_insert = ItemView::on_insert)]
 pub struct ItemView {
-    /// The item this view shows.
-    pub item_ref: Entity,
-    /// The list this view belongs to.
-    pub list_ref: Entity,
+    item_ref: Entity,
+    list_ref: Entity,
 }
 
 impl ItemView {
+    /// The view of `item` in `list`.
+    #[must_use]
+    pub const fn new(item: Entity, list: Entity) -> Self {
+        Self {
+            item_ref: item,
+            list_ref: list,
+        }
+    }
+
+    /// The item this view shows.
+    #[must_use]
+    pub const fn item(&self) -> Entity {
+        self.item_ref
+    }
+
+    /// The list this view belongs to.
+    #[must_use]
+    pub const fn list(&self) -> Entity {
+        self.list_ref
+    }
+
     /// Records the view on its item, so a change to the item's note finds the views to look at.
     fn on_insert(mut world: DeferredWorld, context: HookContext) {
         let Some(item) = world.get::<Self>(context.entity).map(|view| view.item_ref) else {

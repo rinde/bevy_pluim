@@ -247,16 +247,48 @@ fn remove_icon_accessibility(
     }
 }
 
-/// The parts of a [`TextField`].
+/// The parts of a [`TextField`], for reading.
+///
+/// ```compile_fail
+/// # use bevy::prelude::*;
+/// # use bevy_pluim::text_field::TextFieldRefs;
+/// # let e = Entity::PLACEHOLDER;
+/// let _ = TextFieldRefs { input: e, placeholder: e, icon: None };
+/// ```
+///
+/// ```compile_fail
+/// use bevy::prelude::*;
+/// use bevy_pluim::text_field::TextFieldRefs;
+/// fn change(mut q: Query<&mut TextFieldRefs>) {}
+/// bevy::ecs::system::assert_is_system(change);
+/// ```
 #[derive(Component, Clone, Copy, Debug, Reflect)]
 #[reflect(Component)]
+#[component(immutable)]
 pub struct TextFieldRefs {
+    input: Entity,
+    placeholder: Entity,
+    icon: Option<Entity>,
+}
+
+impl TextFieldRefs {
     /// The `TextInput` that holds the text in its `EditableText` and takes the focus.
-    pub input: Entity,
+    #[must_use]
+    pub const fn input(&self) -> Entity {
+        self.input
+    }
+
     /// The text shown while the field is empty.
-    pub placeholder: Entity,
+    #[must_use]
+    pub const fn placeholder(&self) -> Entity {
+        self.placeholder
+    }
+
     /// The leading icon, while the field has one.
-    pub icon: Option<Entity>,
+    #[must_use]
+    pub const fn icon(&self) -> Option<Entity> {
+        self.icon
+    }
 }
 
 /// Triggered on a [`TextField`] when its text changes, by typing or by `Escape` putting it

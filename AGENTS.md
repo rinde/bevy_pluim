@@ -251,6 +251,8 @@ which doc to open, and each doc links on to the design notes it relies on.
   children in place (no `Changed<..>` synchronization). `PushButtonRefs`, `IconButtonRefs` and `ColorSquareRef` are
   immutable, queryable records with private fields and no public constructor; read them through
   `PushButtonRefs::label()` / `icon()`, `IconButtonRefs::icon()` and `ColorSquareRef::entity()`.
+  `SettingRowRefs`, `SliderRefs` and `TextFieldRefs` are the same, and `ItemView` too but for
+  `ItemView::new`; `Icon` and `SettingRow` are immutable.
   `compile_fail` doctests on the types guard both.
 - **Input is owned by the app, derived state by the widget.** `Item<T>::data` is edited in place; `ItemOf` is reparented through Bevy's relationship API; `ItemsRef` and `Stack` are immutable, so changing them means inserting a new value, which refreshes their consumers. Nothing hands out `&mut ItemValues`.
 - **Configuration is immutable; live state is not.** `Slider`, `NumericStepper` and

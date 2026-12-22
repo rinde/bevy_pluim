@@ -1251,7 +1251,7 @@ fn on_editor_focus_lost(
     mut commands: Commands,
 ) {
     for (editor, refs) in &editors {
-        if refs.input == trigger.event_target() {
+        if refs.input() == trigger.event_target() {
             commands.entity(editor).insert(EditorDone);
         }
     }
@@ -1262,7 +1262,7 @@ fn focus_new_editors(
     mut focus: ResMut<InputFocus>,
 ) {
     for refs in &new {
-        focus.set(refs.input, FocusCause::Navigated);
+        focus.set(refs.input(), FocusCause::Navigated);
     }
 }
 

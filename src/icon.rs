@@ -68,10 +68,19 @@ impl IconColor {
 ///
 /// The image must be white on transparent: the tint multiplies it, so a black
 /// one stays black.
+///
+/// The component is immutable; insert a new value to change it. A `&mut` query does not compile:
+///
+/// ```compile_fail
+/// use bevy::prelude::*;
+/// use bevy_pluim::icon::Icon;
+/// fn change(mut q: Query<&mut Icon>) {}
+/// bevy::ecs::system::assert_is_system(change);
+/// ```
 #[derive(Component, Copy, Clone, Debug, Default, PartialEq, Eq, Reflect)]
 #[reflect(Component)]
 #[require(ImageNode::default(), Node::default(), Name::new("Icon"))]
-#[component(on_insert=Self::on_insert)]
+#[component(immutable, on_insert = Self::on_insert)]
 pub struct Icon {
     /// The theme color the image is tinted with.
     pub color: IconColor,
