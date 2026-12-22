@@ -25,7 +25,10 @@ use itertools::Either;
 use crate::combo::Combo;
 use crate::filter_combo::FilterCombo;
 use crate::focus::{AccessibilitySync, TabStop, sync_label, sync_role};
-use crate::select::{Item, ItemsChanged, ItemsRef, Selection, SelectionParam, SelectionValue};
+use crate::select::{
+    Item, ItemsChanged, ItemsRef, Selection, SelectionParam, SelectionValue, items_in_order,
+    order_views,
+};
 use crate::theme::{Theme, ThemeColors, contrast_ratio};
 use crate::{MouseEvent, MouseKind};
 
@@ -1005,7 +1008,37 @@ fn on_items_changed(
     for (create, spawner) in commands_run {
         commands.run_system_with(create, spawner);
     }
+    commands.run_system_cached_with(
+        order_item_views,
+        ItemsChangedInput {
+            list_ref: *list_ref,
+            items: Arc::clone(items),
+        },
+    );
     commands.run_system_cached_with(theme_items, Some(*list_ref));
+}
+
+/// Puts the item views of a list or palette in the order of its items; other children keep
+/// their side of the views.
+pub(crate) fn order_item_views(
+    input: In<ItemsChangedInput>,
+    lists: Query<&Children>,
+    item_views: Query<&ItemView>,
+    mut commands: Commands,
+) {
+    let ItemsChangedInput { list_ref, items } = &*input;
+    let Ok(children) = lists.get(*list_ref) else {
+        return;
+    };
+    let is_view = |child| item_views.contains(child);
+    let views = items_in_order(
+        children.iter().filter(|child| is_view(*child)),
+        items,
+        |child| item_views.get(child).ok().map(|view| view.item_ref),
+    );
+    if let Some(ordered) = order_views(children, is_view, &views, &[]) {
+        commands.entity(*list_ref).replace_children(&ordered);
+    }
 }
 
 /// The `ItemsChanged` observer that keeps a list or palette in step with its items entity.

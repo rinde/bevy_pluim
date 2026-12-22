@@ -1,5 +1,7 @@
 //! `ColorPalette`: a grid of color swatches over a selection of [`Item<Color>`](crate::select::Item).
 
+use std::sync::Arc;
+
 use bevy::a11y::AccessibilityNode;
 use bevy::picking::hover::Hovered;
 use bevy::platform::collections::HashSet;
@@ -10,7 +12,7 @@ use itertools::Either;
 
 use crate::list::{
     CornerStyle, ItemView, ItemsChangedInput, ItemsWatch, List, ListLayout, NoDefaultItems,
-    sync_multi_select, sync_selected, unwatch_dangling, watch_items,
+    order_item_views, sync_multi_select, sync_selected, unwatch_dangling, watch_items,
 };
 use crate::select::{Item, ItemsRef, Selection, SelectionParam, SelectionValue};
 use crate::tailwind::color_name;
@@ -186,6 +188,13 @@ fn on_items_changed(
         });
     }
 
+    commands.run_system_cached_with(
+        order_item_views,
+        ItemsChangedInput {
+            list_ref: *list_ref,
+            items: Arc::clone(items),
+        },
+    );
     commands.run_system_cached_with(theme_items, Some(*list_ref));
 }
 

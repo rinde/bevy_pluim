@@ -20256,3 +20256,102 @@ fn a_gallery_that_stops_acting_picks_again() {
         accesskit::Role::RadioButton
     );
 }
+
+fn shown_items(app: &App, list: Entity) -> Vec<Entity> {
+    item_views(app, list)
+        .into_iter()
+        .map(|view| app.world().get::<ItemView>(view).unwrap().item_ref)
+        .collect()
+}
+
+/// Inserts an item at the front, then moves the last one there, and checks the views of `widget`.
+fn assert_views_follow_item_order(app: &mut App, widget: Entity, new_item: Entity) {
+    let before = item_views(app, widget);
+    let items = shown_items(app, widget);
+    let leading = app.world_mut().spawn(Node::default()).id();
+    let trailing = app.world_mut().spawn(Node::default()).id();
+    app.world_mut()
+        .entity_mut(widget)
+        .insert_children(0, &[leading])
+        .add_child(trailing);
+
+    app.world_mut()
+        .entity_mut(widget)
+        .insert_related::<ItemOf>(0, &[new_item]);
+    app.update();
+    app.update();
+    assert_eq!(
+        shown_items(app, widget),
+        [new_item, items[0], items[1], items[2]]
+    );
+    let inserted = item_views(app, widget);
+    assert_eq!(inserted[1..], before[..]);
+
+    app.world_mut()
+        .entity_mut(widget)
+        .insert_related::<ItemOf>(0, &[items[2]]);
+    app.update();
+    app.update();
+    assert_eq!(
+        shown_items(app, widget),
+        [items[2], new_item, items[0], items[1]]
+    );
+    let children = app.world().get::<Children>(widget).unwrap();
+    assert_eq!(children.first(), Some(&leading));
+    assert_eq!(children.last(), Some(&trailing));
+}
+
+#[test]
+fn list_views_follow_the_order_of_their_items() {
+    let mut app = headless_app();
+    let list = app
+        .world_mut()
+        .spawn((
+            List,
+            CornerStyle::FollowLayout,
+            Selection::builder()
+                .one()
+                .build_with_items(["a", "b", "c"].map(Item::new)),
+        ))
+        .id();
+    app.update();
+    app.update();
+    let new_item = app.world_mut().spawn(Item::new("d")).id();
+
+    assert_views_follow_item_order(&mut app, list, new_item);
+
+    let radius = app.world().get_resource::<Theme>().unwrap().control_radius;
+    let views = item_views(&app, list);
+    let corners: Vec<_> = views
+        .iter()
+        .map(|view| app.world().get::<Node>(*view).unwrap().border_radius)
+        .collect();
+    assert_eq!(
+        corners,
+        [
+            BorderRadius::top(radius),
+            BorderRadius::ZERO,
+            BorderRadius::ZERO,
+            BorderRadius::bottom(radius),
+        ]
+    );
+}
+
+#[test]
+fn palette_swatches_follow_the_order_of_their_items() {
+    let mut app = headless_app();
+    let palette = app
+        .world_mut()
+        .spawn((
+            ColorPalette,
+            Selection::builder()
+                .one()
+                .build_with_items([RED, GREEN, BLUE].map(|data| Item { data })),
+        ))
+        .id();
+    app.update();
+    app.update();
+    let new_item = app.world_mut().spawn(Item { data: Color::WHITE }).id();
+
+    assert_views_follow_item_order(&mut app, palette, new_item);
+}
