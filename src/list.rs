@@ -97,6 +97,7 @@ impl Plugin for ListPlugin {
     Name::new("List"),
     ListBox,
     TabStop,
+    AppSpacing,
     Node {
         position_type: PositionType::Relative,
         display: Display::Grid,
@@ -111,10 +112,32 @@ impl Plugin for ListPlugin {
 )]
 pub struct List;
 
+/// The padding and gaps a list had before [`CornerStyle::Separated`] overwrote them.
+#[derive(Component, Debug, Default)]
+struct AppSpacing(Option<Spacing>);
+
+#[derive(Debug, Clone, Copy)]
+struct Spacing {
+    padding: UiRect,
+    row_gap: Val,
+    column_gap: Val,
+}
+
 /// How the item views of a [`List`] are arranged.
+///
+/// Immutable: insert a new value to change it. It cannot be queried mutably:
+///
+/// ```compile_fail
+/// # use bevy::prelude::*;
+/// # use bevy_pluim::list::ListLayout;
+/// fn edit(mut widgets: Query<&mut ListLayout>) {}
+/// # let mut app = App::new();
+/// # app.add_systems(Update, edit);
+/// # app.update();
+/// ```
 #[derive(Component, Debug, Copy, Clone, Reflect)]
 #[reflect(Component)]
-#[component(on_insert = Self::on_insert)]
+#[component(immutable, on_insert = Self::on_insert)]
 pub enum ListLayout {
     /// One item per row.
     Vertical,
@@ -139,12 +162,25 @@ impl ListLayout {
             );
         }
         apply_layout(&mut world, context.entity);
+        restyle(&mut world, context.entity);
     }
 }
 
 /// Which corners of a [`List`] and its item views are rounded.
+///
+/// Immutable: insert a new value to change it. It cannot be queried mutably:
+///
+/// ```compile_fail
+/// # use bevy::prelude::*;
+/// # use bevy_pluim::list::CornerStyle;
+/// fn edit(mut widgets: Query<&mut CornerStyle>) {}
+/// # let mut app = App::new();
+/// # app.add_systems(Update, edit);
+/// # app.update();
+/// ```
 #[derive(Component, Debug, Copy, Clone, Reflect)]
 #[reflect(Component)]
+#[component(immutable, on_insert = Self::on_insert)]
 pub enum CornerStyle {
     /// Round the outer corners of the list.
     FollowLayout,
@@ -154,6 +190,22 @@ pub enum CornerStyle {
     None,
     /// Rows that stand apart, each rounded on all corners, with a ring on the selected row.
     Separated,
+}
+
+impl CornerStyle {
+    fn on_insert(mut world: DeferredWorld, context: HookContext) {
+        restyle(&mut world, context.entity);
+    }
+}
+
+/// Restyles a [`List`] and the rows it already has.
+fn restyle(world: &mut DeferredWorld, entity: Entity) {
+    if !world.entity(entity).contains::<List>() {
+        return;
+    }
+    let mut commands = world.commands();
+    commands.run_system_cached_with(theme_lists, Some(entity));
+    commands.run_system_cached_with(theme_items, Some(entity));
 }
 
 /// Makes a [`List`] build the contents of its item views with a system of the app's own.
@@ -1115,10 +1167,7 @@ fn theme_items(
             .iter()
             .filter(|child| item_views.contains(*child))
             .collect::<Vec<_>>();
-        let Some(last) = views.len().checked_sub(1) else {
-            continue;
-        };
-
+        let count = views.len();
         let selection = selections.get(list_ref).unwrap_or(&no_selection);
 
         for (i, item_view_id) in views.into_iter().enumerate() {
@@ -1142,7 +1191,7 @@ fn theme_items(
             border_color.set_all(item_border(theme.colors(), *corner_style, is_selected));
 
             node.padding = theme.item_padding;
-            theme_item_border(&mut node, *corner_style, *layout, i, last, &theme);
+            theme_item_border(&mut node, *corner_style, *layout, i, count, &theme);
         }
     }
 }
@@ -1189,6 +1238,7 @@ fn theme_lists(
             &mut Node,
             &mut BackgroundColor,
             &mut BorderColor,
+            &mut AppSpacing,
             &ListLayout,
             &CornerStyle,
         ),
@@ -1198,6 +1248,7 @@ fn theme_lists(
     let theme_list = |node: &mut Node,
                       bg: &mut BackgroundColor,
                       bc: &mut BorderColor,
+                      spacing: &mut AppSpacing,
                       layout: ListLayout,
                       corner_style: CornerStyle| {
         node.border = match corner_style {
@@ -1206,11 +1257,10 @@ fn theme_lists(
         };
         if matches!(corner_style, CornerStyle::Separated) {
             bg.0 = Color::NONE;
-            node.padding = UiRect::all(SEPARATED_LIST_PADDING);
-            node.row_gap = SEPARATED_ROW_GAP;
-            node.column_gap = SEPARATED_ROW_GAP;
+            separate(node, spacing);
         } else {
             bg.0 = theme.colors().background_primary;
+            join(node, spacing);
         }
         bc.set_all(theme.colors().border);
 
@@ -1228,14 +1278,85 @@ fn theme_lists(
     };
 
     if let Some(list_id) = *list {
-        if let Ok((mut node, mut bg, mut bc, layout, corner_style)) = lists.get_mut(list_id) {
-            theme_list(&mut node, &mut bg, &mut bc, *layout, *corner_style);
+        if let Ok((mut node, mut bg, mut bc, mut spacing, layout, corner_style)) =
+            lists.get_mut(list_id)
+        {
+            theme_list(
+                &mut node,
+                &mut bg,
+                &mut bc,
+                &mut spacing,
+                *layout,
+                *corner_style,
+            );
         }
     } else {
-        for (mut node, mut bg, mut bc, layout, corner_style) in &mut lists {
-            theme_list(&mut node, &mut bg, &mut bc, *layout, *corner_style);
+        for (mut node, mut bg, mut bc, mut spacing, layout, corner_style) in &mut lists {
+            theme_list(
+                &mut node,
+                &mut bg,
+                &mut bc,
+                &mut spacing,
+                *layout,
+                *corner_style,
+            );
         }
     }
+}
+
+/// Puts the padding and gaps of [`CornerStyle::Separated`] on a list, keeping the app's own.
+fn separate(node: &mut Node, spacing: &mut AppSpacing) {
+    let padding = UiRect::all(SEPARATED_LIST_PADDING);
+    let app = spacing.0.get_or_insert(Spacing {
+        padding: node.padding,
+        row_gap: node.row_gap,
+        column_gap: node.column_gap,
+    });
+    // A value the app set since the last restyle replaces the one remembered.
+    if node.padding != padding {
+        app.padding = node.padding;
+    }
+    if node.row_gap != SEPARATED_ROW_GAP {
+        app.row_gap = node.row_gap;
+    }
+    if node.column_gap != SEPARATED_ROW_GAP {
+        app.column_gap = node.column_gap;
+    }
+    node.padding = padding;
+    node.row_gap = SEPARATED_ROW_GAP;
+    node.column_gap = SEPARATED_ROW_GAP;
+}
+
+/// Undoes [`separate`], leaving alone what the app has changed since.
+fn join(node: &mut Node, spacing: &mut AppSpacing) {
+    let Some(app) = spacing.0.take() else {
+        return;
+    };
+    if node.padding == UiRect::all(SEPARATED_LIST_PADDING) {
+        node.padding = app.padding;
+    }
+    if node.row_gap == SEPARATED_ROW_GAP {
+        node.row_gap = app.row_gap;
+    }
+    if node.column_gap == SEPARATED_ROW_GAP {
+        node.column_gap = app.column_gap;
+    }
+}
+
+/// Which corners of a list of `count` items the item at `index` lies in: top left, top right,
+/// bottom right and bottom left.
+fn outer_corners(index: usize, count: usize, layout: ListLayout) -> [bool; 4] {
+    let columns = match layout {
+        ListLayout::Vertical => 1,
+        ListLayout::Horizontal => count,
+        ListLayout::VerticalGrid { columns } => usize::from(columns),
+    }
+    .max(1);
+    let top = index < columns;
+    let bottom = index / columns == count.saturating_sub(1) / columns;
+    let left = index.is_multiple_of(columns);
+    let right = index % columns == columns - 1;
+    [top && left, top && right, bottom && right, bottom && left]
 }
 
 fn theme_item_border(
@@ -1243,7 +1364,7 @@ fn theme_item_border(
     corner_style: CornerStyle,
     layout: ListLayout,
     i: usize,
-    last: usize,
+    count: usize,
     theme: &Theme,
 ) {
     match corner_style {
@@ -1258,36 +1379,16 @@ fn theme_item_border(
         }
         CornerStyle::FollowLayout => {
             node.border = UiRect::ZERO;
-            match layout {
-                ListLayout::Vertical => {
-                    node.border_radius = match i {
-                        0 => BorderRadius::top(theme.control_radius),
-                        n if n == last => BorderRadius::bottom(theme.control_radius),
-                        _ => BorderRadius::ZERO,
-                    }
+            let radius = |round| {
+                if round {
+                    theme.control_radius
+                } else {
+                    Val::ZERO
                 }
-                ListLayout::Horizontal => {
-                    node.border_radius = match i {
-                        0 => BorderRadius::left(theme.control_radius),
-                        n if n == last => BorderRadius::right(theme.control_radius),
-                        _ => BorderRadius::ZERO,
-                    }
-                }
-                ListLayout::VerticalGrid { columns } => {
-                    let columns = usize::from(columns.max(1));
-                    node.border_radius = match i {
-                        0 => BorderRadius::top_left(theme.control_radius),
-                        n if n == columns - 1 => BorderRadius::top_right(theme.control_radius),
-                        n if n % columns == 0 && last.abs_diff(n) < columns => {
-                            BorderRadius::bottom_left(theme.control_radius)
-                        }
-                        n if n == last && last.is_multiple_of(columns) => {
-                            BorderRadius::bottom_right(theme.control_radius)
-                        }
-                        _ => BorderRadius::ZERO,
-                    }
-                }
-            }
+            };
+            let [top_left, top_right, bottom_right, bottom_left] =
+                outer_corners(i, count, layout).map(radius);
+            node.border_radius = BorderRadius::new(top_left, top_right, bottom_right, bottom_left);
         }
         CornerStyle::None => {
             node.border = UiRect::ZERO;
@@ -1323,6 +1424,41 @@ mod tests {
                 note_ink(&c, NoteTone::Warning, c.selected_hovered_item),
                 c.text_primary
             );
+        }
+    }
+
+    #[test]
+    fn an_item_rounds_only_the_corners_of_the_list_it_lies_in() {
+        const fn grid(columns: u16) -> ListLayout {
+            ListLayout::VerticalGrid { columns }
+        }
+        // Each row: layout, item count, then per item the corners in the order tl tr br bl.
+        let cases: &[(ListLayout, &[&str])] = &[
+            (ListLayout::Vertical, &["xxxx"]),
+            (ListLayout::Vertical, &["xx..", "....", "..xx"]),
+            (ListLayout::Horizontal, &["xxxx"]),
+            (ListLayout::Horizontal, &["x..x", "....", ".xx."]),
+            (grid(0), &["xx..", "..xx"]),
+            (grid(1), &["xxxx"]),
+            (grid(3), &["x..x"]),
+            (grid(3), &["x..x", "....", ".xx."]),
+            (grid(3), &["x...", "....", ".x..", "...x", "....", "..x."]),
+            (grid(3), &["x...", "....", ".x..", "...x", "...."]),
+            (grid(3), &["x...", "....", ".x..", "...x"]),
+        ];
+        for (layout, items) in cases {
+            for (index, expected) in items.iter().enumerate() {
+                let actual: String = outer_corners(index, items.len(), *layout)
+                    .map(|round| if round { 'x' } else { '.' })
+                    .iter()
+                    .collect();
+                assert_eq!(
+                    &actual,
+                    expected,
+                    "item {index} of {}, {layout:?}",
+                    items.len()
+                );
+            }
         }
     }
 }
