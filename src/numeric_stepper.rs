@@ -433,7 +433,15 @@ fn retarget_parts(
     values: Query<&Value>,
     children: Query<&Children>,
     parts: Query<&StepperPart>,
-    shown: Query<&ValueRef>,
+    views: Query<
+        Option<&ValueRef>,
+        Or<(
+            With<Decrease>,
+            With<Increase>,
+            With<NumericStepperLabel>,
+            With<ScrubFill>,
+        )>,
+    >,
     editors: Query<&ScrubEditor>,
     mut labels: Query<&mut Text, With<NumericStepperLabel>>,
     mut fills: Query<&mut Node, With<ScrubFill>>,
@@ -450,7 +458,12 @@ fn retarget_parts(
         .iter()
         .filter(|kid| parts.get(*kid).is_ok_and(|part| part.0 == stepper.0))
         .flat_map(|part| std::iter::once(part).chain(children.iter_descendants(part)))
-        .filter(|view| shown.get(*view).is_ok_and(|shown| shown.0 != target))
+        // Despawning a target takes the `ValueRef` off every part.
+        .filter(|view| {
+            views
+                .get(*view)
+                .is_ok_and(|shown| shown.is_none_or(|shown| shown.0 != target))
+        })
         .collect();
     if stale.is_empty() {
         return;

@@ -13540,6 +13540,46 @@ fn a_value_ref_replaced_on_a_built_stepper_moves_every_input_and_the_display() {
 }
 
 #[test]
+fn a_stepper_whose_target_was_despawned_moves_to_the_next_value() {
+    for (insert_value, update_between) in [(false, false), (false, true), (true, true)] {
+        let mut app = headless_app();
+        let old = app
+            .world_mut()
+            .spawn(Value::new_u8(1, 0, 9, 1).unwrap())
+            .id();
+        let stepper = app
+            .world_mut()
+            .spawn((NumericStepper::default(), ValueRef(old)))
+            .id();
+        app.update();
+        app.update();
+        let increase = app.world().entity(stepper).get::<Children>().unwrap()[3];
+
+        app.world_mut().despawn(old);
+        if update_between {
+            app.update();
+        }
+        let value = Value::new_u8(5, 0, 9, 1).unwrap();
+        let target = if insert_value {
+            app.world_mut().entity_mut(stepper).insert(value);
+            stepper
+        } else {
+            let new = app.world_mut().spawn(value).id();
+            app.world_mut().entity_mut(stepper).insert(ValueRef(new));
+            new
+        };
+        app.update();
+        app.update();
+        assert_eq!(stepper_label(&app, stepper), "5");
+
+        activate(&mut app, increase);
+        assert_eq!(stepper_value(&app, target), 6);
+        assert_eq!(stepper_label(&app, stepper), "6");
+        assert_eq!(stepper_spin_text(&app, stepper).as_deref(), Some("6"));
+    }
+}
+
+#[test]
 fn replacing_a_value_ref_drops_an_open_number_editor() {
     let (mut app, _, _, _) = scrub_stepper_app(0);
     let old = app
