@@ -8,13 +8,12 @@ use bevy::ui::{InteractionDisabled, Pressed};
 use bevy::ui_widgets::Button;
 use itertools::Either;
 
-use bevy::a11y::AccessibilityNode;
-
+use crate::MouseEvent;
+use crate::button::{ButtonName, ButtonState, changes_look, restyle_on, sync_toggle_buttons};
 use crate::combo::ComboButton;
-use crate::focus::{AccessibilitySync, TabStop, sync_label, sync_toggled};
+use crate::focus::{AccessibilitySync, TabStop};
 use crate::icon_button::{ToggleState, toggle_on_activate};
 use crate::theme::{Theme, ThemeColors};
-use crate::{MouseEvent, MouseKind};
 
 /// Registers the systems and observers of [`PushButton`].
 #[derive(Debug, Copy, Clone)]
@@ -28,68 +27,17 @@ impl Plugin for PushButtonPlugin {
                 (|| None::<Entity>)
                     .pipe(theme_push_button)
                     .run_if(resource_changed::<Theme>),
-                restyle_on_disabled_change,
                 restyle_on_size_change,
-                restyle_on_hover_marker_change,
             ),
         )
-        .add_observer(restyle_on_toggle)
-        .add_observer(restyle_on_untoggle)
-        .add_systems(PostUpdate, sync_accessibility.in_set(AccessibilitySync));
-    }
-}
-
-fn restyle_on_toggle(
-    t: On<Insert<ToggleState>>,
-    buttons: Query<(), With<PushButton>>,
-    mut commands: Commands,
-) {
-    let target = t.event().event_target();
-    if buttons.contains(target) {
-        commands.run_system_cached_with(theme_push_button, Some(target));
-    }
-}
-
-fn restyle_on_untoggle(
-    t: On<Remove<ToggleState>>,
-    buttons: Query<(), With<PushButton>>,
-    mut commands: Commands,
-) {
-    let target = t.event().event_target();
-    if buttons.contains(target) {
-        commands.run_system_cached_with(theme_push_button, Some(target));
-    }
-}
-
-/// Keeps the accessible label and toggled state in line with the text and [`ToggleState`].
-/// Skips a combo's button: it is a combo box.
-fn sync_accessibility(
-    mut buttons: ParamSet<(
-        Query<
-            (&PushButton, Option<&ToggleState>, &mut AccessibilityNode),
-            (
-                Without<ComboButton>,
-                Or<(
-                    Changed<AccessibilityNode>,
-                    Changed<PushButton>,
-                    Changed<ToggleState>,
-                )>,
-            ),
-        >,
-        Query<(&PushButton, Option<&ToggleState>, &mut AccessibilityNode), Without<ComboButton>>,
-    )>,
-    mut untoggled: RemovedComponents<ToggleState>,
-) {
-    for (button, toggle, mut node) in &mut buttons.p0() {
-        sync_label(&mut node, &button.label);
-        sync_toggled(&mut node, toggle.map(|toggle| toggle.0));
-    }
-    let mut all = buttons.p1();
-    for entity in untoggled.read() {
-        if let Ok((button, toggle, mut node)) = all.get_mut(entity) {
-            sync_label(&mut node, &button.label);
-            sync_toggled(&mut node, toggle.map(|toggle| toggle.0));
-        }
+        .add_systems(
+            PostUpdate,
+            // A combo's button is a combo box.
+            sync_toggle_buttons::<PushButton, Without<ComboButton>>.in_set(AccessibilitySync),
+        );
+        restyle_on::<PushButton, InteractionDisabled, _>(app, theme_push_button);
+        restyle_on::<PushButton, NoDefaultHover, _>(app, theme_push_button);
+        restyle_on::<PushButton, ToggleState, _>(app, theme_push_button);
     }
 }
 
@@ -294,24 +242,18 @@ impl PushButton {
     }
 }
 
+impl ButtonName for PushButton {
+    fn button_name(&self) -> &str {
+        &self.label
+    }
+}
+
 fn set_text(world: &mut World, entity: Entity, value: &str) {
     if let Some(mut text) = world.get_mut::<Text>(entity)
         && text.0 != value
     {
         value.clone_into(&mut text.0);
     }
-}
-
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "four independent facts of a button's state"
-)]
-#[derive(Clone, Copy)]
-struct ButtonState {
-    disabled: bool,
-    pressed: bool,
-    hovered: bool,
-    on: bool,
 }
 
 const fn background_for(colors: &ThemeColors, state: ButtonState) -> Color {
@@ -346,38 +288,16 @@ fn handle_hover(
     >,
     theme: Res<Theme>,
 ) {
-    // A `Drag` can arrive after `Out`; only the over, press, release and out events set hover.
-    let kind = trigger.event().kind;
-    if matches!(kind, MouseKind::Click(_) | MouseKind::Drag { .. }) {
+    if !changes_look(trigger.event().kind) {
         return;
     }
     let pressed = trigger.event().pressed();
     let hovered = trigger.event().hovered();
     if let Ok((mut background, toggle)) = query.get_mut(trigger.event().event_target()) {
-        let on = toggle.is_some_and(|t| t.0);
         *background = BackgroundColor(background_for(
             theme.colors(),
-            ButtonState {
-                disabled: false,
-                pressed,
-                hovered,
-                on,
-            },
+            ButtonState::new(false, pressed, hovered, toggle),
         ));
-    }
-}
-
-fn restyle_on_disabled_change(
-    added: Query<Entity, (With<PushButton>, Added<InteractionDisabled>)>,
-    mut removed: RemovedComponents<InteractionDisabled>,
-    push_buttons: Query<(), With<PushButton>>,
-    mut commands: Commands,
-) {
-    for entity in added
-        .iter()
-        .chain(removed.read().filter(|e| push_buttons.contains(*e)))
-    {
-        commands.run_system_cached_with(theme_push_button, Some(entity));
     }
 }
 
@@ -392,20 +312,6 @@ fn restyle_on_size_change(
     mut commands: Commands,
 ) {
     for entity in &changed {
-        commands.run_system_cached_with(theme_push_button, Some(entity));
-    }
-}
-
-fn restyle_on_hover_marker_change(
-    added: Query<Entity, (With<PushButton>, Added<NoDefaultHover>)>,
-    mut removed: RemovedComponents<NoDefaultHover>,
-    push_buttons: Query<(), With<PushButton>>,
-    mut commands: Commands,
-) {
-    for entity in added
-        .iter()
-        .chain(removed.read().filter(|e| push_buttons.contains(*e)))
-    {
         commands.run_system_cached_with(theme_push_button, Some(entity));
     }
 }
@@ -459,16 +365,14 @@ fn theme_push_button(
         toggle,
     ) in it
     {
-        let on = toggle.is_some_and(|t| t.0);
-        background_color.0 = background_for(
-            theme.colors(),
-            ButtonState {
-                disabled,
-                pressed: pressed && !no_default_hover,
-                hovered: hovered.get() && !no_default_hover,
-                on,
-            },
+        let state = ButtonState::new(
+            disabled,
+            pressed && !no_default_hover,
+            hovered.get() && !no_default_hover,
+            toggle,
         );
+        let on = state.on;
+        background_color.0 = background_for(theme.colors(), state);
         border_color.set_all(theme.colors().border);
         node.border = UiRect::all(theme.border_thickness);
         node.flex_direction = placement.flex_direction();
