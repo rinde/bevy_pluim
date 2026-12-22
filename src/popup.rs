@@ -24,6 +24,7 @@ use bevy::prelude::*;
 use bevy::ui::{ComputedNode, InteractionDisabled, Pressed, UiGlobalTransform, UiSystems};
 use bevy::ui_widgets::Activate;
 
+use crate::HoverLock;
 use crate::float::{Float, UiViewport, WINDOW_MARGIN, fit_vertically, keep_in_window_x};
 use crate::focus::{Unreachable, clear_label, sync_controls, sync_role, sync_value};
 use crate::scroll_area::{PopupScrollBar, TouchPans, step_flings, update_scroll_position};
@@ -259,6 +260,7 @@ fn style_buttons(
         &mut BorderColor,
     )>,
     theme: Res<Theme>,
+    hover_lock: Res<HoverLock>,
 ) {
     let colors = theme.colors();
     for (&state, parts) in &combos {
@@ -275,7 +277,7 @@ fn style_buttons(
         };
         let (background, border) = match button_look(ButtonState {
             open: state == ComboState::Open,
-            hovered: hovered.get(),
+            hovered: hover_lock.hovered(*hovered),
             pressed,
             disabled,
         }) {

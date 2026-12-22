@@ -7,6 +7,7 @@ use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::ui_widgets::{Activate, Button};
 
+use crate::HoverLock;
 use crate::divider::Divider;
 use crate::focus::{
     AccessibilitySync, RovingGroup, RovingItem, TabStop, sync_label, sync_role, sync_toggled,
@@ -584,6 +585,7 @@ fn update_buttons(
         (Without<ToolbarButton>, Without<Icon>, Without<Text>),
     >,
     mut commands: Commands,
+    hover_lock: Res<HoverLock>,
 ) {
     for (button, refs, hovered, mut background, mut node) in &mut buttons {
         let Ok(item) = items.get(button.item()) else {
@@ -596,7 +598,13 @@ fn update_buttons(
         let active = selections
             .get(button.owner())
             .is_some_and(|selection| selection.is_selected(button.item()));
-        let look = button_look(theme.colors(), style, item.data.tone, active, hovered.get());
+        let look = button_look(
+            theme.colors(),
+            style,
+            item.data.tone,
+            active,
+            hover_lock.hovered(*hovered),
+        );
         let labels_shown = *toolbar_labels == ToolbarLabels::Shown;
         if style == ToolbarStyle::Filled {
             let (width, height) = if labels_shown {

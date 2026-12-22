@@ -16,6 +16,7 @@ use bevy::ui_widgets::{
 };
 use itertools::Either;
 
+use crate::HoverLock;
 use crate::focus::{
     AccessibilitySync, TabStop, clear_label, clear_value, sync_label, sync_role, sync_value,
 };
@@ -487,6 +488,7 @@ const fn look(colors: &ThemeColors, disabled: bool, pressed: bool, hovered: bool
 
 #[derive(SystemParam)]
 struct SliderStyler<'w, 's> {
+    hover_lock: Res<'w, HoverLock>,
     theme: Res<'w, Theme>,
     nodes: Query<'w, 's, &'static mut Node, Without<Slider>>,
     backgrounds: Query<'w, 's, &'static mut BackgroundColor>,
@@ -525,7 +527,7 @@ impl SliderStyler<'_, '_> {
             self.theme.colors(),
             disabled,
             pressed || drag.dragging,
-            hovered.get(),
+            self.hover_lock.hovered(*hovered),
         );
         let position = range.thumb_position(value.0) * 100.0;
         if let Ok(mut node) = self.nodes.get_mut(refs.thumb) {

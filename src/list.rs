@@ -29,7 +29,7 @@ use crate::select::{
     items_in_order, order_views,
 };
 use crate::theme::{Theme, ThemeColors, contrast_ratio};
-use crate::{MouseEvent, MouseKind};
+use crate::{HoverLock, MouseEvent, MouseKind};
 
 /// Padding around a [`CornerStyle::Separated`] list.
 pub(crate) const SEPARATED_LIST_PADDING: Val = Val::Px(6.0);
@@ -707,6 +707,7 @@ fn handle_custom_view_mouse_events(
     mut item_views: Query<(&ItemView, &Hovered, &mut BackgroundColor)>,
     styles: Query<&CornerStyle>,
     theme: Res<Theme>,
+    hover_lock: Res<HoverLock>,
 ) {
     let kind = t.event().kind;
     if !matches!(
@@ -733,10 +734,16 @@ fn handle_custom_view_mouse_events(
         .copied()
         .unwrap_or(CornerStyle::None);
     if matches!(kind, MouseKind::Pressed(_)) {
-        background_color.0 = item_background(theme.colors(), style, true, hovered.get());
+        background_color.0 =
+            item_background(theme.colors(), style, true, hover_lock.hovered(*hovered));
         return;
     }
-    background_color.0 = item_background(theme.colors(), style, is_selected, hovered.get());
+    background_color.0 = item_background(
+        theme.colors(),
+        style,
+        is_selected,
+        hover_lock.hovered(*hovered),
+    );
 }
 
 /// Colors a custom view when the pointer enters or leaves it or anything inside it.
@@ -748,6 +755,7 @@ fn custom_view_hover(
     selections: SelectionParam,
     styles: Query<&CornerStyle>,
     theme: Res<Theme>,
+    hover_lock: Res<HoverLock>,
 ) {
     for (item_view, hovered, mut background_color) in &mut item_views {
         let style = styles
@@ -757,7 +765,12 @@ fn custom_view_hover(
         let is_selected = selections
             .get(item_view.list_ref)
             .is_some_and(|selection| selection.is_selected(item_view.item_ref));
-        background_color.0 = item_background(theme.colors(), style, is_selected, hovered.get());
+        background_color.0 = item_background(
+            theme.colors(),
+            style,
+            is_selected,
+            hover_lock.hovered(*hovered),
+        );
     }
 }
 
@@ -990,6 +1003,7 @@ fn selection_change(
     )>,
     theme: Res<Theme>,
     mut commands: Commands,
+    hover_lock: Res<HoverLock>,
 ) {
     let changed: EntityHashSet = q.iter().collect();
     if changed.is_empty() {
@@ -1016,7 +1030,12 @@ fn selection_change(
 
             let is_selected = selection.is_selected(item_view.item_ref);
             sync_selected(&mut commands, item_view_id, was_selected, is_selected);
-            bg.0 = item_background(theme.colors(), *style, is_selected, hovered.get());
+            bg.0 = item_background(
+                theme.colors(),
+                *style,
+                is_selected,
+                hover_lock.hovered(*hovered),
+            );
             border_color.set_all(item_border(theme.colors(), *style, is_selected));
         }
     }
@@ -1209,6 +1228,7 @@ fn theme_items(
         Has<HeaderRow>,
     )>,
     selections: SelectionParam,
+    hover_lock: Res<HoverLock>,
 ) {
     let iter = list_id.0.map_or_else(
         || Either::Right(lists.into_iter()),
@@ -1243,7 +1263,7 @@ fn theme_items(
 
             // A header is never selected or hovered.
             let is_selected = !is_header && selection.is_selected(*item_ref);
-            let hovered = !is_header && hovered.get();
+            let hovered = !is_header && hover_lock.hovered(*hovered);
 
             bg.0 = item_background(theme.colors(), *corner_style, is_selected, hovered);
             border_color.set_all(item_border(theme.colors(), *corner_style, is_selected));

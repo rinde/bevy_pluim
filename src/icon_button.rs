@@ -8,12 +8,12 @@ use bevy::ui::{InteractionDisabled, Pressed};
 use bevy::ui_widgets::{Activate, Button};
 use itertools::Either;
 
-use crate::MouseEvent;
 use crate::button::{ButtonName, ButtonState, changes_look, restyle_on, sync_toggle_buttons};
 use crate::focus::{AccessibilitySync, TabStop};
 use crate::icon::{Icon, IconColor};
 use crate::theme::{Theme, ThemeColors};
 use crate::tooltip::Tooltip;
+use crate::{HoverLock, MouseEvent};
 
 /// Registers the systems and observers of [`IconButton`].
 #[derive(Copy, Clone, Debug)]
@@ -356,6 +356,7 @@ fn theme_icon_buttons(
     mut bars: Query<(&mut Node, &mut BackgroundColor), (With<ToggleBar>, Without<IconButton>)>,
     icons: Query<(&Icon, &ImageNode, &Node), (Without<IconButton>, Without<ToggleBar>)>,
     mut commands: Commands,
+    hover_lock: Res<HoverLock>,
 ) {
     let it = if let Some(button_id) = button_id.as_ref() {
         Either::Left(buttons.get_mut(*button_id).into_iter())
@@ -377,7 +378,7 @@ fn theme_icon_buttons(
         bar,
     ) in it
     {
-        let state = ButtonState::new(disabled, pressed, hovered.get(), toggle);
+        let state = ButtonState::new(disabled, pressed, hover_lock.hovered(*hovered), toggle);
         let Look {
             background: color,
             border: border_color,

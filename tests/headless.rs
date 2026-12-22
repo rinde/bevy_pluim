@@ -16884,6 +16884,231 @@ fn a_tooltip_stays_hidden_while_a_numeric_stepper_is_scrubbed() {
     );
 }
 
+/// The colors of every node, to compare looks.
+fn looks(app: &mut App) -> Vec<(Entity, String)> {
+    let world = app.world_mut();
+    let mut query = world.query::<(
+        Entity,
+        Option<&BackgroundColor>,
+        Option<&BorderColor>,
+        Option<&TextColor>,
+        Option<&ImageNode>,
+    )>();
+    let mut looks = query
+        .iter(world)
+        .map(|(entity, background, border, text, image)| {
+            let image = image.map(|image| image.color);
+            (
+                entity,
+                format!("{background:?} {border:?} {text:?} {image:?}"),
+            )
+        })
+        .collect::<Vec<_>>();
+    looks.sort_unstable_by_key(|(entity, _)| *entity);
+    looks
+}
+
+/// Puts the pointer on every node that asks for it and returns the nodes that look different.
+fn hover_everything(app: &mut App) -> Vec<Entity> {
+    let before = looks(app);
+    let world = app.world_mut();
+    let hoverables = world
+        .query_filtered::<Entity, With<Hovered>>()
+        .iter(world)
+        .collect::<Vec<_>>();
+    for entity in hoverables {
+        world.entity_mut(entity).insert(Hovered(true));
+    }
+    // A theme change also restyles the widgets that do not watch `Hovered`.
+    world.get_resource_mut::<Theme>().unwrap().set_changed();
+    tick(app);
+    app.world_mut().run_schedule(PostUpdate);
+    app.world_mut().run_schedule(Last);
+    let after = looks(app);
+    before
+        .into_iter()
+        .filter(|(entity, look)| {
+            after
+                .iter()
+                .any(|(other, now)| other == entity && now != look)
+        })
+        .map(|(entity, _)| entity)
+        .collect()
+}
+
+#[test]
+fn nothing_looks_hovered_while_a_numeric_stepper_is_scrubbed() {
+    let (mut app, _, stepper, label) = scrub_stepper_app(0);
+    give_width(&mut app, stepper);
+    let strings = || {
+        Selection::builder()
+            .one()
+            .build_with_items(["a", "b"].map(Item::new))
+    };
+    let world = app.world_mut();
+    let root = world.spawn(Node::default()).id();
+    let group = world.spawn((RevealGroup, ChildOf(root))).id();
+    world.spawn((
+        RevealControl,
+        Node::default(),
+        BackgroundColor(Color::WHITE),
+        ChildOf(group),
+    ));
+    let widgets = [
+        ("push button", world.spawn(PushButton::from_label("a")).id()),
+        (
+            "icon button",
+            world
+                .spawn(IconButton::new(
+                    Handle::default(),
+                    "a",
+                    IconButtonSize::Regular,
+                ))
+                .id(),
+        ),
+        ("link", world.spawn(Link::new("a")).id()),
+        (
+            "color button",
+            world.spawn(ColorPushButton::new(Color::BLACK)).id(),
+        ),
+        (
+            "slider",
+            world.spawn(Slider::new(1.0, 0.0, 2.0).unwrap()).id(),
+        ),
+        ("combo", world.spawn((Combo, strings())).id()),
+        (
+            "segmented control",
+            world.spawn((SegmentedControl, strings())).id(),
+        ),
+        ("tab bar", world.spawn((TabBar, strings())).id()),
+        ("list", world.spawn((List, strings())).id()),
+        ("light-dark toggle", world.spawn(LightDarkToggle).id()),
+        (
+            "filter chips",
+            world
+                .spawn((
+                    FilterChips,
+                    Selection::builder()
+                        .one()
+                        .build_with_items(["a", "b"].map(|label| Item {
+                            data: Chip::new(label),
+                        })),
+                ))
+                .id(),
+        ),
+        (
+            "toolbar",
+            world
+                .spawn((
+                    Toolbar::new(ToolbarStyle::default()),
+                    Selection::builder()
+                        .one()
+                        .build_with_items(tools().map(|data| Item { data })),
+                ))
+                .id(),
+        ),
+        (
+            "color palette",
+            world
+                .spawn((
+                    ColorPalette,
+                    Selection::builder()
+                        .one()
+                        .build_with_items([Color::WHITE, Color::BLACK].map(|data| Item { data })),
+                ))
+                .id(),
+        ),
+    ];
+    for (_, widget) in widgets {
+        app.world_mut().entity_mut(widget).insert(ChildOf(root));
+    }
+    for _ in 0..3 {
+        app.update();
+    }
+    // The button stays down, or `end_scrub` ends the drag in the first frame.
+    app.world_mut()
+        .get_resource_mut::<ButtonInput<MouseButton>>()
+        .unwrap()
+        .press(MouseButton::Left);
+    press_and_drag(&mut app, label, PointerButton::Primary, 20.0);
+    app.update();
+
+    assert_eq!(hover_everything(&mut app), Vec::<Entity>::new());
+
+    app.world_mut()
+        .get_resource_mut::<ButtonInput<MouseButton>>()
+        .unwrap()
+        .release(MouseButton::Left);
+    for _ in 0..3 {
+        app.update();
+    }
+    let changed = hover_everything(&mut app);
+    let within = |mut entity: Entity, ancestor: Entity| loop {
+        if entity == ancestor {
+            break true;
+        }
+        match app.world().entity(entity).get::<ChildOf>() {
+            Some(child_of) => entity = child_of.parent(),
+            None => break false,
+        }
+    };
+    for (name, widget) in widgets.into_iter().chain([("reveal group", group)]) {
+        assert!(
+            changed.iter().any(|&entity| within(entity, widget)),
+            "the {name} has no hover look to suppress"
+        );
+    }
+}
+
+#[test]
+fn a_reveal_group_hovered_before_a_scrub_stays_revealed() {
+    let (mut app, _, stepper, label) = scrub_stepper_app(0);
+    give_width(&mut app, stepper);
+    let group = app.world_mut().spawn(RevealGroup).id();
+    let control = app
+        .world_mut()
+        .spawn((
+            RevealControl,
+            Node::default(),
+            BackgroundColor(Color::WHITE),
+            ChildOf(group),
+        ))
+        .id();
+    app.update();
+    let alpha = |app: &App| {
+        app.world()
+            .entity(control)
+            .get::<BackgroundColor>()
+            .unwrap()
+            .0
+            .alpha()
+    };
+    app.world_mut().entity_mut(group).insert(Hovered(true));
+    tick(&mut app);
+    app.world_mut().run_schedule(PostUpdate);
+    assert!(alpha(&app) > 0.0);
+
+    // No `app.update`, which would put `Hovered` back to false.
+    app.world_mut().trigger(PointerPress {
+        entity: label,
+        pointer: Pointer::new(PointerId::Mouse, pointer_location()),
+        count: 1,
+        button: PointerButton::Primary,
+        hit: HitData::new(Entity::PLACEHOLDER, 0.0, None, None),
+    });
+    app.world_mut().trigger(PointerDrag {
+        entity: label,
+        pointer: Pointer::new(PointerId::Mouse, pointer_location()),
+        button: PointerButton::Primary,
+        distance: Vec2::new(20.0, 0.0),
+        delta: Vec2::new(20.0, 0.0),
+    });
+    app.world_mut().flush();
+    tick(&mut app);
+    app.world_mut().run_schedule(PostUpdate);
+    assert!(alpha(&app) > 0.0, "the scrub hid a revealed control");
+}
+
 fn reset_accessibility_node(app: &mut App, entity: Entity) {
     let mut node = app
         .world_mut()

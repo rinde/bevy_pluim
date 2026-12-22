@@ -6,7 +6,7 @@ use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::ui::UiSystems;
 
-use crate::{MouseEvent, MouseKind};
+use crate::{HoverLock, MouseEvent, MouseKind};
 
 /// Seconds a control takes to fade in or out.
 pub const REVEAL_FADE_SECS: f32 = 0.12;
@@ -141,6 +141,7 @@ fn fade(current: Color, tint: &mut Option<Tint>, opacity: f32) -> Color {
 
 fn track_groups(
     focus: Res<InputFocus>,
+    hover_lock: Res<HoverLock>,
     parents: Query<&ChildOf>,
     mut groups: Query<(Entity, &Hovered, &mut GroupState), With<RevealGroup>>,
     mut inside_focus: Local<EntityHashSet>,
@@ -156,7 +157,8 @@ fn track_groups(
     for (entity, hovered, mut state) in &mut groups {
         let tapped = state.tapped;
         state.set_if_neq(GroupState {
-            hovered: hovered.get(),
+            // A lock reveals nothing new, and must not hide the stepper being scrubbed.
+            hovered: hovered.get() && (state.hovered || !hover_lock.0),
             focused: inside_focus.contains(&entity),
             tapped,
         });

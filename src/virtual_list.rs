@@ -23,7 +23,7 @@ use crate::list::{
 };
 use crate::select::{Item, SelectionParam};
 use crate::theme::Theme;
-use crate::{MouseEvent, MouseKind};
+use crate::{HoverLock, MouseEvent, MouseKind};
 
 /// The logical pixels of a [`Val::Px`], else 0.
 const fn px(val: Val) -> f32 {
@@ -626,6 +626,7 @@ fn show_rows(
     theme: Res<Theme>,
     mut headers_removed: RemovedComponents<VirtualListHeaders>,
     mut commands: Commands,
+    hover_lock: Res<HoverLock>,
 ) {
     let headers_removed: Vec<Entity> = headers_removed.read().collect();
     for (list, virtual_list, headers, mut state, active, mut list_node, creator) in &mut lists {
@@ -707,7 +708,7 @@ fn show_rows(
                 theme.colors(),
                 virtual_list.style(),
                 is_selected,
-                hovered.get(),
+                hover_lock.hovered(*hovered),
             )));
             border.set_if_neq(BorderColor::all(item_border(
                 theme.colors(),

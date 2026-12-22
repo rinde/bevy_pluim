@@ -57,6 +57,7 @@ use bevy::input_focus::tab_navigation::{TabGroup, TabNavigationPlugin};
 use bevy::input_focus::{InputDispatchPlugin, InputFocusPlugin};
 use bevy::picking::cursor::CursorIconPlugin;
 use bevy::picking::events::{PointerEvent, PointerTraversal};
+use bevy::picking::hover::Hovered;
 use bevy::picking::pointer::PointerId;
 use bevy::prelude::*;
 use bevy::ui::Pressed;
@@ -352,9 +353,16 @@ impl ToMouseEvent for PointerCancel {
 /// How far a pointer must move, in logical pixels, before a press is a drag.
 pub(crate) const DRAG_THRESHOLD: f32 = 3.0;
 
-/// While set, `MouseKind::Over` is not sent.
+/// While set, `MouseKind::Over` is not sent and [`HoverLock::hovered`] is false.
 #[derive(Resource, Debug, Default)]
 struct HoverLock(bool);
+
+impl HoverLock {
+    /// Whether a look shows as hovered: use this, not `Hovered::get`.
+    fn hovered(&self, hovered: Hovered) -> bool {
+        !self.0 && hovered.get()
+    }
+}
 
 /// Re-triggers a pointer event `E` as a [`MouseEvent`].
 fn observer_transformer<E>(

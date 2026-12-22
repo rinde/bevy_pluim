@@ -205,8 +205,8 @@ which doc to open, and each doc links on to the design notes it relies on.
   background from one function of that state (`background_for` in
   `push_button.rs`, `item_background` in `list.rs`) that both its pointer
   handler and its `theme_*` system call, so a theme change under a resting
-  pointer keeps the hover color. The state is read from `Hovered` and `Pressed`,
-  not tracked by hand; a `PushButton` with `NoDefaultHover` rests at
+  pointer keeps the hover color. The state is read from `Hovered` (through
+  `HoverLock::hovered`, false during a stepper scrub) and `Pressed`, not tracked by hand; a `PushButton` with `NoDefaultHover` rests at
   `background_primary` for its owner to color.
 - **Touch.** A finger is its own pointer (`PointerId::Touch`) and every widget works with it
   (#793). A tap is a press and a release on the same node, so it activates and picks as a

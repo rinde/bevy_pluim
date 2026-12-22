@@ -24,7 +24,7 @@ use itertools::Either;
 
 use crate::focus::FOCUS_RING_REACH;
 use crate::theme::{Theme, ThemeColors};
-use crate::{DRAG_THRESHOLD, MouseEvent, MouseKind, end_press};
+use crate::{DRAG_THRESHOLD, HoverLock, MouseEvent, MouseKind, end_press};
 
 /// Registers the systems and observers of [`ScrollArea`].
 #[derive(Copy, Clone, Debug)]
@@ -384,9 +384,14 @@ fn restyle_thumbs_on_drag_change(
         (With<ScrollThumb>, Changed<ScrollbarDragState>),
     >,
     theme: Res<Theme>,
+    hover_lock: Res<HoverLock>,
 ) {
     for (drag, hovered, mut background, pressed) in &mut thumbs {
-        let color = thumb_background(theme.colors(), hovered.get(), pressed || drag.dragging);
+        let color = thumb_background(
+            theme.colors(),
+            hover_lock.hovered(*hovered),
+            pressed || drag.dragging,
+        );
         background.set_if_neq(BackgroundColor(color));
     }
 }
@@ -1028,6 +1033,7 @@ fn theme_scroll_area(
         (With<ScrollBar>, Without<ScrollContents>),
     >,
     mut scroll_thumbs: Query<ThumbData, ThumbFilter>,
+    hover_lock: Res<HoverLock>,
 ) {
     let it = if let Some(scroll_area_ref) = scroll_area_ref.as_ref() {
         Either::Left(scroll_contents.get_mut(*scroll_area_ref).into_iter())
@@ -1051,6 +1057,7 @@ fn theme_scroll_area(
                 &mut sb_background_color,
                 children,
                 &mut scroll_thumbs,
+                &hover_lock,
             );
         }
     }
@@ -1078,6 +1085,7 @@ fn theme_bar(
     background: &mut BackgroundColor,
     children: Option<&Children>,
     thumbs: &mut Query<ThumbData, ThumbFilter>,
+    hover_lock: &HoverLock,
 ) {
     size_bar(node, scrollbar.orientation, theme.scroll_bar_width);
     background.0 = theme.colors().background_secondary;
@@ -1091,7 +1099,7 @@ fn theme_bar(
         };
         thumb_color.0 = thumb_background(
             theme.colors(),
-            hovered.get(),
+            hover_lock.hovered(*hovered),
             pressed || drag.is_some_and(|drag| drag.dragging),
         );
         thumb.border_radius = BorderRadius::all(theme.control_radius);
@@ -1188,6 +1196,7 @@ fn theme_popup_scroll_bars(
         ),
     >,
     mut thumbs: Query<ThumbData, ThumbFilter>,
+    hover_lock: Res<HoverLock>,
 ) {
     let it = if let Some(bar) = bar.0 {
         Either::Left(bars.get_mut(bar).into_iter())
@@ -1202,6 +1211,7 @@ fn theme_popup_scroll_bars(
             &mut background,
             children,
             &mut thumbs,
+            &hover_lock,
         );
     }
 }

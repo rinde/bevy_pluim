@@ -9,12 +9,12 @@ use bevy::ui::{InteractionDisabled, Pressed};
 use bevy::ui_widgets::Button;
 use itertools::Either;
 
-use crate::MouseEvent;
 use crate::button::{ButtonState, OwnsAccessibility, changes_look, restyle_on, sync_button};
 use crate::focus::{AccessibilitySync, TabStop};
 use crate::push_button::NoDefaultHover;
 use crate::tailwind::color_name;
 use crate::theme::{Theme, ThemeColors};
+use crate::{HoverLock, MouseEvent};
 
 /// Registers the systems and observers of [`ColorPushButton`].
 #[derive(Debug, Copy, Clone)]
@@ -207,6 +207,7 @@ fn theme_color_push_buttons(
         (&mut Node, &mut BorderColor, &mut BackgroundColor),
         (With<ColorSquare>, Without<ColorPushButton>),
     >,
+    hover_lock: Res<HoverLock>,
 ) {
     let it = if let Some(button_id) = button_id.as_ref() {
         Either::Left(buttons.get_mut(*button_id).into_iter())
@@ -231,7 +232,7 @@ fn theme_color_push_buttons(
             ButtonState::new(
                 disabled,
                 pressed && !no_default_hover,
-                hovered.get() && !no_default_hover,
+                hover_lock.hovered(*hovered) && !no_default_hover,
                 None,
             ),
         );

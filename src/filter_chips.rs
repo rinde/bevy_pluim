@@ -10,6 +10,7 @@ use bevy::prelude::*;
 use bevy::ui_widgets::{Activate, Button};
 use itertools::Either;
 
+use crate::HoverLock;
 use crate::focus::{
     AccessibilitySync, RovingGroup, RovingItem, TabStop, sync_label, sync_role, sync_toggled,
 };
@@ -326,6 +327,7 @@ fn theme_chips(
         &mut BorderColor,
     )>,
     mut texts: Query<(&mut Text, &mut TextColor, &mut TextFont, &mut Node)>,
+    hover_lock: Res<HoverLock>,
 ) {
     let chips = match chip.0 {
         Some(id) => Either::Left(views.get_mut(id).into_iter()),
@@ -338,7 +340,7 @@ fn theme_chips(
         let active = selections
             .get(view.owner())
             .is_some_and(|selection| selection.is_selected(view.item));
-        let style = chip_style(theme.colors(), active, hovered.get());
+        let style = chip_style(theme.colors(), active, hover_lock.hovered(*hovered));
         background.set_if_neq(BackgroundColor(style.background));
         border.set_if_neq(BorderColor::all(style.border));
 

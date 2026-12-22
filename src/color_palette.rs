@@ -18,7 +18,7 @@ use crate::select::{
 };
 use crate::tailwind::color_name;
 use crate::theme::Theme;
-use crate::{MouseEvent, MouseKind};
+use crate::{HoverLock, MouseEvent, MouseKind};
 
 const COLOR_SQUARE_SIZE: f32 = 35.0;
 
@@ -204,6 +204,7 @@ fn sync_item_colors(
     views: Query<(Entity, &ItemView, &Children, &Hovered)>,
     mut squares: Query<&mut BackgroundColor, Without<ItemView>>,
     mut commands: Commands,
+    hover_lock: Res<HoverLock>,
 ) {
     let changed: HashSet<Entity> = changed.iter().collect();
     if changed.is_empty() {
@@ -228,7 +229,11 @@ fn sync_item_colors(
             .is_some_and(|selection| selection.is_selected(view.item()));
         commands.run_system_cached_with(
             set_highlight,
-            (view_id, *data, HoverState::of(selected, hovered.get())),
+            (
+                view_id,
+                *data,
+                HoverState::of(selected, hover_lock.hovered(*hovered)),
+            ),
         );
     }
 }
@@ -313,6 +318,7 @@ fn theme_items(
     mut color_item_views: Query<&mut Node, Without<ItemView>>,
     color_items: Query<&Item<Color>>,
     mut commands: Commands,
+    hover_lock: Res<HoverLock>,
 ) {
     let it = list_id.as_ref().map_or_else(
         || Either::Right(color_palettes.iter()),
@@ -352,7 +358,10 @@ fn theme_items(
             wanted.border_radius = BorderRadius::all(Val::Px(5.0));
             inner_node.set_if_neq(wanted);
 
-            let hover_state = HoverState::of(selection.is_selected(view.item()), hovered.get());
+            let hover_state = HoverState::of(
+                selection.is_selected(view.item()),
+                hover_lock.hovered(*hovered),
+            );
             let Ok(Item { data: item_color }) = color_items.get(view.item()) else {
                 continue;
             };
@@ -369,6 +378,7 @@ fn on_selection_change(
     item_views: Query<(&ItemView, &Hovered, Has<Selected>)>,
     color_items: Query<&Item<Color>>,
     mut commands: Commands,
+    hover_lock: Res<HoverLock>,
 ) {
     let changed: EntityHashSet = q.iter().collect();
     if changed.is_empty() {
@@ -396,8 +406,10 @@ fn on_selection_change(
             let Ok(Item { data: item_color }) = color_items.get(item_view.item()) else {
                 continue;
             };
-            let hover_state =
-                HoverState::of(selection.is_selected(item_view.item()), hovered.get());
+            let hover_state = HoverState::of(
+                selection.is_selected(item_view.item()),
+                hover_lock.hovered(*hovered),
+            );
             commands
                 .run_system_cached_with(set_highlight, (item_view_id, *item_color, hover_state));
         }

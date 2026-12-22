@@ -15,6 +15,7 @@ use bevy::prelude::*;
 use bevy::ui::InteractionDisabled;
 use bevy::ui_widgets::{SelectedTab, Tab, TabList, ValueChange};
 
+use crate::HoverLock;
 use crate::focus::{AccessibilitySync, HiddenDirty, collect_hidden_changes, is_hidden, sync_label};
 use crate::indicator::{self, Indicator};
 use crate::segmented_control::segment_colors;
@@ -243,6 +244,7 @@ fn theme_tab_bars(
     mut indicators: Query<(&TabIndicator, &mut Node, &mut BackgroundColor), Without<TabBarTab>>,
     mut labels: Query<(&ChildOf, &mut TextColor, &mut TextFont), With<TabBarTabLabel>>,
     states: Query<(&TabBarTab, &Hovered)>,
+    hover_lock: Res<HoverLock>,
 ) {
     for (bar, mut node, mut background) in &mut bars {
         if bar_id.0.is_some_and(|id| id != bar) {
@@ -291,7 +293,7 @@ fn theme_tab_bars(
             .get(tab.owner())
             .is_some_and(|selection| selection.is_selected(tab.item()));
         text_color.set_if_neq(TextColor(
-            segment_colors(theme.colors(), selected, hovered.get()).1,
+            segment_colors(theme.colors(), selected, hover_lock.hovered(*hovered)).1,
         ));
         // Write only on a difference: any write lays the tree out again.
         text_font.set_if_neq(TextFont {
