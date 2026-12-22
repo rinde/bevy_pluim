@@ -575,6 +575,10 @@ fn on_pick(
     };
     let mode = theme.mode();
     let mut set = theme.colors_of(mode);
+    // Don't touch the theme for the selections `select_slot_colors` inserts.
+    if color_slot(&set, &slot.0) == Some(color.data) {
+        return;
+    }
     if set_color_slot(&mut set, &slot.0, color.data) {
         theme.set_colors(mode, set);
     }
@@ -637,6 +641,36 @@ fn show_theme(
     for mut label in &mut labels {
         if label.0 != text {
             text.clone_into(&mut label.0);
+        }
+    }
+    // A system of its own, so it reads the theme as it is when its selections are inserted.
+    commands.run_system_cached(select_slot_colors);
+}
+
+/// Selects the current color of its slot in each combo, or nothing.
+fn select_slot_colors(
+    theme: Res<Theme>,
+    combos: Query<(Entity, &ThemeColorSlot)>,
+    selections: SelectionParam,
+    colors: Query<&Item<Color>>,
+    mut commands: Commands,
+) {
+    for (combo, slot) in &combos {
+        let (Some(color), Some(selected), Some((_, items))) = (
+            color_slot(theme.colors(), &slot.0),
+            selections.get(combo).map(SelectionValue::single),
+            selections.get_items(combo),
+        ) else {
+            continue;
+        };
+        let has_color = |item: &Entity| colors.get(*item).is_ok_and(|c| c.data == color);
+        let wanted = selected
+            .filter(has_color)
+            .or_else(|| items.iter().copied().find(has_color));
+        if wanted != selected {
+            commands
+                .entity(combo)
+                .try_insert(SelectionValue::ZeroOrOne(wanted).into_component());
         }
     }
 }

@@ -9,17 +9,18 @@
 use accesskit::Role;
 use bevy::a11y::AccessibilityNode;
 use bevy::ecs::entity::EntityHashMap;
+use bevy::ecs::query::QueryItem;
 use bevy::ecs::system::SystemParam;
 use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::picking::backend::HitData;
-use bevy::picking::hover::{HoverMap, PreviousHoverMap};
+use bevy::picking::hover::{HoverMap, Hovered, PreviousHoverMap};
 use bevy::picking::pointer::{
     PointerAction, PointerButton, PointerId, PointerInput, PointerPressState,
 };
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
+use bevy::ui::{InteractionDisabled, Pressed};
 
-use crate::MouseKind;
 use crate::focus::{Unreachable, clear_label, sync_controls, sync_role, sync_value};
 use crate::scroll_area::{PopupScrollBar, TouchPans};
 use crate::theme::Theme;
@@ -29,49 +30,63 @@ use crate::theme::Theme;
 pub(crate) enum ButtonLook {
     Resting,
     Highlighted,
+    Disabled,
 }
 
-/// The look the button takes for a pointer event, or `None` to leave it as it is.
+/// What the look of a combo's button follows from.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "four independent facts of a button's state"
+)]
+#[derive(Debug, Copy, Clone)]
+pub(crate) struct ButtonState {
+    pub(crate) open: bool,
+    pub(crate) hovered: bool,
+    pub(crate) pressed: bool,
+    pub(crate) disabled: bool,
+}
+
+pub(crate) const fn button_look(state: ButtonState) -> ButtonLook {
+    if state.disabled {
+        ButtonLook::Disabled
+    } else if state.open || state.hovered || state.pressed {
+        ButtonLook::Highlighted
+    } else {
+        ButtonLook::Resting
+    }
+}
+
+/// The parts of a combo's button that its look reads and writes.
+pub(crate) type LookParts = (
+    &'static Hovered,
+    Has<Pressed>,
+    Has<InteractionDisabled>,
+    &'static mut BackgroundColor,
+    &'static mut BorderColor,
+);
+
+/// Colors a button for its state, writing only on a difference.
 ///
-/// `hovered` is `MouseEvent::hovered`, false for a finger.
-pub(crate) const fn button_look(kind: MouseKind, hovered: bool, open: bool) -> Option<ButtonLook> {
-    match (kind, open) {
-        (MouseKind::Drag { .. }, _) => None,
-        (_, true) | (MouseKind::Pressed(_), false) => Some(ButtonLook::Highlighted),
-        (MouseKind::Over, false) => {
-            if hovered {
-                Some(ButtonLook::Highlighted)
-            } else {
-                None
-            }
-        }
-        (MouseKind::Out | MouseKind::Cancel(_), false) => Some(ButtonLook::Resting),
-        (MouseKind::Released(_) | MouseKind::Click(_), false) => {
-            if hovered {
-                None
-            } else {
-                Some(ButtonLook::Resting)
-            }
-        }
-    }
-}
-
-pub(crate) fn apply_look(
-    look: ButtonLook,
+/// `disabled_border` differs between the kinds of button.
+pub(crate) fn style_button(
+    open: bool,
+    (hovered, pressed, disabled, mut background_color, mut border_color): QueryItem<LookParts>,
+    disabled_border: Color,
     theme: &Theme,
-    background_color: &mut BackgroundColor,
-    border_color: &mut BorderColor,
 ) {
-    match look {
-        ButtonLook::Highlighted => {
-            *background_color = BackgroundColor(theme.colors().background_secondary);
-            *border_color = BorderColor::all(theme.colors().border_highlight);
-        }
-        ButtonLook::Resting => {
-            *background_color = BackgroundColor(theme.colors().background_primary);
-            *border_color = BorderColor::all(theme.colors().border);
-        }
-    }
+    let colors = theme.colors();
+    let (background, border) = match button_look(ButtonState {
+        open,
+        hovered: hovered.get(),
+        pressed,
+        disabled,
+    }) {
+        ButtonLook::Highlighted => (colors.background_secondary, colors.border_highlight),
+        ButtonLook::Resting => (colors.background_primary, colors.border),
+        ButtonLook::Disabled => (colors.background_primary, disabled_border),
+    };
+    background_color.set_if_neq(BackgroundColor(background));
+    border_color.set_if_neq(BorderColor::all(border));
 }
 
 /// What each pointer's primary button went down on, kept until it lifts.
@@ -249,76 +264,27 @@ pub(crate) fn sync_combo_box(node: &mut Mut<AccessibilityNode>, value: &str, pop
 
 #[cfg(test)]
 mod tests {
-    use bevy::math::Vec2;
-    use bevy::picking::pointer::PointerButton;
-
     use super::*;
-    use crate::CancelCause;
-
-    const DRAG: MouseKind = MouseKind::Drag {
-        button: PointerButton::Primary,
-        distance: Vec2::ZERO,
-    };
 
     #[test]
-    fn a_closed_button_highlights_on_over_and_press_and_rests_on_out() {
-        assert_eq!(
-            button_look(MouseKind::Over, true, false),
-            Some(ButtonLook::Highlighted)
-        );
-        assert_eq!(
-            button_look(MouseKind::Pressed(PointerButton::Primary), true, false),
-            Some(ButtonLook::Highlighted)
-        );
-        assert_eq!(
-            button_look(MouseKind::Out, true, false),
-            Some(ButtonLook::Resting)
-        );
-    }
-
-    #[test]
-    fn a_closed_button_ignores_drags_releases_and_clicks() {
-        let click = MouseKind::Click(PointerButton::Primary);
-        for kind in [DRAG, MouseKind::Released(PointerButton::Primary), click] {
-            assert_eq!(button_look(kind, true, false), None);
+    fn a_button_is_highlighted_while_open_hovered_or_pressed_unless_disabled() {
+        for bits in 0..16_u8 {
+            let [open, hovered, pressed, disabled] = [1, 2, 4, 8].map(|bit| bits & bit != 0);
+            let expected = if disabled {
+                ButtonLook::Disabled
+            } else if bits == 0 {
+                ButtonLook::Resting
+            } else {
+                ButtonLook::Highlighted
+            };
+            let state = ButtonState {
+                open,
+                hovered,
+                pressed,
+                disabled,
+            };
+            assert_eq!(button_look(state), expected, "{state:?}");
         }
-    }
-
-    #[test]
-    fn a_finger_highlights_a_closed_button_only_while_it_is_down() {
-        let click = MouseKind::Click(PointerButton::Primary);
-        assert_eq!(button_look(MouseKind::Over, false, false), None);
-        assert_eq!(
-            button_look(MouseKind::Pressed(PointerButton::Primary), false, false),
-            Some(ButtonLook::Highlighted)
-        );
-        for kind in [
-            MouseKind::Released(PointerButton::Primary),
-            click,
-            MouseKind::Out,
-            MouseKind::Cancel(CancelCause::System),
-        ] {
-            assert_eq!(button_look(kind, false, false), Some(ButtonLook::Resting));
-        }
-    }
-
-    #[test]
-    fn an_open_button_stays_highlighted_except_for_a_drag() {
-        let click = MouseKind::Click(PointerButton::Primary);
-        for kind in [
-            MouseKind::Over,
-            MouseKind::Pressed(PointerButton::Primary),
-            MouseKind::Released(PointerButton::Primary),
-            click,
-            MouseKind::Out,
-            MouseKind::Cancel(CancelCause::System),
-        ] {
-            assert_eq!(
-                button_look(kind, false, true),
-                Some(ButtonLook::Highlighted)
-            );
-        }
-        assert_eq!(button_look(DRAG, false, true), None);
     }
 
     #[test]

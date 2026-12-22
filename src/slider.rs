@@ -28,7 +28,9 @@ pub struct SliderPlugin;
 
 impl Plugin for SliderPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(on_value_change)
+        app.init_resource::<Reinserting>()
+            .add_observer(on_value_change)
+            .add_observer(on_insert_value)
             .add_observer(keep_navigation_keys)
             .add_systems(
                 Update,
@@ -100,7 +102,8 @@ const LABEL_GAP_PX: f32 = 12.0;
 /// A horizontal slider over Bevy's headless `bevy::ui_widgets::Slider`.
 ///
 /// Observe `ValueChange<f32>` on it for the value rounded to `step`; insert a `SliderValue` to set
-/// it. A slider with a `format` owns the `margin.right` of its `Node`.
+/// it, which is replaced by its [`snap`](Self::snap) when it differs. A slider with a `format` owns
+/// the `margin.right` of its `Node`.
 ///
 /// The component is immutable; insert a new value to change it. A `&mut` query does not compile:
 ///
@@ -620,6 +623,44 @@ fn on_value_change(
     if current.0.to_bits() != value.to_bits() {
         commands.entity(source).insert(SliderValue(value));
     }
+}
+
+/// The slider whose `SliderValue` [`snap_value`] is inserting.
+#[derive(Resource, Default)]
+struct Reinserting(Option<Entity>);
+
+fn on_insert_value(
+    insert: On<Insert<SliderValue>>,
+    sliders: Query<(), With<Slider>>,
+    mut reinserting: ResMut<Reinserting>,
+    mut commands: Commands,
+) {
+    let entity = insert.entity;
+    // Do not snap our own reinsert: `snap` can cycle where the step nears the `f32` spacing.
+    if reinserting.0 == Some(entity) {
+        reinserting.0 = None;
+    } else if sliders.contains(entity) {
+        // Read the value when the command runs: a later write must not be overwritten.
+        commands.queue(move |world: &mut World| snap_value(world, entity));
+    }
+}
+
+fn snap_value(world: &mut World, entity: Entity) {
+    let (Some(slider), Some(current)) = (
+        world.get::<Slider>(entity),
+        world.get::<SliderValue>(entity),
+    ) else {
+        return;
+    };
+    let value = slider.snap(current.0);
+    if current.0.to_bits() == value.to_bits() {
+        return;
+    }
+    let Some(mut reinserting) = world.get_resource_mut::<Reinserting>() else {
+        return;
+    };
+    reinserting.0 = Some(entity);
+    world.entity_mut(entity).insert(SliderValue(value));
 }
 
 fn a_touch_was_canceled(touches: Option<Res<Touches>>) -> bool {
