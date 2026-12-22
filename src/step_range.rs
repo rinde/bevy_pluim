@@ -55,7 +55,8 @@ impl StepRange {
             return clamped as f32;
         };
         let index = ((clamped - min) / step).round();
-        self.point(index, step).clamp(min, max) as f32
+        let point = self.point(index, step).clamp(min, max) as f32;
+        self.settle(point, step)
     }
 
     /// One step above `value`; `None` if that passes the maximum or does not raise it.
@@ -70,21 +71,38 @@ impl StepRange {
 
     fn stepped(self, value: f32, direction: f64) -> Option<f32> {
         let step = f64::from(self.step?);
-        let (min, max) = (f64::from(self.min), f64::from(self.max));
-        let at = f64::from(value);
-        // A few `f32` units of rounding error, never enough to reach a neighboring step.
-        let magnitude = at.abs().max(min.abs()).max(max.abs());
-        let tolerance = (4.0 * f64::from(f32::EPSILON) * magnitude).min(step / 4.0);
+        let (min, at) = (f64::from(self.min), f64::from(value));
+        // Rounding error of the value itself, not of the range; the floor covers values near 0.
+        let tolerance = (4.0 * f64::from(f32::EPSILON) * at.abs())
+            .max(1e-5 * step)
+            .min(step / 4.0);
         let index = ((at - min) / step).round();
+        let point = self.point(index, step);
+        // A minimum far larger than the value leaves `f64` no grid to resolve there.
+        let on_grid = f64::EPSILON * min.abs() <= tolerance
+            && (f64::from(point as f32) - at).abs() <= tolerance;
         // A value off the grid, as a typed one can be, keeps its offset.
-        let target = if (at - self.point(index, step)).abs() <= tolerance {
+        let target = if on_grid {
             self.point(index + direction, step)
         } else {
             rounded(direction.mul_add(step, at), step, at)
         };
-        let next = target as f32;
-        let bounded = next.clamp(self.min, self.max);
-        ((f64::from(next) - f64::from(bounded)).abs() <= tolerance).then_some(bounded)
+        let next = self.settle(target as f32, step);
+        (self.min..=self.max).contains(&next).then_some(next)
+    }
+
+    /// `value`, or the bound it is within rounding error of, on either side.
+    fn settle(self, value: f32, step: f64) -> f32 {
+        let magnitude = f64::from(self.min.abs().max(self.max.abs()));
+        let tolerance = (2.0 * f64::from(f32::EPSILON) * magnitude).min(step / 4.0);
+        let near = |bound: f32| (f64::from(value) - f64::from(bound)).abs() <= tolerance;
+        if near(self.max) {
+            self.max
+        } else if near(self.min) {
+            self.min
+        } else {
+            value
+        }
     }
 
     /// The `index`th step from the minimum, without the error of the `f32` step.
@@ -163,6 +181,50 @@ mod tests {
         let range = range(0.0, 1.0, 0.1);
         assert_eq!(range.step_up(0.900_000_1), Some(1.0));
         assert_eq!(range.step_down(0.100_000_01), Some(0.0));
+    }
+
+    #[test]
+    fn a_very_wide_range_steps_from_zero() {
+        for (bound, step) in [(f32::MAX, 1.0), (f32::MAX, 0.5), (1e18, 1.0), (1e16, 1.0)] {
+            let range = range(-bound, bound, step);
+            assert_eq!(range.step_up(0.0), Some(step), "{bound} by {step}");
+            assert_eq!(range.step_down(0.0), Some(-step), "{bound} by {step}");
+        }
+    }
+
+    #[test]
+    fn a_value_off_the_grid_of_a_wide_range_keeps_its_offset() {
+        for (min, max, step, value, up, down) in [
+            (0.0, 1e6, 1.0, 5.2, 6.2, 4.2),
+            (-1e6, 1e6, 0.1, 0.02, 0.12, -0.08),
+            (0.0, 1000.0, 0.001, 5.0002, 5.0012, 4.9992),
+        ] {
+            let range = range(min, max, step);
+            assert_eq!(range.step_up(value), Some(up), "{value} by {step}");
+            assert_eq!(range.step_down(value), Some(down), "{value} by {step}");
+        }
+    }
+
+    #[test]
+    fn a_step_without_short_decimals_reaches_both_bounds() {
+        for (min, max, parts) in [
+            (0.0, 100.0, 6.0_f32),
+            (0.0, 100.0, 12.0),
+            (0.0, 100.0, 18.0),
+            (-1.0, 1.0, 31.0),
+        ] {
+            let range = range(min, max, (max - min) / parts);
+            let (mut value, mut steps) = (min, 0);
+            while let Some(next) = range.step_up(value) {
+                (value, steps) = (next, steps + 1);
+            }
+            assert_eq!((value, steps), (max, parts as i32), "up {parts}");
+            while let Some(next) = range.step_down(value) {
+                (value, steps) = (next, steps - 1);
+            }
+            assert_eq!((value, steps), (min, 0), "down {parts}");
+            assert_eq!(range.snap(max), max, "snap {parts}");
+        }
     }
 
     #[test]

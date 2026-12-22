@@ -555,17 +555,8 @@ impl Value {
             return false;
         }
         let mut number = number.clamp(min, max);
-        if let Self::F32(v) = self {
-            let new = if snap {
-                v.range().map_or(v.value, |range| range.snap(number as f32))
-            } else {
-                (number as f32).clamp(v.min, v.max)
-            };
-            let changed = new.total_cmp(&v.value).is_ne();
-            v.value = new;
-            return changed;
-        }
-        if snap {
+        // A float snaps through its `StepRange`.
+        if snap && !matches!(self, Self::F32(_)) {
             number = ((number - min) / step)
                 .round()
                 .mul_add(step, min)
@@ -580,7 +571,16 @@ impl Value {
             }};
         }
         match self {
-            Self::F32(_) => false,
+            Self::F32(v) => {
+                let new = if snap {
+                    v.range().map_or(v.value, |range| range.snap(number as f32))
+                } else {
+                    (number as f32).clamp(v.min, v.max)
+                };
+                let changed = new.total_cmp(&v.value).is_ne();
+                v.value = new;
+                changed
+            }
             Self::U8(v) => set_uint!(v, u8),
             Self::U16(v) => set_uint!(v, u16),
             Self::U32(v) => set_uint!(v, u32),
