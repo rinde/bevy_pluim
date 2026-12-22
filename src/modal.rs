@@ -255,19 +255,33 @@ fn sync_state(
     match state {
         ModalState::Open if !opened => {
             // A popup left open behind would sit above the backdrop.
-            let behind = |entity| !parents.iter_ancestors(entity).any(|a| a == modal);
-            for (combo, &state) in &combos {
-                if state == ComboState::Open && behind(combo) {
-                    commands.entity(combo).insert(ComboState::Closed);
-                }
+            for combo in open_combos(&combos, &parents, modal, false) {
+                commands.entity(combo).insert(ComboState::Closed);
             }
             commands.run_system_cached_with(take_focus, modal);
         }
         ModalState::Closed if opened => {
+            // A popup is a `FixedNode`: hiding the modal does not hide it.
+            for combo in open_combos(&combos, &parents, modal, true) {
+                commands.entity(combo).insert(ComboState::Closed);
+            }
             commands.entity(modal).remove::<FocusReturn>();
         }
         _ => {}
     }
+}
+
+/// The combos with an open popup that are `inside` the modal, or else outside it.
+fn open_combos(
+    combos: &Query<(Entity, &ComboState)>,
+    parents: &Query<&ChildOf>,
+    modal: Entity,
+    inside: bool,
+) -> impl Iterator<Item = Entity> {
+    combos.iter().filter_map(move |(combo, &state)| {
+        let within = parents.iter_ancestors(combo).any(|a| a == modal);
+        (state == ComboState::Open && within == inside).then_some(combo)
+    })
 }
 
 /// Stacks a newly opened modal above the open ones and moves the focus to its dialog.
@@ -336,6 +350,8 @@ fn keep_focus_on_press(
 fn close_on_escape(
     mut input: On<FocusedInput<KeyboardInput>>,
     modals: Query<&ModalState, With<Modal>>,
+    combos: Query<(Entity, &ComboState)>,
+    parents: Query<&ChildOf>,
     mut commands: Commands,
 ) {
     let modal = input.event_target();
@@ -348,7 +364,16 @@ fn close_on_escape(
     }
     let close = key.state.is_pressed() && !key.repeat;
     input.propagate(false);
-    if close {
+    if !close {
+        return;
+    }
+    // An open popup goes first, also when the focus has left it, as for its combo's button.
+    let mut popup_closed = false;
+    for combo in open_combos(&combos, &parents, modal, true) {
+        commands.entity(combo).insert(ComboState::Closed);
+        popup_closed = true;
+    }
+    if !popup_closed {
         commands.run_system_cached_with(dismiss, modal);
     }
 }

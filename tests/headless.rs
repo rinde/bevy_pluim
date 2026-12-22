@@ -22548,3 +22548,51 @@ fn opening_a_modal_closes_a_popup_left_open_behind_it() {
         Some(&ComboState::Closed)
     );
 }
+
+#[test]
+fn closing_a_modal_closes_the_popups_inside_it() {
+    let mut app = headless_app();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let modal = app
+        .world_mut()
+        .spawn((Modal::new(Panel::new("Trains")), ChildOf(root)))
+        .id();
+    settle(&mut app);
+    let panel = app.world().get::<ModalRefs>(modal).unwrap().panel();
+    let body = app.world().get::<PanelRefs>(panel).unwrap().body();
+    let combo = app
+        .world_mut()
+        .spawn((
+            Combo,
+            Selection::builder()
+                .zero_or_one()
+                .build_with_items(["One", "Two"].map(Item::new)),
+            ChildOf(body),
+        ))
+        .id();
+    let palette = app
+        .world_mut()
+        .spawn((
+            ColorPaletteCombo,
+            Selection::builder()
+                .one()
+                .build_with_items([Item { data: Color::BLACK }]),
+            ChildOf(body),
+        ))
+        .id();
+    settle(&mut app);
+    for entity in [combo, palette] {
+        app.world_mut().entity_mut(entity).insert(ComboState::Open);
+    }
+    settle(&mut app);
+
+    app.world_mut().entity_mut(modal).insert(ModalState::Closed);
+    settle(&mut app);
+
+    for entity in [combo, palette] {
+        assert_eq!(
+            app.world().get::<ComboState>(entity),
+            Some(&ComboState::Closed)
+        );
+    }
+}
