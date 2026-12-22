@@ -19,7 +19,7 @@ hidden (its `InheritedVisibility` is hidden, as Bevy's UI renderer reads it, or 
 ancestor is `Display::None`, as in a hidden `Stack` panel; it is Tab-reachable again once
 shown). `sync_tab_index` runs in `PostUpdate` after `VisibilitySystems::VisibilityPropagate`,
 so an app needs Bevy's `VisibilityPlugin` (in `DefaultPlugins`, and the tester's
-`HeadlessPlugins` through `CameraPlugin`), or every stop counts as hidden; **no widget writes `TabIndex` by hand** (the roving groups below are `focus.rs`'s too, and `TabBar` keeps Bevy's). Within the group
+`HeadlessPlugins` through `CameraPlugin`), or every stop counts as hidden; **no widget writes `TabIndex` by hand** (the roving groups below are `focus.rs`'s too, and `TabBar` keeps Bevy's; a disabled `TextField` removes its input's, since Bevy focuses on press whatever has one, and puts it back when enabled). Within the group
 the order is `TabIndex`, then tree order, which is spawn order. The focused `TabStop`
 gets an `Outline` (2 px wide, 1 px offset, `ThemeColors::focus_ring`) while
 `InputFocusVisible` is true (an `Outline` the app or a widget set on it is kept aside and put back when the ring leaves, so the ring owns only its own), except that a list's ring is on its `ActiveDescendant` row

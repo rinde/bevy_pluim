@@ -1,0 +1,17 @@
+(
+    format_version: 3,
+    name: "Tab skips a disabled text field, which is a disabled text input to a screen reader",
+    setup: App(TextFields),
+    steps: [
+        Wait(2),
+        Check(App(Accessible(of: Within(Name("locked field"), Component("TextInput")), role: Some("TextInput"), label: Some("Locked"), value: Some("Fixed"), states: [Disabled]))),
+        Tap(key: Tab),
+        Tap(key: Tab),
+        Wait(2),
+        Check(App(Focused(of: Within(Name("seed field"), Component("TextInput"))))),
+        Tap(key: Tab),
+        Wait(2),
+        Check(App(Focused(of: Role(role: Button, label: "Other")))),
+    ],
+    expect: [],
+)

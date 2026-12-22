@@ -155,6 +155,7 @@ pub(super) fn text_fields(
     mut commands: Commands,
 ) {
     let search = search_icon(&mut images);
+    let locked_search = search.clone();
     spawner.spawn_scene(
         &mut commands,
         bsn! {
@@ -183,6 +184,15 @@ pub(super) fn text_fields(
                             name: {Some("Filter".to_string())},
                             icon: {Some(HandleTemplate::Handle(search))},
                         }
+                    })
+                    --
+                    @variant("Disabled", bsn! {
+                        TextField {
+                            placeholder: {Some("Unavailable".to_string())},
+                            name: {Some("Locked".to_string())},
+                            icon: {Some(HandleTemplate::Handle(locked_search))},
+                        }
+                        InteractionDisabled
                     })
                     --
                     @variant("Change and commit events", bsn! {
