@@ -56,6 +56,7 @@ use bevy::picking::cursor::CursorIconPlugin;
 use bevy::picking::events::{PointerEvent, PointerTraversal};
 use bevy::picking::pointer::PointerId;
 use bevy::prelude::*;
+use bevy::ui::Pressed;
 use bevy::ui_widgets::{
     ButtonPlugin, ListBoxPlugin, ScrollbarPlugin, SliderPlugin as HeadlessSliderPlugin, TabPlugin,
 };
@@ -238,21 +239,35 @@ pub struct UiRoot;
 #[derive(Copy, Clone, Debug)]
 enum MouseKind {
     Over,
-    Pressed,
-    Released,
+    /// A touch counts as [`PointerButton::Primary`], here and in the other button variants.
+    Pressed(PointerButton),
+    Released(PointerButton),
     /// The pointer pressed and released on the widget without moving off it.
     Click(PointerButton),
     /// The pointer moved while a button was held down on the widget.
-    Drag,
+    Drag {
+        button: PointerButton,
+        /// How far the pointer moved since the press, in logical pixels.
+        distance: Vec2,
+    },
     Out,
-    /// The system took the pointer away, as when a touch is interrupted.
-    Cancel,
+    /// The press ended without a release.
+    Cancel(CancelCause),
 }
 
 impl MouseKind {
     const fn pressed(self) -> bool {
-        matches!(self, Self::Pressed)
+        matches!(self, Self::Pressed(_))
     }
+}
+
+/// Who ended a press with [`MouseKind::Cancel`].
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+enum CancelCause {
+    /// The system took the pointer away, as when a touch is interrupted.
+    System,
+    /// A widget took the press over; the pointer is still down.
+    Widget,
 }
 
 /// A pointer interaction with `entity`, re-triggered from Bevy's [`PointerEvent`]s.
@@ -260,18 +275,17 @@ impl MouseKind {
 struct MouseEvent {
     entity: Entity,
     kind: MouseKind,
-    /// For [`MouseKind::Drag`], the distance moved since the press in logical pixels.
-    distance: Vec2,
-    /// The button of a press, release, click or drag. A touch counts as [`PointerButton::Primary`].
-    button: Option<PointerButton>,
-    touch: bool,
     pointer: PointerId,
 }
 
 impl MouseEvent {
+    const fn touch(&self) -> bool {
+        matches!(self.pointer, PointerId::Touch(_))
+    }
+
     /// Whether the hover look shows. The one place that tells touch from mouse: a finger never hovers.
     const fn hovered(&self) -> bool {
-        !self.touch && !matches!(self.kind, MouseKind::Out | MouseKind::Cancel)
+        !self.touch() && !matches!(self.kind, MouseKind::Out | MouseKind::Cancel(_))
     }
 
     const fn pressed(&self) -> bool {
@@ -281,14 +295,6 @@ impl MouseEvent {
 
 trait ToMouseEvent {
     fn to_mouse_kind(&self) -> MouseKind;
-
-    fn distance(&self) -> Vec2 {
-        Vec2::ZERO
-    }
-
-    fn button(&self) -> Option<PointerButton> {
-        None
-    }
 }
 
 impl ToMouseEvent for PointerOver {
@@ -299,21 +305,13 @@ impl ToMouseEvent for PointerOver {
 
 impl ToMouseEvent for PointerPress {
     fn to_mouse_kind(&self) -> MouseKind {
-        MouseKind::Pressed
-    }
-
-    fn button(&self) -> Option<PointerButton> {
-        Some(self.button)
+        MouseKind::Pressed(self.button)
     }
 }
 
 impl ToMouseEvent for PointerRelease {
     fn to_mouse_kind(&self) -> MouseKind {
-        MouseKind::Released
-    }
-
-    fn button(&self) -> Option<PointerButton> {
-        Some(self.button)
+        MouseKind::Released(self.button)
     }
 }
 
@@ -321,23 +319,14 @@ impl ToMouseEvent for PointerClick {
     fn to_mouse_kind(&self) -> MouseKind {
         MouseKind::Click(self.button)
     }
-
-    fn button(&self) -> Option<PointerButton> {
-        Some(self.button)
-    }
 }
 
 impl ToMouseEvent for PointerDrag {
     fn to_mouse_kind(&self) -> MouseKind {
-        MouseKind::Drag
-    }
-
-    fn button(&self) -> Option<PointerButton> {
-        Some(self.button)
-    }
-
-    fn distance(&self) -> Vec2 {
-        self.distance
+        MouseKind::Drag {
+            button: self.button,
+            distance: self.distance,
+        }
     }
 }
 
@@ -349,7 +338,7 @@ impl ToMouseEvent for PointerOut {
 
 impl ToMouseEvent for PointerCancel {
     fn to_mouse_kind(&self) -> MouseKind {
-        MouseKind::Cancel
+        MouseKind::Cancel(CancelCause::System)
     }
 }
 
@@ -385,11 +374,35 @@ fn observer_transformer<E>(
         commands.trigger(MouseEvent {
             entity: original,
             kind,
-            distance: trigger.event().distance(),
-            button: trigger.event().button(),
-            touch: matches!(trigger.event().pointer().id, PointerId::Touch(_)),
-            pointer: trigger.event().pointer().id,
+            pointer,
         });
+    }
+}
+
+/// Ends the press of `pointer` that a widget takes over, from `pressed` up to `last`: each node
+/// loses `Pressed`, so a button fires no `Activate` on the lift, and gets a `Cancel`.
+fn end_press(
+    commands: &mut Commands,
+    pointer: PointerId,
+    pressed: Entity,
+    last: Entity,
+    parent_of: impl Fn(Entity) -> Option<Entity>,
+) {
+    let mut entity = pressed;
+    loop {
+        commands.entity(entity).try_remove::<Pressed>();
+        commands.trigger(MouseEvent {
+            entity,
+            kind: MouseKind::Cancel(CancelCause::Widget),
+            pointer,
+        });
+        if entity == last {
+            break;
+        }
+        let Some(parent) = parent_of(entity) else {
+            break;
+        };
+        entity = parent;
     }
 }
 
@@ -397,32 +410,74 @@ fn observer_transformer<E>(
 mod tests {
     use super::*;
 
-    const fn event(kind: MouseKind, touch: bool) -> MouseEvent {
+    const FINGER: PointerId = PointerId::Touch(0);
+    const PRESSED: MouseKind = MouseKind::Pressed(PointerButton::Primary);
+    const RELEASED: MouseKind = MouseKind::Released(PointerButton::Primary);
+    const CANCELS: [MouseKind; 2] = [
+        MouseKind::Cancel(CancelCause::System),
+        MouseKind::Cancel(CancelCause::Widget),
+    ];
+
+    const fn event(kind: MouseKind, pointer: PointerId) -> MouseEvent {
         MouseEvent {
             entity: Entity::PLACEHOLDER,
             kind,
-            distance: Vec2::ZERO,
-            button: None,
-            touch,
-            pointer: PointerId::Mouse,
+            pointer,
         }
     }
 
     #[test]
     fn a_mouse_hovers_until_it_goes_out_or_is_canceled() {
-        assert!(event(MouseKind::Over, false).hovered());
-        assert!(event(MouseKind::Released, false).hovered());
-        assert!(!event(MouseKind::Out, false).hovered());
-        assert!(!event(MouseKind::Cancel, false).hovered());
+        assert!(event(MouseKind::Over, PointerId::Mouse).hovered());
+        assert!(event(RELEASED, PointerId::Mouse).hovered());
+        assert!(!event(MouseKind::Out, PointerId::Mouse).hovered());
+        for kind in CANCELS {
+            assert!(!event(kind, PointerId::Mouse).hovered());
+        }
     }
 
     #[test]
     fn a_finger_never_hovers_but_presses() {
-        for kind in [MouseKind::Over, MouseKind::Pressed, MouseKind::Released] {
-            assert!(!event(kind, true).hovered());
+        for kind in [MouseKind::Over, PRESSED, RELEASED] {
+            assert!(!event(kind, FINGER).hovered());
         }
-        assert!(event(MouseKind::Pressed, true).pressed());
-        assert!(!event(MouseKind::Cancel, true).pressed());
-        assert!(!event(MouseKind::Released, true).pressed());
+        assert!(event(PRESSED, FINGER).pressed());
+        assert!(!event(RELEASED, FINGER).pressed());
+        for kind in CANCELS {
+            assert!(!event(kind, FINGER).pressed());
+        }
+    }
+
+    #[derive(Resource, Default)]
+    struct Canceled(Vec<Entity>);
+
+    #[test]
+    fn ending_a_press_cancels_it_up_to_the_last_node_for_the_same_pointer() {
+        let mut app = App::new();
+        app.init_resource::<Canceled>().add_observer(
+            |t: On<MouseEvent>, mut canceled: ResMut<Canceled>| {
+                assert!(t.event().touch());
+                assert!(matches!(
+                    t.event().kind,
+                    MouseKind::Cancel(CancelCause::Widget)
+                ));
+                canceled.0.push(t.event().entity);
+            },
+        );
+        let world = app.world_mut();
+        let outside = world.spawn(Pressed).id();
+        let last = world.spawn((Pressed, ChildOf(outside))).id();
+        let pressed = world.spawn((Pressed, ChildOf(last))).id();
+
+        end_press(&mut world.commands(), FINGER, pressed, last, |entity| {
+            (entity == pressed).then_some(last)
+        });
+        world.flush();
+
+        let canceled = world.get_resource::<Canceled>().map(|c| c.0.as_slice());
+        assert_eq!(canceled, Some([pressed, last].as_slice()));
+        assert!(!world.entity(pressed).contains::<Pressed>());
+        assert!(!world.entity(last).contains::<Pressed>());
+        assert!(world.entity(outside).contains::<Pressed>());
     }
 }

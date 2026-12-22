@@ -172,8 +172,8 @@ fn track_taps(
     let event = t.event();
     // A tap is a `Click`, which a pan never sends, so scrolling keeps what is shown.
     let tapped_node = match event.kind {
-        MouseKind::Click(_) if event.touch => Some(event.entity),
-        MouseKind::Pressed if !event.touch => None,
+        MouseKind::Click(_) if event.touch() => Some(event.entity),
+        MouseKind::Pressed(_) if !event.touch() => None,
         _ => return,
     };
     for (group, mut state) in &mut groups {
