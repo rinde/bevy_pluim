@@ -24,6 +24,7 @@ struct SharedStepper;
 
 #[expect(clippy::expect_used, reason = "the constant ranges are valid")]
 pub(super) fn values(spawner: In<StackChildSpawner>, mut commands: Commands) {
+    let default_value = Value::new_u8(5, 0, 10, 1).expect("a valid default range");
     let float_value = Value::new_f32(10.0, 5.0, 15.0, 0.5).expect("a valid float range");
     let level_value = Value::new_u8(0, 0, 56, 7).expect("a valid level range");
     let u16_value = Value::new_u16(10, 5, 15, 1).expect("a valid u16 range");
@@ -53,7 +54,10 @@ pub(super) fn values(spawner: In<StackChildSpawner>, mut commands: Commands) {
                         InteractionDisabled
                     })
                     --
-                    @variant("Stepper: default", bsn! { NumericStepper })
+                    @variant("Stepper: default", bsn! {
+                        NumericStepper
+                        ~{default_value}
+                    })
                     --
                     @variant("Stepper: disabled", bsn! {
                         NumericStepper

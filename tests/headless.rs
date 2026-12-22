@@ -72,6 +72,7 @@ use bevy_pluim::link::Link;
 use bevy_pluim::list::{
     CornerStyle, ItemHeader, ItemNote, ItemView, ItemViewCreator, ItemViewSpawner, List, ListLayout,
 };
+use bevy_pluim::modal::{Modal, ModalClosed, ModalRefs, ModalState};
 use bevy_pluim::numeric_stepper::{NumericStepper, Value, ValueRef};
 use bevy_pluim::panel::{Panel, PanelClosed, PanelRefs};
 use bevy_pluim::pill::{Pill, PillTone};
@@ -686,6 +687,67 @@ fn bread_crumbs_follow_a_reordered_selection_and_trim_from_the_new_order() {
     app.update();
     app.update();
     assert_eq!(crumb_texts(&app, crumbs), ["c", "a"]);
+}
+
+#[test]
+fn bread_crumbs_are_built_when_added_after_their_selection() {
+    let mut app = headless_app();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let selection = app
+        .world_mut()
+        .spawn((
+            Node::default(),
+            Selection::builder()
+                .one_or_more()
+                .build_with_items([(Item::new("a"),), (Item::new("b"),)]),
+            ChildOf(root),
+        ))
+        .id();
+    let referring = app
+        .world_mut()
+        .spawn((
+            Node::default(),
+            Selection::reference(selection),
+            ChildOf(root),
+        ))
+        .id();
+    let items = app
+        .world()
+        .get::<ItemValues>(selection)
+        .unwrap()
+        .iter()
+        .collect::<Vec<_>>();
+    app.world_mut()
+        .run_system_once(move |mut selections: SelectionParam| {
+            selections.update_selection(selection, |s| s.set_selection(items.clone()))
+        })
+        .unwrap();
+    app.update();
+    app.update();
+
+    for owner in [selection, referring] {
+        app.world_mut().entity_mut(owner).insert(BreadCrumbs);
+    }
+    app.update();
+    for owner in [selection, referring] {
+        assert_eq!(crumb_texts(&app, owner), ["a", "b"]);
+    }
+
+    let item = app
+        .world()
+        .get::<ItemValues>(selection)
+        .unwrap()
+        .iter()
+        .next()
+        .unwrap();
+    app.world_mut()
+        .entity_mut(selection)
+        .remove::<BreadCrumbs>();
+    app.world_mut().get_mut::<Item<String>>(item).unwrap().data = "z".into();
+    app.update();
+    app.world_mut().entity_mut(selection).insert(BreadCrumbs);
+    app.update();
+    assert_eq!(crumb_texts(&app, selection), ["z", "b"]);
 }
 
 #[test]
@@ -3464,6 +3526,60 @@ fn a_stepper_without_a_value_or_with_a_value_ref_to_none_is_not_built_and_gets_n
     for stepper in [bare, dangling] {
         assert!(app.world().entity(stepper).get::<Value>().is_none());
         assert!(app.world().entity(stepper).get::<Children>().is_none());
+    }
+}
+
+#[test]
+fn a_stepper_with_a_value_ref_to_a_missing_entity_logs_an_error_and_is_not_built() {
+    use bevy::log::tracing::{self, Level};
+    use bevy::log::tracing_subscriber::{self, layer::SubscriberExt};
+    use std::sync::{Arc, Mutex};
+
+    struct Errors(Arc<Mutex<usize>>);
+    impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Errors {
+        fn on_event(
+            &self,
+            event: &tracing::Event<'_>,
+            _: tracing_subscriber::layer::Context<'_, S>,
+        ) {
+            if *event.metadata().level() == Level::ERROR
+                && let Ok(mut count) = self.0.lock()
+            {
+                *count += 1;
+            }
+        }
+    }
+
+    let mut despawned_app = headless_app();
+    let despawned = despawned_app.world_mut().spawn_empty().id();
+    despawned_app.world_mut().despawn(despawned);
+    // Bevy's own relationship hook fails a command on a never-spawned target.
+    let placeholder_app = headless_app_with(|app| {
+        app.set_error_handler(bevy::ecs::error::ignore);
+    });
+    for (mut app, target) in [
+        (despawned_app, despawned),
+        (placeholder_app, Entity::PLACEHOLDER),
+    ] {
+        for ref_first in [false, true] {
+            let count = Arc::new(Mutex::new(0));
+            let subscriber = tracing_subscriber::registry().with(Errors(count.clone()));
+            let stepper = tracing::subscriber::with_default(subscriber, || {
+                let world = app.world_mut();
+                if ref_first {
+                    world
+                        .spawn((ValueRef(target), NumericStepper::default()))
+                        .id()
+                } else {
+                    world
+                        .spawn((NumericStepper::default(), ValueRef(target)))
+                        .id()
+                }
+            });
+            app.update();
+            assert!(app.world().entity(stepper).get::<Children>().is_none());
+            assert_eq!(*count.lock().unwrap(), 1, "one error should be logged");
+        }
     }
 }
 
@@ -8731,6 +8847,11 @@ fn the_overview_example_builds_and_every_page_runs() {
             .filter(|text| text.0 == page)
             .count();
         assert_eq!(texts, 2, "the {page} page has its header");
+        let unbuilt = world
+            .query_filtered::<(), (With<NumericStepper>, Without<Children>)>()
+            .iter(world)
+            .count();
+        assert_eq!(unbuilt, 0, "every stepper on the {page} page is built");
     }
     assert_eq!(ui_root_count(&mut app), 1);
 }
@@ -13453,6 +13574,159 @@ fn assert_one_number(app: &App, stepper: Entity, other: Entity, own: u8) {
 }
 
 #[test]
+fn a_value_ref_replaced_on_a_built_stepper_moves_every_input_and_the_display() {
+    use bevy::input::keyboard::Key;
+    for was_held in [false, true] {
+        let (mut app, window, _, _) = scrub_stepper_app(0);
+        let old = app
+            .world_mut()
+            .spawn(Value::new_u8(1, 0, 9, 1).unwrap())
+            .id();
+        let new = app
+            .world_mut()
+            .spawn(Value::new_u8(9, 0, 9, 1).unwrap())
+            .id();
+        let root = app.world_mut().spawn(Node::default()).id();
+        let stepper = app.world_mut().spawn(ChildOf(root)).id();
+        if was_held {
+            app.world_mut().entity_mut(stepper).insert((
+                NumericStepper::default(),
+                Value::new_u8(1, 0, 9, 1).unwrap(),
+            ));
+        } else {
+            app.world_mut()
+                .entity_mut(stepper)
+                .insert((NumericStepper::default(), ValueRef(old)));
+        }
+        for _ in 0..3 {
+            app.update();
+        }
+        let children = app.world().entity(stepper).get::<Children>().unwrap();
+        let (decrease, label, increase) = (children[1], children[2], children[3]);
+
+        app.world_mut()
+            .entity_mut(stepper)
+            .remove::<Value>()
+            .insert(ValueRef(new));
+        app.update();
+        app.update();
+        assert_eq!(stepper_label(&app, stepper), "9");
+        assert_eq!(stepper_spin_text(&app, stepper).as_deref(), Some("9"));
+        assert_eq!(fill_percent(&app, stepper), 100.0);
+        assert!(is_disabled(&app, increase));
+        assert!(!is_disabled(&app, decrease));
+
+        activate(&mut app, decrease);
+        assert_eq!(stepper_value(&app, new), 8);
+        assert_eq!(stepper_label(&app, stepper), "8");
+        activate(&mut app, increase);
+        assert_eq!(stepper_value(&app, new), 9);
+
+        app.world_mut()
+            .insert_resource(InputFocus::from_entity(stepper));
+        press_text_key(&mut app, window, KeyCode::ArrowDown, Key::ArrowDown);
+        app.update();
+        assert_eq!(stepper_value(&app, new), 8);
+
+        give_width(&mut app, stepper);
+        press_and_drag(&mut app, label, PointerButton::Primary, -100.0);
+        app.update();
+        assert_eq!(stepper_value(&app, new), 0);
+        app.world_mut()
+            .get_resource_mut::<ButtonInput<MouseButton>>()
+            .unwrap()
+            .release_all();
+        app.update();
+
+        open_scrub_editor_and_type(&mut app, stepper, label, "7");
+        press_text_key(&mut app, window, KeyCode::Enter, Key::Enter);
+        app.update();
+        app.update();
+        assert_eq!(stepper_value(&app, new), 7);
+        assert_eq!(stepper_label(&app, stepper), "7");
+        if !was_held {
+            assert_eq!(stepper_value(&app, old), 1);
+        }
+    }
+}
+
+#[test]
+fn a_stepper_whose_target_was_despawned_moves_to_the_next_value() {
+    for (insert_value, update_between) in [(false, false), (false, true), (true, true)] {
+        let mut app = headless_app();
+        let old = app
+            .world_mut()
+            .spawn(Value::new_u8(1, 0, 9, 1).unwrap())
+            .id();
+        let stepper = app
+            .world_mut()
+            .spawn((NumericStepper::default(), ValueRef(old)))
+            .id();
+        app.update();
+        app.update();
+        let increase = app.world().entity(stepper).get::<Children>().unwrap()[3];
+
+        app.world_mut().despawn(old);
+        if update_between {
+            app.update();
+        }
+        let value = Value::new_u8(5, 0, 9, 1).unwrap();
+        let target = if insert_value {
+            app.world_mut().entity_mut(stepper).insert(value);
+            stepper
+        } else {
+            let new = app.world_mut().spawn(value).id();
+            app.world_mut().entity_mut(stepper).insert(ValueRef(new));
+            new
+        };
+        app.update();
+        app.update();
+        assert_eq!(stepper_label(&app, stepper), "5");
+
+        activate(&mut app, increase);
+        assert_eq!(stepper_value(&app, target), 6);
+        assert_eq!(stepper_label(&app, stepper), "6");
+        assert_eq!(stepper_spin_text(&app, stepper).as_deref(), Some("6"));
+    }
+}
+
+#[test]
+fn replacing_a_value_ref_drops_an_open_number_editor() {
+    let (mut app, _, _, _) = scrub_stepper_app(0);
+    let old = app
+        .world_mut()
+        .spawn(Value::new_u8(1, 0, 9, 1).unwrap())
+        .id();
+    let new = app
+        .world_mut()
+        .spawn(Value::new_u8(5, 0, 9, 1).unwrap())
+        .id();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let stepper = app
+        .world_mut()
+        .spawn((NumericStepper::default(), ValueRef(old), ChildOf(root)))
+        .id();
+    for _ in 0..3 {
+        app.update();
+    }
+    let label = app.world().entity(stepper).get::<Children>().unwrap()[2];
+    open_scrub_editor_and_type(&mut app, stepper, label, "7");
+
+    app.world_mut().entity_mut(stepper).insert(ValueRef(new));
+    for _ in 0..3 {
+        app.update();
+    }
+    assert!(scrub_editor_input(&app, stepper).is_none());
+    assert_eq!(stepper_value(&app, old), 1);
+    assert_eq!(stepper_value(&app, new), 5);
+    assert_eq!(stepper_label(&app, stepper), "5");
+    assert_ne!(
+        app.world().entity(label).get::<Node>().unwrap().display,
+        Display::None
+    );
+}
+
+#[test]
 fn a_stepper_with_its_own_value_and_a_value_ref_changes_only_its_own_value() {
     use bevy::input::keyboard::Key;
     let (mut app, window, _, _) = scrub_stepper_app(0);
@@ -17248,6 +17522,21 @@ fn a_closed_color_palette_combo_builds_no_swatches_until_it_opens() {
 
     click(&mut app, button);
     assert_eq!(item_views(&app, palette).len(), 2);
+}
+
+#[test]
+fn a_color_palette_combo_toggled_twice_in_one_frame_ends_as_its_last_state() {
+    for (last, swatches) in [(PaletteComboState::Closed, 0), (PaletteComboState::Open, 2)] {
+        let mut app = headless_app();
+        let (combo, palette) = closed_palette_combo_over(&mut app, two_color_selection());
+
+        app.world_mut().entity_mut(combo).insert(last.inverse());
+        app.world_mut().entity_mut(combo).insert(last);
+        app.update();
+        app.update();
+
+        assert_eq!(item_views(&app, palette).len(), swatches, "{last:?}");
+    }
 }
 
 #[test]
@@ -22059,6 +22348,253 @@ fn a_disabled_stepper_is_dimmed_marked_in_accessibility_and_keeps_the_default_cu
     assert_eq!(looks(&app), enabled_looks);
     assert_eq!(cursors(&app), enabled_cursors);
     assert!(!accessibility_node_of(&app, stepper).is_disabled());
+}
+
+#[test]
+fn only_a_primary_click_or_touch_picks_a_list_row() {
+    let mut app = headless_app();
+    let (list, views, _) = spawn_list(&mut app, Selection::builder().zero_or_more(), &["a", "b"]);
+    // Click the label, as a real pointer does.
+    let label = app.world().entity(views[1]).get::<Children>().unwrap()[0];
+
+    for button in [PointerButton::Secondary, PointerButton::Middle] {
+        click_with(&mut app, label, button, PointerId::Mouse);
+        assert!(
+            selected_labels(&app, list).is_empty(),
+            "{button:?} picks nothing"
+        );
+    }
+    click_with(&mut app, label, PointerButton::Primary, PointerId::Touch(1));
+    assert_eq!(selected_labels(&app, list), ["b"], "a touch picks");
+    click_with(&mut app, label, PointerButton::Secondary, PointerId::Mouse);
+    assert_eq!(selected_labels(&app, list), ["b"], "no deselect");
+    click_with(&mut app, label, PointerButton::Primary, PointerId::Mouse);
+    assert!(
+        selected_labels(&app, list).is_empty(),
+        "a primary click toggles"
+    );
+}
+
+#[test]
+fn a_secondary_or_middle_click_picks_no_custom_row_or_swatch() {
+    let mut app = headless_app();
+    let (_, selection_ref) = spawn_custom_list(&mut app, Selection::builder().zero_or_more());
+    let (palette, swatches, _) = spawn_palette(&mut app, Selection::builder().zero_or_more());
+    let view = app
+        .world()
+        .get_resource::<CreatedViews>()
+        .unwrap()
+        .0
+        .first()
+        .unwrap()
+        .1;
+    let (text, button) = nested(&app, view);
+
+    for pointer_button in [PointerButton::Secondary, PointerButton::Middle] {
+        for target in [view, text, button, swatches[0]] {
+            click_with(&mut app, target, pointer_button, PointerId::Mouse);
+            // Checked after each click: a second pick would toggle the first one back.
+            assert!(selection_labels(&app, selection_ref).is_empty());
+            assert!(selected_colors(&app, palette).is_empty());
+        }
+    }
+}
+
+fn focus_of(app: &App) -> Option<Entity> {
+    app.world().get_resource::<InputFocus>().unwrap().get()
+}
+
+#[derive(Resource, Default)]
+struct ModalsClosed(u32);
+
+#[test]
+fn despawning_an_open_modal_gives_the_focus_back_and_reports_nothing() {
+    let mut app = headless_app();
+    app.init_resource::<ModalsClosed>();
+    app.add_observer(|_: On<ModalClosed>, mut closed: ResMut<ModalsClosed>| closed.0 += 1);
+    let root = app.world_mut().spawn(Node::default()).id();
+    let opener = app
+        .world_mut()
+        .spawn((PushButton::from_label("Open"), ChildOf(root)))
+        .id();
+    settle(&mut app);
+    app.world_mut()
+        .get_resource_mut::<InputFocus>()
+        .unwrap()
+        .set(opener, bevy::input_focus::FocusCause::Navigated);
+
+    let modal = app
+        .world_mut()
+        .spawn((Modal::new(Panel::new("Trains")), ChildOf(root)))
+        .id();
+    settle(&mut app);
+    let panel = app.world().get::<ModalRefs>(modal).unwrap().panel();
+    assert_eq!(focus_of(&app), Some(panel));
+
+    app.world_mut().entity_mut(modal).despawn();
+    settle(&mut app);
+
+    assert_eq!(focus_of(&app), Some(opener));
+    assert_eq!(app.world().get_resource::<ModalsClosed>().unwrap().0, 0);
+}
+
+#[test]
+fn a_modal_stacks_above_the_open_ones_and_takes_the_focus_back_from_outside() {
+    let mut app = headless_app();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let first = app
+        .world_mut()
+        .spawn((Modal::new(Panel::new("First")), ChildOf(root)))
+        .id();
+    settle(&mut app);
+    let second = app
+        .world_mut()
+        .spawn((Modal::new(Panel::new("Second")), ChildOf(root)))
+        .id();
+    settle(&mut app);
+    let z = |app: &App, modal| app.world().get::<GlobalZIndex>(modal).unwrap().0;
+    assert!(z(&app, second) > z(&app, first));
+    let first_panel = app.world().get::<ModalRefs>(first).unwrap().panel();
+    let second_panel = app.world().get::<ModalRefs>(second).unwrap().panel();
+
+    app.world_mut()
+        .get_resource_mut::<InputFocus>()
+        .unwrap()
+        .clear();
+    settle(&mut app);
+    assert_eq!(focus_of(&app), Some(second_panel));
+
+    app.world_mut()
+        .entity_mut(second)
+        .insert(ModalState::Closed);
+    settle(&mut app);
+    assert_eq!(focus_of(&app), Some(first_panel));
+}
+
+#[test]
+fn inserting_a_modal_again_updates_its_panel_and_keeps_the_contents() {
+    let mut app = headless_app();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let modal = app
+        .world_mut()
+        .spawn((Modal::new(Panel::new("Trains")), ChildOf(root)))
+        .id();
+    settle(&mut app);
+    let refs = *app.world().get::<ModalRefs>(modal).unwrap();
+    let parts = *app.world().get::<PanelRefs>(refs.panel()).unwrap();
+    let content = app
+        .world_mut()
+        .spawn((Label::regular("Line"), ChildOf(parts.body())))
+        .id();
+
+    app.world_mut()
+        .entity_mut(modal)
+        .insert(Modal::new(Panel::new("Stops")));
+    settle(&mut app);
+
+    assert_eq!(*app.world().get::<ModalRefs>(modal).unwrap(), refs);
+    assert_eq!(app.world().get::<Text>(parts.title()).unwrap().0, "Stops");
+    assert_eq!(
+        app.world().get::<ChildOf>(content).map(ChildOf::parent),
+        Some(parts.body())
+    );
+}
+
+#[test]
+fn a_modals_panel_is_a_modal_dialog_labeled_by_its_title() {
+    let mut app = headless_app();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let modal = app
+        .world_mut()
+        .spawn((Modal::new(Panel::new("Trains")), ChildOf(root)))
+        .id();
+    settle(&mut app);
+    let panel = app.world().get::<ModalRefs>(modal).unwrap().panel();
+    let parts = app.world().get::<PanelRefs>(panel).unwrap();
+    let node = app.world().get::<AccessibilityNode>(panel).unwrap();
+
+    assert_eq!(node.role(), accesskit::Role::Dialog);
+    assert!(node.is_modal());
+    assert_eq!(
+        node.labelled_by(),
+        [accesskit::NodeId(parts.title().to_bits())]
+    );
+}
+
+#[test]
+fn opening_a_modal_closes_a_popup_left_open_behind_it() {
+    let mut app = headless_app();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let combo = app
+        .world_mut()
+        .spawn((
+            Combo,
+            Selection::builder()
+                .zero_or_one()
+                .build_with_items(["One", "Two"].map(Item::new)),
+            ChildOf(root),
+        ))
+        .id();
+    settle(&mut app);
+    app.world_mut().entity_mut(combo).insert(ComboState::Open);
+    settle(&mut app);
+
+    app.world_mut()
+        .spawn((Modal::new(Panel::new("Trains")), ChildOf(root)));
+    settle(&mut app);
+
+    assert_eq!(
+        app.world().get::<ComboState>(combo),
+        Some(&ComboState::Closed)
+    );
+}
+
+#[test]
+fn closing_a_modal_closes_the_popups_inside_it() {
+    let mut app = headless_app();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let modal = app
+        .world_mut()
+        .spawn((Modal::new(Panel::new("Trains")), ChildOf(root)))
+        .id();
+    settle(&mut app);
+    let panel = app.world().get::<ModalRefs>(modal).unwrap().panel();
+    let body = app.world().get::<PanelRefs>(panel).unwrap().body();
+    let combo = app
+        .world_mut()
+        .spawn((
+            Combo,
+            Selection::builder()
+                .zero_or_one()
+                .build_with_items(["One", "Two"].map(Item::new)),
+            ChildOf(body),
+        ))
+        .id();
+    let palette = app
+        .world_mut()
+        .spawn((
+            ColorPaletteCombo,
+            Selection::builder()
+                .one()
+                .build_with_items([Item { data: Color::BLACK }]),
+            ChildOf(body),
+        ))
+        .id();
+    settle(&mut app);
+    for entity in [combo, palette] {
+        app.world_mut().entity_mut(entity).insert(ComboState::Open);
+    }
+    settle(&mut app);
+
+    app.world_mut().entity_mut(modal).insert(ModalState::Closed);
+    settle(&mut app);
+
+    for entity in [combo, palette] {
+        assert_eq!(
+            app.world().get::<ComboState>(entity),
+            Some(&ComboState::Closed)
+        );
+    }
 }
 
 fn input_is_unfocusable(app: &App, input: Entity) -> bool {

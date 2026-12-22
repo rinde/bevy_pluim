@@ -7,18 +7,17 @@ use bevy::ecs::entity::EntityHashSet;
 use bevy::ecs::lifecycle::HookContext;
 use bevy::ecs::world::DeferredWorld;
 use bevy::input::keyboard::KeyboardInput;
-use bevy::input_focus::{FocusCause, FocusGained, FocusLost, FocusedInput, InputFocus};
-use bevy::picking::pointer::PointerInput;
+use bevy::input_focus::{FocusCause, FocusGained, FocusedInput, InputFocus};
 use bevy::prelude::*;
 use bevy::text::{EditableText, TextEdit};
 use bevy::ui::{ComputedNode, UiGlobalTransform, UiSystems};
-use bevy::ui_widgets::{Activate, ActiveDescendant};
+use bevy::ui_widgets::ActiveDescendant;
 
 use crate::combo::{
     CHEVRON_SIZE, ComboButton, ComboList, ComboPlaceholder, ComboState, PLACEHOLDER_TEXT, chevron,
     close_on_picks, selected_text,
 };
-use crate::float::{Float, UiViewport, fit_vertically, keep_in_window_x};
+use crate::float::Float;
 use crate::focus::{
     AccessibilitySync, FOCUS_RING_OFFSET, FOCUS_RING_REACH, FOCUS_RING_WIDTH, Unreachable, node_id,
     sync_controls, sync_label, sync_role, sync_value,
@@ -26,9 +25,9 @@ use crate::focus::{
 use crate::glyph_images::{GlyphKey, shared};
 use crate::icon::Icon;
 use crate::list::{CornerStyle, HeaderRow, ItemView, ItemViewCreator, ItemViewSpawner, List};
-use crate::popup::{self, AncestorScroll, PopupPointers, Presses};
+use crate::popup::{self, PopupKind, PopupParts};
 use crate::push_button::{NoDefaultHover, PushButton, PushButtonLabel, PushButtonRefs};
-use crate::scroll_area::{popup_scroll_bar, step_flings, update_scroll_position};
+use crate::scroll_area::popup_scroll_bar;
 use crate::select::{Item, ItemOf, Selection, SelectionParam, SelectionValue};
 use crate::text_field::{OwnKeys, TextField, TextFieldChange, TextFieldRefs};
 use crate::theme::Theme;
@@ -42,7 +41,6 @@ impl Plugin for FilterComboPlugin {
         app.add_systems(
             Update,
             (
-                close_on_outside_click,
                 selection_change,
                 (mark_dirty, apply_filters).chain(),
                 style_active_options,
@@ -52,16 +50,9 @@ impl Plugin for FilterComboPlugin {
             ),
         )
         .add_systems(
-            Update,
-            close_on_ancestor_scroll
-                .after(update_scroll_position)
-                .after(step_flings),
-        )
-        .add_systems(
             PostUpdate,
             (
                 sync_accessibility.in_set(AccessibilitySync),
-                place_open_popups.before(UiSystems::Layout),
                 keep_active_in_view.after(UiSystems::PostLayout),
             ),
         )
@@ -381,16 +372,12 @@ fn finish_setup(parts: In<Parts>, fields: Query<&TextFieldRefs>, mut commands: C
         .entity(input)
         .insert((FilterPart(root), OwnKeys))
         .observe(on_key)
-        .observe(on_focus_lost);
+        .observe(popup::close_on_focus_lost(root));
     commands.entity(list).observe(on_list_focus);
     close_on_picks(&mut commands, root, list);
-    commands.entity(button).observe(
-        move |_: On<Activate>, states: Query<&ComboState>, mut commands: Commands| {
-            if let Ok(state) = states.get(root) {
-                commands.entity(root).insert(state.inverse());
-            }
-        },
-    );
+    commands
+        .entity(button)
+        .observe(popup::toggle_on_activate(root));
     commands.entity(root).insert((
         FilterComboRefs {
             button,
@@ -403,6 +390,13 @@ fn finish_setup(parts: In<Parts>, fields: Query<&TextFieldRefs>, mut commands: C
         },
         FilterState::default(),
         ComboState::Closed,
+        PopupParts {
+            kind: PopupKind::Filter,
+            button,
+            popup,
+            focus: input,
+            list,
+        },
     ));
     commands.run_system_cached_with(theme_filter_combos, Some(root));
 }
@@ -439,17 +433,13 @@ fn on_state(
         &mut FilterState,
         &FilterCombo,
     )>,
-    mut focus: ResMut<InputFocus>,
-    mut nodes: Query<&mut AccessibilityNode>,
     mut commands: Commands,
 ) {
     let root = t.event().event_target();
     let Ok((refs, &state, mut filter, combo)) = combos.get_mut(root) else {
         return;
     };
-    let open = state == ComboState::Open;
-    popup::show_popup(&mut commands, open, refs.input, refs.popup);
-    if open {
+    if state == ComboState::Open {
         *filter = FilterState {
             fresh: true,
             ..default()
@@ -458,20 +448,8 @@ fn on_state(
             .entity(refs.field)
             .insert(search_field(combo.name.as_deref()));
         commands.entity(root).insert(FilterDirty);
-        focus.set(refs.input, FocusCause::Navigated);
     } else {
         set_active(&mut commands, &mut filter, refs.input, None);
-        let on_popup = focus
-            .get()
-            .is_some_and(|focused| focused == refs.input || focused == refs.list);
-        if on_popup {
-            focus.set(refs.button, FocusCause::Navigated);
-        }
-    }
-    if let Ok(mut node) = nodes.get_mut(refs.button)
-        && node.is_expanded() != Some(open)
-    {
-        popup::set_expanded(&mut node, open);
     }
 }
 
@@ -748,47 +726,6 @@ fn on_key(
     }
 }
 
-fn on_focus_lost(
-    lost: On<FocusLost>,
-    parts: Query<&FilterPart>,
-    combos: Query<(&FilterComboRefs, &ComboState)>,
-    pointers: PopupPointers,
-    mut focus: ResMut<InputFocus>,
-    mut commands: Commands,
-) {
-    let Ok(&FilterPart(root)) = parts.get(lost.event().entity) else {
-        return;
-    };
-    let Ok((refs, &state)) = combos.get(root) else {
-        return;
-    };
-    let over = |entity: Entity| pointers.over(None, entity);
-    let open = state == ComboState::Open;
-    if open {
-        // A press on the button toggles the popup on release; closing here would reopen it.
-        if pointers.pressed_over(refs.button) {
-            return;
-        }
-        if focus.get() == Some(refs.button) {
-            commands.entity(root).insert(ComboState::Closed);
-            return;
-        }
-        // A click inside the popup keeps it open and gives the focus back to the box.
-        if over(refs.popup) {
-            if focus.get().is_none_or(|focused| focused == refs.list) {
-                focus.set(refs.input, FocusCause::Navigated);
-            }
-            return;
-        }
-    }
-    if focus.get().is_none() {
-        focus.set(refs.button, FocusCause::Navigated);
-    }
-    if open {
-        commands.entity(root).insert(ComboState::Closed);
-    }
-}
-
 fn on_list_focus(
     gained: On<FocusGained>,
     parts: Query<&FilterPart>,
@@ -802,95 +739,6 @@ fn on_list_focus(
         && focus.get() == Some(refs.list)
     {
         focus.set(refs.input, FocusCause::Navigated);
-    }
-}
-
-/// Closes an open combo on a primary press and release outside it.
-fn close_on_outside_click(
-    mut inputs: MessageReader<PointerInput>,
-    mut presses: Local<Presses>,
-    pointers: PopupPointers,
-    combos: Query<(Entity, &ComboState, &FilterComboRefs), With<FilterCombo>>,
-    mut commands: Commands,
-) {
-    for release in popup::primary_releases(&mut inputs, &pointers, &mut presses) {
-        if pointers.panned(release.pointer) {
-            continue;
-        }
-        for (root, &state, refs) in &combos {
-            if popup::closes_on_outside_release(
-                state == ComboState::Open,
-                pointers.touched(&release, refs.button),
-                pointers.touched(&release, refs.popup)
-                    || pointers.touched_scroll_bar(&release, refs.list),
-            ) {
-                commands.entity(root).insert(ComboState::Closed);
-            }
-        }
-    }
-}
-
-fn close_on_ancestor_scroll(
-    combos: Query<(Entity, &ComboState), With<FilterCombo>>,
-    scroll: AncestorScroll,
-    mut commands: Commands,
-) {
-    for (entity, state) in &combos {
-        if *state == ComboState::Open && scroll.above(entity) {
-            commands.entity(entity).insert(ComboState::Closed);
-        }
-    }
-}
-
-fn place_open_popups(
-    viewport: UiViewport,
-    combos: Query<(&ComboState, &FilterComboRefs)>,
-    buttons: Query<(&ComputedNode, &UiGlobalTransform), With<ComboButton>>,
-    mut popups: Query<(&mut Node, &ComputedNode), With<Float>>,
-) {
-    for (state, refs) in &combos {
-        if *state != ComboState::Open {
-            continue;
-        }
-        let (Ok((button_computed, button_transform)), Ok((mut node, popup_computed))) =
-            (buttons.get(refs.button), popups.get_mut(refs.popup))
-        else {
-            continue;
-        };
-        let Some(target) = viewport.size_of(refs.button) else {
-            continue;
-        };
-        let scale = button_computed.inverse_scale_factor();
-        let button_size = button_computed.size() * scale;
-        let button_center = button_transform.translation * scale;
-        let popup_size = popup_computed.size() * popup_computed.inverse_scale_factor();
-        let left = Val::Px(keep_in_window_x(
-            button_center.x - button_size.x / 2.0,
-            popup_size.x,
-            target.x,
-        ));
-        let fit = fit_vertically(
-            button_center.y - button_size.y / 2.0,
-            button_center.y + button_size.y / 2.0,
-            0.0,
-            popup_size.y,
-            target.y,
-        );
-        let (top, max_height, min_width) = (
-            Val::Px(fit.top),
-            Val::Px(fit.max_height),
-            Val::Px(button_size.x),
-        );
-        if node.left != left
-            || node.top != top
-            || node.max_height != max_height
-            || node.min_width != min_width
-        {
-            node.left = left;
-            node.top = top;
-            node.max_height = max_height;
-            node.min_width = min_width;
-        }
     }
 }
 
@@ -971,7 +819,7 @@ fn sync_accessibility(
             sync_value(&mut node, &filter.query);
             sync_controls(&mut node, refs.list);
             if node.is_expanded() != Some(open) {
-                popup::set_expanded(&mut node, open);
+                node.set_expanded(open);
             }
             let active = if open {
                 filter.active.map(|active| node_id(active.view))

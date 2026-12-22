@@ -7,7 +7,7 @@ When the behavior described here changes, update this file in the same PR.
 ## A combo's popup takes the keyboard focus while it is open
 
 Opening a `Combo` or a
-`ColorPaletteCombo` (the hook of `ComboState`, the observer of `ColorPaletteComboState`) sets
+`ColorPaletteCombo` (the hook of `ComboState`, the one open/closed state of all combos) sets
 `InputFocus` to the popup's list (the palette, for the palette combo) with
 `FocusCause::Navigated`, so the `ListBox` arrows and Enter / Space work on it; closing
 it, however it was closed, moves the focus back to the button if it was still on the
@@ -20,14 +20,17 @@ something else). A click on the button or in the popup also takes the focus off 
 list (nothing in them is focusable), but that is not leaving: the pointer being on
 either (any pointer, a finger too, in the hover map: `PopupPointers::over`) makes the observer ignore it (and put the focus back on the
 list for a click in the popup). On a close by losing the focus the focus goes back to the
-button only if nothing took it. `ComboState` / `ColorPaletteComboState` stay the one source of truth. The
+button only if nothing took it. `ComboState` stays the one source of truth. The
 `combo_keyboard_*` and `color_palette_combo_keyboard_*` files cover it.
+
+An Escape that closes a popup stops there (`popup::close_on_key`, and the `FilterCombo` search
+box), so it does not also close a `Modal` around the combo.
 
 ## Combo buttons open on `Activate` and say whether the popup is open
 
 The
 `ComboButton` and the `ColorPushButton` of a `ColorPaletteCombo` are `Button`s;
-the combo toggles its `ComboState` (the palette combo its `ColorPaletteComboState`) on their
+the combo toggles its `ComboState` on their
 `Activate`, so on release and on Enter / Space for a focused button, and a
 press alone opens nothing. The button's colors follow its state, not pointer
 events: one function (`popup::button_look`) highlights it while the popup is
@@ -47,11 +50,11 @@ on the `ValueChange` or `ReselectListRow` of their list, a palette combo through
 observer of `MouseEvent`s on a `MouseKind::Click` (a press and a release on the same
 swatch) on a swatch of its `ColorPalette`. A selection of many keeps the popup open, on a
 click and on Enter / Space (`color_palette_combo_many_stays_open.ron`). The
-state is also `expanded` on the button's `AccessibilityNode` (`set_expanded`), set
-where `ComboState` / `ColorPaletteComboState` is inserted (the hook, the observer); the button is a
+state is also `expanded` on the button's `AccessibilityNode`, set
+where `ComboState` is inserted (its hook); the button is a
 `Role::ComboBox` whose value is the selection and which `controls` the popup's list
 (palette), set by each combo's `sync_accessibility` in `AccessibilitySync`. Scenarios
-check `ComboState` / `ColorPaletteComboState`, and `App(Accessible(..))` reads the node's role, value
+check `ComboState`, and `App(Accessible(..))` reads the node's role, value
 and `Expanded` / `Collapsed`; `controls` is checked headless. The popup is still the
 home-made `Float`, not `bevy_ui_widgets`' `MenuButton` / popover: that would
 change positioning, z-index and outside-click behavior, so it is a ticket of
@@ -60,11 +63,10 @@ its own if wanted.
 ## An ancestor scrolling closes a combo's popup; a resize does not
 
 `Combo`, `FilterCombo` and `ColorPaletteCombo` share one policy. When the `ScrollPosition` of
-an ancestor of the combo changes, the popup closes (`popup.rs`'s `AncestorScroll`, run after
+an ancestor of the combo changes, the popup closes (`popup.rs`'s `close_on_ancestor_scroll`, run after
 the wheel and fling systems). Scrolling inside the popup does not: the popup is a descendant.
 On anything else that moves the button, such as a window resize, the popup stays open and is
-placed again under the button before the next layout (`place_open_lists`, `place_open_popups`,
-`follow_open_popups`). Scenarios: `panel_scroll_closes_combo.ron`,
+placed again under the button before the next layout (`popup.rs`'s `follow_open_popups`). Scenarios: `panel_scroll_closes_combo.ron`,
 `filter_combo_scroll_closes.ron` and `color_palette_combo_scroll_closes.ron`.
 
 ## Popups are placed against the UI target of their widget, not the primary window (#669)
@@ -106,8 +108,8 @@ What that breaks, and why it is a design of its own rather than a change to `Flo
 - the popup window takes the OS focus from the application window, so `InputFocus`, the
   `FocusLost` that closes a combo and the keyboard hand-over of "A combo's popup takes the
   keyboard focus" change meaning; a tooltip must never take focus at all;
-- every placement system (`place_open_lists`, the palette combo, `Tooltip`,
-  `VirtualList`'s window height, `float.rs`'s `keep_in_window_x` / `below_or_above`) reads
+- every placement system (the combos' `popup.rs`, `Tooltip`,
+  `VirtualList`'s window height, `float.rs`'s `keep_in_window_x` / `fit_vertically`) reads
   the UI target's logical size (`UiViewport`, see above), which a popup window would have to replace;
   a popup window needs screen coordinates (`Window::position` plus the widget's offset,
   the scale factor of whichever monitor it is on) and a reflow of the window when the popup

@@ -28,7 +28,7 @@ the numbers of a theme slot, build the scenario in Rust and print
 is `setup: App(Buttons)`: a variant of `WidgetsSetup`, the one
 `#[reflect(AppSetup)]` enum of the tests (`Buttons`, `Combos`, `Lists`,
 `ScrollAreas`, `BreadCrumbs`, `Tabs`, `ColorPalette`, `NumericStepper`, `Slider`, `SegmentedControls`, `LightDarkToggle`, `FilterChips`,
-`Panel`, `CollapsibleCard`, `SettingRows`, `Badge`, `LineBadges`, `Gallery`, `Toolbar`, `Tooltip`, `Callout`, `Themed`, `IconButtons`, `TextFields`, `VirtualList`, `SeparatedVirtualList`, `GroupedVirtualList`, `ComboRows`, `FilterComboRows`, `FilterCombos`, `ThemeEditor`, `Reveal`), which spawns a `Camera2d`, the one root `Node` and a screen, each
+`Panel`, `CollapsibleCard`, `SettingRows`, `Badge`, `LineBadges`, `Gallery`, `Toolbar`, `Tooltip`, `Callout`, `Themed`, `IconButtons`, `TextFields`, `VirtualList`, `SeparatedVirtualList`, `GroupedVirtualList`, `ComboRows`, `FilterComboRows`, `FilterCombos`, `ThemeEditor`, `Reveal`, `Modal`), which spawns a `Camera2d`, the one root `Node` and a screen, each
 with a "Change theme" button.
 - **A screen is a fixture of its own.** It starts from the example of the
   widget it is named after, then adds names, widgets and sizes for testing
@@ -197,6 +197,10 @@ in, pick with Enter / Space (toolbar) or the arrows (gallery) and Tab out;
 hidden), that a hint takes the ink of the active state, and the underlined tooltip. A tool with
 a key hint has the hint in its button's text, so reach those buttons with `Nth(i, Within(Name(..),
 Name("ToolbarButton")))`: a `Role` label would read "1 Rail".
+
+### The `Modal` screen
+
+A `Modal` named "modal" ("Edit line", with a close button), closed at first, with a "modal combo" (countries), a "modal palette" (eight colors), a "Save" button and eight lines in its body. Behind it: "open" (opens it), "behind" and "behind combo" (both at fixed places, so a step can press them through the backdrop by `Screen` position) and "Change theme". `Clicks` counts 1 for each `ModalClosed` and 100 for each activation of "behind".
 
 ### The `Slider` screen
 
@@ -454,7 +458,7 @@ popup`, `own palette combo popup`; a combo with only its default name has
 `ColorPaletteCombo popup`), whatever order the combos are in. Its swatches
 are `Nth(60, Within(Name("first palette combo popup"),
 Component("ItemView")))`; the combo's state is `Component(target:
-Name("first palette combo"), path: "ColorPaletteComboState", is: Eq(Open))` and the popup's
+Name("first palette combo"), path: "ComboState", is: Eq(Open))` and the popup's
 position the `UiGlobalTransform.0.translation` (the center) of the float.
 The open popup lies over the first row of `palette`: swatch 0 of the popup
 (center 314, 79) is over swatch 7 of `palette`, which is not hovered, pressed

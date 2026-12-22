@@ -55,12 +55,14 @@ fn strip(icon: Handle<Image>) -> impl Scene {
     )
 }
 
+#[expect(clippy::expect_used, reason = "the constant range is valid")]
 fn car(name: &'static str, icon: Handle<Image>, paintable: bool) -> impl Scene {
     let swatches = COLORS
         .iter()
         .filter(|c| c.variant == bevy_pluim::tailwind::Variant::V500)
         .map(|c| Item { data: c.color })
         .collect::<Vec<_>>();
+    let count = Value::new_u8(1, 0, 9, 1).expect("a valid car count range");
     bsn! {
         RevealGroup
         Node {
@@ -77,6 +79,7 @@ fn car(name: &'static str, icon: Handle<Image>, paintable: bool) -> impl Scene {
             }
             Children [
                 NumericStepper
+                ~{count}
                 --
                 IconButton { icon: {icon}, name: "Remove", size: IconButtonSize::Regular }
                 --

@@ -14,7 +14,7 @@ When the behavior described here changes, update this file in the same PR.
 require the crate-private `TabStop`, which requires `TabIndex`. `sync_tab_index`
 owns the value: 0 for a stop that is not `InteractionDisabled` (a disabled
 `Link` has it), -1 otherwise or while it has the crate-private `Unreachable` marker (the
-list of a closed combo, put on and taken off with `ComboState` / `ColorPaletteComboState`) or while it is
+list of a closed combo, put on and taken off with `ComboState`) or while it is
 hidden (its `InheritedVisibility` is hidden, as Bevy's UI renderer reads it, or itself or an
 ancestor is `Display::None`, as in a hidden `Stack` panel; it is Tab-reachable again once
 shown). `sync_tab_index` runs in `PostUpdate` after `VisibilitySystems::VisibilityPropagate`,
@@ -30,6 +30,9 @@ registry for checks (`App(Active(of: .., is: ..))`, `WidgetsCheck::Active`); a c
 `TabNavigationPlugin`), Tab shows it. Scenarios check the focus with
 `App(Focused(of: ..))` (`WidgetsCheck::Focused`) and press Tab with `Tap(key: Tab)`
 (`tests/ron/keyboard_tab_order.ron`). A focused entity with the crate-private `RingOn(target)` (a `TextField`'s input) has the ring on its `RingTarget` (the field's box) whether the focus is visible or not, so a clicked field shows where the keys go. `keyboard_focus_ring_in_both_themes.ron` Tabs to "Change theme" and toggles the theme, to record the ring on both. The `*_keyboard_*.ron` files drive lists, palettes and the tab bar (`tabs_keyboard_switches_panel.ron`) with the arrow keys. The lists of closed combos are skipped by Tab, so the palette scenario Tabs 8 times.
+
+An open `Modal` is a modal `TabGroup` of its own that keeps the focus inside it; see
+[`docs/modules/modal.md`](../modules/modal.md).
 
 ## Composite widgets are one tab stop with arrow keys
 

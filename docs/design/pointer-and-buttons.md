@@ -53,7 +53,7 @@ picking's `PointerCancel` (sent to every hovered node, nothing follows it);
 hover: **`MouseEvent::hovered()` is the one place that tells touch from mouse**
 (false for a touch `Over`, and for `Out` and `Cancel`), `pressed()` is true for a
 `Pressed`, and the shared look functions (`background_for`, `item_background`,
-`popup.rs`'s `button_look(kind, hovered, open)`, which `Combo`, `FilterCombo` and `ColorPaletteCombo` call with `event.hovered()`, and the link, thumb and swatch handlers) use
+`popup.rs`'s `button_look` for the combos, and the link, thumb and swatch handlers) use
 them, never a per-widget `touch` test. So a finger down shows the pressed look, and after
 a lift, slide off or cancel no hover look stays. Picking's `Hovered` follows
 `PointerId::Mouse` only, so a system that reads it never sees a finger. A tap
