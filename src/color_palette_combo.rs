@@ -8,7 +8,7 @@ use bevy::ui::UiSystems;
 use itertools::Either;
 
 use crate::button::OwnsAccessibility;
-use crate::color_palette::{ColorPalette, PaletteDormant, sleep, wake};
+use crate::color_palette::{ColorName, ColorPalette, PaletteDormant, item_color_name, sleep, wake};
 use crate::color_push_button::ColorPushButton;
 use crate::combo::ComboState;
 use crate::float::Float;
@@ -20,7 +20,6 @@ use crate::popup::{
 use crate::push_button::NoDefaultHover;
 use crate::scroll_area::ScrollArea;
 use crate::select::{Item, Selection, SelectionParam, SelectionValue};
-use crate::tailwind::color_name;
 use crate::theme::Theme;
 use crate::{MouseEvent, MouseKind};
 
@@ -385,11 +384,13 @@ fn sync_accessibility(
     )>,
     built: Query<Entity, Changed<ColorPaletteComboRefs>>,
     mut changes: ValueChanges<Item<Color>>,
+    mut name_changes: ValueChanges<ColorName>,
     combos: Query<(Entity, &ColorPaletteComboRefs), With<ColorPaletteCombo>>,
     selections: SelectionParam,
-    items: Query<&Item<Color>>,
+    items: Query<(&Item<Color>, Option<&ColorName>)>,
 ) {
     let mut affected = changes.affected(combos.iter().map(|(combo, _)| combo), &selections);
+    affected.extend(name_changes.affected(combos.iter().map(|(combo, _)| combo), &selections));
     affected.extend(nodes.p0().iter().map(|part| part.0));
     affected.extend(built.iter());
     let mut nodes = nodes.p1();
@@ -401,8 +402,10 @@ fn sync_accessibility(
             continue;
         };
         let value = selections.get(combo).map_or_else(String::new, |selection| {
-            selected_colors(selection, &items)
-                .map(color_name)
+            selection
+                .iter()
+                .filter_map(|selected| items.get(selected).ok())
+                .map(|(item, own)| item_color_name(item.data, own))
                 .collect::<Vec<_>>()
                 .join(", ")
         });

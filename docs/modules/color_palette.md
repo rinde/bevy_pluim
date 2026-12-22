@@ -9,8 +9,8 @@ Cross-cutting design: [lists and selection](../design/lists-and-selection.md).
 ## Behavior
 
 - A grid of swatches (`ListItem`s, `Selected` when in the selection) over a selection of `Item<Color>`.
-- A swatch's accessible name is `tailwind::color_name` of its color (Tailwind name such as `blue-500` when it is one of `COLORS`, else lowercase sRGB hex such as `#3b82f6`, alpha appended only when not 1).
-- `sync_accessible_names` (`AccessibilitySync`) writes the name only for a swatch that is new or whose node changed (a reset), and for the swatches of an edited item, found through `NoteViews`. An idle frame visits none.
+- A swatch's accessible name is the `ColorName(String)` of its item (a reflected component on the item entity) or, without one, `tailwind::color_name` of its color (Tailwind name such as `blue-500` when it is one of `COLORS`, else lowercase sRGB hex such as `#3b82f6`, alpha appended only when not 1). A name added, edited or removed later is followed.
+- `sync_accessible_names` (`AccessibilitySync`) writes the name only for a swatch that is new or whose node changed (a reset), and for the swatches of an item whose `Item<Color>` or `ColorName` changed or whose `ColorName` was removed, found through `NoteViews`. An idle frame visits none.
 - It follows its items as a `List` does: at insert, then through `StructureChanges` (`sync_palette_views`), with no observer on the items. Swatches are reconciled in linear time and kept in item order; a second swatch of one item is despawned.
 - Editing an item's color in place (`sync_item_colors`, change-driven) rewrites the square, highlight and hover state of only those swatches, and the name follows.
 - `theme_items` writes a swatch's `Node`s only when they differ, so a new item leaves the other swatches' layout alone.
@@ -21,5 +21,6 @@ Cross-cutting design: [lists and selection](../design/lists-and-selection.md).
 
 ## Tests and benchmarks
 
-- `palette_swatches_follow_the_order_of_their_items`, `a_list_or_color_palette_puts_no_observer_on_shared_items`, `editing_an_item_color_in_place_updates_its_swatch_highlight_combo_preview_and_name`, `a_new_swatch_leaves_the_node_of_the_other_swatches_unchanged`, `a_color_palette_clears_and_refills_as_its_source_is_replaced_emptied_and_restored`, `a_dormant_palette_woken_over_an_empty_source_has_no_swatches_until_its_first_item`, `swatch_names_return_after_a_reset_and_idle_frames_do_not_visit_them`.
+- `palette_swatches_follow_the_order_of_their_items`, `a_list_or_color_palette_puts_no_observer_on_shared_items`, `editing_an_item_color_in_place_updates_its_swatch_highlight_combo_preview_and_name`, `a_new_swatch_leaves_the_node_of_the_other_swatches_unchanged`, `a_color_palette_clears_and_refills_as_its_source_is_replaced_emptied_and_restored`, `a_dormant_palette_woken_over_an_empty_source_has_no_swatches_until_its_first_item`, `a_swatch_and_the_combo_button_use_the_name_of_an_item_and_follow_its_changes`, `swatch_names_return_after_a_reset_and_idle_frames_do_not_visit_them`.
+- `color_palette_named_swatch.ron`.
 - Workloads `palette-items-adding`, `palettes-idle`.

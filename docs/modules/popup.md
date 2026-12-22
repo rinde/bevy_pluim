@@ -12,6 +12,7 @@ Cross-cutting design: [popups](../design/popups.md).
 
 - **State:** `ComboState` (`Open` / `Closed`), also `combo::ComboState` and `ColorPaletteComboState`. Its `on_insert` hook shows or hides the popup, moves `InputFocus` in or back to the button and sets `expanded`. Widgets observe `Insert<ComboState>` for the rest.
 - **Placement:** `follow_open_popups` (`PostUpdate`, before layout), on `float.rs`'s `keep_in_window_x` and `fit_vertically`, under or above the button. A palette popup is centered, 3 px from the button, and scrolls; a list popup is left-aligned and scrolls; a filter popup is aligned, at least as wide as the button, and leaves scrolling to its list.
+- **Side:** chosen from the popup's whole height, not the one the last `max_height` left: a `Node::height` in pixels (the palette popup), else the laid-out height plus how far the list's last shown row, borders included, runs past the list (not `content_size`, which omits the borders and counts the scroll bar). So a popup capped in a small window moves above its button once it fits there, open or reopened.
 - **Lazy popups:** `PopupPhase` (`Placing` / `Sleeping`); a `Placing` popup is skipped and placed by its widget after layout.
 - **Button look:** `button_look` (pure; open, hovered, pressed, disabled), applied by `style_buttons` in `Last`, writing only on a difference. A disabled palette button also has a `text_disabled` border.
 - **Accessibility:** `sync_combo_box` (`Role::ComboBox`, value, `controls`, no label), for `Combo` and `ColorPaletteCombo`. The crate-private `ComboPartOf` names the combo of its button, and `ValueChanges` finds the combos (of all three kinds) whose selection or a selected item changed or went.
@@ -30,4 +31,4 @@ Cross-cutting design: [popups](../design/popups.md).
 
 ## Tests
 
-- Unit tests in `src/popup.rs`; the combo tests and scenarios ([combo](combo.md), [filter_combo](filter_combo.md), [color_palette_combo](color_palette_combo.md)).
+- Unit tests in `src/popup.rs`; the combo tests and scenarios ([combo](combo.md), [filter_combo](filter_combo.md), [color_palette_combo](color_palette_combo.md)); the `*capped*` tests in `tests/scenarios.rs`.

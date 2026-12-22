@@ -1,5 +1,7 @@
 //! `ColorPalette`: a grid of color swatches over a selection of [`Item<Color>`](crate::select::Item).
 
+use std::borrow::Cow;
+
 use bevy::a11y::AccessibilityNode;
 use bevy::ecs::entity::EntityHashSet;
 use bevy::picking::hover::Hovered;
@@ -45,7 +47,8 @@ impl Plugin for ColorPalettePlugin {
         .add_systems(PostUpdate, sync_accessible_names.in_set(AccessibilitySync))
         .add_observer(on_insert_selection)
         .add_observer(on_insert_palette)
-        .register_type::<Item<Color>>();
+        .register_type::<Item<Color>>()
+        .register_type::<ColorName>();
     }
 }
 
@@ -63,6 +66,18 @@ impl Plugin for ColorPalettePlugin {
     Name::new("ColorPalette")
 )]
 pub struct ColorPalette;
+
+/// A name of its own for the color of an [`Item<Color>`], put on the item entity.
+///
+/// Its swatch and a [`ColorPaletteCombo`](crate::color_palette_combo::ColorPaletteCombo)
+/// use it as the accessible name, in place of [`color_name`].
+#[derive(Component, Debug, Clone, PartialEq, Eq, Reflect)]
+#[reflect(Component)]
+pub struct ColorName(pub String);
+
+pub(crate) fn item_color_name(color: Color, own: Option<&ColorName>) -> Cow<'_, str> {
+    own.map_or_else(|| color_name(color).into(), |name| name.0.as_str().into())
+}
 
 /// Marks a palette that builds no swatches until [`wake`] runs.
 #[derive(Component, Debug, Clone, Copy)]
@@ -243,15 +258,24 @@ fn sync_accessible_names(
         >,
         Query<(&ItemView, &mut AccessibilityNode)>,
     )>,
-    changed_items: Query<&NoteViews, Changed<Item<Color>>>,
+    changed_items: Query<&NoteViews, Or<(Changed<Item<Color>>, Changed<ColorName>)>>,
+    mut removed_names: RemovedComponents<ColorName>,
+    views_of_item: Query<&NoteViews>,
     palettes: Query<(), With<ColorPalette>>,
-    items: Query<&Item<Color>>,
+    items: Query<(&Item<Color>, Option<&ColorName>)>,
 ) {
     for (view, mut node) in &mut swatches.p0() {
         sync_accessible_name(view, &mut node, &palettes, &items);
     }
+    let unnamed = removed_names
+        .read()
+        .filter_map(|item| views_of_item.get(item).ok());
     let mut all = swatches.p1();
-    for swatch in changed_items.iter().flat_map(NoteViews::iter) {
+    for swatch in changed_items
+        .iter()
+        .chain(unnamed)
+        .flat_map(NoteViews::iter)
+    {
         if let Ok((view, mut node)) = all.get_mut(swatch) {
             sync_accessible_name(view, &mut node, &palettes, &items);
         }
@@ -262,13 +286,13 @@ fn sync_accessible_name(
     view: &ItemView,
     node: &mut Mut<AccessibilityNode>,
     palettes: &Query<(), With<ColorPalette>>,
-    items: &Query<&Item<Color>>,
+    items: &Query<(&Item<Color>, Option<&ColorName>)>,
 ) {
     if !palettes.contains(view.list()) {
         return;
     }
-    if let Ok(Item { data }) = items.get(view.item()) {
-        sync_label(node, &color_name(*data));
+    if let Ok((Item { data }, own)) = items.get(view.item()) {
+        sync_label(node, &item_color_name(*data, own));
     }
 }
 

@@ -22,7 +22,7 @@ use bevy_pluim::breadcrumbs::BreadCrumbs;
 use bevy_pluim::callout::{Callout, CalloutAt, CalloutSpan, CalloutTone};
 use bevy_pluim::card::Card;
 use bevy_pluim::collapsible_card::{CollapsibleCard, CollapsibleCardRefs, FoldEdge};
-use bevy_pluim::color_palette::ColorPalette;
+use bevy_pluim::color_palette::{ColorName, ColorPalette};
 use bevy_pluim::color_palette_combo::ColorPaletteCombo;
 use bevy_pluim::color_push_button::ColorPushButton;
 use bevy_pluim::combo::Combo;
@@ -103,6 +103,7 @@ pub enum WidgetsSetup {
     ThemeEditor,
     Reveal,
     Modal,
+    NamedSwatches,
 }
 
 impl AppSetup for WidgetsSetup {
@@ -116,6 +117,7 @@ impl AppSetup for WidgetsSetup {
             Self::BreadCrumbs => bread_crumbs(world),
             Self::Tabs => tabs(world),
             Self::ColorPalette => color_palette(world),
+            Self::NamedSwatches => named_swatches(world),
             Self::NumericStepper => numeric_stepper(world),
             Self::Slider => slider(world),
             Self::SegmentedControls => segmented_controls(world),
@@ -208,6 +210,39 @@ fn spawn_theme_button(parent: &mut ChildSpawner) {
 
 fn countries() -> [Item<String>; 5] {
     ["Netherlands", "Canada", "Indonesia", "Portugal", "Belgium"].map(Item::new)
+}
+
+/// A palette and a combo over colors of which two have names of their own.
+fn named_swatches(world: &mut World) {
+    let root = row_root(world);
+    let selection = world
+        .spawn(Selection::Value(SelectionValue::ZeroOrOne(None)))
+        .with_related_entities::<ItemOf>(|items| {
+            items.spawn((
+                Item {
+                    data: Color::srgb_u8(0xff, 0xc7, 0x00),
+                },
+                ColorName("Bright Light Orange".into()),
+            ));
+            items.spawn(Item {
+                data: Color::srgb_u8(0x00, 0x57, 0xa6),
+            });
+            items.spawn((Item { data: Color::BLACK }, ColorName("Black".into())));
+        })
+        .id();
+    world.entity_mut(root).with_children(|root| {
+        root.spawn((
+            ColorPalette,
+            Selection::reference(selection),
+            Name::new("named palette"),
+        ));
+        root.spawn((
+            ColorPaletteCombo,
+            Selection::reference(selection),
+            Name::new("named palette combo"),
+        ));
+        spawn_theme_button(root);
+    });
 }
 
 fn color_items() -> Vec<Item<Color>> {

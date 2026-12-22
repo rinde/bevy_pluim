@@ -18,7 +18,7 @@ use bevy_pluim::breadcrumbs::{BreadCrumb, BreadCrumbs};
 use bevy_pluim::callout::{Callout, CalloutAt};
 use bevy_pluim::card::Card;
 use bevy_pluim::collapsible_card::{CollapsibleCard, FoldEdge, FoldState};
-use bevy_pluim::color_palette::ColorPalette;
+use bevy_pluim::color_palette::{ColorName, ColorPalette};
 use bevy_pluim::color_palette_combo::{
     self, ColorPaletteCombo, ColorPaletteComboButton, ColorPaletteComboFloat, ColorPaletteComboRefs,
 };
@@ -120,6 +120,7 @@ fn the_widget_components_are_in_the_type_registry() {
         assert_component::<BreadCrumbs>(registry);
         assert_component::<BreadCrumb>(registry);
         assert_component::<ColorPalette>(registry);
+        assert_component::<ColorName>(registry);
         assert_component::<ColorPaletteCombo>(registry);
         assert_component::<FilterCombo>(registry);
         assert_component::<ThemeEditor>(registry);
