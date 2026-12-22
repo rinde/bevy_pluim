@@ -2,8 +2,9 @@
 
 use crate::helpers::{
     BLUE, GREEN, RED, accessibility_changed_at, click, click_row, combo_square, combo_value,
-    controls, expanded, headless_app, item_views, items_of, pointer_location, selected_colors,
-    selection_colors, settle_frames, single_entity_with, three_colors, typed_source,
+    controls, expanded, headless_app, item_views, items_of, label, pointer_location,
+    selected_colors, selection_colors, settle_frames, single_entity_with, three_colors,
+    typed_source,
 };
 use bevy::a11y::AccessibilityNode;
 use bevy::ecs::system::RunSystemOnce;
@@ -15,7 +16,7 @@ use bevy::prelude::*;
 use bevy::ui::{ComputedNode, FixedNode, Selected, UiGlobalTransform};
 use bevy::window::{PrimaryWindow, Window};
 use bevy_pluim::UiRoot;
-use bevy_pluim::color_palette::ColorPalette;
+use bevy_pluim::color_palette::{ColorName, ColorPalette};
 use bevy_pluim::color_palette_combo::{
     ColorPaletteCombo, ColorPaletteComboButton, ColorPaletteComboFloat, ColorPaletteComboRefs,
     ColorPaletteComboState as PaletteComboState,
@@ -23,7 +24,9 @@ use bevy_pluim::color_palette_combo::{
 use bevy_pluim::color_push_button::ColorPushButton;
 use bevy_pluim::float::Float;
 use bevy_pluim::list::ItemView;
-use bevy_pluim::select::{Item, ItemOf, ItemsRef, Selection, SelectionParam, SelectionValue};
+use bevy_pluim::select::{
+    Item, ItemOf, ItemValues, ItemsRef, Selection, SelectionParam, SelectionValue,
+};
 use bevy_pluim::theme::{DEFAULT_DARK_THEME_COLORS, DEFAULT_LIGHT_THEME_COLORS, Theme, ThemeMode};
 
 fn spawn_palette_combo(app: &mut App) -> (Entity, Entity) {
@@ -179,6 +182,61 @@ fn a_color_palette_combo_button_writes_its_accessibility_node_only_when_the_colo
     app.update();
     app.update();
     assert_eq!(accessibility_changed_at(&app, button), after, "idle again");
+}
+
+#[test]
+fn a_swatch_and_the_combo_button_use_the_name_of_an_item_and_follow_its_changes() {
+    let mut app = headless_app();
+    app.world_mut().spawn((Window::default(), PrimaryWindow));
+    let (combo, button) = spawn_palette_combo(&mut app);
+    let root = app.world_mut().spawn(Node::default()).id();
+    let palette = app
+        .world_mut()
+        .spawn((ColorPalette, Selection::reference(combo), ChildOf(root)))
+        .id();
+    app.update();
+    app.update();
+    let items = app.world().get::<ItemValues>(combo).unwrap().to_vec();
+    let (white, black) = (items[0], items[1]);
+    let swatches = item_views(&app, palette);
+    app.world_mut()
+        .run_system_once(move |mut selections: SelectionParam| {
+            selections.update_selection(combo, |s| s.set_selection([white]));
+        })
+        .unwrap();
+
+    let names = |app: &mut App, expected: [&str; 2]| {
+        app.update();
+        app.update();
+        let labels: Vec<_> = swatches.iter().map(|s| label(app, *s).unwrap()).collect();
+        assert_eq!(labels, expected);
+        let node = app.world().get::<AccessibilityNode>(button).unwrap();
+        assert_eq!(node.value(), Some(expected[0]));
+        let written = |app: &App| {
+            swatches
+                .iter()
+                .chain([&button])
+                .map(|e| accessibility_changed_at(app, *e))
+                .collect::<Vec<_>>()
+        };
+        let before = written(app);
+        app.update();
+        app.update();
+        assert_eq!(written(app), before, "idle");
+    };
+
+    names(&mut app, ["#ffffff", "#000000"]);
+    app.world_mut()
+        .entity_mut(white)
+        .insert(ColorName("Snow".into()));
+    names(&mut app, ["Snow", "#000000"]);
+    app.world_mut().get_mut::<ColorName>(white).unwrap().0 = "Chalk".into();
+    app.world_mut()
+        .entity_mut(black)
+        .insert(ColorName("Soot".into()));
+    names(&mut app, ["Chalk", "Soot"]);
+    app.world_mut().entity_mut(white).remove::<ColorName>();
+    names(&mut app, ["#ffffff", "Soot"]);
 }
 
 #[test]

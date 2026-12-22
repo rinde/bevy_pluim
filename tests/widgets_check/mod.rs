@@ -1,4 +1,5 @@
-//! `WidgetsCheck`: app checks that read selections and accessibility nodes by what they show.
+//! `WidgetsCheck`: app checks that read selections and accessibility nodes by what they show,
+//! and `WidgetsTarget`: targets named by an accessible label.
 //! Lives under `tests/` because the library does not depend on the tester.
 
 #![expect(
@@ -12,7 +13,7 @@ use bevy::input_focus::InputFocus;
 use bevy::prelude::*;
 use bevy::ui_widgets::ActiveDescendant;
 use bevy_pluim::breadcrumbs::BreadCrumbs;
-use bevy_pluim::color_palette::ColorPalette;
+use bevy_pluim::color_palette::{ColorName, ColorPalette};
 use bevy_pluim::combo::{Combo, ComboList};
 use bevy_pluim::filter_chips::Chip;
 use bevy_pluim::gallery::GalleryCard;
@@ -20,8 +21,11 @@ use bevy_pluim::list::List;
 use bevy_pluim::select::{Item, Selection, SelectionValue};
 use bevy_pluim::tailwind::color_name;
 use bevy_pluim::toolbar::Tool;
-use bevy_stagecraft::targets::resolve;
-use bevy_stagecraft::{AppCheck, CheckResult, Probe, ReflectAppCheck, Target};
+use bevy_stagecraft::targets::{entity_of, resolve};
+use bevy_stagecraft::{
+    AppCheck, AppTarget, CheckResult, Probe, ReflectAppCheck, ReflectAppTarget, ResolvedTarget,
+    Target,
+};
 
 /// The checks the widgets' tests make about what the widgets hold.
 #[derive(Reflect, Debug, Clone, PartialEq)]
@@ -61,6 +65,55 @@ pub enum WidgetsCheck {
         /// The states that must hold.
         states: Vec<AccessibleState>,
     },
+}
+
+/// The targets the tester cannot name itself.
+#[derive(Reflect, Debug, Clone, PartialEq)]
+#[reflect(AppTarget)]
+pub enum WidgetsTarget {
+    /// The one node below `of` whose `AccessibilityNode` has the label `label`.
+    Labeled {
+        /// The widget to look in.
+        of: Target,
+        /// The accessible label.
+        label: String,
+    },
+}
+
+impl AppTarget for WidgetsTarget {
+    fn resolve(&self, world: &World) -> Result<ResolvedTarget, String> {
+        let Self::Labeled { of, label } = self;
+        let outer = entity_of(world, of)?;
+        let query = world
+            .try_query::<(
+                Entity,
+                &AccessibilityNode,
+                &ComputedNode,
+                &UiGlobalTransform,
+            )>()
+            .ok_or_else(|| "no node has an accessible label".to_owned())?;
+        let found: Vec<_> = query
+            .iter_manual(world)
+            .filter(|(entity, node, ..)| {
+                node.label() == Some(label) && is_below(world, *entity, outer)
+            })
+            .collect();
+        let [(widget, _, computed, transform)] = found[..] else {
+            return Err(format!(
+                "{} nodes below {of:?} are labeled {label:?}, not one",
+                found.len()
+            ));
+        };
+        let position = transform.affine().translation * computed.inverse_scale_factor;
+        Ok(ResolvedTarget::on_widget(position, widget))
+    }
+}
+
+fn is_below(world: &World, entity: Entity, ancestor: Entity) -> bool {
+    core::iter::successors(Some(entity), |&e| {
+        world.get::<ChildOf>(e).map(ChildOf::parent)
+    })
+    .any(|e| e == ancestor)
 }
 
 /// A state of an `AccessibilityNode` that [`WidgetsCheck::Accessible`] checks.
@@ -299,7 +352,9 @@ fn label_of(world: &World, item: Entity) -> String {
         return data.label.clone();
     }
     if let Some(Item { data }) = world.get::<Item<Color>>(item) {
-        return color_name(*data);
+        return world
+            .get::<ColorName>(item)
+            .map_or_else(|| color_name(*data), |name| name.0.clone());
     }
     format!("an item without a label ({item})")
 }

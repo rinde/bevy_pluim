@@ -27,7 +27,7 @@ the numbers of a theme slot, build the scenario in Rust and print
 
 is `setup: App(Buttons)`: a variant of `WidgetsSetup`, the one
 `#[reflect(AppSetup)]` enum of the tests (`Buttons`, `Combos`, `Lists`,
-`ScrollAreas`, `BreadCrumbs`, `Tabs`, `ColorPalette`, `NumericStepper`, `Slider`, `SegmentedControls`, `LightDarkToggle`, `FilterChips`,
+`ScrollAreas`, `BreadCrumbs`, `Tabs`, `ColorPalette`, `NamedSwatches`, `NumericStepper`, `Slider`, `SegmentedControls`, `LightDarkToggle`, `FilterChips`,
 `Panel`, `CollapsibleCard`, `SettingRows`, `Badge`, `LineBadges`, `Gallery`, `Toolbar`, `Tooltip`, `Callout`, `Themed`, `IconButtons`, `TextFields`, `VirtualList`, `SeparatedVirtualList`, `GroupedVirtualList`, `ComboRows`, `FilterComboRows`, `FilterCombos`, `ThemeEditor`, `Reveal`, `Modal`), which spawns a `Camera2d`, the one root `Node` and a screen, each
 with a "Change theme" button.
 - **A screen is a fixture of its own.** It starts from the example of the
@@ -58,7 +58,7 @@ pulls it in, like `widgets_setup`, and it stays out of `common` for the
 same `dead_code` reason). A `Selection` holds entities, which mean nothing
 in a script, so `Selected` names the selected items by what they show, in
 the order they were selected: an `Item<String>` by its text, an `Item<Tool>` or
-`Item<GalleryCard>` by its label, an `Item<Color>` by its Tailwind color (`blue-500`) when it is one, else its hex (`color_name`). `of` is
+`Item<GalleryCard>` by its label, an `Item<Color>` by its `ColorName` when it has one, else by its Tailwind color (`blue-500`) when it is one, else its hex (`color_name`). `of` is
 any target that resolves to a widget: the selection is the first on it or
 above it, and a `Selection::Ref` is followed, so the `List`, `Combo`,
 `BreadCrumbs` or `ColorPalette` that shares a selection reports it. It goes
@@ -431,6 +431,16 @@ keeps its selection while its panel is hidden
 `TabBar` (its sliding indicator is `Name("TabIndicator")`, `tab_bar_indicator_slides.ron`), `Role(role: Tab, label: "Panel A")`, `Panel B` and `Card demo`;
 the bar is one tab stop, the arrows move between its tabs and Enter or
 Space picks the focused one.
+
+### Targets on the `NamedSwatches` screen
+
+`named palette` and `named palette combo` share a `ZeroOrOne` selection of
+three colors: `#ffc700` named "Bright Light Orange", an unnamed `#0057a6` and
+black named "Black" (`ColorName`), and "Change theme". The tester's `Role(.., label: ..)` reads
+text, which a swatch has none of, so `App(Labeled(of: Name("named palette"),
+label: "Bright Light Orange"))` (`WidgetsTarget`, in
+`tests/widgets_check/mod.rs`) names the one node below `of` with that
+accessible label.
 
 ### Targets on the `ColorPalette` screen
 

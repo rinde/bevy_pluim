@@ -1309,6 +1309,7 @@ fn every_widgets_setup_screen_builds_and_shows_its_theme_button() {
         WidgetsSetup::BreadCrumbs,
         WidgetsSetup::Tabs,
         WidgetsSetup::ColorPalette,
+        WidgetsSetup::NamedSwatches,
         WidgetsSetup::NumericStepper,
         WidgetsSetup::Slider,
         WidgetsSetup::SegmentedControls,
