@@ -1221,6 +1221,102 @@ fn activating_a_toggle_push_button_flips_its_state_restyles_it_and_sets_its_togg
     assert_eq!(background(&app, plain), colors.background_primary);
 }
 
+#[test]
+fn removing_the_toggle_state_of_an_icon_button_gives_it_the_look_of_one_never_toggled() {
+    let mut app = headless_app();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let pairs = [Tone::Neutral, Tone::Warning, Tone::Danger].map(|tone| {
+        let button =
+            IconButton::new(Handle::default(), "Pause", IconButtonSize::Regular).with_tone(tone);
+        let world = app.world_mut();
+        let toggled = world
+            .spawn((button.clone(), ToggleState(true), ChildOf(root)))
+            .id();
+        let never = world.spawn((button, ChildOf(root))).id();
+        (toggled, never)
+    });
+    app.update();
+    app.update();
+    let look = |app: &App, e: Entity| {
+        let world = app.world();
+        let icon = world.get::<IconButtonRefs>(e).unwrap().icon();
+        let shown_bars = world
+            .get::<Children>(e)
+            .unwrap()
+            .iter()
+            .filter(|child| *child != icon)
+            .filter(|child| world.get::<Node>(*child).unwrap().display != Display::None)
+            .count();
+        (
+            background(app, e),
+            *world.get::<BorderColor>(e).unwrap(),
+            world.get::<BoxShadow>(e).unwrap().clone(),
+            world.get::<Node>(e).unwrap().clone(),
+            world.get::<ImageNode>(icon).unwrap().color,
+            world.get::<AccessibilityNode>(e).unwrap().toggled(),
+            shown_bars,
+        )
+    };
+
+    for (toggled, never) in pairs {
+        assert_ne!(look(&app, toggled), look(&app, never));
+        app.world_mut().entity_mut(toggled).remove::<ToggleState>();
+    }
+    app.update();
+    app.update();
+    for (toggled, never) in pairs {
+        assert_eq!(look(&app, toggled), look(&app, never));
+    }
+
+    toggle_theme(&mut app);
+    for (toggled, never) in pairs {
+        assert_eq!(look(&app, toggled), look(&app, never));
+    }
+
+    let (neutral, _) = pairs[0];
+    app.world_mut()
+        .entity_mut(neutral)
+        .insert(ToggleState(true));
+    app.update();
+    app.update();
+    assert_eq!(look(&app, neutral).6, 1);
+    assert_eq!(app.world().get::<Children>(neutral).unwrap().len(), 2);
+}
+
+#[test]
+fn removing_the_toggle_state_of_a_push_button_gives_it_the_look_of_one_never_toggled() {
+    let mut app = headless_app();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let button = PushButton::new("Grid", "#");
+    let toggled = app
+        .world_mut()
+        .spawn((button.clone(), ToggleState(true), ChildOf(root)))
+        .id();
+    let never = app.world_mut().spawn((button, ChildOf(root))).id();
+    app.update();
+    app.update();
+    let look = |app: &App, e: Entity| {
+        let world = app.world();
+        let refs = world.get::<PushButtonRefs>(e).unwrap();
+        let color = |e: Entity| world.get::<TextColor>(e).unwrap().0;
+        (
+            background(app, e),
+            color(refs.label()),
+            color(refs.icon().unwrap()),
+            world.get::<AccessibilityNode>(e).unwrap().toggled(),
+        )
+    };
+    assert_ne!(look(&app, toggled), look(&app, never));
+
+    app.world_mut().entity_mut(toggled).remove::<ToggleState>();
+    app.update();
+    app.update();
+    assert_eq!(look(&app, toggled), look(&app, never));
+
+    toggle_theme(&mut app);
+    assert_eq!(look(&app, toggled), look(&app, never));
+}
+
 fn pointer_over_or_out(app: &mut App, target: Entity, over: bool) {
     let hit = HitData::new(Entity::PLACEHOLDER, 0.0, None, None);
     if over {
