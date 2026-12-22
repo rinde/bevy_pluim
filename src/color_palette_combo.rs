@@ -635,10 +635,10 @@ fn close_on_swatch_click(
     if button != PointerButton::Primary {
         return;
     }
-    let Ok(ItemView { list_ref, .. }) = swatches.get(t.event().event_target()) else {
+    let Ok(list_ref) = swatches.get(t.event().event_target()).map(ItemView::list) else {
         return;
     };
-    let Ok(subs) = palettes.get(*list_ref) else {
+    let Ok(subs) = palettes.get(list_ref) else {
         return;
     };
     let Some(selection) = selections.get(subs.parent) else {

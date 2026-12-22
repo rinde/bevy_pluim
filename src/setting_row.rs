@@ -32,11 +32,20 @@ impl Plugin for SettingRowPlugin {
 /// A row of a preferences panel: a title (semibold) over a description (secondary) on the left,
 /// and a control on the right.
 ///
-/// Spawn the control as a child of [`SettingRowRefs::control_slot`] and put the rows in a
+/// Spawn the control as a child of [`SettingRowRefs::control_slot()`] and put the rows in a
 /// [`SettingRows`] column.
+///
+/// The component is immutable; insert a new value to change it. A `&mut` query does not compile:
+///
+/// ```compile_fail
+/// use bevy::prelude::*;
+/// use bevy_pluim::setting_row::SettingRow;
+/// fn change(mut q: Query<&mut SettingRow>) {}
+/// bevy::ecs::system::assert_is_system(change);
+/// ```
 #[derive(Component, Clone, Debug, Reflect)]
 #[reflect(Component)]
-#[component(on_insert=Self::on_insert)]
+#[component(immutable, on_insert = Self::on_insert)]
 #[require(
     Name::new("SettingRow"),
     AccessibilityNode = AccessibilityNode::from(accesskit::Node::new(Role::Group)),
@@ -51,17 +60,54 @@ pub struct SettingRow {
     description: String,
 }
 
-/// The children of a [`SettingRow`].
+/// The children of a [`SettingRow`], for reading.
+///
+/// ```compile_fail
+/// # use bevy::prelude::*;
+/// # use bevy_pluim::setting_row::SettingRowRefs;
+/// # let e = Entity::PLACEHOLDER;
+/// let _ = SettingRowRefs { title_id: e, description_id: e, control_slot: e, divider_id: e };
+/// ```
+///
+/// ```compile_fail
+/// use bevy::prelude::*;
+/// use bevy_pluim::setting_row::SettingRowRefs;
+/// fn change(mut q: Query<&mut SettingRowRefs>) {}
+/// bevy::ecs::system::assert_is_system(change);
+/// ```
 #[derive(Component, Clone, Copy, Debug, Eq, PartialEq)]
+#[component(immutable)]
 pub struct SettingRowRefs {
+    title_id: Entity,
+    description_id: Entity,
+    control_slot: Entity,
+    divider_id: Entity,
+}
+
+impl SettingRowRefs {
     /// The title text.
-    pub title_id: Entity,
+    #[must_use]
+    pub const fn title(&self) -> Entity {
+        self.title_id
+    }
+
     /// The description text.
-    pub description_id: Entity,
+    #[must_use]
+    pub const fn description(&self) -> Entity {
+        self.description_id
+    }
+
     /// The node on the right that the app spawns the control into.
-    pub control_slot: Entity,
+    #[must_use]
+    pub const fn control_slot(&self) -> Entity {
+        self.control_slot
+    }
+
     /// The divider under the row, hidden while the row is the last of its [`SettingRows`].
-    pub divider_id: Entity,
+    #[must_use]
+    pub const fn divider(&self) -> Entity {
+        self.divider_id
+    }
 }
 
 /// Marks the title text of a [`SettingRow`].

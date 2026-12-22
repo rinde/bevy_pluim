@@ -376,7 +376,7 @@ fn finish_setup(parts: In<Parts>, fields: Query<&TextFieldRefs>, mut commands: C
         error!("the search field of FilterCombo {root} has no input");
         return;
     };
-    let input = field_refs.input;
+    let input = field_refs.input();
     commands
         .entity(input)
         .insert((FilterPart(root), OwnKeys))
@@ -538,7 +538,7 @@ fn apply_filters(
                 query.is_empty()
             } else {
                 items
-                    .get(view.item_ref)
+                    .get(view.item())
                     .is_ok_and(|item| matches(&item.data, &query))
             };
             let display = if found { Display::Flex } else { Display::None };
@@ -548,7 +548,7 @@ fn apply_filters(
             // A header is never active, so arrows and Enter cannot reach it.
             if found && !is_header {
                 shown.push(Active {
-                    item: view.item_ref,
+                    item: view.item(),
                     view: row,
                 });
             }
@@ -646,7 +646,7 @@ fn shown_rows(
         .filter_map(|row| {
             let (view, node, is_header) = rows.get(row).ok()?;
             (node.display != Display::None && !is_header).then_some(Active {
-                item: view.item_ref,
+                item: view.item(),
                 view: row,
             })
         })

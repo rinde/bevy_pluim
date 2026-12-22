@@ -4116,7 +4116,7 @@ fn selected_labels(app: &App, list: Entity) -> Vec<String> {
         .into_iter()
         .filter(|view| app.world().entity(*view).contains::<Selected>())
         .map(|view| {
-            let item_ref = app.world().entity(view).get::<ItemView>().unwrap().item_ref;
+            let item_ref = app.world().entity(view).get::<ItemView>().unwrap().item();
             item_label(app, item_ref)
         })
         .collect()
@@ -4172,7 +4172,7 @@ fn the_items_of_the_selection_are_selected_and_the_others_are_not() {
         .entity(views[2])
         .get::<ItemView>()
         .unwrap()
-        .item_ref;
+        .item();
     app.world_mut()
         .entity_mut(selection_ref)
         .insert(Selection::Value(SelectionValue::One(c)));
@@ -4375,12 +4375,7 @@ fn spawn_palette_on(app: &mut App, root: Entity, selection_ref: Entity) -> Entit
 }
 
 fn swatch_color(app: &App, swatch: Entity) -> Color {
-    let item_ref = app
-        .world()
-        .entity(swatch)
-        .get::<ItemView>()
-        .unwrap()
-        .item_ref;
+    let item_ref = app.world().entity(swatch).get::<ItemView>().unwrap().item();
     app.world()
         .entity(item_ref)
         .get::<Item<Color>>()
@@ -4435,7 +4430,7 @@ fn the_swatches_of_the_selection_are_selected_and_the_others_are_not() {
         .entity(swatches[2])
         .get::<ItemView>()
         .unwrap()
-        .item_ref;
+        .item();
     app.world_mut()
         .entity_mut(selection_ref)
         .insert(Selection::Value(SelectionValue::ZeroOrOne(Some(blue))));
@@ -4865,12 +4860,7 @@ fn adding_and_removing_items_adds_and_removes_custom_views() {
     );
 
     let third = item_views(&app, list)[2];
-    let item = app
-        .world()
-        .entity(third)
-        .get::<ItemView>()
-        .unwrap()
-        .item_ref;
+    let item = app.world().entity(third).get::<ItemView>().unwrap().item();
     app.world_mut().entity_mut(item).despawn();
     app.update();
     app.update();
@@ -6323,28 +6313,28 @@ fn a_setting_row_has_a_title_a_description_and_a_control_slot() {
 
     let refs = *app.world().get::<SettingRowRefs>(row).unwrap();
     let text = |entity| app.world().get::<Text>(entity).unwrap().0.clone();
-    assert_eq!(text(refs.title_id), "Theme");
-    assert_eq!(text(refs.description_id), "Light or dark");
-    assert!(app.world().get::<Node>(refs.control_slot).is_some());
+    assert_eq!(text(refs.title()), "Theme");
+    assert_eq!(text(refs.description()), "Light or dark");
+    assert!(app.world().get::<Node>(refs.control_slot()).is_some());
 
     let colors = *app.world().get_resource::<Theme>().unwrap().colors();
     assert_eq!(
-        app.world().get::<TextColor>(refs.title_id).unwrap().0,
+        app.world().get::<TextColor>(refs.title()).unwrap().0,
         colors.text_primary
     );
     assert_eq!(
-        app.world().get::<TextColor>(refs.description_id).unwrap().0,
+        app.world().get::<TextColor>(refs.description()).unwrap().0,
         colors.text_secondary
     );
 
     let control = app
         .world_mut()
-        .spawn((Label::regular("control"), ChildOf(refs.control_slot)))
+        .spawn((Label::regular("control"), ChildOf(refs.control_slot())))
         .id();
     app.update();
     assert_eq!(
         app.world().get::<ChildOf>(control).unwrap().parent(),
-        refs.control_slot
+        refs.control_slot()
     );
 }
 
@@ -6378,7 +6368,7 @@ fn inserting_a_setting_row_again_changes_its_text_and_keeps_its_control() {
     let refs = *app.world().get::<SettingRowRefs>(row).unwrap();
     let control = app
         .world_mut()
-        .spawn((Node::default(), ChildOf(refs.control_slot)))
+        .spawn((Node::default(), ChildOf(refs.control_slot())))
         .id();
     let children_before: Vec<Entity> = app.world().get::<Children>(row).unwrap().to_vec();
 
@@ -6388,9 +6378,9 @@ fn inserting_a_setting_row_again_changes_its_text_and_keeps_its_control() {
     app.update();
     app.update();
 
-    assert_eq!(app.world().get::<Text>(refs.title_id).unwrap().0, "B");
+    assert_eq!(app.world().get::<Text>(refs.title()).unwrap().0, "B");
     assert_eq!(
-        app.world().get::<Text>(refs.description_id).unwrap().0,
+        app.world().get::<Text>(refs.description()).unwrap().0,
         "second"
     );
     let node = app.world().get::<AccessibilityNode>(row).unwrap();
@@ -6403,7 +6393,7 @@ fn inserting_a_setting_row_again_changes_its_text_and_keeps_its_control() {
     );
     assert_eq!(
         app.world().get::<ChildOf>(control).unwrap().parent(),
-        refs.control_slot
+        refs.control_slot()
     );
 }
 
@@ -6456,7 +6446,7 @@ fn of_three_setting_rows_only_the_first_two_show_a_divider() {
 
     let display = |app: &App, row: Entity| {
         let refs = *app.world().get::<SettingRowRefs>(row).unwrap();
-        app.world().get::<Node>(refs.divider_id).unwrap().display
+        app.world().get::<Node>(refs.divider()).unwrap().display
     };
     let displays: Vec<Display> = spawned.iter().map(|row| display(&app, *row)).collect();
     assert_eq!(displays, [Display::Flex, Display::Flex, Display::None]);
@@ -6478,7 +6468,7 @@ fn setting_row_divider_displays(app: &App, column: Entity) -> Vec<Display> {
             children
                 .iter()
                 .filter_map(|child| app.world().get::<SettingRowRefs>(child).copied())
-                .map(|refs| app.world().get::<Node>(refs.divider_id).unwrap().display)
+                .map(|refs| app.world().get::<Node>(refs.divider()).unwrap().display)
                 .collect()
         })
 }
@@ -6526,7 +6516,7 @@ fn reordering_setting_rows_moves_the_missing_divider_to_the_new_last_row() {
     assert_eq!(last, rows[1]);
     let refs = *app.world().get::<SettingRowRefs>(rows[1]).unwrap();
     assert_eq!(
-        app.world().get::<Node>(refs.divider_id).unwrap().display,
+        app.world().get::<Node>(refs.divider()).unwrap().display,
         Display::None
     );
 }
@@ -6588,7 +6578,7 @@ fn a_quiet_frame_leaves_setting_row_dividers_alone_and_a_change_touches_only_its
     let (first, first_rows) = spawn_setting_rows(&mut app, &["A", "B"]);
     let (second, second_rows) = spawn_setting_rows(&mut app, &["C", "D"]);
     let divider =
-        |app: &App, row: Entity| app.world().get::<SettingRowRefs>(row).unwrap().divider_id;
+        |app: &App, row: Entity| app.world().get::<SettingRowRefs>(row).unwrap().divider();
     let first_divider = divider(&app, first_rows[0]);
     app.world_mut()
         .get_mut::<Node>(first_divider)
@@ -9165,8 +9155,8 @@ fn a_zero_range_slider_has_finite_data_and_keys_cannot_change_its_value() {
     }
     assert_eq!(node.numeric_value(), Some(3.0));
     let refs = *entity.get::<SliderRefs>().unwrap();
-    let left = app.world().entity(refs.thumb).get::<Node>().unwrap().left;
-    let width = app.world().entity(refs.fill).get::<Node>().unwrap().width;
+    let left = app.world().entity(refs.thumb()).get::<Node>().unwrap().left;
+    let width = app.world().entity(refs.fill()).get::<Node>().unwrap().width;
     for val in [left, width] {
         assert!(matches!(val, Val::Percent(percent) if percent.is_finite()));
     }
@@ -9210,7 +9200,7 @@ fn a_slider_thumb_takes_the_themes_control_radius_and_keeps_it_while_used() {
         .entity(slider)
         .get::<SliderRefs>()
         .unwrap()
-        .thumb;
+        .thumb();
     let radius = |app: &App| {
         app.world()
             .entity(thumb)
@@ -9254,7 +9244,7 @@ fn settled_slider() -> (App, Entity, Entity, Entity) {
     app.update();
     app.update();
     let refs = *app.world().entity(slider).get::<SliderRefs>().unwrap();
-    (app, slider, refs.thumb, refs.fill)
+    (app, slider, refs.thumb(), refs.fill())
 }
 
 #[test]
@@ -9279,7 +9269,7 @@ fn an_inserted_slider_value_is_brought_into_the_range_and_onto_a_step() {
     app.update();
     app.update();
     let refs = *app.world().get::<SliderRefs>(slider).unwrap();
-    let text = app.world().get::<Children>(refs.label.unwrap()).unwrap()[0];
+    let text = app.world().get::<Children>(refs.label().unwrap()).unwrap()[0];
 
     for (inserted, expected, percent, reinserts) in [
         (150.0, 110.0, 100.0, 1),
@@ -9306,12 +9296,12 @@ fn an_inserted_slider_value_is_brought_into_the_range_and_onto_a_step() {
             "{inserted}"
         );
         assert_eq!(
-            world.get::<Node>(refs.thumb).unwrap().left,
+            world.get::<Node>(refs.thumb()).unwrap().left,
             Val::Percent(percent),
             "{inserted}"
         );
         assert_eq!(
-            world.get::<Node>(refs.fill).unwrap().width,
+            world.get::<Node>(refs.fill()).unwrap().width,
             Val::Percent(percent),
             "{inserted}"
         );
@@ -9539,8 +9529,8 @@ fn a_list_row_shows_its_items_note_and_follows_changes_to_it() {
         let world = app.world_mut();
         let mut views = world.query::<(Entity, &ItemView)>();
         let mut items = Vec::new();
-        for (view, ItemView { item_ref, .. }) in views.iter(world) {
-            items.push((view, *item_ref));
+        for (view, item_view) in views.iter(world) {
+            items.push((view, item_view.item()));
         }
         items
             .into_iter()
@@ -9575,7 +9565,7 @@ fn a_list_row_shows_its_items_note_and_follows_changes_to_it() {
     assert_eq!(texts(&mut app, utrecht), ["Utrecht"]);
     assert_eq!(name(&app, utrecht).as_deref(), Some("Utrecht"));
 
-    let item_of = |app: &App, view: Entity| app.world().get::<ItemView>(view).unwrap().item_ref;
+    let item_of = |app: &App, view: Entity| app.world().get::<ItemView>(view).unwrap().item();
     let (delft_item, utrecht_item) = (item_of(&app, delft), item_of(&app, utrecht));
     app.world_mut()
         .entity_mut(delft_item)
@@ -9632,7 +9622,7 @@ fn a_note_change_resyncs_only_the_rows_of_its_item_and_a_theme_change_all_of_the
         let mut views = world.query::<(Entity, &ItemView)>();
         let views: Vec<Entity> = views
             .iter(world)
-            .filter(|(_, view)| view.list_ref == list)
+            .filter(|(_, view)| view.list() == list)
             .map(|(view, _)| view)
             .collect();
         views
@@ -9666,9 +9656,9 @@ fn a_note_change_resyncs_only_the_rows_of_its_item_and_a_theme_change_all_of_the
         let mut views = app.world().try_query::<&ItemView>().unwrap();
         views
             .iter(app.world())
-            .find(|view| view.list_ref == list)
+            .find(|view| view.list() == list)
             .unwrap()
-            .item_ref
+            .item()
     };
     let first_item = item_of(&app, first);
     app.world_mut()
@@ -11191,7 +11181,7 @@ fn a_list_pointed_at_other_items_ignores_changes_to_the_old_ones() {
     let labels = |app: &App| {
         item_views(app, list)
             .into_iter()
-            .map(|view| item_label(app, app.world().get::<ItemView>(view).unwrap().item_ref))
+            .map(|view| item_label(app, app.world().get::<ItemView>(view).unwrap().item()))
             .collect::<Vec<_>>()
     };
     assert_eq!(labels(&app), ["x", "y", "z"]);
@@ -12994,7 +12984,7 @@ fn text_field_app(value: &str) -> (App, Entity, Entity, Entity) {
         .entity(field)
         .get::<TextFieldRefs>()
         .unwrap()
-        .input;
+        .input();
     (app, window, field, input)
 }
 
@@ -13160,7 +13150,7 @@ fn scrub_editor_input(app: &App, stepper: Entity) -> Option<Entity> {
             app.world()
                 .entity(kid)
                 .get::<TextFieldRefs>()
-                .map(|refs| refs.input)
+                .map(TextFieldRefs::input)
         })
 }
 
@@ -14031,7 +14021,7 @@ fn reinserting_a_slider_updates_its_range_format_name_and_value() {
         .id();
     app.update();
     app.update();
-    let parts_before = app.world().get::<SliderRefs>(slider).unwrap().label;
+    let parts_before = app.world().get::<SliderRefs>(slider).unwrap().label();
 
     app.world_mut().entity_mut(slider).insert(
         Slider::new(50.0, 0.0, 100.0)
@@ -14055,7 +14045,7 @@ fn reinserting_a_slider_updates_its_range_format_name_and_value() {
     assert_eq!(node.label(), Some("Speed"));
     assert_eq!(node.value(), Some("50 %"));
     assert_eq!(node.max_numeric_value(), Some(100.0));
-    let parts_after = world.get::<SliderRefs>(slider).unwrap().label;
+    let parts_after = world.get::<SliderRefs>(slider).unwrap().label();
     assert_ne!(parts_before, parts_after, "the parts are rebuilt");
     if let Some(old) = parts_before {
         assert!(world.get_entity(old).is_err(), "no stale label");
@@ -15017,7 +15007,7 @@ impl FilterApp {
             .filter_map(|row| {
                 let view = world.entity(row).get::<ItemView>()?;
                 let label = world
-                    .entity(view.item_ref)
+                    .entity(view.item())
                     .get::<Item<String>>()?
                     .data
                     .clone();
@@ -15037,7 +15027,7 @@ impl FilterApp {
             .find(|row| {
                 world.entity(*row).get::<ItemView>().is_some_and(|view| {
                     world
-                        .entity(view.item_ref)
+                        .entity(view.item())
                         .get::<Item<String>>()
                         .is_some_and(|item| item.data == label)
                 })
@@ -15051,7 +15041,7 @@ impl FilterApp {
             .entity(self.row_of(label))
             .get::<ItemView>()
             .unwrap()
-            .item_ref
+            .item()
     }
 
     fn active(&mut self) -> Option<String> {
@@ -15065,7 +15055,7 @@ impl FilterApp {
                     .get::<Children>()
                     .is_some_and(|children| children.contains(row))
             })
-            .map(|(row, view, _)| (row, view.item_ref))
+            .map(|(row, view, _)| (row, view.item()))
             .collect();
         assert!(rows.len() <= 1, "{} active rows", rows.len());
         rows.first().map(|(_, item)| {
@@ -16966,7 +16956,7 @@ fn a_tab_bar_added_after_its_selection_shows_its_tabs() {
 fn view_labels(app: &App, list: Entity) -> Vec<String> {
     item_views(app, list)
         .into_iter()
-        .map(|view| item_label(app, app.world().get::<ItemView>(view).unwrap().item_ref))
+        .map(|view| item_label(app, app.world().get::<ItemView>(view).unwrap().item()))
         .collect()
 }
 
@@ -16999,7 +16989,7 @@ fn a_list_keeps_its_views_and_their_children_when_items_are_added_and_removed() 
     assert_eq!(created.len(), 1, "the creator runs for the new item only");
     assert_eq!(created[0].1, after[2]);
 
-    let b = app.world().get::<ItemView>(after[1]).unwrap().item_ref;
+    let b = app.world().get::<ItemView>(after[1]).unwrap().item();
     app.world_mut().entity_mut(b).despawn();
     app.update();
     app.update();
@@ -17028,17 +17018,8 @@ fn a_list_despawns_a_second_view_of_the_same_item() {
     app.update();
     app.update();
     let views = item_views(&app, list);
-    let item = app.world().get::<ItemView>(views[0]).unwrap().item_ref;
-    let twin = app
-        .world_mut()
-        .spawn((
-            ItemView {
-                item_ref: item,
-                list_ref: list,
-            },
-            ChildOf(list),
-        ))
-        .id();
+    let copy = *app.world().get::<ItemView>(views[0]).unwrap();
+    let twin = app.world_mut().spawn((copy, ChildOf(list))).id();
     app.world_mut().spawn((Item::new("c"), ItemOf(items)));
     app.update();
     app.update();
@@ -17403,17 +17384,8 @@ fn a_palette_despawns_a_second_swatch_of_one_item_and_keeps_the_others() {
     app.update();
     let views = item_views(&app, palette);
     assert_eq!(views.len(), 2);
-    let item = app.world().get::<ItemView>(views[0]).unwrap().item_ref;
-    let twin = app
-        .world_mut()
-        .spawn((
-            ItemView {
-                item_ref: item,
-                list_ref: palette,
-            },
-            ChildOf(palette),
-        ))
-        .id();
+    let copy = *app.world().get::<ItemView>(views[0]).unwrap();
+    let twin = app.world_mut().spawn((copy, ChildOf(palette))).id();
     app.world_mut()
         .spawn((Item { data: Color::BLACK }, ItemOf(items)));
     app.update();
@@ -17879,7 +17851,7 @@ fn reinserting_a_numeric_stepper_while_its_number_editor_is_open_keeps_app_child
         .entity(opened[0])
         .get::<TextFieldRefs>()
         .unwrap()
-        .input;
+        .input();
     assert_eq!(
         app.world()
             .get_resource::<InputFocus>()
@@ -17955,7 +17927,7 @@ fn views_of_list(app: &mut App, list: Entity) -> Vec<Entity> {
     let mut query = world.query::<(Entity, &ItemView)>();
     query
         .iter(world)
-        .filter(|(_, view)| view.list_ref == list)
+        .filter(|(_, view)| view.list() == list)
         .map(|(entity, _)| entity)
         .collect()
 }
@@ -18015,7 +17987,7 @@ fn renaming_an_item_updates_the_visible_and_accessible_text_of_every_list_that_s
     let alpha_sharing = by_text(&app, &before_sharing, "Alpha");
     let beta_first = by_text(&app, &before_first, "Beta");
     let alpha_other = by_text(&app, &before_other, "Alpha");
-    let item = app.world().get::<ItemView>(alpha_first).unwrap().item_ref;
+    let item = app.world().get::<ItemView>(alpha_first).unwrap().item();
 
     rename(&mut app, item, "Alfa");
 
@@ -18057,14 +18029,10 @@ fn renaming_an_item_leaves_a_custom_view_alone_while_a_default_row_sharing_it_up
     let default_views = views_of_list(&mut app, default_list);
     assert_eq!(custom_views.len(), 2);
     assert_eq!(default_views.len(), 2);
-    let item = app
-        .world()
-        .get::<ItemView>(custom_views[0])
-        .unwrap()
-        .item_ref;
+    let item = app.world().get::<ItemView>(custom_views[0]).unwrap().item();
     let default_view = *default_views
         .iter()
-        .find(|view| app.world().get::<ItemView>(**view).unwrap().item_ref == item)
+        .find(|view| app.world().get::<ItemView>(**view).unwrap().item() == item)
         .unwrap();
     let children_before: Vec<Vec<Entity>> = custom_views
         .iter()
@@ -18124,8 +18092,8 @@ fn renaming_the_selected_item_updates_a_combos_button_and_popup_but_not_its_plac
     let list = app.world().get::<ComboRefs>(combo).unwrap().list();
     assert_eq!(combo_label(&app, button), "Select..");
     let views = views_of_list(&mut app, list);
-    let a = app.world().get::<ItemView>(views[0]).unwrap().item_ref;
-    let b = app.world().get::<ItemView>(views[1]).unwrap().item_ref;
+    let a = app.world().get::<ItemView>(views[0]).unwrap().item();
+    let b = app.world().get::<ItemView>(views[1]).unwrap().item();
 
     rename(&mut app, a, "first");
     assert_eq!(combo_label(&app, button), "Select..");
@@ -18390,9 +18358,9 @@ fn two_inserts_of_a_setting_row_in_one_command_batch_build_one_set_of_parts_and_
             .unwrap()
             .contains(&app_child)
     );
-    assert_eq!(app.world().get::<Text>(refs.title_id).unwrap().0, "B");
+    assert_eq!(app.world().get::<Text>(refs.title()).unwrap().0, "B");
     assert_eq!(
-        app.world().get::<Text>(refs.description_id).unwrap().0,
+        app.world().get::<Text>(refs.description()).unwrap().0,
         "second"
     );
     let node = app.world().get::<AccessibilityNode>(row).unwrap();
@@ -18517,7 +18485,7 @@ fn two_inserts_of_a_slider_in_one_command_batch_build_one_set_of_parts_and_the_l
     let children = app.world().get::<Children>(slider).unwrap();
     assert_eq!(children.len(), 5);
     assert!(children.contains(&app_child));
-    let label = refs.label.unwrap();
+    let label = refs.label().unwrap();
     let text = app.world().get::<Children>(label).unwrap()[0];
     assert_eq!(app.world().get::<Text>(text).unwrap().0, "30 km");
     assert_eq!(app.world().get::<SliderValue>(slider).unwrap().0, 30.0);
@@ -18606,7 +18574,7 @@ fn drawn_texts(app: &mut App, kind: Drawn, widget: Entity) -> Vec<String> {
         Drawn::List => item_views(app, widget)
             .into_iter()
             .map(|view| {
-                let item = app.world().get::<ItemView>(view).unwrap().item_ref;
+                let item = app.world().get::<ItemView>(view).unwrap().item();
                 item_label(app, item)
             })
             .collect(),
@@ -20268,8 +20236,7 @@ fn a_header_item_is_a_heading_row_that_keys_and_clicks_skip_and_that_follows_the
     let view_of = |app: &mut App, label: &str| -> Entity {
         let world = app.world_mut();
         let mut views = world.query::<(Entity, &ItemView)>();
-        let found: Vec<(Entity, Entity)> =
-            views.iter(world).map(|(v, i)| (v, i.item_ref)).collect();
+        let found: Vec<(Entity, Entity)> = views.iter(world).map(|(v, i)| (v, i.item())).collect();
         found
             .into_iter()
             .find(|(_, item)| {
@@ -20313,7 +20280,7 @@ fn a_header_item_is_a_heading_row_that_keys_and_clicks_skip_and_that_follows_the
     click_and_release(&mut app, title_row);
     assert_eq!(selected_items(&app, list), before);
     click_and_release(&mut app, bottom);
-    let last_item = app.world().get::<ItemView>(bottom).unwrap().item_ref;
+    let last_item = app.world().get::<ItemView>(bottom).unwrap().item();
     assert_eq!(selected_items(&app, list), vec![last_item]);
 
     // The header is no hover or selection colour, and its text follows the theme.
@@ -20400,8 +20367,8 @@ fn a_combo_popup_skips_a_header_for_keys_and_clicks_and_follows_the_theme() {
         let mut views = world.query::<(Entity, &ItemView)>();
         views
             .iter(world)
-            .filter(|(_, view)| view.list_ref == list)
-            .map(|(row, view)| (row, view.item_ref))
+            .filter(|(_, view)| view.list() == list)
+            .map(|(row, view)| (row, view.item()))
             .collect()
     };
     let row_of = |app: &App, label: &str| {
@@ -20443,7 +20410,7 @@ fn a_combo_popup_skips_a_header_for_keys_and_clicks_and_follows_the_theme() {
         "a click on the header leaves the popup open"
     );
     click_and_release(&mut app, ordinary);
-    let ordinary_item = app.world().get::<ItemView>(ordinary).unwrap().item_ref;
+    let ordinary_item = app.world().get::<ItemView>(ordinary).unwrap().item();
     assert_eq!(selected_items(&app, combo), vec![ordinary_item]);
 
     let label = app.world().get::<Children>(title).unwrap()[0];
@@ -21083,7 +21050,7 @@ fn a_gallery_that_stops_acting_picks_again() {
 fn shown_items(app: &App, list: Entity) -> Vec<Entity> {
     item_views(app, list)
         .into_iter()
-        .map(|view| app.world().get::<ItemView>(view).unwrap().item_ref)
+        .map(|view| app.world().get::<ItemView>(view).unwrap().item())
         .collect()
 }
 
