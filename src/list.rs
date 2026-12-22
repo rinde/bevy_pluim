@@ -1220,8 +1220,10 @@ fn theme_items(
             bg.0 = item_background(theme.colors(), *corner_style, is_selected, hovered);
             border_color.set_all(item_border(theme.colors(), *corner_style, is_selected));
 
-            node.padding = theme.item_padding;
-            theme_item_border(&mut node, *corner_style, *layout, i, count, &theme);
+            let mut wanted = node.clone();
+            wanted.padding = theme.item_padding;
+            theme_item_border(&mut wanted, *corner_style, *layout, i, count, &theme);
+            node.set_if_neq(wanted);
         }
     }
 }
@@ -1275,22 +1277,23 @@ fn theme_lists(
         With<List>,
     >,
 ) {
-    let theme_list = |node: &mut Node,
+    let theme_list = |current: &mut Mut<Node>,
                       bg: &mut BackgroundColor,
                       bc: &mut BorderColor,
                       spacing: &mut AppSpacing,
                       layout: ListLayout,
                       corner_style: CornerStyle| {
+        let mut node = current.clone();
         node.border = match corner_style {
             CornerStyle::FollowLayout | CornerStyle::None => UiRect::all(theme.border_thickness),
             CornerStyle::Tabs | CornerStyle::Separated => UiRect::ZERO,
         };
         if matches!(corner_style, CornerStyle::Separated) {
             bg.0 = Color::NONE;
-            separate(node, spacing);
+            separate(&mut node, spacing);
         } else {
             bg.0 = theme.colors().background_primary;
-            join(node, spacing);
+            join(&mut node, spacing);
         }
         bc.set_all(theme.colors().border);
 
@@ -1305,6 +1308,7 @@ fn theme_lists(
             CornerStyle::None | CornerStyle::Separated => BorderRadius::all(Val::Px(0.0)),
         };
         node.border_radius = radius;
+        current.set_if_neq(node);
     };
 
     if let Some(list_id) = *list {
