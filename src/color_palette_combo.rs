@@ -1,11 +1,13 @@
 //! `ColorPaletteCombo`: a [`ColorPalette`] inside a combo-style popup.
 
 use bevy::a11y::AccessibilityNode;
+use bevy::ecs::system::SystemParam;
 use bevy::input::keyboard::KeyboardInput;
 use bevy::input_focus::{FocusLost, FocusedInput, InputFocus};
 use bevy::picking::hover::Hovered;
 use bevy::picking::pointer::PointerInput;
 use bevy::prelude::*;
+use bevy::ui::UiSystems;
 use bevy::ui_widgets::Activate;
 use itertools::Either;
 
@@ -14,9 +16,9 @@ use crate::color_push_button::{ColorPushButton, ColorSquare, ColorSquareRef};
 use crate::float::{Float, UiViewport, fit_vertically, keep_in_window_x};
 use crate::focus::{AccessibilitySync, popup_focus_lost, popup_key_closes};
 use crate::list::{ItemView, ListLayout};
-use crate::popup::{self, ButtonLook, PopupPointers, Presses};
+use crate::popup::{self, AncestorScroll, ButtonLook, PopupPointers, Presses};
 use crate::push_button::NoDefaultHover;
-use crate::scroll_area::ScrollArea;
+use crate::scroll_area::{ScrollArea, step_flings, update_scroll_position};
 use crate::select::{Item, Selection, SelectionParam, SelectionValue};
 use crate::tailwind::color_name;
 use crate::theme::Theme;
@@ -40,10 +42,19 @@ impl Plugin for ColorPaletteComboPlugin {
             ),
         )
         .add_systems(PostUpdate, sync_accessibility.in_set(AccessibilitySync))
+        .add_systems(
+            Update,
+            close_on_ancestor_scroll
+                .after(update_scroll_position)
+                .after(step_flings),
+        )
         .add_systems(Last, sleep_closed_popups)
         .add_systems(
             PostUpdate,
-            place_opened_popups.after(bevy::ui::UiSystems::PostLayout),
+            (
+                follow_open_popups.before(UiSystems::Layout),
+                place_opened_popups.after(UiSystems::PostLayout),
+            ),
         )
         .add_observer(on_insert_combo)
         .add_observer(on_remove_combo)
@@ -371,9 +382,13 @@ fn sleep_closed_popups(pending: Query<(Entity, &PendingSleep)>, mut commands: Co
 struct PendingPlacement(SubRefs);
 
 /// Places the popups that just opened once layout has sized them, then shows them.
-fn place_opened_popups(pending: Query<(Entity, &PendingPlacement)>, mut commands: Commands) {
+fn place_opened_popups(
+    pending: Query<(Entity, &PendingPlacement)>,
+    mut placement: PopupPlacement,
+    mut commands: Commands,
+) {
     for (float, &PendingPlacement(sub_refs)) in &pending {
-        commands.run_system_cached_with(position_float, sub_refs);
+        placement.place(sub_refs);
         commands
             .entity(float)
             .remove::<PendingPlacement>()
@@ -381,47 +396,90 @@ fn place_opened_popups(pending: Query<(Entity, &PendingPlacement)>, mut commands
     }
 }
 
-/// Places the popup of a combo under its button, centered on it, in viewport coordinates.
-fn position_float(
-    sub_refs: In<SubRefs>,
-    viewport: UiViewport,
-    mut dims: Query<(&mut Node, &ComputedNode), With<ColorPaletteComboFloat>>,
-    parent_dims: Query<
-        (&ComputedNode, &UiGlobalTransform),
+/// Keeps the open popups under their buttons as those move.
+fn follow_open_popups(
+    combos: Query<(&ColorPaletteComboState, &SubRefs), With<ColorPaletteCombo>>,
+    pending: Query<(), With<PendingPlacement>>,
+    mut placement: PopupPlacement,
+) {
+    for (&state, &sub_refs) in &combos {
+        if state == ColorPaletteComboState::Open && !pending.contains(sub_refs.float_id) {
+            placement.place(sub_refs);
+        }
+    }
+}
+
+fn close_on_ancestor_scroll(
+    combos: Query<(Entity, &ColorPaletteComboState), With<ColorPaletteCombo>>,
+    scroll: AncestorScroll,
+    mut commands: Commands,
+) {
+    for (entity, state) in &combos {
+        if *state == ColorPaletteComboState::Open && scroll.above(entity) {
+            commands
+                .entity(entity)
+                .insert(ColorPaletteComboState::Closed);
+        }
+    }
+}
+
+/// Places a popup under its button, centered on it, in viewport coordinates.
+#[derive(SystemParam)]
+struct PopupPlacement<'w, 's> {
+    viewport: UiViewport<'w, 's>,
+    floats: Query<'w, 's, (&'static mut Node, &'static ComputedNode), With<ColorPaletteComboFloat>>,
+    buttons: Query<
+        'w,
+        's,
+        (&'static ComputedNode, &'static UiGlobalTransform),
         (
             With<ColorPaletteComboButton>,
             Without<ColorPaletteComboFloat>,
         ),
     >,
-) {
-    const BUTTON_FLOAT_DIST: f32 = 3.0;
+}
 
-    let (Ok((mut node, float_computed_node)), Ok((button_computed_node, button_transform))) = (
-        dims.get_mut(sub_refs.float_id),
-        parent_dims.get(sub_refs.button),
-    ) else {
-        return;
-    };
+impl PopupPlacement<'_, '_> {
+    fn place(&mut self, sub_refs: SubRefs) {
+        const BUTTON_FLOAT_DIST: f32 = 3.0;
 
-    let Some(target) = viewport.size_of(sub_refs.button) else {
-        return;
-    };
-    let button_size = button_computed_node.size() * button_computed_node.inverse_scale_factor();
-    let float_size = float_computed_node.size() * float_computed_node.inverse_scale_factor();
-    let button_center = button_transform.translation * button_computed_node.inverse_scale_factor();
+        let (Ok((mut node, float_computed_node)), Ok((button_computed_node, button_transform))) = (
+            self.floats.get_mut(sub_refs.float_id),
+            self.buttons.get(sub_refs.button),
+        ) else {
+            return;
+        };
 
-    let centered_x = button_center.x - float_size.x / 2.0;
-    node.left = Val::Px(keep_in_window_x(centered_x, float_size.x, target.x));
-    let fit = fit_vertically(
-        button_center.y - button_size.y / 2.0,
-        button_center.y + button_size.y / 2.0,
-        BUTTON_FLOAT_DIST,
-        float_size.y,
-        target.y,
-    );
-    node.top = Val::Px(fit.top);
-    node.max_height = Val::Px(fit.max_height);
-    node.overflow.y = OverflowAxis::Scroll;
+        let Some(target) = self.viewport.size_of(sub_refs.button) else {
+            return;
+        };
+        let button_size = button_computed_node.size() * button_computed_node.inverse_scale_factor();
+        let float_size = float_computed_node.size() * float_computed_node.inverse_scale_factor();
+        let button_center =
+            button_transform.translation * button_computed_node.inverse_scale_factor();
+
+        let centered_x = button_center.x - float_size.x / 2.0;
+        let left = Val::Px(keep_in_window_x(centered_x, float_size.x, target.x));
+        let fit = fit_vertically(
+            button_center.y - button_size.y / 2.0,
+            button_center.y + button_size.y / 2.0,
+            BUTTON_FLOAT_DIST,
+            float_size.y,
+            target.y,
+        );
+        let top = Val::Px(fit.top);
+        let max_height = Val::Px(fit.max_height);
+        if node.left != left
+            || node.top != top
+            || node.max_height != max_height
+            || node.overflow.y != OverflowAxis::Scroll
+        {
+            node.left = left;
+            node.top = top;
+            node.max_height = max_height;
+            node.overflow.y = OverflowAxis::Scroll;
+        }
+    }
 }
 
 /// The colors of the selected items that have an [`Item<Color>`], in selection order.

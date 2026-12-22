@@ -20,7 +20,7 @@ use crate::focus::{AccessibilitySync, popup_focus_lost, popup_key_closes};
 use crate::glyph_images::{GlyphKey, shared};
 use crate::icon::Icon;
 use crate::list::{ItemView, List, NoDefaultItems};
-use crate::popup::{self, ButtonLook, PopupPointers, Presses};
+use crate::popup::{self, AncestorScroll, ButtonLook, PopupPointers, Presses};
 use crate::push_button::{NoDefaultHover, PushButton, PushButtonLabel, PushButtonRefs};
 use crate::scroll_area::{popup_scroll_bar, step_flings, update_scroll_position};
 use crate::select::{Item, Selection, SelectionParam, SelectionValue};
@@ -302,16 +302,11 @@ fn close_on_focus_lost(
 
 fn close_on_ancestor_scroll(
     combos: Query<(Entity, &ComboState), With<Combo>>,
-    parents: Query<&ChildOf>,
-    scrolled: Query<(), Changed<ScrollPosition>>,
+    scroll: AncestorScroll,
     mut commands: Commands,
 ) {
     for (entity, state) in &combos {
-        if *state == ComboState::Open
-            && parents
-                .iter_ancestors(entity)
-                .any(|ancestor| scrolled.contains(ancestor))
-        {
+        if *state == ComboState::Open && scroll.above(entity) {
             commands.entity(entity).insert(ComboState::Closed);
         }
     }

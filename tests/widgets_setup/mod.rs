@@ -590,6 +590,16 @@ fn squares(num: usize, grid_auto_flow: GridAutoFlow) -> impl FnOnce(&mut ChildSp
 
 const SCROLL_AREA_SIZE: f32 = 200.0;
 
+/// Makes a small scroll area's contents taller than the area.
+fn scroll_filler() -> Node {
+    Node {
+        width: px(10),
+        height: px(200),
+        flex_shrink: 0.0,
+        ..default()
+    }
+}
+
 fn sized_scroll_area(name: &'static str, area: impl Bundle) -> impl Bundle {
     (
         Name::new(name),
@@ -1180,6 +1190,7 @@ fn color_palette(world: &mut World) {
                             .build_with_items_ref(selection_ref),
                         Name::new("scrolled palette combo"),
                     ));
+                    contents.spawn(scroll_filler());
                 },
                 true,
                 false,
@@ -2230,6 +2241,31 @@ fn filter_combos(world: &mut World) {
                     }
                 }
             });
+        root.spawn((
+            Name::new("filter combo scroll area"),
+            Node {
+                position_type: PositionType::Absolute,
+                left: px(1050),
+                top: px(450),
+                width: px(200),
+                height: px(SMALL_SCROLL_AREA_HEIGHT),
+                ..default()
+            },
+            ScrollArea::bundle(
+                |contents| {
+                    contents.spawn((
+                        FilterCombo::default(),
+                        Name::new("scrolled filter combo"),
+                        Selection::builder()
+                            .zero_or_one()
+                            .build_with_items(cities()),
+                    ));
+                    contents.spawn(scroll_filler());
+                },
+                true,
+                false,
+            ),
+        ));
     });
 }
 

@@ -1,5 +1,5 @@
-//! What `Combo` and `ColorPaletteCombo` share: button look, popup open/close effects, outside
-//! click rule and accessibility node.
+//! What the combos share: button look, popup open/close effects, outside click and ancestor scroll
+//! rules and accessibility node.
 
 #![expect(
     clippy::redundant_pub_crate,
@@ -36,8 +36,8 @@ pub(crate) enum ButtonLook {
 /// `hovered` is `MouseEvent::hovered`, false for a finger.
 pub(crate) const fn button_look(kind: MouseKind, hovered: bool, open: bool) -> Option<ButtonLook> {
     match (kind, open) {
-        (MouseKind::Drag, _) => None,
-        (_, true) | (MouseKind::Pressed, false) => Some(ButtonLook::Highlighted),
+        (MouseKind::Drag { .. }, _) => None,
+        (_, true) | (MouseKind::Pressed(_), false) => Some(ButtonLook::Highlighted),
         (MouseKind::Over, false) => {
             if hovered {
                 Some(ButtonLook::Highlighted)
@@ -45,8 +45,8 @@ pub(crate) const fn button_look(kind: MouseKind, hovered: bool, open: bool) -> O
                 None
             }
         }
-        (MouseKind::Out | MouseKind::Cancel, false) => Some(ButtonLook::Resting),
-        (MouseKind::Released | MouseKind::Click(_), false) => {
+        (MouseKind::Out | MouseKind::Cancel(_), false) => Some(ButtonLook::Resting),
+        (MouseKind::Released(_) | MouseKind::Click(_), false) => {
             if hovered {
                 None
             } else {
@@ -188,6 +188,21 @@ impl PopupPointers<'_, '_> {
     }
 }
 
+/// Finds combos under a scroll area that scrolled: their popups close.
+#[derive(SystemParam)]
+pub(crate) struct AncestorScroll<'w, 's> {
+    parents: Query<'w, 's, &'static ChildOf>,
+    scrolled: Query<'w, 's, (), Changed<ScrollPosition>>,
+}
+
+impl AncestorScroll<'_, '_> {
+    pub(crate) fn above(&self, combo: Entity) -> bool {
+        self.parents
+            .iter_ancestors(combo)
+            .any(|ancestor| self.scrolled.contains(ancestor))
+    }
+}
+
 /// Whether a primary release closes the popup: only if neither it nor its press was on the
 /// button or the popup.
 pub(crate) const fn closes_on_outside_release(
@@ -234,9 +249,16 @@ pub(crate) fn sync_combo_box(node: &mut Mut<AccessibilityNode>, value: &str, pop
 
 #[cfg(test)]
 mod tests {
+    use bevy::math::Vec2;
     use bevy::picking::pointer::PointerButton;
 
     use super::*;
+    use crate::CancelCause;
+
+    const DRAG: MouseKind = MouseKind::Drag {
+        button: PointerButton::Primary,
+        distance: Vec2::ZERO,
+    };
 
     #[test]
     fn a_closed_button_highlights_on_over_and_press_and_rests_on_out() {
@@ -245,7 +267,7 @@ mod tests {
             Some(ButtonLook::Highlighted)
         );
         assert_eq!(
-            button_look(MouseKind::Pressed, true, false),
+            button_look(MouseKind::Pressed(PointerButton::Primary), true, false),
             Some(ButtonLook::Highlighted)
         );
         assert_eq!(
@@ -257,7 +279,7 @@ mod tests {
     #[test]
     fn a_closed_button_ignores_drags_releases_and_clicks() {
         let click = MouseKind::Click(PointerButton::Primary);
-        for kind in [MouseKind::Drag, MouseKind::Released, click] {
+        for kind in [DRAG, MouseKind::Released(PointerButton::Primary), click] {
             assert_eq!(button_look(kind, true, false), None);
         }
     }
@@ -267,14 +289,14 @@ mod tests {
         let click = MouseKind::Click(PointerButton::Primary);
         assert_eq!(button_look(MouseKind::Over, false, false), None);
         assert_eq!(
-            button_look(MouseKind::Pressed, false, false),
+            button_look(MouseKind::Pressed(PointerButton::Primary), false, false),
             Some(ButtonLook::Highlighted)
         );
         for kind in [
-            MouseKind::Released,
+            MouseKind::Released(PointerButton::Primary),
             click,
             MouseKind::Out,
-            MouseKind::Cancel,
+            MouseKind::Cancel(CancelCause::System),
         ] {
             assert_eq!(button_look(kind, false, false), Some(ButtonLook::Resting));
         }
@@ -285,18 +307,18 @@ mod tests {
         let click = MouseKind::Click(PointerButton::Primary);
         for kind in [
             MouseKind::Over,
-            MouseKind::Pressed,
-            MouseKind::Released,
+            MouseKind::Pressed(PointerButton::Primary),
+            MouseKind::Released(PointerButton::Primary),
             click,
             MouseKind::Out,
-            MouseKind::Cancel,
+            MouseKind::Cancel(CancelCause::System),
         ] {
             assert_eq!(
                 button_look(kind, false, true),
                 Some(ButtonLook::Highlighted)
             );
         }
-        assert_eq!(button_look(MouseKind::Drag, false, true), None);
+        assert_eq!(button_look(DRAG, false, true), None);
     }
 
     #[test]
