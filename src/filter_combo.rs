@@ -24,7 +24,9 @@ use crate::focus::{
 };
 use crate::glyph_images::{GlyphKey, shared};
 use crate::icon::Icon;
-use crate::list::{CornerStyle, HeaderRow, ItemView, ItemViewCreator, ItemViewSpawner, List};
+use crate::list::{
+    CornerStyle, HeaderRow, ItemView, ItemViewCreator, ItemViewSpawner, List, OwnsPointer,
+};
 use crate::popup::{self, PopupKind, PopupParts};
 use crate::push_button::{NoDefaultHover, PushButton, PushButtonLabel, PushButtonRefs};
 use crate::scroll_area::popup_scroll_bar;
@@ -104,6 +106,7 @@ const SETTLE_FRAMES: u8 = 3;
         ..default()
     },
     Name::new("FilterCombo"),
+    OwnsPointer,
 )]
 pub struct FilterCombo {
     /// The accessible name of the combo; the search box is named "Search" without one.

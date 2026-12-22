@@ -10,11 +10,12 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::ui_widgets::{ReselectListRow, ValueChange};
 use itertools::Itertools;
 
+use crate::button::OwnsAccessibility;
 use crate::float::Float;
 use crate::focus::AccessibilitySync;
 use crate::glyph_images::{GlyphKey, shared};
 use crate::icon::Icon;
-use crate::list::{ItemView, List, NoDefaultItems};
+use crate::list::{ItemView, List, NoDefaultItems, OwnsPointer};
 pub use crate::popup::ComboState;
 use crate::popup::{self, PopupKind, PopupParts};
 use crate::push_button::{NoDefaultHover, PushButton, PushButtonLabel, PushButtonRefs};
@@ -48,13 +49,14 @@ impl Plugin for ComboPlugin {
         ..default()
     },
     Name::new("Combo"),
+    OwnsPointer,
 )]
 pub struct Combo;
 
 /// Marks the button of a [`Combo`].
 #[derive(Component, Debug, Copy, Clone, Reflect)]
 #[reflect(Component)]
-#[require(Name::new("ComboButton"))]
+#[require(Name::new("ComboButton"), OwnsAccessibility)]
 pub struct ComboButton;
 
 /// The text a [`Combo`]'s button shows while nothing is selected, "Select.." by default.

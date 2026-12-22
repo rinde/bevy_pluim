@@ -23,8 +23,6 @@ use bevy::ui_widgets::{
 use itertools::Either;
 
 use crate::focus::FOCUS_RING_REACH;
-use crate::numeric_stepper::NumericStepper;
-use crate::slider::Slider;
 use crate::theme::{Theme, ThemeColors};
 use crate::{DRAG_THRESHOLD, MouseEvent, MouseKind, end_press};
 
@@ -262,7 +260,12 @@ fn insert_after_scene(context: &mut TemplateContext, bundle: impl Bundle) -> Emp
 #[derive(Component, Clone, Copy, Debug, Default, Reflect)]
 #[reflect(Component)]
 #[component(immutable, on_insert = Self::on_insert)]
-#[require(Node::default(), Visibility::Inherited, Name::new("ScrollBar"))]
+#[require(
+    Node::default(),
+    Visibility::Inherited,
+    Name::new("ScrollBar"),
+    OwnsTouchDrag
+)]
 pub struct ScrollBar;
 
 impl ScrollBar {
@@ -682,13 +685,12 @@ fn close_presses(mut pans: ResMut<TouchPans>) {
 /// past [`DRAG_THRESHOLD`], and ends the press the drag began on so the lift neither activates
 /// nor picks it.
 ///
-/// A finger that goes down on a [`Slider`], a [`NumericStepper`] or a [`ScrollBar`] keeps its
-/// own drag and does not pan.
+/// A finger that goes down on an [`OwnsTouchDrag`] node keeps its own drag and does not pan.
 fn pan_with_finger(
     t: On<MouseEvent>,
     mut pans: ResMut<TouchPans>,
     hierarchy: Query<(Option<&ChildOf>, Has<FixedNode>)>,
-    own_drag: Query<(), Or<(With<Slider>, With<NumericStepper>, With<ScrollBar>)>>,
+    own_drag: Query<(), With<OwnsTouchDrag>>,
     mut scrolled: Query<(&mut ScrollPosition, &ComputedNode, &Node)>,
     flinging: Query<(), With<Fling>>,
     time: Res<Time>,
@@ -841,6 +843,10 @@ fn fling_velocity(finger: Vec2, node: &Node) -> Vec2 {
     )
 }
 
+/// A widget that a finger drags itself, so the drag pans no scroll area around it.
+#[derive(Component, Debug, Copy, Clone, Default)]
+pub(crate) struct OwnsTouchDrag;
+
 /// A scroll area that keeps scrolling after a finger let go of it, slowing down.
 #[derive(Component, Debug)]
 pub(crate) struct Fling {
@@ -934,7 +940,7 @@ fn end_caught_presses(
 fn find_pan_target(
     entity: Entity,
     hierarchy: &Query<(Option<&ChildOf>, Has<FixedNode>)>,
-    own_drag: &Query<(), Or<(With<Slider>, With<NumericStepper>, With<ScrollBar>)>>,
+    own_drag: &Query<(), With<OwnsTouchDrag>>,
     scrolled: &Query<(&mut ScrollPosition, &ComputedNode, &Node)>,
 ) -> PanTarget {
     let mut found = None;

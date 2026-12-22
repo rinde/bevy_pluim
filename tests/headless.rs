@@ -5152,6 +5152,26 @@ fn a_press_on_a_nested_button_leaves_the_custom_view_and_the_selection_alone() {
 }
 
 #[test]
+fn a_press_on_a_combo_nested_in_a_custom_view_leaves_the_view_alone() {
+    let mut app = headless_app();
+    let (list, _) = spawn_custom_list(&mut app, Selection::builder().one());
+    let views = item_views(&app, list);
+    let colors = *app.world().get_resource::<Theme>().unwrap().colors();
+    let combos = [
+        app.world_mut().spawn((Combo, ChildOf(views[1]))).id(),
+        app.world_mut()
+            .spawn((FilterCombo::default(), ChildOf(views[1])))
+            .id(),
+    ];
+    app.update();
+
+    for combo in combos {
+        press(&mut app, combo);
+        assert_eq!(background(&app, views[1]), colors.background_primary);
+    }
+}
+
+#[test]
 fn a_press_on_the_text_of_a_custom_view_presses_the_row() {
     let mut app = headless_app();
     let (list, _) = spawn_custom_list(&mut app, Selection::builder().one());
@@ -20525,6 +20545,29 @@ fn a_press_on_a_scroll_bar_pans_nothing_and_the_next_press_starts_over() {
         let beside = target_at(&mut app, None, Vec2::ZERO, 1.0);
         press_and_pan(&mut app, &[beside]);
         assert_eq!(scroll_of(&app, area), Vec2::new(0.0, 20.0));
+    }
+}
+
+#[test]
+fn a_finger_on_a_slider_or_a_numeric_stepper_pans_no_scroll_area() {
+    let (mut app, area, _) = fling_app();
+    let slider = app
+        .world_mut()
+        .spawn((Slider::new(0.0, 0.0, 1.0).unwrap(), ChildOf(area)))
+        .id();
+    let stepper = app
+        .world_mut()
+        .spawn((
+            NumericStepper::default(),
+            Value::new_f32(0.0, 0.0, 1.0, 0.1).unwrap(),
+            ChildOf(area),
+        ))
+        .id();
+    app.update();
+
+    for control in [slider, stepper] {
+        press_and_pan(&mut app, &[control]);
+        assert_eq!(scroll_of(&app, area), Vec2::ZERO);
     }
 }
 

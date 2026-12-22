@@ -7,6 +7,7 @@ use bevy::prelude::*;
 use bevy::ui::UiSystems;
 use itertools::Either;
 
+use crate::button::OwnsAccessibility;
 use crate::color_palette::{ColorPalette, PaletteDormant, sleep, wake};
 use crate::color_push_button::ColorPushButton;
 use crate::combo::ComboState;
@@ -71,7 +72,7 @@ pub struct ColorPaletteCombo;
 /// Marks the button of a [`ColorPaletteCombo`].
 #[derive(Component, Debug, Copy, Clone, Reflect)]
 #[reflect(Component)]
-#[require(Hovered)]
+#[require(Hovered, OwnsAccessibility)]
 pub struct ColorPaletteComboButton;
 
 /// Marks the popup of a [`ColorPaletteCombo`].

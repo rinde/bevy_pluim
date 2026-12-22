@@ -62,7 +62,7 @@ A one-finger pan (`pan_with_finger`, #800) moves the same `ScrollPosition` throu
 the same `scroll_by`, so it is clamped to `[0, max]` per scrolling axis alike and writes
 only a position that moves. It goes to the nearest scrollable ancestor of the node the finger
 went down on (found on the press, a `FixedNode` ending the search), never past a limit, and
-does not start on a `Slider`, `NumericStepper` or `ScrollBar`. One press reaches every node under the
+does not start on a `Slider`, `NumericStepper` or `ScrollBar` (they require the `OwnsTouchDrag` marker). One press reaches every node under the
 finger, each with its own event and in no fixed order, so the events of a frame are merged: a
 node that scrolls nothing (a popup card) never replaces another's area, the innermost area wins,
 and one of those controls among them vetoes the pan. A press that moves more than

@@ -20,6 +20,7 @@ use itertools::Either;
 
 use crate::glyph_images::{GlyphKey, shared};
 use crate::icon_button::{IconButton, IconButtonSize};
+use crate::scroll_area::OwnsTouchDrag;
 use crate::step_range::{RangeError, StepRange};
 use crate::text_field::{TextField, TextFieldCommit, TextFieldRefs};
 use crate::theme::Theme;
@@ -84,7 +85,7 @@ pub use crate::slider::DEFAULT_LABEL_MIN_WIDTH_PX;
 #[derive(Component, Clone, Debug, Reflect)]
 #[reflect(Component, from_reflect = false)]
 #[component(immutable, on_insert = Self::on_insert)]
-#[require(Node::default(), Scrub)]
+#[require(Node::default(), Scrub, OwnsTouchDrag)]
 pub struct NumericStepper {
     /// Turns the value into the text between the buttons.
     #[reflect(ignore)]

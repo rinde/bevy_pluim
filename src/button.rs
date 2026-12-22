@@ -10,6 +10,10 @@ use crate::MouseKind;
 use crate::focus::{sync_label, sync_toggled};
 use crate::icon_button::ToggleState;
 
+/// A button whose owner writes its accessibility node.
+#[derive(Component, Debug, Copy, Clone, Default)]
+pub(crate) struct OwnsAccessibility;
+
 /// What the look of a button follows from.
 #[expect(
     clippy::struct_excessive_bools,
