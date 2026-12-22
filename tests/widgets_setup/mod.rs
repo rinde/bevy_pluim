@@ -24,7 +24,7 @@ use bevy_pluim::card::Card;
 use bevy_pluim::collapsible_card::{CollapsibleCard, CollapsibleCardRefs, FoldEdge};
 use bevy_pluim::color_palette::ColorPalette;
 use bevy_pluim::color_palette_combo::ColorPaletteCombo;
-use bevy_pluim::color_push_button::{ColorPushButton, ColorSquareRef};
+use bevy_pluim::color_push_button::ColorPushButton;
 use bevy_pluim::combo::Combo;
 use bevy_pluim::filter_chips::{Chip, FilterChips};
 use bevy_pluim::filter_combo::FilterCombo;
@@ -1958,21 +1958,12 @@ fn button_names(world: &mut World) {
     world.entity_mut(root).with_children(|root| {
         root.spawn((Name::new("plain button"), PushButton::from_label("Add")));
         root.spawn((Name::new("icon push button"), PushButton::new("Save", "+")));
-        root.spawn((Name::new("color button"), ColorPushButton))
+        root.spawn((Name::new("color button"), ColorPushButton::new(RED_500)))
             .observe(|_: On<Activate>, mut taps: ResMut<TouchTaps>| taps.color += 1);
         root.spawn((Name::new("link"), Link::new("Docs")))
             .observe(|_: On<Activate>, mut taps: ResMut<TouchTaps>| taps.link += 1);
         spawn_theme_button(root);
     });
-    world.flush();
-    let button = world
-        .query_filtered::<&ColorSquareRef, With<ColorPushButton>>()
-        .iter(world)
-        .next()
-        .map(ColorSquareRef::entity);
-    if let Some(mut color) = button.and_then(|square| world.get_mut::<BackgroundColor>(square)) {
-        color.0 = RED_500.into();
-    }
 }
 
 fn themed(world: &mut World) {

@@ -12,7 +12,7 @@ use bevy::ui_widgets::Activate;
 use itertools::Either;
 
 use crate::color_palette::{ColorPalette, PaletteDormant, sleep, wake, watch_palette};
-use crate::color_push_button::{ColorPushButton, ColorSquare, ColorSquareRef};
+use crate::color_push_button::ColorPushButton;
 use crate::float::{Float, UiViewport, fit_vertically, keep_in_window_x};
 use crate::focus::{AccessibilitySync, popup_focus_lost, popup_key_closes};
 use crate::list::{ItemView, ListLayout};
@@ -22,7 +22,7 @@ use crate::scroll_area::{ScrollArea, step_flings, update_scroll_position};
 use crate::select::{Item, Selection, SelectionParam, SelectionValue};
 use crate::tailwind::color_name;
 use crate::theme::Theme;
-use crate::{MouseEvent, MouseKind, color_push_button};
+use crate::{MouseEvent, MouseKind};
 
 /// Registers the systems and observers of [`ColorPaletteCombo`].
 #[derive(Copy, Clone, Debug, Default)]
@@ -119,7 +119,7 @@ fn on_insert_combo(
             .spawn((
                 ColorPaletteComboButton,
                 Name::new("ColorPaletteComboButton"),
-                ColorPushButton,
+                ColorPushButton::new(Color::Srgba(Srgba::NONE)),
                 NoDefaultHover,
                 Pickable {
                     should_block_lower: false,
@@ -497,8 +497,7 @@ fn selected_colors<'a>(
 fn on_selection_change(
     q: Query<Entity, Changed<Selection>>,
     combos: Query<(Entity, &SubRefs), With<ColorPaletteCombo>>,
-    color_square_refs: Query<&ColorSquareRef>,
-    mut color_squares: Query<&mut BackgroundColor, With<ColorSquare>>,
+    buttons: Query<&ColorPushButton>,
     selections: SelectionParam,
     items: Query<&Item<Color>>,
     mut commands: Commands,
@@ -526,19 +525,7 @@ fn on_selection_change(
                 commands.run_system_cached_with(watch_palette, sub_refs.palette);
             }
 
-            let Ok(color_square_ref) = color_square_refs.get(sub_refs.button) else {
-                continue;
-            };
-            let Ok(mut color_square_background) = color_squares.get_mut(color_square_ref.entity())
-            else {
-                continue;
-            };
-
-            let color = selected_colors(selection, &items)
-                .next()
-                .unwrap_or(Color::Srgba(Srgba::NONE));
-            color_square_background.0 = color;
-            commands.run_system_cached_with(color_push_button::update_theme, Some(sub_refs.button));
+            show_color(sub_refs.button, selection, &items, &buttons, &mut commands);
         }
     }
 }
@@ -547,8 +534,7 @@ fn on_selection_change(
 fn sync_edited_item_colors(
     changed: Query<(), Changed<Item<Color>>>,
     combos: Query<(Entity, &SubRefs), With<ColorPaletteCombo>>,
-    color_square_refs: Query<&ColorSquareRef>,
-    mut color_squares: Query<&mut BackgroundColor, With<ColorSquare>>,
+    buttons: Query<&ColorPushButton>,
     selections: SelectionParam,
     items: Query<&Item<Color>>,
     mut commands: Commands,
@@ -560,19 +546,25 @@ fn sync_edited_item_colors(
         let Some(selection) = selections.get(combo) else {
             continue;
         };
-        let Ok(color_square_ref) = color_square_refs.get(sub_refs.button) else {
-            continue;
-        };
-        let Ok(mut square) = color_squares.get_mut(color_square_ref.entity()) else {
-            continue;
-        };
-        let color = selected_colors(selection, &items)
+        show_color(sub_refs.button, selection, &items, &buttons, &mut commands);
+    }
+}
+
+/// Gives the button the first selected color, transparent for none.
+fn show_color(
+    button: Entity,
+    selection: &SelectionValue,
+    items: &Query<&Item<Color>>,
+    buttons: &Query<&ColorPushButton>,
+    commands: &mut Commands,
+) {
+    let shown = ColorPushButton::new(
+        selected_colors(selection, items)
             .next()
-            .unwrap_or(Color::Srgba(Srgba::NONE));
-        if square.0 != color {
-            square.0 = color;
-            commands.run_system_cached_with(color_push_button::update_theme, Some(sub_refs.button));
-        }
+            .unwrap_or(Color::Srgba(Srgba::NONE)),
+    );
+    if buttons.get(button).is_ok_and(|current| *current != shown) {
+        commands.entity(button).insert(shown);
     }
 }
 
