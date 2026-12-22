@@ -42,6 +42,10 @@ Work is tracked in GitHub issues. Issues ready for implementation use the
 description; ask for clarification if its scope is genuinely ambiguous.
 Changes should be made through pull requests.
 
+When asked to file tickets, follow [`docs/filing-tickets.md`](docs/filing-tickets.md):
+file all of them first, then add the dependencies, and only when that is done
+for the whole set mark them `ready for agent` and `Ready` on the project board.
+
 Run `just ci` locally to check the same lint, test and unused-dependency
 recipes used by CI.
 
@@ -61,6 +65,7 @@ which doc to open, and each doc links on to the design notes it relies on.
 | [`docs/examples.md`](docs/examples.md) | the examples, building trees with `bsn!`, the scenario gallery |
 | [`docs/testing.md`](docs/testing.md) | test targets, headless tests, writing a scenario, determinism, recording |
 | [`docs/scenario-files.md`](docs/scenario-files.md) | the `tests/ron/` format and checks, and what each `WidgetsSetup` screen holds |
+| [`docs/filing-tickets.md`](docs/filing-tickets.md) | before filing issues: what a ticket holds, dependencies, when to mark it ready |
 | [`docs/benchmarks.md`](docs/benchmarks.md) | the `bench` example, its workloads and recorded numbers |
 
 ### Modules
@@ -73,6 +78,7 @@ which doc to open, and each doc links on to the design notes it relies on.
 - [`tailwind.rs`](docs/modules/tailwind.md): The 242 Tailwind colors and `color_name`, for color pickers and accessible names.
 - [`focus.rs`](docs/modules/focus.md): Crate-private keyboard focus: tab stops, roving groups, the focus ring, hidden-state tracking and the accessibility sync helpers.
 - [`glyph_images.rs`](docs/modules/glyph_images.md): Crate-private per-app cache of the images the library draws (chevron, minus, plus, sun, computer, moon).
+- [`step_range.rs`](docs/modules/step_range.md): Crate-private bounds and step that `Slider` and a float `Value` snap and step within.
 
 **Selection and lists**
 

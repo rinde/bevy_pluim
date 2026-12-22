@@ -20,6 +20,7 @@ use itertools::Either;
 
 use crate::glyph_images::{GlyphKey, shared};
 use crate::icon_button::{IconButton, IconButtonSize};
+use crate::step_range::{RangeError, StepRange};
 use crate::text_field::{TextField, TextFieldCommit, TextFieldRefs};
 use crate::theme::Theme;
 use bevy::picking::pointer::PointerId;
@@ -37,6 +38,7 @@ impl Plugin for NumericStepperPlugin {
             .add_observer(on_mouse)
             .add_observer(on_editor_commit)
             .add_observer(on_editor_focus_lost)
+            .add_observer(on_value_source_insert)
             .add_systems(Last, (finish_editors, end_scrub))
             .add_systems(
                 Update,
@@ -59,7 +61,8 @@ pub use crate::slider::DEFAULT_LABEL_MIN_WIDTH_PX;
 
 /// A [`Value`] with a decrease and an increase button.
 ///
-/// The value is on the same entity or, through [`ValueRef`], on another one. A [`ValueChange`] fires
+/// The value is on the same entity or, through [`ValueRef`], on another one. With both, the
+/// stepper's own [`Value`] wins and the [`ValueRef`] is removed. A [`ValueChange`] fires
 /// on it when the user steps it, not when the app sets it. The buttons are [`InteractionDisabled`]
 /// at a bound; the stepper owns that component on them.
 ///
@@ -224,28 +227,38 @@ fn glyph(plus: bool) -> Image {
 
 impl NumericStepper {
     fn on_insert(mut world: DeferredWorld, context: HookContext) {
-        let Some(stepper) = world.entity(context.entity).get::<Self>().cloned() else {
+        let entity = context.entity;
+        // Look for old parts in a command: a hook runs before an earlier batched insert has built.
+        world
+            .commands()
+            .queue(move |world: &mut World| Self::rebuild(world.into(), entity));
+    }
+
+    fn rebuild(mut world: DeferredWorld, entity: Entity) {
+        let Some(stepper) = world.get::<Self>(entity).cloned() else {
             return;
         };
-        let (value, value_ref) = if let Some(value) = world.entity(context.entity).get::<Value>() {
-            (*value, ValueRef(context.entity))
-        } else if let Some(value_ref) = world.entity(context.entity).get::<ValueRef>().copied() {
-            let Some(value) = world.entity(value_ref.0).get::<Value>().copied() else {
+        let own = world.entity(entity);
+        let has_own = own.contains::<Value>();
+        let value_ref = own.get::<ValueRef>().copied();
+        let source = ValueRef(value_entity(entity, has_own, value_ref.as_ref()));
+        let Some(value) = world.entity(source.0).get::<Value>().copied() else {
+            if value_ref.is_some() {
                 error!(
                     "NumericStepper {} points to {} through ValueRef, which has no Value",
-                    context.entity, value_ref.0
+                    entity, source.0
                 );
-                return;
-            };
-            world.commands().entity(context.entity).insert(value_ref);
-            (value, value_ref)
-        } else {
-            error!(
-                "NumericStepper {} has neither a Value nor a ValueRef; insert one with the stepper",
-                context.entity
-            );
+            } else {
+                error!(
+                    "NumericStepper {} has neither a Value nor a ValueRef; insert one with the stepper",
+                    entity
+                );
+            }
             return;
         };
+        if !has_own {
+            world.commands().entity(entity).insert(source);
+        }
 
         let mut decrease_icon = stepper.decrease_icon.clone();
         let mut increase_icon = stepper.increase_icon.clone();
@@ -255,36 +268,37 @@ impl NumericStepper {
         if increase_icon == Handle::default() {
             increase_icon = shared(&mut world, GlyphKey::Plus, || glyph(true));
         }
-        let stepper_entity = context.entity;
+        let stepper_entity = entity;
         let access_node = spin_button(&stepper, &value);
-        world.commands().entity(context.entity).insert((
+        world.commands().entity(entity).insert((
             AccessibilityNode::from(access_node),
             EntityCursor::System(SystemCursorIcon::ColResize),
         ));
 
-        let old_parts: Vec<Entity> = world
-            .entity(context.entity)
-            .get::<Children>()
-            .map_or_default(|children| {
-                children
-                    .iter()
-                    .filter(|child| {
-                        let child = world.entity(*child);
-                        child
-                            .get::<StepperPart>()
-                            .is_some_and(|part| part.0 == context.entity)
-                            || child
-                                .get::<ScrubEditor>()
-                                .is_some_and(|editor| editor.stepper == context.entity)
-                    })
-                    .collect()
-            });
+        let old_parts: Vec<Entity> =
+            world
+                .entity(entity)
+                .get::<Children>()
+                .map_or_default(|children| {
+                    children
+                        .iter()
+                        .filter(|child| {
+                            let child = world.entity(*child);
+                            child
+                                .get::<StepperPart>()
+                                .is_some_and(|part| part.0 == entity)
+                                || child
+                                    .get::<ScrubEditor>()
+                                    .is_some_and(|editor| editor.stepper == entity)
+                        })
+                        .collect()
+                });
         for part in old_parts {
             world.commands().entity(part).despawn();
         }
         world
             .commands()
-            .entity(context.entity)
+            .entity(entity)
             .with_children(move |spawner| {
                 spawner
                     .spawn((
@@ -309,7 +323,7 @@ impl NumericStepper {
                             width: Val::Percent(fraction_percent(&value)),
                             ..default()
                         },
-                        value_ref,
+                        source,
                     ));
                 let mut decrease = spawner.spawn((
                     IconButton::new(
@@ -321,7 +335,7 @@ impl NumericStepper {
                     StepperPart(stepper_entity),
                     Decrease,
                     EntityCursor::default(),
-                    value_ref,
+                    source,
                 ));
                 if !value.can_decrement() {
                     decrease.insert(InteractionDisabled);
@@ -341,7 +355,7 @@ impl NumericStepper {
                     },
                     TextLayout::default().with_justify(Justify::Center),
                     NumericStepperLabel(stepper_entity),
-                    value_ref,
+                    source,
                 ));
                 let mut increase = spawner.spawn((
                     IconButton::new(
@@ -353,7 +367,7 @@ impl NumericStepper {
                     StepperPart(stepper_entity),
                     Increase,
                     EntityCursor::default(),
-                    value_ref,
+                    source,
                 ));
                 if !value.can_increment() {
                     increase.insert(InteractionDisabled);
@@ -362,7 +376,51 @@ impl NumericStepper {
 
         world
             .commands()
-            .run_system_cached_with(theme_numeric_stepper, Some(context.entity));
+            .run_system_cached_with(theme_numeric_stepper, Some(entity));
+    }
+}
+
+/// The entity whose [`Value`] a stepper changes: itself if it holds one, else its [`ValueRef`]'s.
+const fn value_entity(stepper: Entity, has_own: bool, value_ref: Option<&ValueRef>) -> Entity {
+    match value_ref {
+        Some(value_ref) if !has_own => value_ref.0,
+        _ => stepper,
+    }
+}
+
+fn on_value_source_insert(
+    trigger: On<Insert<(NumericStepper, Value, ValueRef)>>,
+    conflicted: Query<(), (With<NumericStepper>, With<Value>, With<ValueRef>)>,
+    mut commands: Commands,
+) {
+    if conflicted.contains(trigger.entity) {
+        commands.entity(trigger.entity).queue(drop_value_ref);
+    }
+}
+
+fn drop_value_ref(mut entity: EntityWorldMut) {
+    // Checked here, so one conflict queued twice is logged once.
+    if !(entity.contains::<Value>() && entity.contains::<ValueRef>()) {
+        return;
+    }
+    let Some(stepper) = entity.get::<NumericStepper>().cloned() else {
+        return;
+    };
+    error!(
+        "NumericStepper {} has both a Value and a ValueRef; its own Value wins and the ValueRef is removed",
+        entity.id()
+    );
+    let id = entity.id();
+    entity.remove::<ValueRef>();
+    let shows_another = entity.get::<Children>().is_some_and(|children| {
+        children.iter().any(|child| {
+            let value_ref = entity.world().get::<ValueRef>(child);
+            value_ref.is_some_and(|value_ref| value_ref.0 != id)
+        })
+    });
+    // Inserting the stepper again points its parts at its own value.
+    if shows_another {
+        entity.insert(stepper);
     }
 }
 
@@ -423,6 +481,16 @@ impl std::fmt::Display for ValueError {
 
 impl std::error::Error for ValueError {}
 
+impl From<RangeError> for ValueError {
+    fn from(error: RangeError) -> Self {
+        match error {
+            RangeError::NonFiniteBound => Self::NotFinite,
+            RangeError::ReversedBounds => Self::MinAboveMax,
+            RangeError::InvalidStep => Self::InvalidStep,
+        }
+    }
+}
+
 /// A number with bounds and a step size.
 #[derive(Component, Clone, Copy, Debug, Reflect)]
 #[reflect(Component)]
@@ -477,7 +545,8 @@ impl Value {
     }
 
     /// Adds one step. Returns `false`, leaving the value as it is, if that would pass the
-    /// maximum, overflow, or (for a float) not change the value.
+    /// maximum, overflow, or (for a float) not change the value. A float on a step from the
+    /// minimum moves to the next one, free of accumulated rounding error.
     pub fn increment(&mut self) -> bool {
         match self {
             Self::F32(float_value) => float_value.increment(),
@@ -543,7 +612,8 @@ impl Value {
             return false;
         }
         let mut number = number.clamp(min, max);
-        if snap {
+        // A float snaps through its `StepRange`.
+        if snap && !matches!(self, Self::F32(_)) {
             number = ((number - min) / step)
                 .round()
                 .mul_add(step, min)
@@ -559,7 +629,11 @@ impl Value {
         }
         match self {
             Self::F32(v) => {
-                let new = (number as f32).clamp(v.min, v.max);
+                let new = if snap {
+                    v.range().map_or(v.value, |range| range.snap(number as f32))
+                } else {
+                    (number as f32).clamp(v.min, v.max)
+                };
                 let changed = new.total_cmp(&v.value).is_ne();
                 v.value = new;
                 changed
@@ -797,9 +871,11 @@ fn on_key_input(
         let opens = input.state == ButtonState::Pressed && !input.repeat;
         trigger.propagate(false);
         if opens {
-            let value_entity = value_refs
-                .get(stepper)
-                .map_or(stepper, |value_ref| value_ref.0);
+            let value_entity = value_entity(
+                stepper,
+                values.contains(stepper),
+                value_refs.get(stepper).ok(),
+            );
             if let Some((label, _)) = labels.iter().find(|(_, label)| label.0 == stepper) {
                 open_editor(
                     stepper,
@@ -825,9 +901,11 @@ fn on_key_input(
     if !pressed {
         return;
     }
-    let value_entity = value_refs
-        .get(stepper)
-        .map_or(stepper, |value_ref| value_ref.0);
+    let value_entity = value_entity(
+        stepper,
+        values.contains(stepper),
+        value_refs.get(stepper).ok(),
+    );
     let Ok(mut value) = values.get_mut(value_entity) else {
         return;
     };
@@ -875,13 +953,15 @@ fn on_mouse(
     mut hover_lock: Option<ResMut<HoverLock>>,
 ) {
     let event = *trigger.event();
-    if !matches!(
-        event.kind,
-        MouseKind::Pressed | MouseKind::Drag | MouseKind::Click(_)
-    ) || event.button != Some(PointerButton::Primary)
-    {
+    let (MouseKind::Pressed(PointerButton::Primary)
+    | MouseKind::Click(PointerButton::Primary)
+    | MouseKind::Drag {
+        button: PointerButton::Primary,
+        ..
+    }) = event.kind
+    else {
         return;
-    }
+    };
     let Some(stepper) = stepper_of(event.entity, &parents, &steppers) else {
         return;
     };
@@ -891,12 +971,12 @@ fn on_mouse(
     let Ok((computed_node, value_ref)) = computed.get(stepper) else {
         return;
     };
-    let value_entity = value_ref.map_or(stepper, |value_ref| value_ref.0);
+    let value_entity = value_entity(stepper, values.contains(stepper), value_ref);
     let Ok(mut scrub) = scrubs.get_mut(stepper) else {
         return;
     };
     match event.kind {
-        MouseKind::Pressed => {
+        MouseKind::Pressed(_) => {
             if scrub.start.is_some() && scrub.pointer != Some(event.pointer) {
                 return;
             }
@@ -904,14 +984,14 @@ fn on_mouse(
             scrub.pointer = Some(event.pointer);
             scrub.start = values.get(value_entity).ok().map(Value::fraction);
         }
-        MouseKind::Drag => {
+        MouseKind::Drag { distance, .. } => {
             let Some(start) = scrub.start else {
                 return;
             };
             if scrub.pointer != Some(event.pointer) {
                 return;
             }
-            if !scrub.dragged && event.distance.x.abs() < crate::DRAG_THRESHOLD {
+            if !scrub.dragged && distance.x.abs() < crate::DRAG_THRESHOLD {
                 return;
             }
             if !scrub.dragged {
@@ -931,7 +1011,7 @@ fn on_mouse(
             let Ok(mut value) = values.get_mut(value_entity) else {
                 return;
             };
-            let target = start + f64::from(event.distance.x) / width;
+            let target = start + f64::from(distance.x) / width;
             // Look first, so a drag that does not move the value does not mark it changed.
             let mut moved = *value;
             if moved.set_fraction(target) {
@@ -1021,9 +1101,11 @@ fn on_editor_commit(
     let Some(number) = parse_number(&trigger.event().value) else {
         return;
     };
-    let value_entity = value_refs
-        .get(editor.stepper)
-        .map_or(editor.stepper, |value_ref| value_ref.0);
+    let value_entity = value_entity(
+        editor.stepper,
+        values.contains(editor.stepper),
+        value_refs.get(editor.stepper).ok(),
+    );
     let Ok(mut value) = values.get_mut(value_entity) else {
         return;
     };
@@ -1274,15 +1356,10 @@ impl FloatValue {
     /// [`ValueError::MinAboveMax`] if `min > max`, [`ValueError::InvalidStep`] if `step` is not
     /// finite and above zero.
     pub fn new(initial_value: f32, min: f32, max: f32, step: f32) -> Result<Self, ValueError> {
-        if !(initial_value.is_finite() && min.is_finite() && max.is_finite()) {
+        if !initial_value.is_finite() {
             return Err(ValueError::NotFinite);
         }
-        if min > max {
-            return Err(ValueError::MinAboveMax);
-        }
-        if !(step.is_finite() && step > 0.0) {
-            return Err(ValueError::InvalidStep);
-        }
+        StepRange::new(min, max)?.with_step(step)?;
         Ok(Self {
             value: initial_value.clamp(min, max),
             min,
@@ -1315,22 +1392,32 @@ impl FloatValue {
         self.step
     }
 
+    fn range(&self) -> Result<StepRange, RangeError> {
+        StepRange::new(self.min, self.max)?.with_step(self.step)
+    }
+
     fn increment(&mut self) -> bool {
-        let new_value = self.value + self.step;
-        if new_value.is_finite() && new_value <= self.max && new_value > self.value {
-            self.value = new_value;
-            return true;
-        }
-        false
+        self.move_to(
+            self.range()
+                .ok()
+                .and_then(|range| range.step_up(self.value)),
+        )
     }
 
     fn decrement(&mut self) -> bool {
-        let new_value = self.value - self.step;
-        if new_value.is_finite() && new_value >= self.min && new_value < self.value {
-            self.value = new_value;
-            return true;
-        }
-        false
+        self.move_to(
+            self.range()
+                .ok()
+                .and_then(|range| range.step_down(self.value)),
+        )
+    }
+
+    const fn move_to(&mut self, value: Option<f32>) -> bool {
+        let Some(value) = value else {
+            return false;
+        };
+        self.value = value;
+        true
     }
 }
 
@@ -1582,21 +1669,38 @@ mod tests {
     }
 
     #[test]
-    fn repeated_tenth_steps_show_every_tenth_despite_accumulated_error() {
-        let mut value = Value::new_f32(0.0, 0.0, 1.0, 0.1).unwrap();
-        let mut shown = vec![value.to_string()];
-        while value.increment() {
-            shown.push(value.to_string());
+    fn repeated_float_steps_reach_both_bounds_exactly() {
+        for (max, step, steps) in [
+            (1.0, 0.1, 10),
+            (2.0, 0.1, 20),
+            (10.0, 0.1, 100),
+            (1.0, 0.05, 20),
+        ] {
+            let mut value = Value::new_f32(0.0, 0.0, max, step).unwrap();
+            let grid: Vec<f32> = (0..=steps)
+                .map(|i| (f64::from(i) * f64::from(max) / f64::from(steps)) as f32)
+                .collect();
+            let mut up = vec![0.0];
+            while value.increment() {
+                up.extend(value.as_f32());
+            }
+            assert_eq!(up, grid, "up to {max} by {step}");
+            let mut down = vec![max];
+            while value.decrement() {
+                down.extend(value.as_f32());
+            }
+            down.reverse();
+            assert_eq!(down, grid, "down from {max} by {step}");
         }
-        let expected: Vec<String> = (0..shown.len())
-            .map(|i| format!("{:.1}", i as f32 / 10.0))
-            .collect();
-        assert_eq!(shown, expected);
-        // Rounding error may cost the last step, never more than that.
-        assert!(shown.len() >= 10, "{shown:?}");
-        let mut last = value;
-        while last.decrement() {}
-        assert!(last.as_f32().unwrap() <= 0.1 + 1e-6);
+    }
+
+    #[test]
+    fn a_typed_float_off_the_step_is_kept_and_steps_from_there() {
+        let mut value = Value::new_f32(0.0, 0.0, 1.0, 0.1).unwrap();
+        assert!(value.set_number(0.55, false));
+        assert_eq!(value.as_f32(), Some(0.55));
+        assert!(value.increment());
+        assert_eq!(value.as_f32(), Some(0.65));
     }
 
     #[test]

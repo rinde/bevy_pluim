@@ -56,6 +56,16 @@ home-made `Float`, not `bevy_ui_widgets`' `MenuButton` / popover: that would
 change positioning, z-index and outside-click behavior, so it is a ticket of
 its own if wanted.
 
+## An ancestor scrolling closes a combo's popup; a resize does not
+
+`Combo`, `FilterCombo` and `ColorPaletteCombo` share one policy. When the `ScrollPosition` of
+an ancestor of the combo changes, the popup closes (`popup.rs`'s `AncestorScroll`, run after
+the wheel and fling systems). Scrolling inside the popup does not: the popup is a descendant.
+On anything else that moves the button, such as a window resize, the popup stays open and is
+placed again under the button before the next layout (`place_open_lists`, `place_open_popups`,
+`follow_open_popups`). Scenarios: `panel_scroll_closes_combo.ron`,
+`filter_combo_scroll_closes.ron` and `color_palette_combo_scroll_closes.ron`.
+
 ## Popups are placed against the UI target of their widget, not the primary window (#669)
 
 `float.rs`'s crate-private `UiViewport::size_of(node)` returns the logical size of the render

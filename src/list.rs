@@ -25,7 +25,10 @@ use itertools::Either;
 use crate::combo::Combo;
 use crate::filter_combo::FilterCombo;
 use crate::focus::{AccessibilitySync, TabStop, sync_label, sync_role};
-use crate::select::{Item, ItemsChanged, ItemsRef, Selection, SelectionParam, SelectionValue};
+use crate::select::{
+    Item, ItemsObserver, ItemsRef, Selection, SelectionParam, SelectionValue, items_in_order,
+    order_views, unwatch_dangling_items, watch_items,
+};
 use crate::theme::{Theme, ThemeColors, contrast_ratio};
 use crate::{MouseEvent, MouseKind};
 
@@ -94,6 +97,7 @@ impl Plugin for ListPlugin {
     Name::new("List"),
     ListBox,
     TabStop,
+    AppSpacing,
     Node {
         position_type: PositionType::Relative,
         display: Display::Grid,
@@ -108,10 +112,32 @@ impl Plugin for ListPlugin {
 )]
 pub struct List;
 
+/// The padding and gaps a list had before [`CornerStyle::Separated`] overwrote them.
+#[derive(Component, Debug, Default)]
+struct AppSpacing(Option<Spacing>);
+
+#[derive(Debug, Clone, Copy)]
+struct Spacing {
+    padding: UiRect,
+    row_gap: Val,
+    column_gap: Val,
+}
+
 /// How the item views of a [`List`] are arranged.
+///
+/// Immutable: insert a new value to change it. It cannot be queried mutably:
+///
+/// ```compile_fail
+/// # use bevy::prelude::*;
+/// # use bevy_pluim::list::ListLayout;
+/// fn edit(mut widgets: Query<&mut ListLayout>) {}
+/// # let mut app = App::new();
+/// # app.add_systems(Update, edit);
+/// # app.update();
+/// ```
 #[derive(Component, Debug, Copy, Clone, Reflect)]
 #[reflect(Component)]
-#[component(on_insert = Self::on_insert)]
+#[component(immutable, on_insert = Self::on_insert)]
 pub enum ListLayout {
     /// One item per row.
     Vertical,
@@ -136,12 +162,25 @@ impl ListLayout {
             );
         }
         apply_layout(&mut world, context.entity);
+        restyle(&mut world, context.entity);
     }
 }
 
 /// Which corners of a [`List`] and its item views are rounded.
+///
+/// Immutable: insert a new value to change it. It cannot be queried mutably:
+///
+/// ```compile_fail
+/// # use bevy::prelude::*;
+/// # use bevy_pluim::list::CornerStyle;
+/// fn edit(mut widgets: Query<&mut CornerStyle>) {}
+/// # let mut app = App::new();
+/// # app.add_systems(Update, edit);
+/// # app.update();
+/// ```
 #[derive(Component, Debug, Copy, Clone, Reflect)]
 #[reflect(Component)]
+#[component(immutable, on_insert = Self::on_insert)]
 pub enum CornerStyle {
     /// Round the outer corners of the list.
     FollowLayout,
@@ -151,6 +190,22 @@ pub enum CornerStyle {
     None,
     /// Rows that stand apart, each rounded on all corners, with a ring on the selected row.
     Separated,
+}
+
+impl CornerStyle {
+    fn on_insert(mut world: DeferredWorld, context: HookContext) {
+        restyle(&mut world, context.entity);
+    }
+}
+
+/// Restyles a [`List`] and the rows it already has.
+fn restyle(world: &mut DeferredWorld, entity: Entity) {
+    if !world.entity(entity).contains::<List>() {
+        return;
+    }
+    let mut commands = world.commands();
+    commands.run_system_cached_with(theme_lists, Some(entity));
+    commands.run_system_cached_with(theme_items, Some(entity));
 }
 
 /// Makes a [`List`] build the contents of its item views with a system of the app's own.
@@ -530,7 +585,7 @@ fn handle_mouse_events(
     theme: Res<Theme>,
 ) {
     // A drag can arrive after the pointer left the view, so it must not recolor it.
-    if matches!(t.event().kind, MouseKind::Click(_) | MouseKind::Drag) {
+    if matches!(t.event().kind, MouseKind::Click(_) | MouseKind::Drag { .. }) {
         return;
     }
     let Ok((
@@ -609,7 +664,7 @@ fn handle_custom_view_mouse_events(
     let kind = t.event().kind;
     if !matches!(
         kind,
-        MouseKind::Pressed | MouseKind::Released | MouseKind::Cancel
+        MouseKind::Pressed(_) | MouseKind::Released(_) | MouseKind::Cancel(_)
     ) {
         return;
     }
@@ -630,7 +685,7 @@ fn handle_custom_view_mouse_events(
         .get(item_view.list_ref)
         .copied()
         .unwrap_or(CornerStyle::None);
-    if matches!(kind, MouseKind::Pressed) {
+    if matches!(kind, MouseKind::Pressed(_)) {
         background_color.0 = item_background(theme.colors(), style, true, hovered.get());
         return;
     }
@@ -1005,17 +1060,37 @@ fn on_items_changed(
     for (create, spawner) in commands_run {
         commands.run_system_with(create, spawner);
     }
+    commands.run_system_cached_with(
+        order_item_views,
+        ItemsChangedInput {
+            list_ref: *list_ref,
+            items: Arc::clone(items),
+        },
+    );
     commands.run_system_cached_with(theme_items, Some(*list_ref));
 }
 
-/// The `ItemsChanged` observer that keeps a list or palette in step with its items entity.
-#[derive(Component, Debug, Clone, Copy)]
-#[component(immutable)]
-pub(crate) struct ItemsWatch {
-    /// The items entity being watched.
-    values: Entity,
-    /// The observer on `values`.
-    observer: Entity,
+/// Puts the item views of a list or palette in the order of its items; other children keep
+/// their side of the views.
+pub(crate) fn order_item_views(
+    input: In<ItemsChangedInput>,
+    lists: Query<&Children>,
+    item_views: Query<&ItemView>,
+    mut commands: Commands,
+) {
+    let ItemsChangedInput { list_ref, items } = &*input;
+    let Ok(children) = lists.get(*list_ref) else {
+        return;
+    };
+    let is_view = |child| item_views.contains(child);
+    let views = items_in_order(
+        children.iter().filter(|child| is_view(*child)),
+        items,
+        |child| item_views.get(child).ok().map(|view| view.item_ref),
+    );
+    if let Some(ordered) = order_views(children, is_view, &views, &[]) {
+        commands.entity(*list_ref).replace_children(&ordered);
+    }
 }
 
 fn on_insert_selection(t: On<Insert<Selection>>, mut commands: Commands) {
@@ -1030,14 +1105,26 @@ fn on_insert_list(t: On<Insert<List>>, mut commands: Commands) {
 /// Starts watching the items of `list_ref`; deferred so two in one frame add one observer.
 fn watch_list(
     list: In<Entity>,
-    lists: Query<Option<&ItemsWatch>, (With<List>, With<Selection>, Without<NoDefaultItems>)>,
+    lists: Query<(), (With<List>, With<Selection>, Without<NoDefaultItems>)>,
     selections: SelectionParam,
-    commands: Commands,
+    mut commands: Commands,
+    watches: Query<&ItemsObserver>,
+    observers: Query<(), With<Observer>>,
 ) {
-    let Ok(watch) = lists.get(list.0) else {
-        return;
-    };
-    watch_items(list.0, watch, &selections, commands, on_items_changed);
+    if lists.contains(list.0) {
+        watch_list_items(
+            list.0,
+            &selections,
+            &mut commands,
+            &watches,
+            &observers,
+            run_items_changed,
+        );
+    }
+}
+
+fn run_items_changed(commands: &mut Commands, list_ref: Entity, items: Arc<[Entity]>) {
+    commands.run_system_cached_with(on_items_changed, ItemsChangedInput { list_ref, items });
 }
 
 /// Clears the views of the lists whose items no longer resolve, as if their source had none.
@@ -1047,83 +1134,35 @@ fn watch_list(
 fn clear_dangling_lists(
     mut removed_selections: RemovedComponents<Selection>,
     mut removed_refs: RemovedComponents<ItemsRef>,
-    lists: Query<(Entity, &ItemsWatch), (With<List>, Without<NoDefaultItems>)>,
+    lists: Query<(Entity, &ItemsObserver), (With<List>, Without<NoDefaultItems>)>,
     selections: SelectionParam,
-    commands: Commands,
+    mut commands: Commands,
 ) {
     let removed = removed_selections.read().count() + removed_refs.read().count() > 0;
     if removed {
-        unwatch_dangling(&lists, &selections, commands, on_items_changed);
+        unwatch_dangling_items(&lists, &selections, &mut commands, |commands, list_ref| {
+            run_items_changed(commands, list_ref, Arc::from([]));
+        });
     }
 }
 
-/// Despawns the observer and drops the [`ItemsWatch`] of each list whose items no longer resolve.
-pub(crate) fn unwatch_dangling<M: 'static, F: bevy::ecs::query::QueryFilter>(
-    lists: &Query<(Entity, &ItemsWatch), F>,
-    selections: &SelectionParam,
-    mut commands: Commands,
-    on_items_changed: impl IntoSystem<In<ItemsChangedInput>, (), M> + Copy + Send + Sync + 'static,
-) {
-    for (list, watch) in lists {
-        if selections.get_items(list).is_some() {
-            continue;
-        }
-        commands.entity(watch.observer).despawn();
-        commands.entity(list).remove::<ItemsWatch>();
-        commands.run_system_cached_with(
-            on_items_changed,
-            ItemsChangedInput {
-                list_ref: list,
-                items: Arc::from(Vec::<Entity>::new()),
-            },
-        );
-    }
-}
-
-/// Makes `on_items_changed` run for `list_ref` whenever its items change, and once now.
-pub(crate) fn watch_items<M: 'static>(
+/// Makes `on_changed` run for `list_ref` whenever its items change, and once now.
+pub(crate) fn watch_list_items(
     list_ref: Entity,
-    watch: Option<&ItemsWatch>,
     selections: &SelectionParam,
-    mut commands: Commands,
-    on_items_changed: impl IntoSystem<In<ItemsChangedInput>, (), M> + Copy + Send + Sync + 'static,
+    commands: &mut Commands,
+    watches: &Query<&ItemsObserver>,
+    observers: &Query<(), With<Observer>>,
+    on_changed: fn(&mut Commands, Entity, Arc<[Entity]>),
 ) {
     let Some((values_ref, all_items)) = selections.get_items(list_ref) else {
         return;
     };
-    if watch.is_some_and(|watch| watch.values == values_ref) {
-        return;
+    if watch_items(
+        commands, watches, observers, list_ref, values_ref, on_changed,
+    ) {
+        on_changed(commands, list_ref, all_items.iter().copied().collect());
     }
-    if let Some(old) = watch {
-        commands.entity(old.observer).despawn();
-    }
-
-    let observer = commands
-        .spawn(
-            Observer::new(move |t: On<ItemsChanged>, mut commands: Commands| {
-                commands.run_system_cached_with(
-                    on_items_changed,
-                    ItemsChangedInput {
-                        list_ref,
-                        items: Arc::clone(&t.event().items),
-                    },
-                );
-            })
-            .with_entity(values_ref),
-        )
-        .id();
-    commands.entity(list_ref).insert(ItemsWatch {
-        values: values_ref,
-        observer,
-    });
-
-    commands.run_system_cached_with(
-        on_items_changed,
-        ItemsChangedInput {
-            list_ref,
-            items: all_items.iter().copied().collect(),
-        },
-    );
 }
 
 fn theme_items(
@@ -1158,10 +1197,7 @@ fn theme_items(
             .iter()
             .filter(|child| item_views.contains(*child))
             .collect::<Vec<_>>();
-        let Some(last) = views.len().checked_sub(1) else {
-            continue;
-        };
-
+        let count = views.len();
         let selection = selections.get(list_ref).unwrap_or(&no_selection);
 
         for (i, item_view_id) in views.into_iter().enumerate() {
@@ -1185,7 +1221,7 @@ fn theme_items(
             border_color.set_all(item_border(theme.colors(), *corner_style, is_selected));
 
             node.padding = theme.item_padding;
-            theme_item_border(&mut node, *corner_style, *layout, i, last, &theme);
+            theme_item_border(&mut node, *corner_style, *layout, i, count, &theme);
         }
     }
 }
@@ -1232,6 +1268,7 @@ fn theme_lists(
             &mut Node,
             &mut BackgroundColor,
             &mut BorderColor,
+            &mut AppSpacing,
             &ListLayout,
             &CornerStyle,
         ),
@@ -1241,6 +1278,7 @@ fn theme_lists(
     let theme_list = |node: &mut Node,
                       bg: &mut BackgroundColor,
                       bc: &mut BorderColor,
+                      spacing: &mut AppSpacing,
                       layout: ListLayout,
                       corner_style: CornerStyle| {
         node.border = match corner_style {
@@ -1249,11 +1287,10 @@ fn theme_lists(
         };
         if matches!(corner_style, CornerStyle::Separated) {
             bg.0 = Color::NONE;
-            node.padding = UiRect::all(SEPARATED_LIST_PADDING);
-            node.row_gap = SEPARATED_ROW_GAP;
-            node.column_gap = SEPARATED_ROW_GAP;
+            separate(node, spacing);
         } else {
             bg.0 = theme.colors().background_primary;
+            join(node, spacing);
         }
         bc.set_all(theme.colors().border);
 
@@ -1271,14 +1308,85 @@ fn theme_lists(
     };
 
     if let Some(list_id) = *list {
-        if let Ok((mut node, mut bg, mut bc, layout, corner_style)) = lists.get_mut(list_id) {
-            theme_list(&mut node, &mut bg, &mut bc, *layout, *corner_style);
+        if let Ok((mut node, mut bg, mut bc, mut spacing, layout, corner_style)) =
+            lists.get_mut(list_id)
+        {
+            theme_list(
+                &mut node,
+                &mut bg,
+                &mut bc,
+                &mut spacing,
+                *layout,
+                *corner_style,
+            );
         }
     } else {
-        for (mut node, mut bg, mut bc, layout, corner_style) in &mut lists {
-            theme_list(&mut node, &mut bg, &mut bc, *layout, *corner_style);
+        for (mut node, mut bg, mut bc, mut spacing, layout, corner_style) in &mut lists {
+            theme_list(
+                &mut node,
+                &mut bg,
+                &mut bc,
+                &mut spacing,
+                *layout,
+                *corner_style,
+            );
         }
     }
+}
+
+/// Puts the padding and gaps of [`CornerStyle::Separated`] on a list, keeping the app's own.
+fn separate(node: &mut Node, spacing: &mut AppSpacing) {
+    let padding = UiRect::all(SEPARATED_LIST_PADDING);
+    let app = spacing.0.get_or_insert(Spacing {
+        padding: node.padding,
+        row_gap: node.row_gap,
+        column_gap: node.column_gap,
+    });
+    // A value the app set since the last restyle replaces the one remembered.
+    if node.padding != padding {
+        app.padding = node.padding;
+    }
+    if node.row_gap != SEPARATED_ROW_GAP {
+        app.row_gap = node.row_gap;
+    }
+    if node.column_gap != SEPARATED_ROW_GAP {
+        app.column_gap = node.column_gap;
+    }
+    node.padding = padding;
+    node.row_gap = SEPARATED_ROW_GAP;
+    node.column_gap = SEPARATED_ROW_GAP;
+}
+
+/// Undoes [`separate`], leaving alone what the app has changed since.
+fn join(node: &mut Node, spacing: &mut AppSpacing) {
+    let Some(app) = spacing.0.take() else {
+        return;
+    };
+    if node.padding == UiRect::all(SEPARATED_LIST_PADDING) {
+        node.padding = app.padding;
+    }
+    if node.row_gap == SEPARATED_ROW_GAP {
+        node.row_gap = app.row_gap;
+    }
+    if node.column_gap == SEPARATED_ROW_GAP {
+        node.column_gap = app.column_gap;
+    }
+}
+
+/// Which corners of a list of `count` items the item at `index` lies in: top left, top right,
+/// bottom right and bottom left.
+fn outer_corners(index: usize, count: usize, layout: ListLayout) -> [bool; 4] {
+    let columns = match layout {
+        ListLayout::Vertical => 1,
+        ListLayout::Horizontal => count,
+        ListLayout::VerticalGrid { columns } => usize::from(columns),
+    }
+    .max(1);
+    let top = index < columns;
+    let bottom = index / columns == count.saturating_sub(1) / columns;
+    let left = index.is_multiple_of(columns);
+    let right = index % columns == columns - 1;
+    [top && left, top && right, bottom && right, bottom && left]
 }
 
 fn theme_item_border(
@@ -1286,7 +1394,7 @@ fn theme_item_border(
     corner_style: CornerStyle,
     layout: ListLayout,
     i: usize,
-    last: usize,
+    count: usize,
     theme: &Theme,
 ) {
     match corner_style {
@@ -1301,36 +1409,16 @@ fn theme_item_border(
         }
         CornerStyle::FollowLayout => {
             node.border = UiRect::ZERO;
-            match layout {
-                ListLayout::Vertical => {
-                    node.border_radius = match i {
-                        0 => BorderRadius::top(theme.control_radius),
-                        n if n == last => BorderRadius::bottom(theme.control_radius),
-                        _ => BorderRadius::ZERO,
-                    }
+            let radius = |round| {
+                if round {
+                    theme.control_radius
+                } else {
+                    Val::ZERO
                 }
-                ListLayout::Horizontal => {
-                    node.border_radius = match i {
-                        0 => BorderRadius::left(theme.control_radius),
-                        n if n == last => BorderRadius::right(theme.control_radius),
-                        _ => BorderRadius::ZERO,
-                    }
-                }
-                ListLayout::VerticalGrid { columns } => {
-                    let columns = usize::from(columns.max(1));
-                    node.border_radius = match i {
-                        0 => BorderRadius::top_left(theme.control_radius),
-                        n if n == columns - 1 => BorderRadius::top_right(theme.control_radius),
-                        n if n % columns == 0 && last.abs_diff(n) < columns => {
-                            BorderRadius::bottom_left(theme.control_radius)
-                        }
-                        n if n == last && last.is_multiple_of(columns) => {
-                            BorderRadius::bottom_right(theme.control_radius)
-                        }
-                        _ => BorderRadius::ZERO,
-                    }
-                }
-            }
+            };
+            let [top_left, top_right, bottom_right, bottom_left] =
+                outer_corners(i, count, layout).map(radius);
+            node.border_radius = BorderRadius::new(top_left, top_right, bottom_right, bottom_left);
         }
         CornerStyle::None => {
             node.border = UiRect::ZERO;
@@ -1366,6 +1454,41 @@ mod tests {
                 note_ink(&c, NoteTone::Warning, c.selected_hovered_item),
                 c.text_primary
             );
+        }
+    }
+
+    #[test]
+    fn an_item_rounds_only_the_corners_of_the_list_it_lies_in() {
+        const fn grid(columns: u16) -> ListLayout {
+            ListLayout::VerticalGrid { columns }
+        }
+        // Each row: layout, item count, then per item the corners in the order tl tr br bl.
+        let cases: &[(ListLayout, &[&str])] = &[
+            (ListLayout::Vertical, &["xxxx"]),
+            (ListLayout::Vertical, &["xx..", "....", "..xx"]),
+            (ListLayout::Horizontal, &["xxxx"]),
+            (ListLayout::Horizontal, &["x..x", "....", ".xx."]),
+            (grid(0), &["xx..", "..xx"]),
+            (grid(1), &["xxxx"]),
+            (grid(3), &["x..x"]),
+            (grid(3), &["x..x", "....", ".xx."]),
+            (grid(3), &["x...", "....", ".x..", "...x", "....", "..x."]),
+            (grid(3), &["x...", "....", ".x..", "...x", "...."]),
+            (grid(3), &["x...", "....", ".x..", "...x"]),
+        ];
+        for (layout, items) in cases {
+            for (index, expected) in items.iter().enumerate() {
+                let actual: String = outer_corners(index, items.len(), *layout)
+                    .map(|round| if round { 'x' } else { '.' })
+                    .iter()
+                    .collect();
+                assert_eq!(
+                    &actual,
+                    expected,
+                    "item {index} of {}, {layout:?}",
+                    items.len()
+                );
+            }
         }
     }
 }

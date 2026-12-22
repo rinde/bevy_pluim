@@ -1,0 +1,17 @@
+(
+    format_version: 3,
+    name: "scrolling an area closes its nested filter combo",
+    setup: App(FilterCombos),
+    steps: [
+        Wait(3),
+        MoveTo(Within(Name("scrolled filter combo"), Component("ComboButton"))),
+        Click(Left),
+        Wait(2),
+        Check(Component(target: Name("scrolled filter combo"), path: "ComboState", is: Eq(Open))),
+        Wheel(x: 0.0, y: -30.0),
+        Wait(2),
+        Check(Component(target: Nth(0, Within(Name("filter combo scroll area"), Component("ScrollContents"))), path: "ScrollPosition.0.y", is: Eq(30.0))),
+        Check(Component(target: Name("scrolled filter combo"), path: "ComboState", is: Eq(Closed))),
+    ],
+    expect: [],
+)

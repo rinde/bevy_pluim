@@ -59,6 +59,7 @@ impl Plugin for SegmentedControlPlugin {
         )
         .add_systems(PostUpdate, sync_accessibility.in_set(AccessibilitySync))
         .add_observer(on_insert_selection)
+        .add_observer(on_insert_control)
         .register_type::<SegmentedControl>()
         .register_type::<Segment>()
         .register_type::<SegmentIndicator>()
@@ -821,15 +822,25 @@ fn clear_dangling_controls(
     }
 }
 
-fn on_insert_selection(
-    t: On<Insert<Selection>>,
+fn on_insert_selection(t: On<Insert<Selection>>, mut commands: Commands) {
+    commands.run_system_cached_with(watch_control, t.event().event_target());
+}
+
+/// A control inserted after its selection and items starts watching them now.
+fn on_insert_control(t: On<Insert<SegmentedControl>>, mut commands: Commands) {
+    commands.run_system_cached_with(watch_control, t.event().event_target());
+}
+
+/// Starts watching the items of `control_ref`; deferred so two in one frame add one observer.
+fn watch_control(
+    control: In<Entity>,
     controls: Query<(), With<SegmentedControl>>,
     selections: SelectionParam,
     mut commands: Commands,
     watches: Query<&ItemsObserver>,
     observers: Query<(), With<Observer>>,
 ) {
-    let control_ref = t.event().event_target();
+    let control_ref = control.0;
     if controls.get(control_ref).is_err() {
         return;
     }
