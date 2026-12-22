@@ -22056,3 +22056,53 @@ fn a_disabled_stepper_is_dimmed_marked_in_accessibility_and_keeps_the_default_cu
     assert_eq!(cursors(&app), enabled_cursors);
     assert!(!accessibility_node_of(&app, stepper).is_disabled());
 }
+
+#[test]
+fn only_a_primary_click_or_touch_picks_a_list_row() {
+    let mut app = headless_app();
+    let (list, views, _) = spawn_list(&mut app, Selection::builder().zero_or_more(), &["a", "b"]);
+    // Click the label, as a real pointer does.
+    let label = app.world().entity(views[1]).get::<Children>().unwrap()[0];
+
+    for button in [PointerButton::Secondary, PointerButton::Middle] {
+        click_with(&mut app, label, button, PointerId::Mouse);
+        assert!(
+            selected_labels(&app, list).is_empty(),
+            "{button:?} picks nothing"
+        );
+    }
+    click_with(&mut app, label, PointerButton::Primary, PointerId::Touch(1));
+    assert_eq!(selected_labels(&app, list), ["b"], "a touch picks");
+    click_with(&mut app, label, PointerButton::Secondary, PointerId::Mouse);
+    assert_eq!(selected_labels(&app, list), ["b"], "no deselect");
+    click_with(&mut app, label, PointerButton::Primary, PointerId::Mouse);
+    assert!(
+        selected_labels(&app, list).is_empty(),
+        "a primary click toggles"
+    );
+}
+
+#[test]
+fn a_secondary_or_middle_click_picks_no_custom_row_or_swatch() {
+    let mut app = headless_app();
+    let (_, selection_ref) = spawn_custom_list(&mut app, Selection::builder().zero_or_more());
+    let (palette, swatches, _) = spawn_palette(&mut app, Selection::builder().zero_or_more());
+    let view = app
+        .world()
+        .get_resource::<CreatedViews>()
+        .unwrap()
+        .0
+        .first()
+        .unwrap()
+        .1;
+    let (text, button) = nested(&app, view);
+
+    for pointer_button in [PointerButton::Secondary, PointerButton::Middle] {
+        for target in [view, text, button, swatches[0]] {
+            click_with(&mut app, target, pointer_button, PointerId::Mouse);
+            // Checked after each click: a second pick would toggle the first one back.
+            assert!(selection_labels(&app, selection_ref).is_empty());
+            assert!(selected_colors(&app, palette).is_empty());
+        }
+    }
+}

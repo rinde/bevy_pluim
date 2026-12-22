@@ -27,6 +27,11 @@ for default views.
 
 ## Lists are `ListBox`es, and `Selection` keeps the last word
 
+Only a primary click or a tap picks a row. The `ListBox` picks on any button, so
+`keep_other_buttons_from_picking` stops a secondary or middle click at its row
+(`List`, combo popups and `ColorPalette`): an observer on the list or above does
+not see it.
+
 A `List` is a
 `bevy::ui_widgets::ListBox` and its `ItemView`s are `ListItem`s (`Selectable`,
 `Role::ListItem`); `WidgetsPlugin` adds `ListBoxPlugin` unless the app has it.
