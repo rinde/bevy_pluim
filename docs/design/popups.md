@@ -29,9 +29,11 @@ The
 `ComboButton` and the `ColorPushButton` of a `ColorPaletteCombo` are `Button`s;
 the combo toggles its `ComboState` (the palette combo its `ColorPaletteComboState`) on their
 `Activate`, so on release and on Enter / Space for a focused button, and a
-press alone opens nothing. Hover and press colors stay `MouseEvent`, observed
-on the combo, which gets the pointer because the button has `should_block_lower:
-false`. The outside-click systems read the primary-button releases of `PointerInput`
+press alone opens nothing. The button's colors follow its state, not pointer
+events: one function (`popup::button_look`) highlights it while the popup is
+open or the button is `Hovered` or `Pressed`, and rests it when it is
+`InteractionDisabled`; it is applied in `Last`, so a theme change or another
+restyle never leaves a stale look. The outside-click systems read the primary-button releases of `PointerInput`
 (a mouse click or a tap) and the hover map of the pointer that released
 (`PopupPointers`), not `Activate` or `Hovered`, which follows the mouse only, and a click on the
 button is inside the combo, so they never close what the same click opens. A

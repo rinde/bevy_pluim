@@ -16,7 +16,7 @@ use crate::color_push_button::ColorPushButton;
 use crate::float::{Float, UiViewport, fit_vertically, keep_in_window_x};
 use crate::focus::{AccessibilitySync, popup_focus_lost, popup_key_closes};
 use crate::list::{ItemView, ListLayout};
-use crate::popup::{self, AncestorScroll, ButtonLook, PopupPointers};
+use crate::popup::{self, AncestorScroll, PopupPointers};
 use crate::push_button::NoDefaultHover;
 use crate::scroll_area::{ScrollArea, step_flings, update_scroll_position};
 use crate::select::{Item, Selection, SelectionParam, SelectionValue};
@@ -48,7 +48,8 @@ impl Plugin for ColorPaletteComboPlugin {
                 .after(update_scroll_position)
                 .after(step_flings),
         )
-        .add_systems(Last, sleep_closed_popups)
+        // After every system that restyles or changes a button.
+        .add_systems(Last, (sleep_closed_popups, style_palette_combo_buttons))
         .add_systems(
             PostUpdate,
             (
@@ -82,6 +83,7 @@ pub struct ColorPaletteCombo;
 /// Marks the button of a [`ColorPaletteCombo`].
 #[derive(Component, Debug, Copy, Clone, Reflect)]
 #[reflect(Component)]
+#[require(Hovered)]
 pub struct ColorPaletteComboButton;
 
 /// Marks the popup of a [`ColorPaletteCombo`].
@@ -192,7 +194,6 @@ fn on_insert_combo(
     commands
         .entity(button_id)
         .insert(sub_refs)
-        .observe(handle_combo_button_mouse_events)
         .observe(toggle_on_activate);
 }
 
@@ -596,11 +597,6 @@ fn close_combos_on_outside_click(
     mut inputs: MessageReader<PointerInput>,
     pointers: PopupPointers,
     combos: Query<(Entity, &ColorPaletteComboState, &SubRefs), With<ColorPaletteCombo>>,
-    mut combo_buttons: Query<
-        (&mut BackgroundColor, &mut BorderColor),
-        With<ColorPaletteComboButton>,
-    >,
-    theme: Res<Theme>,
     mut commands: Commands,
 ) {
     for pointer in popup::primary_releases(&mut inputs) {
@@ -608,39 +604,17 @@ fn close_combos_on_outside_click(
             continue;
         }
         for (combo_id, &combo_state, subs) in combos.iter() {
-            let Ok((mut background_color, mut border_color)) = combo_buttons.get_mut(subs.button)
-            else {
-                continue;
-            };
             if popup::closes_on_outside_release(
                 combo_state == ColorPaletteComboState::Open,
                 pointers.over(Some(pointer), subs.button),
                 pointers.over(Some(pointer), subs.float_id),
             ) {
-                close(
-                    combo_id,
-                    &mut background_color,
-                    &mut border_color,
-                    &theme,
-                    &mut commands,
-                );
+                commands
+                    .entity(combo_id)
+                    .insert(ColorPaletteComboState::Closed);
             }
         }
     }
-}
-
-/// Closes the popup of a combo and puts its button back to the resting colors.
-fn close(
-    combo: Entity,
-    background_color: &mut BackgroundColor,
-    border_color: &mut BorderColor,
-    theme: &Theme,
-    commands: &mut Commands,
-) {
-    popup::apply_look(ButtonLook::Resting, theme, background_color, border_color);
-    commands
-        .entity(combo)
-        .insert(ColorPaletteComboState::Closed);
 }
 
 /// Closes the popup of a combo with a selection of one item at most when a swatch is clicked.
@@ -652,12 +626,7 @@ fn close_on_swatch_click(
     palettes: Query<&SubRefs, With<ColorPalette>>,
     swatches: Query<&ItemView>,
     states: Query<&ColorPaletteComboState, With<ColorPaletteCombo>>,
-    mut combo_buttons: Query<
-        (&mut BackgroundColor, &mut BorderColor),
-        With<ColorPaletteComboButton>,
-    >,
     selections: SelectionParam,
-    theme: Res<Theme>,
     mut commands: Commands,
 ) {
     let MouseKind::Click(button) = t.event().kind else {
@@ -678,48 +647,9 @@ fn close_on_swatch_click(
     if selection.allow_multiple() || states.get(subs.parent) != Ok(&ColorPaletteComboState::Open) {
         return;
     }
-    let Ok((mut background_color, mut border_color)) = combo_buttons.get_mut(subs.button) else {
-        return;
-    };
-    close(
-        subs.parent,
-        &mut background_color,
-        &mut border_color,
-        &theme,
-        &mut commands,
-    );
-}
-
-fn handle_combo_button_mouse_events(
-    trigger: On<MouseEvent>,
-    mut combo_buttons: Query<
-        (&SubRefs, &mut BackgroundColor, &mut BorderColor),
-        With<ColorPaletteComboButton>,
-    >,
-    combos: Query<&ColorPaletteComboState, With<ColorPaletteCombo>>,
-    theme: Res<Theme>,
-) {
-    let Ok((
-        SubRefs {
-            parent: parent_id, ..
-        },
-        mut background_color,
-        mut border_color,
-    )) = combo_buttons.get_mut(trigger.event().event_target())
-    else {
-        return;
-    };
-    let Ok(combo_state) = combos.get(*parent_id) else {
-        return;
-    };
-
-    if let Some(look) = popup::button_look(
-        trigger.event().kind,
-        trigger.event().hovered(),
-        *combo_state == ColorPaletteComboState::Open,
-    ) {
-        popup::apply_look(look, &theme, &mut background_color, &mut border_color);
-    }
+    commands
+        .entity(subs.parent)
+        .insert(ColorPaletteComboState::Closed);
 }
 
 fn toggle_on_activate(
@@ -735,6 +665,19 @@ fn toggle_on_activate(
         return;
     };
     commands.entity(parent).insert(state.inverse());
+}
+
+/// Colors the button of each [`ColorPaletteCombo`] for its state.
+fn style_palette_combo_buttons(
+    mut buttons: Query<(&SubRefs, popup::LookParts), With<ColorPaletteComboButton>>,
+    states: Query<&ColorPaletteComboState>,
+    theme: Res<Theme>,
+) {
+    for (sub_refs, parts) in &mut buttons {
+        let open = states.get(sub_refs.parent) == Ok(&ColorPaletteComboState::Open);
+        // A color button shows that it is disabled with its border.
+        popup::style_button(open, parts, theme.colors().text_disabled, &theme);
+    }
 }
 
 fn theme_floats(

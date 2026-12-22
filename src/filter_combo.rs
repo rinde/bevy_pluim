@@ -14,7 +14,6 @@ use bevy::text::{EditableText, TextEdit};
 use bevy::ui::{ComputedNode, UiGlobalTransform, UiSystems};
 use bevy::ui_widgets::{Activate, ActiveDescendant};
 
-use crate::MouseEvent;
 use crate::combo::{
     CHEVRON_SIZE, ComboButton, ComboList, ComboPlaceholder, ComboState, PLACEHOLDER_TEXT, chevron,
     selected_text,
@@ -27,7 +26,7 @@ use crate::focus::{
 use crate::glyph_images::{GlyphKey, shared};
 use crate::icon::Icon;
 use crate::list::{CornerStyle, HeaderRow, ItemView, ItemViewCreator, ItemViewSpawner, List};
-use crate::popup::{self, AncestorScroll, ButtonLook, PopupPointers};
+use crate::popup::{self, AncestorScroll, PopupPointers};
 use crate::push_button::{NoDefaultHover, PushButton, PushButtonLabel, PushButtonRefs};
 use crate::scroll_area::{popup_scroll_bar, step_flings, update_scroll_position};
 use crate::select::{Item, ItemOf, Selection, SelectionParam, SelectionValue};
@@ -391,22 +390,19 @@ fn finish_setup(parts: In<Parts>, fields: Query<&TextFieldRefs>, mut commands: C
             }
         },
     );
-    commands
-        .entity(root)
-        .insert((
-            FilterComboRefs {
-                button,
-                popup,
-                field,
-                input,
-                list,
-                empty,
-                value,
-            },
-            FilterState::default(),
-            ComboState::Closed,
-        ))
-        .observe(handle_button_mouse_events);
+    commands.entity(root).insert((
+        FilterComboRefs {
+            button,
+            popup,
+            field,
+            input,
+            list,
+            empty,
+            value,
+        },
+        FilterState::default(),
+        ComboState::Closed,
+    ));
     commands.run_system_cached_with(theme_filter_combos, Some(root));
 }
 
@@ -815,8 +811,6 @@ fn close_on_outside_click(
     pointers: PopupPointers,
     combos: Query<(Entity, &ComboState, &FilterComboRefs), With<FilterCombo>>,
     selections: SelectionParam,
-    mut buttons: Query<(&mut BackgroundColor, &mut BorderColor), With<ComboButton>>,
-    theme: Res<Theme>,
     mut commands: Commands,
 ) {
     for pointer in popup::primary_releases(&mut inputs) {
@@ -836,9 +830,6 @@ fn close_on_outside_click(
                     || !over(refs.list)
                     || pointers.over_scroll_bar(Some(pointer), refs.list));
             if popup::closes_on_outside_release(true, over(refs.button), inside) {
-                if let Ok((mut background, mut border)) = buttons.get_mut(refs.button) {
-                    popup::apply_look(ButtonLook::Resting, &theme, &mut background, &mut border);
-                }
                 commands.entity(root).insert(ComboState::Closed);
             }
         }
@@ -854,27 +845,6 @@ fn close_on_ancestor_scroll(
         if *state == ComboState::Open && scroll.above(entity) {
             commands.entity(entity).insert(ComboState::Closed);
         }
-    }
-}
-
-fn handle_button_mouse_events(
-    trigger: On<MouseEvent>,
-    combos: Query<(&FilterComboRefs, &ComboState)>,
-    mut buttons: Query<(&mut BackgroundColor, &mut BorderColor), With<ComboButton>>,
-    theme: Res<Theme>,
-) {
-    let Ok((refs, state)) = combos.get(trigger.event().event_target()) else {
-        return;
-    };
-    let Ok((mut background, mut border)) = buttons.get_mut(refs.button) else {
-        return;
-    };
-    if let Some(look) = popup::button_look(
-        trigger.event().kind,
-        trigger.event().hovered(),
-        *state == ComboState::Open,
-    ) {
-        popup::apply_look(look, &theme, &mut background, &mut border);
     }
 }
 
