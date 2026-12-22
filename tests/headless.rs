@@ -3789,6 +3789,112 @@ fn changing_the_layout_of_a_live_list_updates_its_grid() {
     assert_eq!(node.flex_direction, FlexDirection::Column);
 }
 
+/// The radii of each row of `list`: top left, top right, bottom right, bottom left.
+fn row_radii(app: &App, list: Entity) -> Vec<BorderRadius> {
+    item_views(app, list)
+        .into_iter()
+        .map(|view| app.world().get::<Node>(view).unwrap().border_radius)
+        .collect()
+}
+
+#[test]
+fn inserting_a_layout_or_corner_style_restyles_a_live_list_and_its_rows() {
+    let mut app = headless_app();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let list = app
+        .world_mut()
+        .spawn((
+            List,
+            Selection::builder()
+                .one()
+                .build_with_items(["a", "b", "c"].map(Item::new)),
+            ChildOf(root),
+        ))
+        .id();
+    app.update();
+    app.update();
+    let (radius, padding) = {
+        let theme = app.world().get_resource::<Theme>().unwrap();
+        (theme.control_radius, theme.item_padding)
+    };
+    let zero = Val::ZERO;
+
+    app.world_mut()
+        .entity_mut(list)
+        .insert(ListLayout::Horizontal);
+    app.update();
+    assert_eq!(
+        row_radii(&app, list),
+        [
+            BorderRadius::new(radius, zero, zero, radius),
+            BorderRadius::new(zero, zero, zero, zero),
+            BorderRadius::new(zero, radius, radius, zero),
+        ]
+    );
+
+    app.world_mut()
+        .entity_mut(list)
+        .insert(CornerStyle::Separated);
+    app.update();
+    assert_eq!(row_radii(&app, list), [BorderRadius::all(radius); 3]);
+    let row = item_views(&app, list)[0];
+    assert_ne!(app.world().get::<Node>(row).unwrap().padding, padding);
+    let node = app.world().get::<Node>(list).unwrap();
+    assert_eq!(node.padding, UiRect::all(Val::Px(6.0)));
+    assert_eq!(node.column_gap, Val::Px(2.0));
+    assert_eq!(node.border_radius, BorderRadius::all(zero));
+
+    app.world_mut().entity_mut(list).insert(CornerStyle::None);
+    app.update();
+    assert_eq!(row_radii(&app, list), [BorderRadius::ZERO; 3]);
+    assert_eq!(app.world().get::<Node>(row).unwrap().padding, padding);
+    let node = app.world().get::<Node>(list).unwrap();
+    assert_eq!(node.padding, UiRect::ZERO);
+    assert_eq!((node.row_gap, node.column_gap), (zero, zero));
+}
+
+#[test]
+fn leaving_the_separated_style_keeps_the_spacing_the_app_set() {
+    let mut app = headless_app();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let own = UiRect::all(Val::Px(17.0));
+    let list = app
+        .world_mut()
+        .spawn((
+            List,
+            Node {
+                padding: own,
+                row_gap: Val::Px(9.0),
+                ..default()
+            },
+            Selection::builder()
+                .one()
+                .build_with_items(["a", "b"].map(Item::new)),
+            ChildOf(root),
+        ))
+        .id();
+    app.update();
+    for style in [CornerStyle::Separated, CornerStyle::FollowLayout] {
+        app.world_mut().entity_mut(list).insert(style);
+        app.update();
+    }
+    let node = app.world().get::<Node>(list).unwrap();
+    assert_eq!((node.padding, node.row_gap), (own, Val::Px(9.0)));
+
+    // Set while separated: it is the app's, and stays.
+    app.world_mut()
+        .entity_mut(list)
+        .insert(CornerStyle::Separated);
+    app.update();
+    app.world_mut().get_mut::<Node>(list).unwrap().row_gap = Val::Px(30.0);
+    app.world_mut()
+        .entity_mut(list)
+        .insert(CornerStyle::FollowLayout);
+    app.update();
+    let node = app.world().get::<Node>(list).unwrap();
+    assert_eq!((node.padding, node.row_gap), (own, Val::Px(30.0)));
+}
+
 fn item_views(app: &App, list: Entity) -> Vec<Entity> {
     app.world()
         .entity(list)
@@ -20329,10 +20435,10 @@ fn list_views_follow_the_order_of_their_items() {
     assert_eq!(
         corners,
         [
-            BorderRadius::top(radius),
-            BorderRadius::ZERO,
-            BorderRadius::ZERO,
-            BorderRadius::bottom(radius),
+            BorderRadius::new(radius, radius, Val::ZERO, Val::ZERO),
+            BorderRadius::new(Val::ZERO, Val::ZERO, Val::ZERO, Val::ZERO),
+            BorderRadius::new(Val::ZERO, Val::ZERO, Val::ZERO, Val::ZERO),
+            BorderRadius::new(Val::ZERO, Val::ZERO, radius, radius),
         ]
     );
 }
