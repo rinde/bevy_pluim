@@ -66,7 +66,10 @@ does not start on a `Slider`, `NumericStepper` or `ScrollBar`. A press that move
 `DRAG_THRESHOLD` becomes a pan and ends there: the buttons it went down on lose `Pressed`, a
 `Cancel` restores their look, and `TouchPans` makes the producer in `lib.rs` drop the
 `MouseKind::Click` that would follow and the combos ignore its lift, so nothing it started on
-is activated, picked or closed.
+is activated, picked or closed. A `ListBox` picks on Bevy's `PointerClick`, which still follows
+a pan whose content moved with the finger, so `list.rs` stops that click at the row
+(`list_touch_pan_picks_nothing.ron`, `combo_touch_slow_pan_picks_nothing.ron`,
+`filter_combo_touch_slow_pan_picks_nothing.ron`).
 
 A pan that lifts while moving flings (#801): the velocity of the last 100 ms per axis, if at
 least 100 px a second, becomes a crate-private `Fling` on the area, and `step_flings` decays it
