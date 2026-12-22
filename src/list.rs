@@ -76,6 +76,7 @@ impl Plugin for ListPlugin {
             .add_observer(on_value_change)
             .add_observer(on_reselect_row)
             .add_observer(keep_panned_clicks_from_list)
+            .add_observer(keep_other_buttons_from_picking)
             .add_observer(keep_navigation_keys)
             .add_observer(pass_first_presses_from_descendants)
             .add_observer(handle_custom_view_mouse_events)
@@ -783,6 +784,16 @@ pub(crate) const fn item_border(colors: &ThemeColors, style: CornerStyle, select
         (CornerStyle::Separated, false) => Color::NONE,
         (_, true) => colors.border_highlight,
         (_, false) => colors.border,
+    }
+}
+
+/// Stops a secondary or middle click at its row: the `ListBox` picks on any button.
+fn keep_other_buttons_from_picking(
+    mut click: On<PointerClick>,
+    rows: Query<(), (With<ItemView>, With<ListItem>)>,
+) {
+    if click.button != PointerButton::Primary && rows.contains(click.entity) {
+        click.propagate(false);
     }
 }
 
