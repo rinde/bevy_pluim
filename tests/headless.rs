@@ -17944,6 +17944,77 @@ fn two_inserts_of_an_icon_button_in_one_command_batch_build_one_icon_and_one_set
     );
 }
 
+#[test]
+fn two_inserts_of_a_slider_in_one_command_batch_build_one_set_of_parts_and_the_last_wins() {
+    let mut app = headless_app();
+    let slider = app.world_mut().spawn(Node::default()).id();
+    let app_child = app
+        .world_mut()
+        .spawn((Node::default(), ChildOf(slider)))
+        .id();
+    app.world_mut().commands().queue(move |world: &mut World| {
+        // Both inserts happen before the hooks' own commands run.
+        world.insert_batch([
+            (slider, Slider::new(2.0, 0.0, 10.0).unwrap()),
+            (
+                slider,
+                Slider::new(30.0, 0.0, 100.0)
+                    .unwrap()
+                    .with_format(|value| format!("{value:.0} km")),
+            ),
+        ]);
+    });
+    app.world_mut().flush();
+    app.update();
+    app.update();
+
+    let refs = *app.world().get::<SliderRefs>(slider).unwrap();
+    let children = app.world().get::<Children>(slider).unwrap();
+    assert_eq!(children.len(), 5);
+    assert!(children.contains(&app_child));
+    let label = refs.label.unwrap();
+    let text = app.world().get::<Children>(label).unwrap()[0];
+    assert_eq!(app.world().get::<Text>(text).unwrap().0, "30 km");
+    assert_eq!(app.world().get::<SliderValue>(slider).unwrap().0, 30.0);
+}
+
+#[test]
+fn two_inserts_of_a_numeric_stepper_in_one_command_batch_build_one_set_of_parts_and_the_last_wins()
+{
+    let mut app = headless_app();
+    let stepper = app
+        .world_mut()
+        .spawn(Value::new_u8(1, 0, 3, 1).unwrap())
+        .id();
+    let app_child = app
+        .world_mut()
+        .spawn((Node::default(), ChildOf(stepper)))
+        .id();
+    app.world_mut().commands().queue(move |world: &mut World| {
+        // Both inserts happen before the hooks' own commands run.
+        world.insert_batch(["First", "Second"].map(|name| {
+            let widget = NumericStepper {
+                decrease_name: name.into(),
+                name: Some(name.into()),
+                ..default()
+            };
+            (stepper, widget)
+        }));
+    });
+    app.world_mut().flush();
+    app.update();
+    app.update();
+
+    let children = app.world().get::<Children>(stepper).unwrap();
+    assert_eq!(children.len(), 5);
+    assert!(children.contains(&app_child));
+    let names = child_names(&app, stepper);
+    assert_eq!(names.iter().filter(|n| *n == "Second").count(), 1);
+    assert!(!names.contains(&"First".to_owned()), "{names:?}");
+    let node = app.world().get::<AccessibilityNode>(stepper).unwrap();
+    assert_eq!(node.label(), Some("Second"));
+}
+
 #[derive(Clone, Copy, Debug)]
 enum Drawn {
     List,

@@ -255,7 +255,14 @@ impl Slider {
 
     fn on_insert(mut world: DeferredWorld, context: HookContext) {
         let entity = context.entity;
-        let Some(slider) = world.entity(entity).get::<Self>().cloned() else {
+        // Look for old parts in a command: a hook runs before an earlier batched insert has built.
+        world
+            .commands()
+            .queue(move |world: &mut World| Self::rebuild(world.into(), entity));
+    }
+
+    fn rebuild(mut world: DeferredWorld, entity: Entity) {
+        let Some(slider) = world.get::<Self>(entity).cloned() else {
             return;
         };
         let old_parts = world.entity(entity).get::<SliderRefs>().copied();

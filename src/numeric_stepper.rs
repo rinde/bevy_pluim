@@ -226,29 +226,37 @@ fn glyph(plus: bool) -> Image {
 
 impl NumericStepper {
     fn on_insert(mut world: DeferredWorld, context: HookContext) {
-        let Some(stepper) = world.entity(context.entity).get::<Self>().cloned() else {
+        let entity = context.entity;
+        // Look for old parts in a command: a hook runs before an earlier batched insert has built.
+        world
+            .commands()
+            .queue(move |world: &mut World| Self::rebuild(world.into(), entity));
+    }
+
+    fn rebuild(mut world: DeferredWorld, entity: Entity) {
+        let Some(stepper) = world.get::<Self>(entity).cloned() else {
             return;
         };
-        let entity = world.entity(context.entity);
-        let has_own = entity.contains::<Value>();
-        let value_ref = entity.get::<ValueRef>().copied();
-        let source = ValueRef(value_entity(context.entity, has_own, value_ref.as_ref()));
+        let own = world.entity(entity);
+        let has_own = own.contains::<Value>();
+        let value_ref = own.get::<ValueRef>().copied();
+        let source = ValueRef(value_entity(entity, has_own, value_ref.as_ref()));
         let Some(value) = world.entity(source.0).get::<Value>().copied() else {
             if value_ref.is_some() {
                 error!(
                     "NumericStepper {} points to {} through ValueRef, which has no Value",
-                    context.entity, source.0
+                    entity, source.0
                 );
             } else {
                 error!(
                     "NumericStepper {} has neither a Value nor a ValueRef; insert one with the stepper",
-                    context.entity
+                    entity
                 );
             }
             return;
         };
         if !has_own {
-            world.commands().entity(context.entity).insert(source);
+            world.commands().entity(entity).insert(source);
         }
 
         let mut decrease_icon = stepper.decrease_icon.clone();
@@ -259,36 +267,37 @@ impl NumericStepper {
         if increase_icon == Handle::default() {
             increase_icon = shared(&mut world, GlyphKey::Plus, || glyph(true));
         }
-        let stepper_entity = context.entity;
+        let stepper_entity = entity;
         let access_node = spin_button(&stepper, &value);
-        world.commands().entity(context.entity).insert((
+        world.commands().entity(entity).insert((
             AccessibilityNode::from(access_node),
             EntityCursor::System(SystemCursorIcon::ColResize),
         ));
 
-        let old_parts: Vec<Entity> = world
-            .entity(context.entity)
-            .get::<Children>()
-            .map_or_default(|children| {
-                children
-                    .iter()
-                    .filter(|child| {
-                        let child = world.entity(*child);
-                        child
-                            .get::<StepperPart>()
-                            .is_some_and(|part| part.0 == context.entity)
-                            || child
-                                .get::<ScrubEditor>()
-                                .is_some_and(|editor| editor.stepper == context.entity)
-                    })
-                    .collect()
-            });
+        let old_parts: Vec<Entity> =
+            world
+                .entity(entity)
+                .get::<Children>()
+                .map_or_default(|children| {
+                    children
+                        .iter()
+                        .filter(|child| {
+                            let child = world.entity(*child);
+                            child
+                                .get::<StepperPart>()
+                                .is_some_and(|part| part.0 == entity)
+                                || child
+                                    .get::<ScrubEditor>()
+                                    .is_some_and(|editor| editor.stepper == entity)
+                        })
+                        .collect()
+                });
         for part in old_parts {
             world.commands().entity(part).despawn();
         }
         world
             .commands()
-            .entity(context.entity)
+            .entity(entity)
             .with_children(move |spawner| {
                 spawner
                     .spawn((
@@ -366,7 +375,7 @@ impl NumericStepper {
 
         world
             .commands()
-            .run_system_cached_with(theme_numeric_stepper, Some(context.entity));
+            .run_system_cached_with(theme_numeric_stepper, Some(entity));
     }
 }
 
