@@ -9199,6 +9199,56 @@ fn an_inserted_slider_value_is_reinserted_once_even_where_snapping_cycles() {
     assert_eq!(app.world().get_resource::<Inserts>().unwrap().0, 4);
 }
 
+fn value_slider() -> Slider {
+    Slider::new(20.0, 10.0, 110.0)
+        .unwrap()
+        .with_step(5.0)
+        .unwrap()
+}
+
+#[test]
+fn the_configured_value_wins_over_a_slider_value_spawned_beside_the_slider() {
+    let mut app = headless_app();
+    app.world_mut().spawn((Camera2d, UiRoot));
+    for spawned in [60.0, 62.0, 150.0, f32::NAN] {
+        let slider = app
+            .world_mut()
+            .spawn((value_slider(), SliderValue(spawned)))
+            .id();
+        app.update();
+        assert_eq!(
+            app.world().get::<SliderValue>(slider),
+            Some(&SliderValue(20.0)),
+            "{spawned}"
+        );
+    }
+}
+
+#[test]
+fn two_inserts_of_a_slider_value_in_one_batch_end_on_the_last() {
+    let mut app = headless_app();
+    app.world_mut().spawn((Camera2d, UiRoot));
+    let slider = app.world_mut().spawn(value_slider()).id();
+    app.update();
+    for (first, second, expected) in [
+        (150.0, 50.0, 50.0),
+        (50.0, 150.0, 110.0),
+        (150.0, 62.0, 60.0),
+    ] {
+        let world = app.world_mut();
+        world.commands().queue(move |world: &mut World| {
+            world.insert_batch([(slider, SliderValue(first)), (slider, SliderValue(second))]);
+        });
+        world.flush();
+        app.update();
+        assert_eq!(
+            app.world().get::<SliderValue>(slider),
+            Some(&SliderValue(expected)),
+            "{first} then {second}"
+        );
+    }
+}
+
 #[test]
 fn a_slider_released_away_from_the_control_goes_back_to_rest() {
     let (mut app, slider, thumb, _) = settled_slider();
