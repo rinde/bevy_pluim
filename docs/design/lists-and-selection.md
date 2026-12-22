@@ -15,7 +15,8 @@ is `CustomView`: its children take the pointer, so hover colors come from
 `Hovered` (`custom_view_hover`) and press and release from a global
 `MouseEvent` observer that walks up from the target to the view
 (`custom_view_of`), ignoring a target inside a nested `Button`, `List`, `Combo` or `FilterCombo`
-(which handle their own press). A `Button` stops the click that hits it, but a
+(which handle their own press; `Combo` and
+`FilterCombo` require the crate-private `OwnsPointer` marker for this). A `Button` stops the click that hits it, but a
 combo's root node and popup let the pointer through, and their click bubbles
 through the row to the outer `ListBox`, which takes any click under a row as a
 pick of that row; so each custom view stops a click whose original target lies

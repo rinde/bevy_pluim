@@ -22,8 +22,6 @@ use bevy::ui_widgets::{
 use bevy::window::PrimaryWindow;
 use itertools::Either;
 
-use crate::combo::Combo;
-use crate::filter_combo::FilterCombo;
 use crate::focus::{AccessibilitySync, TabStop, sync_label, sync_role};
 use crate::scroll_area::TouchPans;
 use crate::select::{
@@ -213,10 +211,18 @@ fn restyle(world: &mut DeferredWorld, entity: Entity) {
     commands.run_system_cached_with(theme_items, Some(entity));
 }
 
+/// A widget that handles the pointer itself inside the custom view of a [`List`] row.
+#[derive(Component, Debug, Copy, Clone, Default)]
+pub(crate) struct OwnsPointer;
+
+/// What keeps the pointer from the row of the custom view it is in.
+type NestedWidget = Or<(With<Button>, With<List>, With<OwnsPointer>)>;
+
 /// Makes a [`List`] build the contents of its item views with a system of the app's own.
 ///
 /// The creator runs once per view and adds children to [`ItemViewSpawner::view`]. A nested
-/// [`Button`], [`List`], [`Combo`] or [`FilterCombo`] handles its own pointer. Add it with the
+/// [`Button`], [`List`], [`Combo`](crate::combo::Combo) or
+/// [`FilterCombo`](crate::filter_combo::FilterCombo) handles its own pointer. Add it with the
 /// [`List`], before the first update.
 #[derive(Component, Debug, Copy, Clone)]
 pub struct ItemViewCreator {
@@ -367,8 +373,8 @@ struct NoteViews(Vec<Entity>);
 
 /// A note shown after the label of an item.
 ///
-/// It goes on the item entity next to its [`Item<String>`]. A [`Combo`] button never shows it;
-/// a screen reader reads the label followed by the note.
+/// It goes on the item entity next to its [`Item<String>`]. A [`Combo`](crate::combo::Combo) button
+/// never shows it; a screen reader reads the label followed by the note.
 #[derive(Component, Debug, Clone, PartialEq, Eq, Reflect)]
 #[reflect(Component)]
 pub struct ItemNote {
@@ -408,16 +414,16 @@ pub enum NoteTone {
 
 /// Makes an item a header (`ItemHeader(true)`): a heading row in the list that no one can pick.
 ///
-/// It goes on the item entity next to its [`Item<String>`] when the item is created, so a
-/// [`List`] (a [`Combo`] popup too) shows the label as a heading between the runs of items
-/// around it. The row is no `ListItem`: arrow keys, Home and End skip it, a click or Enter never
-/// picks it, and it never shows as selected or hovered. A [`FilterCombo`] hides it while a query
-/// is typed. A list with an [`ItemViewCreator`] shows it the same way and does not run the
-/// creator for it. The flag is a field so that one array of items, which has one bundle type,
-/// can hold headers and options: `(Item::new("Ordinary"), ItemHeader(false))` next to
-/// `(Item::new("Switches"), ItemHeader(true))`. Changing it on an item that already has a row
-/// does not change that row. A selection never picks a header on its own, but nothing stops an
-/// app from selecting one in code.
+/// It goes on the item entity next to its [`Item<String>`] when the item is created, so a [`List`]
+/// (a [`Combo`](crate::combo::Combo) popup too) shows the label as a heading between the runs of
+/// items around it. The row is no `ListItem`: arrow keys, Home and End skip it, a click or Enter
+/// never picks it, and it never shows as selected or hovered. A
+/// [`FilterCombo`](crate::filter_combo::FilterCombo) hides it while a query is typed. A list with
+/// an [`ItemViewCreator`] shows it the same way and does not run the creator for it. The flag is a
+/// field so that one array of items, which has one bundle type, can hold headers and options:
+/// `(Item::new("Ordinary"), ItemHeader(false))` next to `(Item::new("Switches"), ItemHeader(true))`.
+/// Changing it on an item that already has a row does not change that row. A selection never picks a
+/// header on its own, but nothing stops an app from selecting one in code.
 #[derive(Component, Debug, Copy, Clone, Default, PartialEq, Eq, Reflect)]
 #[reflect(Component)]
 pub struct ItemHeader(pub bool);
@@ -655,7 +661,7 @@ fn custom_view_of(
     target: Entity,
     parents: &Query<&ChildOf>,
     views: &Query<(), With<CustomView>>,
-    nested: &Query<(), Or<(With<Button>, With<List>, With<Combo>, With<FilterCombo>)>>,
+    nested: &Query<(), NestedWidget>,
 ) -> Option<Entity> {
     let mut current = target;
     loop {
@@ -678,7 +684,7 @@ fn keep_nested_clicks_from_row(
     mut click: On<PointerClick>,
     parents: Query<&ChildOf>,
     custom_views: Query<(), With<CustomView>>,
-    nested: Query<(), Or<(With<Button>, With<List>, With<Combo>, With<FilterCombo>)>>,
+    nested: Query<(), NestedWidget>,
 ) {
     let row = click.entity;
     if custom_view_of(
@@ -696,7 +702,7 @@ fn handle_custom_view_mouse_events(
     t: On<MouseEvent>,
     parents: Query<&ChildOf>,
     custom_views: Query<(), With<CustomView>>,
-    nested: Query<(), Or<(With<Button>, With<List>, With<Combo>, With<FilterCombo>)>>,
+    nested: Query<(), NestedWidget>,
     selections: SelectionParam,
     mut item_views: Query<(&ItemView, &Hovered, &mut BackgroundColor)>,
     styles: Query<&CornerStyle>,
