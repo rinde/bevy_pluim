@@ -6,6 +6,23 @@ Read this before changing `src/push_button.rs`. When the module's behavior chang
 
 Cross-cutting design: [pointer, touch and buttons](../design/pointer-and-buttons.md).
 
-## Details
+## Behavior
 
-`PushButton` with label and optional icon; **the reference widget to copy**. `ButtonSize::Compact` (insert it with the button or later) makes it 28 px high with 10 px side padding, a 6 px radius, a semibold 12 px label and no shadow (`Theme::compact_button_*`, `font_size_small`); `Regular` is the default. `IconPlacement::{Left, Right (default), Top, Bottom}` (insert it with the button or later) says where the icon sits relative to the label, by the `Node`'s flex direction (children are not respawned). Merging with `IconButton` was investigated (#377) and not done: `PushButton` takes a text glyph, `IconButton` an image `Handle`, a name and `ToggleState`; they stay two widgets. Its accessible label is its text, not the icon (a combo's button is a combo box and has none). Inserting a `PushButton` again changes a live button (`on_insert`, like `IconButton`): the label `Text` is set in place, an icon child is updated, spawned or despawned (`PushButtonRefs` follows), and the observers are registered once (`inserting_a_push_button_again_changes_its_text_in_place_and_keeps_its_label_in_step`, `a_push_button_gains_and_loses_its_icon_when_inserted_again`). `NoDefaultHover` (which `ColorPushButton` honors too) may be inserted or removed at any time: `handle_hover` is always registered and ignores a button that has it, and the button restyles when the marker changes. An optional immutable `ToggleState(bool)` (`icon_button.rs`'s, the same type and its `toggle_on_activate` observer) makes it an on/off toggle: `Activate` inserts the flipped value, an on button has the `accent_subtle` background (`hovered_selected_item` hovered) and `accent_subtle_text` text (pressed, on or not, it shows `selected_hovered_item`, as an `IconButton` does), and its `AccessibilityNode` is `toggled` with it (none without a `ToggleState`, and removing it restores the resting look); no new theme slot (`push_button_toggle.ron` on the `Buttons` screen, whose "Toggle" button is spawned last so the tab order stays). `ButtonNames` is the scenario screen for button labels.
+- A label with an optional icon (a text glyph). **The reference widget to copy.**
+- `ButtonSize::Compact`: 28 px high, 10 px side padding, 6 px radius, semibold 12 px label, no shadow (`Theme::compact_button_*`, `font_size_small`). `Regular` is the default.
+- `IconPlacement::{Left, Right (default), Top, Bottom}` sets the icon's side through the `Node`'s flex direction; children are not respawned.
+- Inserting a `PushButton` again changes a live button: the label text is set in place, the icon child updated, spawned or despawned (`PushButtonRefs` follows), observers registered once.
+- `NoDefaultHover` (also honored by `ColorPushButton`) may be inserted or removed at any time; the button restyles.
+- Accessibility: the label is the text, not the icon (a combo's button is a combo box and has none).
+- It stays separate from `IconButton`, which takes an image `Handle`, a name and `ToggleState`.
+
+## Toggle
+
+- An optional immutable `ToggleState(bool)` (`icon_button.rs`'s type and `toggle_on_activate`): `Activate` flips it.
+- On: `accent_subtle` background (`hovered_selected_item` hovered) with `accent_subtle_text` text. Pressed, on or not, `selected_hovered_item`.
+- `toggled` follows it; removing it restores the resting look.
+
+## Tests
+
+- `inserting_a_push_button_again_changes_its_text_in_place_and_keeps_its_label_in_step`, `a_push_button_gains_and_loses_its_icon_when_inserted_again`.
+- `push_button_toggle.ron` (`Buttons` screen; its "Toggle" button is spawned last to keep the tab order). `ButtonNames` is the screen for button labels.
