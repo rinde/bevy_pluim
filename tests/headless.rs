@@ -19257,6 +19257,13 @@ fn spawn_text_widgets(app: &mut App) {
     world.spawn((Label::regular("Label"), ChildOf(root)));
     world.spawn((Pill::new("running"), ChildOf(root)));
     world.spawn((SettingRow::new("Theme", "Light or dark"), ChildOf(root)));
+    world.spawn((Label::overline("Overline"), ChildOf(root)));
+    world.spawn((
+        IconButton::new(Handle::default(), "Trains", IconButtonSize::Regular),
+        Badge::count(3),
+        ChildOf(root),
+    ));
+    spawn_gallery(app);
     settle(app);
 }
 
@@ -19284,9 +19291,147 @@ fn restyling_text_widgets_with_a_changed_font_still_writes_it() {
     let writes = font_writes_of_a_restyle(&mut app, |theme| {
         theme.body_font = bevy::asset::uuid_handle!("7a10b3c4-5d6e-4f70-8a91-b2c3d4e5f607");
     });
+    // The badge and the five gallery cards are among them.
     assert!(
-        writes >= 10,
+        writes >= 16,
         "every kind of text takes the new font: {writes}"
+    );
+}
+
+#[derive(Resource, Default)]
+struct SpacingWrites(usize);
+
+fn count_spacing_writes(
+    changed: Query<(), Changed<LetterSpacing>>,
+    mut writes: ResMut<SpacingWrites>,
+) {
+    writes.0 += changed.iter().count();
+}
+
+#[test]
+fn restyling_text_widgets_writes_no_letter_spacing() {
+    let mut app = headless_app();
+    app.init_resource::<SpacingWrites>();
+    app.add_systems(Last, count_spacing_writes);
+    spawn_text_widgets(&mut app);
+    app.world_mut()
+        .get_resource_mut::<SpacingWrites>()
+        .unwrap()
+        .0 = 0;
+    for change in [
+        |_: &mut Theme| (),
+        |theme: &mut Theme| theme.set_mode(ThemeMode::Dark),
+        |theme: &mut Theme| theme.font_size_overline += 2.0,
+    ] {
+        let mut theme = app.world_mut().get_resource_mut::<Theme>().unwrap();
+        theme.set_changed();
+        change(&mut theme);
+        settle(&mut app);
+    }
+    assert_eq!(app.world().get_resource::<SpacingWrites>().unwrap().0, 0);
+}
+
+#[derive(Resource, Default)]
+struct NodeWrites(Vec<Entity>);
+
+fn record_node_writes(changed: Query<Entity, Changed<Node>>, mut writes: ResMut<NodeWrites>) {
+    writes.0.extend(&changed);
+}
+
+/// The entities whose `Node` is written while `run` runs; `record_node_writes` must be added.
+fn node_writes(app: &mut App, run: impl FnOnce(&mut App)) -> Vec<Entity> {
+    app.world_mut()
+        .get_resource_mut::<NodeWrites>()
+        .unwrap()
+        .0
+        .clear();
+    run(app);
+    std::mem::take(&mut app.world_mut().get_resource_mut::<NodeWrites>().unwrap().0)
+}
+
+#[test]
+fn a_resting_tooltip_marks_no_node_changed() {
+    let (mut app, _) = placement_app((800, 600), Vec2::new(100.0, 100.0), Vec2::new(20.0, 20.0));
+    placed_popup(&mut app, Vec2::new(100.0, 20.0));
+    // `tick` runs only `Update`, so the recorder runs there too.
+    app.init_resource::<NodeWrites>();
+    app.add_systems(Update, record_node_writes);
+    tick(&mut app);
+    let writes = node_writes(&mut app, |app| {
+        for _ in 0..3 {
+            tick(app);
+        }
+    });
+    assert!(writes.is_empty(), "written while resting: {writes:?}");
+}
+
+#[test]
+fn a_resting_gallery_marks_no_node_changed() {
+    let mut app = headless_app();
+    app.init_resource::<NodeWrites>();
+    app.add_systems(Last, record_node_writes);
+    spawn_gallery(&mut app);
+    settle(&mut app);
+    let writes = node_writes(&mut app, settle);
+    assert!(writes.is_empty(), "written while resting: {writes:?}");
+}
+
+#[test]
+fn a_new_row_leaves_the_node_of_the_rows_that_keep_their_corners_unchanged() {
+    let mut app = headless_app();
+    app.init_resource::<NodeWrites>();
+    app.add_systems(Last, record_node_writes);
+    let (list, _, source) = spawn_list(
+        &mut app,
+        Selection::builder().zero_or_more(),
+        &["a", "b", "c"],
+    );
+    settle(&mut app);
+    let rows = item_views(&app, list);
+
+    let writes = node_writes(&mut app, |app| {
+        app.world_mut().spawn((Item::new("d"), ItemOf(source)));
+        settle(app);
+    });
+
+    assert_eq!(item_views(&app, list).len(), 4);
+    // The former last row loses its rounded bottom corners.
+    let written: Vec<bool> = rows.iter().map(|row| writes.contains(row)).collect();
+    assert_eq!(written, [false, false, true]);
+}
+
+#[test]
+fn a_new_swatch_leaves_the_node_of_the_other_swatches_unchanged() {
+    let mut app = headless_app();
+    app.init_resource::<NodeWrites>();
+    app.add_systems(Last, record_node_writes);
+    let root = app.world_mut().spawn(Node::default()).id();
+    let palette = app
+        .world_mut()
+        .spawn((
+            ColorPalette,
+            Selection::builder()
+                .one()
+                .build_with_items([Color::WHITE, Color::BLACK].map(|data| Item { data })),
+            ChildOf(root),
+        ))
+        .id();
+    settle(&mut app);
+    let swatches = item_views(&app, palette);
+    let squares: Vec<Entity> = swatches
+        .iter()
+        .flat_map(|view| app.world().get::<Children>(*view).unwrap().iter())
+        .collect();
+
+    let writes = node_writes(&mut app, |app| {
+        app.world_mut().spawn((Item { data: RED }, ItemOf(palette)));
+        settle(app);
+    });
+
+    assert_eq!(item_views(&app, palette).len(), 3);
+    assert!(
+        swatches.iter().chain(&squares).all(|e| !writes.contains(e)),
+        "an old swatch was written"
     );
 }
 
@@ -19592,13 +19737,6 @@ fn a_color_palette_is_cleared_when_the_source_behind_its_selection_is_despawned(
         [Color::WHITE, Color::BLACK, Color::srgb(1.0, 0.0, 0.0)],
         |app, palette| item_views(app, palette).len(),
     );
-}
-
-#[derive(Resource, Default)]
-struct NodeWrites(Vec<Entity>);
-
-fn record_node_writes(changed: Query<Entity, Changed<Node>>, mut writes: ResMut<NodeWrites>) {
-    writes.0.extend(&changed);
 }
 
 #[test]

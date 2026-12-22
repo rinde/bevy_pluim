@@ -379,9 +379,11 @@ fn theme_items(
             else {
                 continue;
             };
-            outer_node.border_radius = BorderRadius::all(Val::Px(5.0));
-            outer_node.padding = UiRect::all(Val::Px(0.5));
-            outer_node.border = UiRect::all(Val::Px(1.0));
+            let mut wanted = outer_node.clone();
+            wanted.border_radius = BorderRadius::all(Val::Px(5.0));
+            wanted.padding = UiRect::all(Val::Px(0.5));
+            wanted.border = UiRect::all(Val::Px(1.0));
+            outer_node.set_if_neq(wanted);
             outer_background_color.0 = theme.colors().background_primary;
 
             let Some(mut inner_node) = children
@@ -391,8 +393,10 @@ fn theme_items(
                 continue;
             };
 
-            inner_node.border = UiRect::all(Val::Px(1.0));
-            inner_node.border_radius = BorderRadius::all(Val::Px(5.0));
+            let mut wanted = inner_node.clone();
+            wanted.border = UiRect::all(Val::Px(1.0));
+            wanted.border_radius = BorderRadius::all(Val::Px(5.0));
+            inner_node.set_if_neq(wanted);
 
             let hover_state = HoverState::of(selection.is_selected(*item_ref), hovered.get());
             let Ok(Item { data: item_color }) = color_items.get(*item_ref) else {
