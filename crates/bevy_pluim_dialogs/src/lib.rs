@@ -27,11 +27,13 @@
 //! - **Export**: a `UIDocumentPickerViewController` that copies an existing file
 //!   to the place the user picks, such as a folder in the Files app.
 //!
-//! On iOS a [`FileFilter`] entry with a dot inside it, such as
-//! `com.example.map`, is a type identifier the app declares in its
-//! `Info.plist` (`UTExportedTypeDeclarations` or `UTImportedTypeDeclarations`);
-//! any other entry is an extension the system maps to a type. A picker whose
-//! filters name no known type offers any file. Button titles are English.
+//! A [`FileFilter`] lists [`FileType`]s. Every backend takes extensions; only
+//! iOS takes type identifiers, and desktop leaves them out. Give an extension
+//! next to an identifier for the file to be pickable everywhere. On iOS an
+//! identifier is one the app declares in its `Info.plist`
+//! (`UTExportedTypeDeclarations` or `UTImportedTypeDeclarations`), and a
+//! compound extension such as `tar.gz` offers every `gz` file. A picker whose
+//! filters name no type it can use offers any file. Button titles are English.
 
 #[cfg(any(target_os = "ios", test))]
 #[expect(
@@ -49,26 +51,56 @@ mod oneshot;
 use std::io;
 use std::path::{Path, PathBuf};
 
-/// A named group of file extensions in a picker's filter list.
+/// One kind of file a [`FileFilter`] offers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FileType {
+    /// A file name extension, with or without a leading dot: `"png"`,
+    /// `".png"` or `"tar.gz"`.
+    Extension(String),
+    /// A type identifier such as `"com.example.map"`. Only iOS uses it.
+    Identifier(String),
+}
+
+impl FileType {
+    /// The [`FileType::Extension`] of `extension`.
+    #[must_use]
+    pub fn extension(extension: impl Into<String>) -> Self {
+        Self::Extension(extension.into())
+    }
+
+    /// The [`FileType::Identifier`] of `identifier`.
+    #[must_use]
+    pub fn identifier(identifier: impl Into<String>) -> Self {
+        Self::Identifier(identifier.into())
+    }
+
+    /// The extension without leading dots, if this is a non-empty one.
+    fn bare_extension(&self) -> Option<&str> {
+        match self {
+            Self::Extension(extension) => {
+                Some(extension.trim_start_matches('.')).filter(|extension| !extension.is_empty())
+            }
+            Self::Identifier(_) => None,
+        }
+    }
+}
+
+/// A named group of file types in a picker's filter list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileFilter {
     /// What the picker shows, such as `"Images"`.
     pub name: String,
-    /// The extensions, with or without a leading dot: `"png"` or `".png"`. On
-    /// iOS an entry with a dot inside it is a type identifier instead.
-    pub extensions: Vec<String>,
+    /// The types of file the filter offers.
+    pub types: Vec<FileType>,
 }
 
 impl FileFilter {
-    /// A filter called `name` over `extensions`.
+    /// A filter called `name` over `types`.
     #[must_use]
-    pub fn new<S: Into<String>>(
-        name: impl Into<String>,
-        extensions: impl IntoIterator<Item = S>,
-    ) -> Self {
+    pub fn new(name: impl Into<String>, types: impl IntoIterator<Item = FileType>) -> Self {
         Self {
             name: name.into(),
-            extensions: extensions.into_iter().map(Into::into).collect(),
+            types: types.into_iter().collect(),
         }
     }
 }
@@ -198,17 +230,18 @@ fn require_file(path: &Path) -> io::Result<()> {
     }
 }
 
-/// The filters a picker is given: leading dots and empty extensions dropped,
-/// and a filter left with no extension omitted (rfd would show it as "all").
-fn normalized_filters(filters: &[FileFilter]) -> Vec<(String, Vec<String>)> {
+/// The filters rfd is given: its extensions, without leading dots. A filter
+/// left with none is omitted, as an empty one may match no file.
+#[cfg(not(target_os = "ios"))]
+fn extension_filters(filters: &[FileFilter]) -> Vec<(String, Vec<String>)> {
     filters
         .iter()
         .filter_map(|filter| {
             let extensions: Vec<String> = filter
-                .extensions
+                .types
                 .iter()
-                .map(|extension| extension.trim_start_matches('.').to_owned())
-                .filter(|extension| !extension.is_empty())
+                .filter_map(FileType::bare_extension)
+                .map(str::to_owned)
                 .collect();
             (!extensions.is_empty()).then(|| (filter.name.clone(), extensions))
         })
@@ -222,7 +255,7 @@ fn normalized_filters(filters: &[FileFilter]) -> Vec<(String, Vec<String>)> {
 )]
 mod backend {
     use super::{
-        Answer, ExportOptions, Level, OpenOptions, Question, SaveOptions, normalized_filters,
+        Answer, ExportOptions, Level, OpenOptions, Question, SaveOptions, extension_filters,
     };
     use rfd::{
         AsyncFileDialog, AsyncMessageDialog, MessageButtons, MessageDialogResult, MessageLevel,
@@ -236,7 +269,7 @@ mod backend {
         if let Some(title) = &options.title {
             dialog = dialog.set_title(title.clone());
         }
-        for (name, extensions) in normalized_filters(&options.filters) {
+        for (name, extensions) in extension_filters(&options.filters) {
             dialog = dialog.add_filter(name, &extensions);
         }
         if let Some(folder) = &options.start_folder {
@@ -329,29 +362,46 @@ mod tests {
 
     use super::*;
 
+    #[cfg(not(target_os = "ios"))]
     #[test]
-    fn filters_lose_leading_dots_and_empty_extensions() {
-        let filters = [FileFilter::new("Images", [".png", "jpg", "", "."])];
+    fn rfd_gets_the_extensions_without_leading_dots() {
+        let filters = [FileFilter::new(
+            "Images",
+            [".png", "tar.gz", "", "."].map(FileType::extension),
+        )];
         assert_eq!(
-            normalized_filters(&filters),
+            extension_filters(&filters),
             [(
                 "Images".to_owned(),
-                vec!["png".to_owned(), "jpg".to_owned()]
+                vec!["png".to_owned(), "tar.gz".to_owned()]
             )]
         );
     }
 
+    #[cfg(not(target_os = "ios"))]
+    #[test]
+    fn rfd_leaves_identifiers_out() {
+        let filters = [FileFilter::new(
+            "Maps",
+            [
+                FileType::identifier("com.example.map"),
+                FileType::extension("map"),
+            ],
+        )];
+        assert_eq!(
+            extension_filters(&filters),
+            [("Maps".to_owned(), vec!["map".to_owned()])]
+        );
+    }
+
+    #[cfg(not(target_os = "ios"))]
     #[test]
     fn a_filter_without_extensions_is_omitted() {
         let filters = [
-            FileFilter::new("Nothing", Vec::<String>::new()),
-            FileFilter::new("Text", ["txt"]),
+            FileFilter::new("Nothing", []),
+            FileFilter::new("Maps", [FileType::identifier("com.example.map")]),
         ];
-        let names: Vec<_> = normalized_filters(&filters)
-            .into_iter()
-            .map(|(name, _)| name)
-            .collect();
-        assert_eq!(names, ["Text"]);
+        assert_eq!(extension_filters(&filters), []);
     }
 
     #[test]
@@ -367,7 +417,7 @@ mod tests {
         let options = SaveOptions {
             picker: OpenOptions {
                 title: Some("Save".into()),
-                filters: vec![FileFilter::new("Map", ["map"])],
+                filters: vec![FileFilter::new("Map", [FileType::extension("map")])],
                 start_folder: Some(PathBuf::from("/tmp")),
             },
             file_name: Some("a.map".into()),
