@@ -19,7 +19,7 @@ use crate::focus::{AccessibilitySync, HiddenDirty, collect_hidden_changes, is_hi
 use crate::indicator::{self, Indicator};
 use crate::segmented_control::segment_colors;
 use crate::select::{
-    Item, Selection, SelectionParam, StructureChanges, items_change, items_in_order,
+    Item, NoData, Selection, SelectionParam, StructureChanges, items_change, items_in_order,
 };
 use crate::theme::Theme;
 
@@ -42,7 +42,9 @@ impl Plugin for TabBarPlugin {
                 (|| None::<Entity>)
                     .pipe(theme_tab_bars)
                     .run_if(resource_changed::<Theme>),
-                sync_bar_views.after(items_change),
+                sync_bar_views
+                    .run_if(any_with_component::<TabBar>)
+                    .after(items_change),
                 selection_change.after(sync_bar_views),
                 hover_change,
                 sync_label_text,
@@ -460,7 +462,7 @@ fn selection_change(
 }
 
 fn sync_bar_views(
-    mut changes: StructureChanges<TabBar, String>,
+    mut changes: StructureChanges<TabBar, NoData>,
     selections: SelectionParam,
     mut commands: Commands,
 ) {

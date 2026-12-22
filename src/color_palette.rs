@@ -14,7 +14,7 @@ use crate::list::{
     sync_multi_select, sync_selected,
 };
 use crate::select::{
-    Item, Selection, SelectionParam, SelectionValue, StructureChanges, items_change,
+    Item, NoData, Selection, SelectionParam, SelectionValue, StructureChanges, items_change,
 };
 use crate::tailwind::color_name;
 use crate::theme::Theme;
@@ -34,7 +34,9 @@ impl Plugin for ColorPalettePlugin {
                 (|| None::<Entity>)
                     .pipe(theme_items)
                     .run_if(resource_changed::<Theme>),
-                sync_palette_views.after(items_change),
+                sync_palette_views
+                    .run_if(any_with_component::<ColorPalette>)
+                    .after(items_change),
                 on_selection_change.after(sync_palette_views),
                 sync_item_colors,
                 sync_accessible_names,
@@ -90,7 +92,7 @@ pub(crate) fn sleep(
 }
 
 fn sync_palette_views(
-    mut changes: StructureChanges<ColorPalette, Color>,
+    mut changes: StructureChanges<ColorPalette, NoData>,
     selections: SelectionParam,
     mut commands: Commands,
 ) {

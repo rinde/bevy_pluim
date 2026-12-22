@@ -21403,3 +21403,27 @@ fn a_list_keeps_its_views_when_only_an_items_text_changes() {
 
     assert_eq!(children_of(&app, list), views);
 }
+
+#[test]
+fn a_toolbar_that_loses_its_selection_loses_its_buttons() {
+    let mut app = headless_app();
+    let toolbar = spawn_toolbar(&mut app, ToolbarStyle::Filled, Selection::builder().one());
+    assert!(!toolbar_buttons(&app, toolbar).is_empty());
+
+    app.world_mut().entity_mut(toolbar).remove::<Selection>();
+    settle_frames(&mut app);
+
+    assert_eq!(toolbar_buttons(&app, toolbar).len(), 0);
+}
+
+#[test]
+fn a_gallery_that_loses_its_selection_loses_its_groups() {
+    let mut app = headless_app();
+    let gallery = spawn_gallery(&mut app);
+    assert!(!gallery_groups(&app, gallery).is_empty());
+
+    app.world_mut().entity_mut(gallery).remove::<Selection>();
+    settle_frames(&mut app);
+
+    assert_eq!(children_of(&app, gallery).len(), 0);
+}

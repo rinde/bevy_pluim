@@ -26,7 +26,7 @@ use crate::combo::Combo;
 use crate::filter_combo::FilterCombo;
 use crate::focus::{AccessibilitySync, TabStop, sync_label, sync_role};
 use crate::select::{
-    Item, Selection, SelectionParam, SelectionValue, StructureChanges, items_change,
+    Item, NoData, Selection, SelectionParam, SelectionValue, StructureChanges, items_change,
     items_in_order, order_views,
 };
 use crate::theme::{Theme, ThemeColors, contrast_ratio};
@@ -59,7 +59,9 @@ impl Plugin for ListPlugin {
                     (|| None::<Entity>)
                         .pipe(theme_item_labels)
                         .run_if(resource_changed::<Theme>),
-                    sync_list_views.after(items_change),
+                    sync_list_views
+                        .run_if(any_with_component::<List>)
+                        .after(items_change),
                     selection_change.after(sync_list_views),
                     custom_view_hover,
                     sync_item_notes.run_if(item_notes_changed),
@@ -960,7 +962,7 @@ pub(crate) struct ViewOrder {
 }
 
 fn sync_list_views(
-    mut changes: StructureChanges<List, String>,
+    mut changes: StructureChanges<List, NoData>,
     selections: SelectionParam,
     mut commands: Commands,
 ) {

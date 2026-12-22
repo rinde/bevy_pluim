@@ -20,7 +20,8 @@ use crate::focus::{
 use crate::indicator::{self, Indicator};
 use crate::list::sync_selected;
 use crate::select::{
-    Item, Selection, SelectionParam, SelectionValue, StructureChanges, items_change, items_in_order,
+    Item, NoData, Selection, SelectionParam, SelectionValue, StructureChanges, items_change,
+    items_in_order,
 };
 use crate::theme::{Theme, ThemeColors};
 use crate::tooltip::{OwnedTooltip, Tooltip};
@@ -46,7 +47,7 @@ impl Plugin for SegmentedControlPlugin {
                 (|| None::<Entity>)
                     .pipe(theme_segmented_controls)
                     .run_if(resource_changed::<Theme>),
-                sync_control_views,
+                sync_control_views.run_if(any_with_component::<SegmentedControl>),
                 selection_change,
                 sync_icons,
                 sync_label_text,
@@ -709,7 +710,7 @@ fn selection_change(
 }
 
 fn sync_control_views(
-    mut changes: StructureChanges<SegmentedControl, String>,
+    mut changes: StructureChanges<SegmentedControl, NoData>,
     selections: SelectionParam,
     mut commands: Commands,
 ) {

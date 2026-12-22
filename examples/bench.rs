@@ -223,6 +223,8 @@ enum Workload {
     TooltipsScrubbing,
     VirtualList,
     VirtualListScrolling,
+    /// `VirtualList` with one of each other picker, so their idle systems run over many items.
+    VirtualListPickers,
     VirtualLists,
     /// One row is marked changed every frame.
     FilterChipsOneChanging,
@@ -325,7 +327,7 @@ enum Workload {
 }
 
 impl Workload {
-    const ALL: [Self; 68] = [
+    const ALL: [Self; 69] = [
         Self::BevyTexts,
         Self::BevyTextChildren,
         Self::PushButtons,
@@ -335,6 +337,7 @@ impl Workload {
         Self::TooltipsScrubbing,
         Self::VirtualList,
         Self::VirtualListScrolling,
+        Self::VirtualListPickers,
         Self::VirtualLists,
         Self::FilterChipsOneChanging,
         Self::FilterChipsIdle,
@@ -407,6 +410,7 @@ impl Workload {
             Self::TooltipsScrubbing => "tooltips-scrubbing",
             Self::VirtualList => "virtual-list",
             Self::VirtualListScrolling => "virtual-list-scrolling",
+            Self::VirtualListPickers => "virtual-list-pickers",
             Self::VirtualLists => "virtual-lists",
             Self::FilterChipsOneChanging => "filter-chips-one-changing",
             Self::FilterChipsIdle => "filter-chips-idle",
@@ -531,6 +535,7 @@ impl Workload {
             Self::ThemeEditorsIdle => 1,
             Self::VirtualList
             | Self::VirtualListScrolling
+            | Self::VirtualListPickers
             | Self::TicksFilterIdle
             | Self::TicksSummaryIdle
             | Self::TicksFilterOne
@@ -1214,6 +1219,26 @@ struct BaselineMover;
 /// Toasts spawned per frame by `toasts-bursting`.
 const TOAST_BURST: usize = 20;
 
+/// One small picker of each kind that keeps a view per item, apart from the card ones.
+fn pickers(root: &mut ChildSpawner) {
+    let labels = || ["a", "b", "c"].map(Item::new);
+    root.spawn((List, Selection::builder().one().build_with_items(labels())));
+    root.spawn((
+        SegmentedControl,
+        Selection::builder().one().build_with_items(labels()),
+    ));
+    root.spawn((
+        TabBar,
+        Selection::builder().one().build_with_items(labels()),
+    ));
+    root.spawn((
+        ColorPalette,
+        Selection::builder()
+            .one()
+            .build_with_items([Color::BLACK, Color::WHITE].map(|data| Item { data })),
+    ));
+}
+
 fn spawn(world: &mut World, run: Run) {
     world.spawn(Camera2d);
     let root = world
@@ -1338,6 +1363,10 @@ fn spawn(world: &mut World, run: Run) {
             }
             Workload::VirtualList | Workload::VirtualListScrolling => {
                 virtual_list(root, run.size);
+            }
+            Workload::VirtualListPickers => {
+                virtual_list(root, run.size);
+                pickers(root);
             }
             Workload::WheelDeep | Workload::WheelDeepIdle => {
                 wheel_tree(root, run.size);
