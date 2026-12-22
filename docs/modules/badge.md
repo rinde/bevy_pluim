@@ -4,8 +4,22 @@
 
 Read this before changing `src/badge.rs`. When the module's behavior changes, update this file in the same PR.
 
-## Details
+## Behavior
 
-`Badge { text, tone }` (`BadgeTone::Neutral` or `Warning`; `Badge::count(n)`): a 16 px high pill (min width 16, 4 px side padding, 10 px semibold text; height, min width and radius are `Val::Rem`, so the pill grows with its text when `RemSize` grows, which in pixels clipped the count) spawned as an absolute, pointer-ignoring child in the top-right corner of its host, on an `IconButton` or on the `Item<Tool>` of a `Toolbar` (mirrored onto that item's button). Neutral uses `pill_background` / `pill_text`, warning `warning_text` as fill with `warning_background` text. Immutable: insert a new `Badge` to change it (on an `Item<Tool>` too, `mirror_item_badges` copies it); remove it, or give it empty text, to hide it (no overlay, host description cleared; a nonempty one brings it back); the badge node is not in the accessibility tree, its text is the `description` of the host's `AccessibilityNode` (cleared when the badge is removed or empty). `mirror_item_badges` and `sync_badges` look only at what changed: hosts whose `Badge` changed or was removed, new nodes, changed `AccessibilityNode`s (Bevy rewrites them) and the buttons of a changed or new `Item<Tool>` or new `ToolbarButton`; a `Theme` change looks at all, a quiet frame does no work (`a_badge_follows_its_item_to_the_buttons_made_when_the_toolbar_style_changes`, `a_theme_change_recolors_a_badge_that_did_not_change`; `badges-idle` and `badges-changing` bench workloads, #685)
+- `Badge { text, tone }` (`BadgeTone::Neutral` or `Warning`; `Badge::count(n)`): a pill 16 px high (min width 16, 4 px side padding, 10 px semibold text) in the top-right corner of its host.
+- Height, min width and radius are `Val::Rem`, so the pill grows with its text when `RemSize` grows; in pixels it would clip the count.
+- The host is an `IconButton` or an `Item<Tool>` of a `Toolbar`; `mirror_item_badges` copies an item's badge onto its button. The overlay is an absolute, pointer-ignoring child.
+- Colors: `Neutral` is `pill_background` / `pill_text`; `Warning` is `warning_text` as fill with `warning_background` text.
+- Immutable: insert a new `Badge` to change it.
+- Accessibility: the badge node is not in the tree. Its text is the `description` of the host's `AccessibilityNode`.
+- A theme change writes the label's `TextFont` only when it differs.
 
-A theme change writes the label's `TextFont` only when it differs (`restyling_text_widgets_*`).
+## Edge cases
+
+- Removing the badge, or giving it empty text, hides the overlay and clears the host's description. A nonempty text brings it back.
+- Change-driven: `mirror_item_badges` and `sync_badges` look only at hosts whose `Badge` changed or was removed, new nodes, changed `AccessibilityNode`s (Bevy rewrites them) and the buttons of a changed or new `Item<Tool>` or `ToolbarButton`. A `Theme` change looks at all; a quiet frame does nothing.
+
+## Tests and benchmarks
+
+- `a_badge_follows_its_item_to_the_buttons_made_when_the_toolbar_style_changes`, `a_theme_change_recolors_a_badge_that_did_not_change`, `restyling_text_widgets_*`.
+- Workloads `badges-idle` and `badges-changing`.

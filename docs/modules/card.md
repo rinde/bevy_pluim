@@ -4,6 +4,15 @@
 
 Read this before changing `src/card.rs`. When the module's behavior changes, update this file in the same PR.
 
-## Details
+## Behavior
 
-`Card`: a themed background, border, radius and shadow on a node; a `Role::Group` without a label (`themed_card_accessible_group.ron`). A `ScrollArea` at its bottom edge needs `ClearOfCorners` to stay clear of the rounded corners (see `scroll_area.rs`)
+- `Card`: themed background, border, `panel_radius` and large shadow on a node.
+- Accessibility: a `Role::Group` without a label.
+
+## Edge cases
+
+- A `ScrollArea` at its bottom edge needs `ClearOfCorners` to stay clear of the rounded corners ([scroll area](scroll_area.md)).
+
+## Tests
+
+- `themed_card_accessible_group.ron`.
