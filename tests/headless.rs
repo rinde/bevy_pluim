@@ -13096,6 +13096,61 @@ fn inserting_a_placeholder_changes_the_text_of_a_live_combo() {
     assert_eq!(accessible_value(&app, button), Some(String::new()));
 }
 
+#[test]
+fn a_combo_pointed_at_another_selection_follows_it_and_picks_into_it_only() {
+    for inserted_late in [false, true] {
+        let mut app = headless_app();
+        let source = |app: &mut App, labels: [&str; 2]| {
+            app.world_mut()
+                .spawn(
+                    Selection::builder()
+                        .one()
+                        .build_with_items(labels.map(Item::new)),
+                )
+                .id()
+        };
+        let first = source(&mut app, ["a", "b"]);
+        let second = source(&mut app, ["c", "d"]);
+        app.update();
+        let combo = if inserted_late {
+            let combo = app.world_mut().spawn(Combo).id();
+            app.update();
+            app.world_mut()
+                .entity_mut(combo)
+                .insert(Selection::reference(first));
+            combo
+        } else {
+            app.world_mut()
+                .spawn((Combo, Selection::reference(first)))
+                .id()
+        };
+        app.update();
+        app.update();
+        let refs = *app.world().get::<ComboRefs>(combo).unwrap();
+        let list_ref = |app: &App| app.world().get::<Selection>(refs.list()).cloned();
+        assert_eq!(combo_label(&app, refs.button()), "a", "{inserted_late}");
+        assert_eq!(list_ref(&app), Some(Selection::reference(first)));
+
+        app.world_mut()
+            .entity_mut(combo)
+            .insert(Selection::reference(second));
+        app.update();
+        app.update();
+        assert_eq!(combo_label(&app, refs.button()), "c", "{inserted_late}");
+        assert_eq!(list_ref(&app), Some(Selection::reference(second)));
+
+        click(&mut app, refs.button());
+        app.update();
+        let row = item_views(&app, refs.list())[1];
+        click(&mut app, row);
+        app.update();
+        app.update();
+        assert_eq!(selection_labels(&app, second), ["d"], "{inserted_late}");
+        assert_eq!(selection_labels(&app, first), ["a"]);
+        assert_eq!(combo_label(&app, refs.button()), "d");
+    }
+}
+
 fn lay_out_scroll_contents(app: &mut App, size: Vec2, content_size: Vec2) {
     let contents = {
         let world = app.world_mut();
