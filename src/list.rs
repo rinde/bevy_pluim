@@ -26,8 +26,8 @@ use crate::combo::Combo;
 use crate::filter_combo::FilterCombo;
 use crate::focus::{AccessibilitySync, TabStop, sync_label, sync_role};
 use crate::select::{
-    Item, ItemsChanged, ItemsRef, Selection, SelectionParam, SelectionValue, items_in_order,
-    order_views,
+    Item, ItemsObserver, ItemsRef, Selection, SelectionParam, SelectionValue, items_in_order,
+    order_views, unwatch_dangling_items, watch_items,
 };
 use crate::theme::{Theme, ThemeColors, contrast_ratio};
 use crate::{MouseEvent, MouseKind};
@@ -1093,16 +1093,6 @@ pub(crate) fn order_item_views(
     }
 }
 
-/// The `ItemsChanged` observer that keeps a list or palette in step with its items entity.
-#[derive(Component, Debug, Clone, Copy)]
-#[component(immutable)]
-pub(crate) struct ItemsWatch {
-    /// The items entity being watched.
-    values: Entity,
-    /// The observer on `values`.
-    observer: Entity,
-}
-
 fn on_insert_selection(t: On<Insert<Selection>>, mut commands: Commands) {
     commands.run_system_cached_with(watch_list, t.event().event_target());
 }
@@ -1115,14 +1105,26 @@ fn on_insert_list(t: On<Insert<List>>, mut commands: Commands) {
 /// Starts watching the items of `list_ref`; deferred so two in one frame add one observer.
 fn watch_list(
     list: In<Entity>,
-    lists: Query<Option<&ItemsWatch>, (With<List>, With<Selection>, Without<NoDefaultItems>)>,
+    lists: Query<(), (With<List>, With<Selection>, Without<NoDefaultItems>)>,
     selections: SelectionParam,
-    commands: Commands,
+    mut commands: Commands,
+    watches: Query<&ItemsObserver>,
+    observers: Query<(), With<Observer>>,
 ) {
-    let Ok(watch) = lists.get(list.0) else {
-        return;
-    };
-    watch_items(list.0, watch, &selections, commands, on_items_changed);
+    if lists.contains(list.0) {
+        watch_list_items(
+            list.0,
+            &selections,
+            &mut commands,
+            &watches,
+            &observers,
+            run_items_changed,
+        );
+    }
+}
+
+fn run_items_changed(commands: &mut Commands, list_ref: Entity, items: Arc<[Entity]>) {
+    commands.run_system_cached_with(on_items_changed, ItemsChangedInput { list_ref, items });
 }
 
 /// Clears the views of the lists whose items no longer resolve, as if their source had none.
@@ -1132,83 +1134,35 @@ fn watch_list(
 fn clear_dangling_lists(
     mut removed_selections: RemovedComponents<Selection>,
     mut removed_refs: RemovedComponents<ItemsRef>,
-    lists: Query<(Entity, &ItemsWatch), (With<List>, Without<NoDefaultItems>)>,
+    lists: Query<(Entity, &ItemsObserver), (With<List>, Without<NoDefaultItems>)>,
     selections: SelectionParam,
-    commands: Commands,
+    mut commands: Commands,
 ) {
     let removed = removed_selections.read().count() + removed_refs.read().count() > 0;
     if removed {
-        unwatch_dangling(&lists, &selections, commands, on_items_changed);
+        unwatch_dangling_items(&lists, &selections, &mut commands, |commands, list_ref| {
+            run_items_changed(commands, list_ref, Arc::from([]));
+        });
     }
 }
 
-/// Despawns the observer and drops the [`ItemsWatch`] of each list whose items no longer resolve.
-pub(crate) fn unwatch_dangling<M: 'static, F: bevy::ecs::query::QueryFilter>(
-    lists: &Query<(Entity, &ItemsWatch), F>,
-    selections: &SelectionParam,
-    mut commands: Commands,
-    on_items_changed: impl IntoSystem<In<ItemsChangedInput>, (), M> + Copy + Send + Sync + 'static,
-) {
-    for (list, watch) in lists {
-        if selections.get_items(list).is_some() {
-            continue;
-        }
-        commands.entity(watch.observer).despawn();
-        commands.entity(list).remove::<ItemsWatch>();
-        commands.run_system_cached_with(
-            on_items_changed,
-            ItemsChangedInput {
-                list_ref: list,
-                items: Arc::from(Vec::<Entity>::new()),
-            },
-        );
-    }
-}
-
-/// Makes `on_items_changed` run for `list_ref` whenever its items change, and once now.
-pub(crate) fn watch_items<M: 'static>(
+/// Makes `on_changed` run for `list_ref` whenever its items change, and once now.
+pub(crate) fn watch_list_items(
     list_ref: Entity,
-    watch: Option<&ItemsWatch>,
     selections: &SelectionParam,
-    mut commands: Commands,
-    on_items_changed: impl IntoSystem<In<ItemsChangedInput>, (), M> + Copy + Send + Sync + 'static,
+    commands: &mut Commands,
+    watches: &Query<&ItemsObserver>,
+    observers: &Query<(), With<Observer>>,
+    on_changed: fn(&mut Commands, Entity, Arc<[Entity]>),
 ) {
     let Some((values_ref, all_items)) = selections.get_items(list_ref) else {
         return;
     };
-    if watch.is_some_and(|watch| watch.values == values_ref) {
-        return;
+    if watch_items(
+        commands, watches, observers, list_ref, values_ref, on_changed,
+    ) {
+        on_changed(commands, list_ref, all_items.iter().copied().collect());
     }
-    if let Some(old) = watch {
-        commands.entity(old.observer).despawn();
-    }
-
-    let observer = commands
-        .spawn(
-            Observer::new(move |t: On<ItemsChanged>, mut commands: Commands| {
-                commands.run_system_cached_with(
-                    on_items_changed,
-                    ItemsChangedInput {
-                        list_ref,
-                        items: Arc::clone(&t.event().items),
-                    },
-                );
-            })
-            .with_entity(values_ref),
-        )
-        .id();
-    commands.entity(list_ref).insert(ItemsWatch {
-        values: values_ref,
-        observer,
-    });
-
-    commands.run_system_cached_with(
-        on_items_changed,
-        ItemsChangedInput {
-            list_ref,
-            items: all_items.iter().copied().collect(),
-        },
-    );
 }
 
 fn theme_items(

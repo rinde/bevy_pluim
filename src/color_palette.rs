@@ -11,10 +11,13 @@ use bevy::ui_widgets::ListBoxMultiSelect;
 use itertools::Either;
 
 use crate::list::{
-    CornerStyle, ItemView, ItemsChangedInput, ItemsWatch, List, ListLayout, NoDefaultItems,
-    order_item_views, sync_multi_select, sync_selected, unwatch_dangling, watch_items,
+    CornerStyle, ItemView, ItemsChangedInput, List, ListLayout, NoDefaultItems, order_item_views,
+    sync_multi_select, sync_selected, watch_list_items,
 };
-use crate::select::{Item, ItemsRef, Selection, SelectionParam, SelectionValue};
+use crate::select::{
+    Item, ItemsObserver, ItemsRef, Selection, SelectionParam, SelectionValue,
+    unwatch_dangling_items,
+};
 use crate::tailwind::color_name;
 use crate::theme::Theme;
 use crate::{MouseEvent, MouseKind};
@@ -103,14 +106,25 @@ pub(crate) fn sleep(
 fn clear_dangling_palettes(
     mut removed_selections: RemovedComponents<Selection>,
     mut removed_refs: RemovedComponents<ItemsRef>,
-    palettes: Query<(Entity, &ItemsWatch), With<ColorPalette>>,
+    palettes: Query<(Entity, &ItemsObserver), With<ColorPalette>>,
     selections: SelectionParam,
-    commands: Commands,
+    mut commands: Commands,
 ) {
     let removed = removed_selections.read().count() + removed_refs.read().count() > 0;
     if removed {
-        unwatch_dangling(&palettes, &selections, commands, on_items_changed);
+        unwatch_dangling_items(
+            &palettes,
+            &selections,
+            &mut commands,
+            |commands, list_ref| {
+                run_items_changed(commands, list_ref, Arc::from([]));
+            },
+        );
     }
+}
+
+fn run_items_changed(commands: &mut Commands, list_ref: Entity, items: Arc<[Entity]>) {
+    commands.run_system_cached_with(on_items_changed, ItemsChangedInput { list_ref, items });
 }
 
 fn on_items_changed(
@@ -266,17 +280,25 @@ fn on_insert_palette(t: On<Insert<ColorPalette>>, mut commands: Commands) {
     commands.run_system_cached_with(watch_palette, t.event().event_target());
 }
 
-/// Starts watching the items of the palette. Keep it deferred: of two inserts in one frame, the second must see the first's `ItemsWatch`.
+/// Starts watching the items of the palette. Keep it deferred: of two inserts in one frame, the second must see the first's `ItemsObserver`.
 pub(crate) fn watch_palette(
     palette: In<Entity>,
-    color_palettes: Query<Option<&ItemsWatch>, (With<ColorPalette>, With<Selection>)>,
+    color_palettes: Query<(), (With<ColorPalette>, With<Selection>)>,
     selections: SelectionParam,
-    commands: Commands,
+    mut commands: Commands,
+    watches: Query<&ItemsObserver>,
+    observers: Query<(), With<Observer>>,
 ) {
-    let Ok(watch) = color_palettes.get(palette.0) else {
-        return;
-    };
-    watch_items(palette.0, watch, &selections, commands, on_items_changed);
+    if color_palettes.contains(palette.0) {
+        watch_list_items(
+            palette.0,
+            &selections,
+            &mut commands,
+            &watches,
+            &observers,
+            run_items_changed,
+        );
+    }
 }
 
 fn handle_mouse_events(
