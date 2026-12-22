@@ -457,6 +457,7 @@ pub(crate) struct PopupPlacement<'w, 's> {
     viewport: UiViewport<'w, 's>,
     popups: Query<'w, 's, (&'static mut Node, &'static ComputedNode), With<Float>>,
     buttons: Query<'w, 's, (&'static ComputedNode, &'static UiGlobalTransform)>,
+    lists: Query<'w, 's, &'static ComputedNode>,
 }
 
 impl PopupPlacement<'_, '_> {
@@ -474,6 +475,17 @@ impl PopupPlacement<'_, '_> {
         let button_size = button_computed.size() * scale;
         let button_center = button_transform.translation * scale;
         let popup_size = popup_computed.size() * popup_computed.inverse_scale_factor();
+        // The laid-out height is capped by the last placement, so it is not the one to fit.
+        let full_height = if let Val::Px(height) = node.height {
+            height
+        } else {
+            let list = self.lists.get(parts.list);
+            let in_list = list
+                .ok()
+                .filter(|_| parts.kind == PopupKind::Filter)
+                .map_or(0.0, scrolled_away);
+            popup_size.y + scrolled_away(popup_computed) + in_list
+        };
         // A palette popup is centered under its button, a list popup is aligned to its left.
         let (width, gap) = if parts.kind == PopupKind::Palette {
             (popup_size.x, PALETTE_GAP)
@@ -490,7 +502,7 @@ impl PopupPlacement<'_, '_> {
             button_center.y - button_size.y / 2.0,
             button_center.y + button_size.y / 2.0,
             gap,
-            popup_size.y,
+            full_height,
             target.y,
         );
         let top = Val::Px(fit.top);
@@ -521,6 +533,11 @@ impl PopupPlacement<'_, '_> {
             node.overflow.y = overflow_y;
         }
     }
+}
+
+/// The logical height of a node's content that does not fit in it.
+fn scrolled_away(node: &ComputedNode) -> f32 {
+    (node.content_size().y - node.size().y).max(0.0) * node.inverse_scale_factor()
 }
 
 /// Keeps the open popups at their buttons as those move.
