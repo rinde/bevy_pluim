@@ -11100,6 +11100,65 @@ fn despawning_a_segmented_control_or_tab_bar_leaves_no_items_observer_on_shared_
 }
 
 #[test]
+fn despawning_a_list_or_color_palette_leaves_no_items_observer_on_shared_items() {
+    let mut app = headless_app();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let strings = app
+        .world_mut()
+        .spawn(
+            Selection::builder()
+                .one()
+                .build_with_items(["Dark", "Light"].map(Item::new)),
+        )
+        .id();
+    let colors = app
+        .world_mut()
+        .spawn(
+            Selection::builder()
+                .one()
+                .build_with_items([Color::BLACK, Color::WHITE].map(|data| Item { data })),
+        )
+        .id();
+    app.update();
+    let strings_before = observers_of(&mut app, strings);
+    let colors_before = observers_of(&mut app, colors);
+
+    let list = app
+        .world_mut()
+        .spawn((List, Selection::reference(strings), ChildOf(root)))
+        .id();
+    let palette = app
+        .world_mut()
+        .spawn((ColorPalette, Selection::reference(colors), ChildOf(root)))
+        .id();
+    for _ in 0..3 {
+        app.update();
+    }
+    assert_eq!(observers_of(&mut app, strings), strings_before + 1);
+    assert_eq!(observers_of(&mut app, colors), colors_before + 1);
+
+    app.world_mut()
+        .entity_mut(list)
+        .insert(Selection::reference(strings));
+    app.world_mut()
+        .entity_mut(palette)
+        .insert(Selection::reference(colors));
+    for _ in 0..2 {
+        app.update();
+    }
+    assert_eq!(observers_of(&mut app, strings), strings_before + 1);
+    assert_eq!(observers_of(&mut app, colors), colors_before + 1);
+
+    app.world_mut().entity_mut(list).despawn();
+    app.world_mut().entity_mut(palette).despawn();
+    for _ in 0..2 {
+        app.update();
+    }
+    assert_eq!(observers_of(&mut app, strings), strings_before);
+    assert_eq!(observers_of(&mut app, colors), colors_before);
+}
+
+#[test]
 fn filter_chips_do_not_look_at_their_chips_in_a_frame_without_a_change() {
     let mut app = headless_app();
     let (_, chips) = spawn_chips(&mut app, three_chips());
