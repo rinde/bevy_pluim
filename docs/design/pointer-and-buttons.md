@@ -25,7 +25,7 @@ get no `UiRoot` (`the_cursor_overlays_roots_get_no_ui_root` in
 
 Global observers (registered by `WidgetsPlugin`, not on
 `UiRoot`) watch Bevy's flat pointer events `PointerOver`, `PointerPress`,
-`PointerRelease`, `PointerClick`, `PointerDrag` and `PointerOut` (one generic
+`PointerRelease`, `PointerClick`, `PointerDrag`, `PointerOut` and `PointerCancel` (one generic
 observer over the `PointerEvent` trait) and re-trigger each as a `MouseEvent`
 on the original target, on the first hop of the event only. `MouseEvent` is
 crate-private: it is how widgets inside this crate react to the pointer. They
@@ -33,7 +33,7 @@ are global because Bevy's `Button` calls `propagate(false)` on `PointerPress`,
 `PointerRelease`, `PointerClick`, `PointerDragEnd` and `PointerCancel`: an
 observer on `UiRoot` would never see those for a button. `PointerOver`,
 `PointerDrag` and `PointerOut` are not stopped. `MouseKind` says what the pointer did:
-`Over`, `Pressed`, `Released`, `Click(button)` and `Drag`, plus `Out`. `Drag` carries the pointer's `distance` from where the press began (logical pixels), which the `NumericStepper` scrubs by.
+`Over`, `Pressed(button)`, `Released(button)`, `Click(button)` and `Drag { button, distance }`, plus `Out` and `Cancel(cause)`. `Drag`'s `distance` is from where the press began (logical pixels), which the `NumericStepper` scrubs by.
 `Click` is a press and a release on the same node, which `Released` cannot
 say (it also ends a press that began elsewhere), and `Drag` is a move with a
 button held, which widgets ignore but the `NumericStepper` (the scroll thumb's drag is the
@@ -44,10 +44,12 @@ starve them, and a tap works as a click (#796).
 ## Touch (#793, #795)
 
 A finger is a `PointerId::Touch` pointer and sends every
-`MouseKind` a mouse does, as `PointerButton::Primary`, so `MouseEvent.button` is
-`Some(Primary)` and the `touch` flag says it was a finger. `MouseKind::Cancel`
-(picking's `PointerCancel`, sent to every hovered node, nothing follows it) ends a
-press like a release away from the node: no `Click`, no `Activate`. A finger does not
+`MouseKind` a mouse does, as `PointerButton::Primary`, and `MouseEvent::touch()`
+says from the pointer that it was a finger. `MouseKind::Cancel` ends a press like a
+release away from the node: no `Click`, no `Activate`. `CancelCause::System` is
+picking's `PointerCancel` (sent to every hovered node, nothing follows it);
+`CancelCause::Widget` is sent by `end_press` in `lib.rs` when a touch pan or a
+`Tooltip` long press takes a press over, with the finger still down. A finger does not
 hover: **`MouseEvent::hovered()` is the one place that tells touch from mouse**
 (false for a touch `Over`, and for `Out` and `Cancel`), `pressed()` is true for a
 `Pressed`, and the shared look functions (`background_for`, `item_background`,
@@ -60,7 +62,7 @@ lifting activates nothing (`push_button_touch_*.ron` (looks, disabled, slide-off
 `breadcrumbs_touch_tap_trims.ron`, `breadcrumbs_touch_slide_off_and_disabled.ron`, `breadcrumbs_touch_looks.ron`, `panel_touch_close.ron`, `panel_touch_slide_off.ron`, `link_touch.ron`, `color_push_button_touch.ron`; the list widgets' `list_touch_*.ron`, `virtual_list_touch_*.ron` and `color_palette_touch_taps_pick.ron` (a tap picks as a click does, a custom row reads `Hovered`, which a finger never sets); the popups' (#796): `combo_touch_*.ron`, `filter_combo_touch_*.ron` and `color_palette_combo_touch_*.ron` (a tap opens, a second tap closes, a tap on an option picks, a tap outside closes, a tap on the popup does not reach what is beneath); the `TouchTaps` resource counts the `Activate`s of `compact button` and `no hover button` (end of the `Buttons` screen) and of `ButtonNames`' link and color button, and the `IconButtons` screen ends with a `disabled toggle button`; the other widgets' touch
 work is the rest of epic #793).
 
-**Long press on a `Tooltip` (#802).** A finger held `TOOLTIP_DELAY_SECS` on a `Tooltip` node without moving past `DRAG_THRESHOLD` shows the popup (above the node when it fits). When it shows, the press is canceled (`Pressed` removed, a `MouseKind::Cancel` for the look), so the lift fires no `Activate` and the widget picks nothing; a short tap is unchanged. See [`tooltip.rs`](../modules/tooltip.md).
+**Long press on a `Tooltip` (#802).** A finger held `TOOLTIP_DELAY_SECS` on a `Tooltip` node without moving past `DRAG_THRESHOLD` shows the popup (above the node when it fits). When it shows, the press is canceled (`end_press`: `Pressed` removed, a `Cancel(CancelCause::Widget)` for the look), so the lift fires no `Activate` and the widget picks nothing; a short tap is unchanged. See [`tooltip.rs`](../modules/tooltip.md).
 
 **Drag controls (#799).** `MouseEvent.pointer` says which pointer (the mouse or one finger) sent an event. A `NumericStepper` scrubs with the pointer that went down first (`Scrub.pointer`); a second finger's press and drag are ignored, so it neither starts another scrub nor moves or ends the first. `end_scrub` reads `Touches`, so a lift or a cancel of the last finger releases `HoverLock` and the cursor. The headless `Slider` ignores `PointerCancel`, so the library's `end_canceled_presses` clears its `Pressed` and drag state when `Touches` reports a canceled finger. Scenarios: `slider_touch_*.ron`, `numeric_stepper_touch_*.ron` (scrub, tap, second finger, releases hover lock), `scroll_area_touch_thumb_*.ron`. The scenario tester's `TouchCancel` despawns the pointer (an `Out`), it sends no `PointerCancel`.
 
@@ -100,7 +102,8 @@ tester's `HeadlessPlugins` add all of `UiWidgetsPlugins`; adding twice panics),
 so the order of `WidgetsPlugin` and `UiWidgetsPlugins` does not matter; an app
 driven by hand with `App::update` must call `App::finish` first. A
 `ColorPushButton` with `InteractionDisabled` has its border in `text_disabled`
-(it has no hover colors to ignore). **`Activate` and `MouseEvent`:**
+and ignores hover; enabled, its background under the pointer and while
+pressed is a `PushButton`'s. **`Activate` and `MouseEvent`:**
 "the button was used" is `Activate`, so an action observes `Activate` on the
 button itself: it does not bubble (`bevy_ui_widgets`' `Activate` has no
 `propagate`, `an_activate_does_not_bubble_to_an_observer_on_an_ancestor`), so an

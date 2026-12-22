@@ -375,8 +375,8 @@ pub enum NoteTone {
 /// creator for it. The flag is a field so that one array of items, which has one bundle type,
 /// can hold headers and options: `(Item::new("Ordinary"), ItemHeader(false))` next to
 /// `(Item::new("Switches"), ItemHeader(true))`. Changing it on an item that already has a row
-/// does not change that row. Nothing stops an app from selecting a header in code: the widgets
-/// only never pick it.
+/// does not change that row. A selection never picks a header on its own, but nothing stops an
+/// app from selecting one in code.
 #[derive(Component, Debug, Copy, Clone, Default, PartialEq, Eq, Reflect)]
 #[reflect(Component)]
 pub struct ItemHeader(pub bool);
@@ -585,7 +585,7 @@ fn handle_mouse_events(
     theme: Res<Theme>,
 ) {
     // A drag can arrive after the pointer left the view, so it must not recolor it.
-    if matches!(t.event().kind, MouseKind::Click(_) | MouseKind::Drag) {
+    if matches!(t.event().kind, MouseKind::Click(_) | MouseKind::Drag { .. }) {
         return;
     }
     let Ok((
@@ -664,7 +664,7 @@ fn handle_custom_view_mouse_events(
     let kind = t.event().kind;
     if !matches!(
         kind,
-        MouseKind::Pressed | MouseKind::Released | MouseKind::Cancel
+        MouseKind::Pressed(_) | MouseKind::Released(_) | MouseKind::Cancel(_)
     ) {
         return;
     }
@@ -685,7 +685,7 @@ fn handle_custom_view_mouse_events(
         .get(item_view.list_ref)
         .copied()
         .unwrap_or(CornerStyle::None);
-    if matches!(kind, MouseKind::Pressed) {
+    if matches!(kind, MouseKind::Pressed(_)) {
         background_color.0 = item_background(theme.colors(), style, true, hovered.get());
         return;
     }

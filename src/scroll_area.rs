@@ -26,7 +26,7 @@ use crate::focus::FOCUS_RING_REACH;
 use crate::numeric_stepper::NumericStepper;
 use crate::slider::Slider;
 use crate::theme::{Theme, ThemeColors};
-use crate::{DRAG_THRESHOLD, MouseEvent, MouseKind};
+use crate::{DRAG_THRESHOLD, MouseEvent, MouseKind, end_press};
 
 /// Registers the systems and observers of [`ScrollArea`].
 #[derive(Copy, Clone, Debug)]
@@ -350,7 +350,7 @@ fn handle_hover(
     mut commands: Commands,
 ) {
     let kind = trigger.event().kind;
-    if matches!(kind, MouseKind::Click(_) | MouseKind::Drag) {
+    if matches!(kind, MouseKind::Click(_) | MouseKind::Drag { .. }) {
         return;
     }
     let thumb = trigger.event().event_target();
@@ -591,9 +591,9 @@ fn max_scroll(computed: &ComputedNode) -> Vec2 {
 #[derive(Resource, Debug, Default)]
 pub(crate) struct TouchPans {
     pans: HashMap<PointerId, Pan>,
-    /// Presses that landed on a flinging area, as the node pressed and the area, whose
-    /// pressed look is ended by [`end_caught_presses`] once the press has been delivered.
-    caught: Vec<(Entity, Entity)>,
+    /// Presses that landed on a flinging area, as the finger, the node pressed and the area,
+    /// whose pressed look is ended by [`end_caught_presses`] once the press has been delivered.
+    caught: Vec<(PointerId, Entity, Entity)>,
 }
 
 impl TouchPans {
@@ -643,17 +643,17 @@ fn pan_with_finger(
 ) {
     let event = *t.event();
     let now = time.elapsed_secs();
-    if !event.touch || event.button.is_some_and(|b| b != PointerButton::Primary) {
+    if !event.touch() {
         return;
     }
     match event.kind {
-        MouseKind::Pressed => {
+        MouseKind::Pressed(PointerButton::Primary) => {
             let target = find_pan_target(event.entity, &hierarchy, &own_drag, &scrolled);
             // As on iOS, a finger landing on a flinging area stops it and is not a tap.
             let caught = target.is_some_and(|area| flinging.contains(area));
             if let Some(area) = target.filter(|_| caught) {
                 commands.entity(area).try_remove::<Fling>();
-                pans.caught.push((event.entity, area));
+                pans.caught.push((event.pointer, event.entity, area));
             }
             pans.pans.insert(
                 event.pointer,
@@ -667,23 +667,32 @@ fn pan_with_finger(
                 },
             );
         }
-        MouseKind::Drag => {
+        MouseKind::Drag {
+            button: PointerButton::Primary,
+            distance,
+        } => {
             let Some(pan) = pans.pans.get_mut(&event.pointer) else {
                 return;
             };
             let Some(target) = pan.target else {
                 return;
             };
-            record_sample(&mut pan.samples, now, event.distance);
+            record_sample(&mut pan.samples, now, distance);
             if !pan.panning {
-                if event.distance.length() <= DRAG_THRESHOLD {
+                if distance.length() <= DRAG_THRESHOLD {
                     return;
                 }
                 pan.panning = true;
-                end_press(&mut commands, &hierarchy, pan.started_on, target);
+                end_press(
+                    &mut commands,
+                    event.pointer,
+                    pan.started_on,
+                    target,
+                    |child| parent_in(&hierarchy, child),
+                );
             }
-            let delta = event.distance - pan.applied;
-            pan.applied = event.distance;
+            let delta = distance - pan.applied;
+            pan.applied = distance;
             let Ok((mut scroll_position, computed, node)) = scrolled.get_mut(target) else {
                 return;
             };
@@ -695,7 +704,7 @@ fn pan_with_finger(
             };
             scroll_by(&mut scroll_position, computed, node, dx, delta.y);
         }
-        MouseKind::Released => {
+        MouseKind::Released(PointerButton::Primary) => {
             let Some(pan) = pans.pans.get_mut(&event.pointer) else {
                 return;
             };
@@ -860,8 +869,10 @@ fn end_caught_presses(
     hierarchy: Query<(Option<&ChildOf>, Has<FixedNode>)>,
     mut commands: Commands,
 ) {
-    for (started_on, area) in std::mem::take(&mut pans.caught) {
-        end_press(&mut commands, &hierarchy, started_on, area);
+    for (pointer, started_on, area) in std::mem::take(&mut pans.caught) {
+        end_press(&mut commands, pointer, started_on, area, |child| {
+            parent_in(&hierarchy, child)
+        });
     }
 }
 
@@ -894,34 +905,12 @@ fn find_pan_target(
     found
 }
 
-/// Ends the press a pan began, from the node the finger went down on up to the area: buttons
-/// lose `Pressed`, so the lift fires no `Activate`, and a `Cancel` restores the resting look.
-fn end_press(
-    commands: &mut Commands,
+fn parent_in(
     hierarchy: &Query<(Option<&ChildOf>, Has<FixedNode>)>,
-    started_on: Entity,
-    area: Entity,
-) {
-    let mut entity = started_on;
-    loop {
-        commands.entity(entity).try_remove::<Pressed>();
-        commands.trigger(MouseEvent {
-            entity,
-            kind: MouseKind::Cancel,
-            distance: Vec2::ZERO,
-            button: None,
-            // Not marked as a finger's: the pan would take it for the finger going away.
-            touch: false,
-            pointer: PointerId::Mouse,
-        });
-        if entity == area {
-            break;
-        }
-        let Ok((Some(parent), _)) = hierarchy.get(entity) else {
-            break;
-        };
-        entity = parent.parent();
-    }
+    entity: Entity,
+) -> Option<Entity> {
+    let (parent, _) = hierarchy.get(entity).ok()?;
+    parent.map(ChildOf::parent)
 }
 
 /// Buffers [`update_scroll_position`] keeps between frames.

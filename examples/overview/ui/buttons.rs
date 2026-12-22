@@ -60,6 +60,10 @@ pub(super) fn buttons(spawner: In<StackChildSpawner>, mut commands: Commands) {
                         ]
                     })
                     --
+                    @variant("Color button", bsn! {
+                        ~{ColorPushButton::new(BLUE_500)}
+                    })
+                    --
                     @variant("Link", bsn! { ~{Link::new("Timetable")} })
                     --
                     @variant("Disabled link", bsn! {
