@@ -19461,6 +19461,95 @@ fn fling_app() -> (App, Entity, Entity) {
     (app, area, target)
 }
 
+/// One finger press that lands on all of `under`, in that order, then a 20 px drag up.
+fn press_and_pan(app: &mut App, under: &[Entity]) {
+    let pointer = || Pointer::new(PointerId::Touch(1), pointer_location());
+    for &entity in under {
+        app.world_mut().trigger(PointerPress {
+            entity,
+            pointer: pointer(),
+            count: 1,
+            button: PointerButton::Primary,
+            hit: HitData::new(Entity::PLACEHOLDER, 0.0, None, None),
+        });
+    }
+    app.update();
+    let distance = Vec2::new(0.0, -20.0);
+    for &entity in under {
+        app.world_mut().trigger(PointerDrag {
+            entity,
+            pointer: pointer(),
+            button: PointerButton::Primary,
+            distance,
+            delta: distance,
+        });
+    }
+    app.update();
+}
+
+#[test]
+fn a_press_pans_the_same_area_whatever_order_it_reaches_the_nodes_under_the_finger() {
+    for reversed in [false, true] {
+        let (mut app, area, row) = fling_app();
+        let beside = target_at(&mut app, None, Vec2::ZERO, 1.0);
+        app.update();
+        let mut under = [row, beside];
+        if reversed {
+            under.reverse();
+        }
+        press_and_pan(&mut app, &under);
+        assert_eq!(
+            scroll_of(&app, area),
+            Vec2::new(0.0, 20.0),
+            "reversed: {reversed}"
+        );
+    }
+}
+
+#[test]
+fn a_press_pans_the_innermost_of_nested_areas_under_the_finger() {
+    for reversed in [false, true] {
+        let (mut app, outer, beside) = fling_app();
+        let inner =
+            scrolling_contents(&mut app, Some(outer), Overflow::scroll_y(), Vec2::ZERO, 1.0);
+        let row = target_at(&mut app, Some(inner), Vec2::ZERO, 1.0);
+        app.update();
+        let mut under = [row, beside];
+        if reversed {
+            under.reverse();
+        }
+        press_and_pan(&mut app, &under);
+        assert_eq!(
+            scroll_of(&app, inner),
+            Vec2::new(0.0, 20.0),
+            "reversed: {reversed}"
+        );
+        assert_eq!(scroll_of(&app, outer), Vec2::ZERO, "reversed: {reversed}");
+    }
+}
+
+#[test]
+fn a_press_on_a_scroll_bar_pans_nothing_and_the_next_press_starts_over() {
+    for reversed in [false, true] {
+        let (mut app, area, row) = fling_app();
+        let bar = app.world_mut().spawn((ScrollBar, ChildOf(area))).id();
+        app.update();
+        let mut under = [row, bar];
+        if reversed {
+            under.reverse();
+        }
+        press_and_pan(&mut app, &under);
+        assert_eq!(scroll_of(&app, area), Vec2::ZERO, "reversed: {reversed}");
+
+        press_and_pan(&mut app, &[row]);
+        assert_eq!(scroll_of(&app, area), Vec2::new(0.0, 20.0));
+
+        let beside = target_at(&mut app, None, Vec2::ZERO, 1.0);
+        press_and_pan(&mut app, &[beside]);
+        assert_eq!(scroll_of(&app, area), Vec2::new(0.0, 20.0));
+    }
+}
+
 #[test]
 fn a_fast_pan_flings_on_after_the_finger_lifts_and_stops_inside_the_area() {
     let (mut app, area, target) = fling_app();
