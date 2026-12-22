@@ -457,11 +457,19 @@ pub(crate) struct PopupPlacement<'w, 's> {
     viewport: UiViewport<'w, 's>,
     popups: Query<'w, 's, (&'static mut Node, &'static ComputedNode), With<Float>>,
     buttons: Query<'w, 's, (&'static ComputedNode, &'static UiGlobalTransform)>,
-    lists: Query<'w, 's, &'static ComputedNode>,
+    rows: Query<'w, 's, RowData, Without<Float>>,
+    children: Query<'w, 's, &'static Children>,
 }
+
+type RowData = (
+    &'static Node,
+    &'static ComputedNode,
+    &'static UiGlobalTransform,
+);
 
 impl PopupPlacement<'_, '_> {
     pub(crate) fn place(&mut self, parts: PopupParts) {
+        let in_list = self.scrolled_away(parts.list);
         let (Ok((button_computed, button_transform)), Ok((mut node, popup_computed))) = (
             self.buttons.get(parts.button),
             self.popups.get_mut(parts.popup),
@@ -479,12 +487,7 @@ impl PopupPlacement<'_, '_> {
         let full_height = if let Val::Px(height) = node.height {
             height
         } else {
-            let list = self.lists.get(parts.list);
-            let in_list = list
-                .ok()
-                .filter(|_| parts.kind == PopupKind::Filter)
-                .map_or(0.0, scrolled_away);
-            popup_size.y + scrolled_away(popup_computed) + in_list
+            popup_size.y + in_list
         };
         // A palette popup is centered under its button, a list popup is aligned to its left.
         let (width, gap) = if parts.kind == PopupKind::Palette {
@@ -533,11 +536,36 @@ impl PopupPlacement<'_, '_> {
             node.overflow.y = overflow_y;
         }
     }
-}
 
-/// The logical height of a node's content that does not fit in it.
-fn scrolled_away(node: &ComputedNode) -> f32 {
-    (node.content_size().y - node.size().y).max(0.0) * node.inverse_scale_factor()
+    /// The logical height by which a list's rows overflow it.
+    // Not `content_size`: it omits the borders, and the list's scroll bar adds to it.
+    fn scrolled_away(&self, list: Entity) -> f32 {
+        let (Ok((list_computed, list_transform)), Ok(children)) =
+            (self.buttons.get(list), self.children.get(list))
+        else {
+            return 0.0;
+        };
+        let Some((_, row, row_transform)) = children
+            .iter()
+            .rev()
+            .filter_map(|child| self.rows.get(child).ok())
+            .find(|(node, ..)| {
+                node.display != Display::None && node.position_type != PositionType::Absolute
+            })
+        else {
+            return 0.0;
+        };
+        let rows_bottom = row.size().y.mul_add(0.5, row_transform.translation.y);
+        let list_top = list_computed
+            .size()
+            .y
+            .mul_add(-0.5, list_transform.translation.y);
+        let height = rows_bottom - list_top
+            + list_computed.scroll_position.y
+            + list_computed.padding.max_inset.y
+            + list_computed.border.max_inset.y;
+        (height - list_computed.size().y).max(0.0) * list_computed.inverse_scale_factor()
+    }
 }
 
 /// Keeps the open popups at their buttons as those move.
