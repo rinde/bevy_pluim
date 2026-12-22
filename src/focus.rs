@@ -14,7 +14,7 @@ use bevy::prelude::*;
 use bevy::ui::{InteractionDisabled, Selected, UiSystems};
 use bevy::ui_widgets::{Activate, ActiveDescendant, ListItem, ScrollIntoView, Tab};
 
-use crate::select::{SelectionParam, SelectionValue};
+use crate::select::SelectionParam;
 use crate::theme::Theme;
 
 /// Width of the focus ring, in logical pixels.
@@ -550,49 +550,6 @@ fn draw_focus_ring(
         }
         entity_commands.insert((ring, FocusRingOutline));
     }
-}
-
-/// Whether a key pressed in an open combo popup closes it: Escape, or Enter and Space unless
-/// the selection allows many.
-pub(crate) fn popup_key_closes(input: &KeyboardInput, selection: Option<&SelectionValue>) -> bool {
-    if !input.state.is_pressed() {
-        return false;
-    }
-    match input.key_code {
-        KeyCode::Escape => true,
-        KeyCode::Enter | KeyCode::Space => {
-            selection.is_some_and(|selection| !selection.allow_multiple())
-        }
-        _ => false,
-    }
-}
-
-/// Moves the focus after a popup's list lost it and says whether the combo closes.
-///
-/// A click inside the popup keeps it open and returns the focus to the list; focus nobody
-/// took goes back to the button.
-pub(crate) fn popup_focus_lost(
-    focus: &mut InputFocus,
-    open: bool,
-    button: Entity,
-    list: Entity,
-    popup_hovered: bool,
-) -> bool {
-    if open {
-        if focus.get() == Some(button) {
-            return false;
-        }
-        if popup_hovered {
-            if focus.get().is_none() {
-                focus.set(list, FocusCause::Navigated);
-            }
-            return false;
-        }
-    }
-    if focus.get().is_none() {
-        focus.set(button, FocusCause::Navigated);
-    }
-    open
 }
 
 #[derive(SystemParam)]

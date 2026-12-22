@@ -92,7 +92,7 @@ which doc to open, and each doc links on to the design notes it relies on.
 
 - [`combo.rs`](docs/modules/combo.md): `Combo`: a button that opens a `List` in a popup.
 - [`filter_combo.rs`](docs/modules/filter_combo.md): `FilterCombo`: a `Combo` whose popup has a search box that filters the options.
-- [`popup.rs`](docs/modules/popup.md): Crate-private parts the combo popups share: button look, outside click, open/close side effects, combo-box accessibility.
+- [`popup.rs`](docs/modules/popup.md): Crate-private controller of the combo popups: open state, placement, button look, closing and open/close side effects.
 - [`float.rs`](docs/modules/float.md): `Float`: the viewport-placed popup layer, and the helpers that keep popups inside the window.
 - [`tooltip.rs`](docs/modules/tooltip.md): `Tooltip`: a popup shown after the pointer rests on a node, or a finger is held on it (a long press: no `Activate` on lift).
 - [`toast.rs`](docs/modules/toast.md): `Toast`: a short-lived message stacked along the bottom of its parent.
@@ -267,7 +267,7 @@ which doc to open, and each doc links on to the design notes it relies on.
   query. A new configuration component follows the same split.
 - **Display widgets are configured by replacement.** `Label`, `Kbd`, `Pill`, `Toast` and `Badge` are immutable components with public fields: construct or clone a value, edit it outside the world and insert it. A mutable query (`Query<&mut Pill>`) does not compile, so migrate such code to `commands.entity(e).insert(pill.clone().with_tone(..))` (read with `&Pill`). Live data such as `Item<T>::data` and `NumericStepper`'s `Value` is not configuration and stays outside this rule.
 - **State is an immutable component**; a transition inserts a new value
-  (`ComboState`, `Selection`, the palette combo's `ColorPaletteComboState`).
+  (`ComboState`, `Selection`).
 - **A view's relationships are private and read-only.** `Segment`, `TabBarTab`, `ChipView`, `GalleryCardView` and `ToolbarButton` (and `SegmentIndicator`, which has only the owner) are immutable components with private `item` and `owner` fields and public `item()` / `owner()` getters, built only by their widget (a `pub(crate)` `new`), so typed code can neither construct one nor change a live one (`compile_fail` doc tests on each). They stay `Reflect`, so scenarios and `WidgetsCheck` read the fields by the reflected paths `item` and `owner` (`the_item_and_owner_of_a_selection_view_are_read_by_getters_and_by_reflection`). The application-authored item data (`Chip`, `GalleryCard`, `Tool`, `Item<String>`) stays public and the app supplies meaningful accessible labels; the library has no non-empty-label type or validation. The child-refs records (`ChipRefs`, `GalleryCardRefs`, `ToolbarButtonRefs`) are a different thing and unchanged.
 - **Composite widgets keep their children in a refs component**
   (`PushButtonRefs`, `ComboRefs`, `ScrollAreaRefs`, `ColorSquareRef`,
