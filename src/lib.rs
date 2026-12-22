@@ -89,6 +89,7 @@ use crate::list::ListPlugin;
 use crate::numeric_stepper::NumericStepperPlugin;
 use crate::panel::PanelPlugin;
 use crate::pill::PillPlugin;
+use crate::popup::PopupPlugin;
 use crate::push_button::PushButtonPlugin;
 use crate::reveal::RevealPlugin;
 use crate::scroll_area::{ScrollAreaPlugin, TouchPans};
@@ -123,6 +124,7 @@ impl Plugin for WidgetsPlugin {
             .add_plugins(VirtualListPlugin)
             .add_plugins(PushButtonPlugin)
             .add_plugins(FloatPlugin)
+            .add_plugins(PopupPlugin)
             .add_plugins(ComboPlugin)
             .add_plugins(ThemeEditorPlugin)
             .add_plugins(FilterComboPlugin)

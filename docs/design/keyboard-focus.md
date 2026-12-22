@@ -14,7 +14,7 @@ When the behavior described here changes, update this file in the same PR.
 require the crate-private `TabStop`, which requires `TabIndex`. `sync_tab_index`
 owns the value: 0 for a stop that is not `InteractionDisabled` (a disabled
 `Link` has it), -1 otherwise or while it has the crate-private `Unreachable` marker (the
-list of a closed combo, put on and taken off with `ComboState` / `ColorPaletteComboState`) or while it is
+list of a closed combo, put on and taken off with `ComboState`) or while it is
 hidden (its `InheritedVisibility` is hidden, as Bevy's UI renderer reads it, or itself or an
 ancestor is `Display::None`, as in a hidden `Stack` panel; it is Tab-reachable again once
 shown). `sync_tab_index` runs in `PostUpdate` after `VisibilitySystems::VisibilityPropagate`,

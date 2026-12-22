@@ -2,24 +2,20 @@
 
 use bevy::a11y::AccessibilityNode;
 use bevy::ecs::entity::EntityHashSet;
-use bevy::ecs::system::SystemParam;
-use bevy::input::keyboard::KeyboardInput;
-use bevy::input_focus::{FocusLost, FocusedInput, InputFocus};
 use bevy::picking::hover::Hovered;
-use bevy::picking::pointer::PointerInput;
 use bevy::prelude::*;
 use bevy::ui::UiSystems;
-use bevy::ui_widgets::Activate;
 use itertools::Either;
 
 use crate::color_palette::{ColorPalette, PaletteDormant, sleep, wake};
 use crate::color_push_button::ColorPushButton;
-use crate::float::{Float, UiViewport, fit_vertically, keep_in_window_x};
-use crate::focus::{AccessibilitySync, popup_focus_lost, popup_key_closes};
+use crate::combo::ComboState;
+use crate::float::Float;
+use crate::focus::AccessibilitySync;
 use crate::list::{ItemView, ListLayout};
-use crate::popup::{self, AncestorScroll, PopupPointers, Presses};
+use crate::popup::{self, PopupKind, PopupParts, PopupPhase, PopupPlacement};
 use crate::push_button::NoDefaultHover;
-use crate::scroll_area::{ScrollArea, step_flings, update_scroll_position};
+use crate::scroll_area::ScrollArea;
 use crate::select::{Item, Selection, SelectionParam, SelectionValue};
 use crate::tailwind::color_name;
 use crate::theme::Theme;
@@ -37,24 +33,15 @@ impl Plugin for ColorPaletteComboPlugin {
                 (|| None::<Entity>)
                     .pipe(theme_floats)
                     .run_if(resource_changed::<Theme>),
-                close_combos_on_outside_click,
                 on_selection_change,
                 sync_edited_item_colors,
             ),
         )
-        .add_systems(PostUpdate, sync_accessibility.in_set(AccessibilitySync))
-        .add_systems(
-            Update,
-            close_on_ancestor_scroll
-                .after(update_scroll_position)
-                .after(step_flings),
-        )
-        // After every system that restyles or changes a button.
-        .add_systems(Last, (sleep_closed_popups, style_palette_combo_buttons))
+        .add_systems(Last, sleep_closed_popups)
         .add_systems(
             PostUpdate,
             (
-                follow_open_popups.before(UiSystems::Layout),
+                sync_accessibility.in_set(AccessibilitySync),
                 place_opened_popups.after(UiSystems::PostLayout),
             ),
         )
@@ -102,7 +89,7 @@ fn on_insert_combo(
     list_layouts: Query<&ListLayout>,
     selections: SelectionParam,
     names: Query<&Name>,
-    built: Query<(), With<SubRefs>>,
+    built: Query<(), With<ColorPaletteComboRefs>>,
     theme: Res<Theme>,
 ) {
     let combo = t.event().event_target();
@@ -170,15 +157,16 @@ fn on_insert_combo(
             .id();
     });
 
-    let sub_refs = SubRefs {
-        parent: combo,
+    let parts = PopupParts {
+        kind: PopupKind::Palette,
         button: button_id,
-        float_id,
-        palette: palette_id,
+        popup: float_id,
+        focus: palette_id,
+        list: palette_id,
     };
     commands.entity(combo).insert((
-        ColorPaletteComboState::Closed,
-        sub_refs,
+        ComboState::Closed,
+        parts,
         ColorPaletteComboRefs {
             button: button_id,
             popup: float_id,
@@ -188,14 +176,13 @@ fn on_insert_combo(
 
     commands
         .entity(palette_id)
-        .insert(sub_refs)
-        .observe(close_on_key)
-        .observe(close_on_focus_lost);
+        .insert(PaletteOwner(combo))
+        .observe(popup::close_on_key(combo))
+        .observe(popup::close_on_focus_lost(combo));
 
     commands
         .entity(button_id)
-        .insert(sub_refs)
-        .observe(toggle_on_activate);
+        .observe(popup::toggle_on_activate(combo));
 }
 
 fn popup_name(combo_name: Option<&Name>) -> Name {
@@ -205,74 +192,19 @@ fn popup_name(combo_name: Option<&Name>) -> Name {
     ))
 }
 
-/// Closes the combo on the keyboard, with the focus on its palette.
-fn close_on_key(
-    input: On<FocusedInput<KeyboardInput>>,
-    sub_refs: Query<&SubRefs>,
-    states: Query<&ColorPaletteComboState>,
-    selections: SelectionParam,
-    mut commands: Commands,
-) {
-    let Ok(sub_refs) = sub_refs.get(input.event_target()) else {
-        return;
-    };
-    if states.get(sub_refs.parent) == Ok(&ColorPaletteComboState::Open)
-        && popup_key_closes(&input.event().input, selections.get(sub_refs.parent))
-    {
-        commands
-            .entity(sub_refs.parent)
-            .insert(ColorPaletteComboState::Closed);
-    }
-}
-
-/// Closes the combo when the focus leaves its palette.
-fn close_on_focus_lost(
-    lost: On<FocusLost>,
-    sub_refs: Query<&SubRefs>,
-    states: Query<&ColorPaletteComboState>,
-    pointers: PopupPointers,
-    mut focus: ResMut<InputFocus>,
-    mut commands: Commands,
-) {
-    let Ok(sub_refs) = sub_refs.get(lost.event().entity) else {
-        return;
-    };
-    let Ok(&state) = states.get(sub_refs.parent) else {
-        return;
-    };
-    if sub_refs.palette != lost.event().entity {
-        return;
-    }
-    if state == ColorPaletteComboState::Open && pointers.pressed_over(sub_refs.button) {
-        return;
-    }
-    let popup_hovered = pointers.over(None, sub_refs.float_id);
-    if popup_focus_lost(
-        &mut focus,
-        state == ColorPaletteComboState::Open,
-        sub_refs.button,
-        sub_refs.palette,
-        popup_hovered,
-    ) {
-        commands
-            .entity(sub_refs.parent)
-            .insert(ColorPaletteComboState::Closed);
-    }
-}
-
 fn on_remove_combo(
     t: On<Remove<ColorPaletteCombo>>,
-    sub_refs: Query<&SubRefs>,
+    refs: Query<&ColorPaletteComboRefs>,
     mut commands: Commands,
 ) {
     let combo = t.event().event_target();
-    if let Ok(sub_refs) = sub_refs.get(combo) {
-        commands.entity(sub_refs.palette).try_despawn();
-        commands.entity(sub_refs.float_id).try_despawn();
-        commands.entity(sub_refs.button).try_despawn();
+    if let Ok(refs) = refs.get(combo) {
+        commands.entity(refs.palette).try_despawn();
+        commands.entity(refs.popup).try_despawn();
+        commands.entity(refs.button).try_despawn();
         commands
             .entity(combo)
-            .try_remove::<(SubRefs, ColorPaletteComboRefs, ColorPaletteComboState)>();
+            .try_remove::<(ColorPaletteComboRefs, ComboState, PopupParts, PopupPhase)>();
     }
 }
 
@@ -306,180 +238,53 @@ impl ColorPaletteComboRefs {
     }
 }
 
-/// Routing record on the combo and on its button and palette.
+/// The combo a popup's [`ColorPalette`] belongs to.
 #[derive(Component, Debug, Copy, Clone)]
-struct SubRefs {
-    parent: Entity,
-    button: Entity,
-    float_id: Entity,
-    /// The popup's [`ColorPalette`].
-    palette: Entity,
-}
+struct PaletteOwner(Entity);
 
 /// Whether the popup of a [`ColorPaletteCombo`] is showing.
-#[derive(Component, Debug, Copy, Clone, Eq, PartialEq, Reflect)]
-#[reflect(Component)]
-#[component(immutable)]
-pub enum ColorPaletteComboState {
-    /// The popup is showing.
-    Open,
-    /// The popup is hidden.
-    Closed,
+pub type ColorPaletteComboState = ComboState;
+
+fn on_insert_state(
+    t: On<Insert<ComboState>>,
+    combos: Query<(&ComboState, &ColorPaletteComboRefs)>,
+    mut commands: Commands,
+) {
+    let combo = t.event().event_target();
+    let Ok((&state, refs)) = combos.get(combo) else {
+        return;
+    };
+    if state == ComboState::Open {
+        // Hide the popup until `place_opened_popups` has placed it.
+        commands.run_system_cached_with(wake, refs.palette);
+        commands.entity(refs.popup).insert(Visibility::Hidden);
+        commands.entity(combo).insert(PopupPhase::Placing);
+    } else {
+        // Sleep at the end of the frame: the `ListBox` is still handling the pick that closed it.
+        commands.entity(combo).insert(PopupPhase::Sleeping);
+    }
 }
 
-impl ColorPaletteComboState {
-    /// The other state.
-    #[must_use]
-    pub const fn inverse(&self) -> Self {
-        match self {
-            Self::Open => Self::Closed,
-            Self::Closed => Self::Open,
+fn sleep_closed_popups(combos: Query<(Entity, &PopupParts, &PopupPhase)>, mut commands: Commands) {
+    for (combo, parts, &phase) in &combos {
+        if phase == PopupPhase::Sleeping {
+            commands.run_system_cached_with(sleep, parts.focus);
+            commands.entity(combo).remove::<PopupPhase>();
         }
     }
 }
-
-fn on_insert_state(
-    t: On<Insert<ColorPaletteComboState>>,
-    state: Query<(&ColorPaletteComboState, &SubRefs)>,
-    mut accessibility_nodes: Query<&mut AccessibilityNode>,
-    mut focus: ResMut<InputFocus>,
-    mut commands: Commands,
-) {
-    let Ok((&state, &sub_refs)) = state.get(t.event().event_target()) else {
-        return;
-    };
-    let open = state == ColorPaletteComboState::Open;
-    popup::show_popup(&mut commands, open, sub_refs.palette, sub_refs.float_id);
-    popup::move_focus(&mut focus, open, sub_refs.palette, sub_refs.button);
-    if let Ok(mut node) = accessibility_nodes.get_mut(sub_refs.button) {
-        popup::set_expanded(&mut node, open);
-    }
-    if open {
-        // Hide the popup until `place_opened_popups` has placed it.
-        commands.run_system_cached_with(wake, sub_refs.palette);
-        commands
-            .entity(sub_refs.float_id)
-            .remove::<PendingSleep>()
-            .insert((Visibility::Hidden, PendingPlacement(sub_refs)));
-    } else {
-        // Sleep at the end of the frame: the `ListBox` is still handling the pick that closed it.
-        commands
-            .entity(sub_refs.float_id)
-            .remove::<PendingPlacement>()
-            .insert(PendingSleep(sub_refs.palette));
-    }
-}
-
-#[derive(Component, Debug, Copy, Clone)]
-struct PendingSleep(Entity);
-
-fn sleep_closed_popups(pending: Query<(Entity, &PendingSleep)>, mut commands: Commands) {
-    for (float, &PendingSleep(palette)) in &pending {
-        commands.run_system_cached_with(sleep, palette);
-        commands.entity(float).remove::<PendingSleep>();
-    }
-}
-
-#[derive(Component, Debug, Copy, Clone)]
-struct PendingPlacement(SubRefs);
 
 /// Places the popups that just opened once layout has sized them, then shows them.
 fn place_opened_popups(
-    pending: Query<(Entity, &PendingPlacement)>,
+    combos: Query<(Entity, &PopupParts, &PopupPhase)>,
     mut placement: PopupPlacement,
     mut commands: Commands,
 ) {
-    for (float, &PendingPlacement(sub_refs)) in &pending {
-        placement.place(sub_refs);
-        commands
-            .entity(float)
-            .remove::<PendingPlacement>()
-            .insert(Visibility::Visible);
-    }
-}
-
-/// Keeps the open popups under their buttons as those move.
-fn follow_open_popups(
-    combos: Query<(&ColorPaletteComboState, &SubRefs), With<ColorPaletteCombo>>,
-    pending: Query<(), With<PendingPlacement>>,
-    mut placement: PopupPlacement,
-) {
-    for (&state, &sub_refs) in &combos {
-        if state == ColorPaletteComboState::Open && !pending.contains(sub_refs.float_id) {
-            placement.place(sub_refs);
-        }
-    }
-}
-
-fn close_on_ancestor_scroll(
-    combos: Query<(Entity, &ColorPaletteComboState), With<ColorPaletteCombo>>,
-    scroll: AncestorScroll,
-    mut commands: Commands,
-) {
-    for (entity, state) in &combos {
-        if *state == ColorPaletteComboState::Open && scroll.above(entity) {
-            commands
-                .entity(entity)
-                .insert(ColorPaletteComboState::Closed);
-        }
-    }
-}
-
-/// Places a popup under its button, centered on it, in viewport coordinates.
-#[derive(SystemParam)]
-struct PopupPlacement<'w, 's> {
-    viewport: UiViewport<'w, 's>,
-    floats: Query<'w, 's, (&'static mut Node, &'static ComputedNode), With<ColorPaletteComboFloat>>,
-    buttons: Query<
-        'w,
-        's,
-        (&'static ComputedNode, &'static UiGlobalTransform),
-        (
-            With<ColorPaletteComboButton>,
-            Without<ColorPaletteComboFloat>,
-        ),
-    >,
-}
-
-impl PopupPlacement<'_, '_> {
-    fn place(&mut self, sub_refs: SubRefs) {
-        const BUTTON_FLOAT_DIST: f32 = 3.0;
-
-        let (Ok((mut node, float_computed_node)), Ok((button_computed_node, button_transform))) = (
-            self.floats.get_mut(sub_refs.float_id),
-            self.buttons.get(sub_refs.button),
-        ) else {
-            return;
-        };
-
-        let Some(target) = self.viewport.size_of(sub_refs.button) else {
-            return;
-        };
-        let button_size = button_computed_node.size() * button_computed_node.inverse_scale_factor();
-        let float_size = float_computed_node.size() * float_computed_node.inverse_scale_factor();
-        let button_center =
-            button_transform.translation * button_computed_node.inverse_scale_factor();
-
-        let centered_x = button_center.x - float_size.x / 2.0;
-        let left = Val::Px(keep_in_window_x(centered_x, float_size.x, target.x));
-        let fit = fit_vertically(
-            button_center.y - button_size.y / 2.0,
-            button_center.y + button_size.y / 2.0,
-            BUTTON_FLOAT_DIST,
-            float_size.y,
-            target.y,
-        );
-        let top = Val::Px(fit.top);
-        let max_height = Val::Px(fit.max_height);
-        if node.left != left
-            || node.top != top
-            || node.max_height != max_height
-            || node.overflow.y != OverflowAxis::Scroll
-        {
-            node.left = left;
-            node.top = top;
-            node.max_height = max_height;
-            node.overflow.y = OverflowAxis::Scroll;
+    for (combo, &parts, &phase) in &combos {
+        if phase == PopupPhase::Placing {
+            placement.place(parts);
+            commands.entity(combo).remove::<PopupPhase>();
+            commands.entity(parts.popup).insert(Visibility::Visible);
         }
     }
 }
@@ -498,7 +303,7 @@ fn selected_colors<'a>(
 /// Keeps the popup's palette and the button's color square in step with the combo's selection.
 fn on_selection_change(
     q: Query<Entity, Changed<Selection>>,
-    combos: Query<(Entity, &SubRefs), With<ColorPaletteCombo>>,
+    combos: Query<(Entity, &ColorPaletteComboRefs), With<ColorPaletteCombo>>,
     buttons: Query<&ColorPushButton>,
     selections: SelectionParam,
     items: Query<&Item<Color>>,
@@ -508,7 +313,7 @@ fn on_selection_change(
     if changed.is_empty() {
         return;
     }
-    for (color_palette_combo_ref, sub_refs) in combos {
+    for (color_palette_combo_ref, refs) in combos {
         if !selections.is_changed(color_palette_combo_ref, |e| changed.contains(&e)) {
             continue;
         }
@@ -518,22 +323,22 @@ fn on_selection_change(
         };
 
         if selections
-            .get_ref(sub_refs.palette)
+            .get_ref(refs.palette)
             .is_none_or(|existing_ref| existing_ref != selection_ref)
         {
             commands
-                .entity(sub_refs.palette)
+                .entity(refs.palette)
                 .insert(Selection::reference(selection_ref));
         }
 
-        show_color(sub_refs.button, selection, &items, &buttons, &mut commands);
+        show_color(refs.button, selection, &items, &buttons, &mut commands);
     }
 }
 
 /// Shows the edited color of a selected [`Item<Color>`] in the button's square.
 fn sync_edited_item_colors(
     changed: Query<(), Changed<Item<Color>>>,
-    combos: Query<(Entity, &SubRefs), With<ColorPaletteCombo>>,
+    combos: Query<(Entity, &ColorPaletteComboRefs), With<ColorPaletteCombo>>,
     buttons: Query<&ColorPushButton>,
     selections: SelectionParam,
     items: Query<&Item<Color>>,
@@ -542,11 +347,11 @@ fn sync_edited_item_colors(
     if changed.is_empty() {
         return;
     }
-    for (combo, sub_refs) in &combos {
+    for (combo, refs) in &combos {
         let Some(selection) = selections.get(combo) else {
             continue;
         };
-        show_color(sub_refs.button, selection, &items, &buttons, &mut commands);
+        show_color(refs.button, selection, &items, &buttons, &mut commands);
     }
 }
 
@@ -570,13 +375,13 @@ fn show_color(
 
 /// Keeps the button of each combo a combo box. Run after Bevy's button sync.
 fn sync_accessibility(
-    combos: Query<(Entity, &SubRefs), With<ColorPaletteCombo>>,
+    combos: Query<(Entity, &ColorPaletteComboRefs), With<ColorPaletteCombo>>,
     selections: SelectionParam,
     items: Query<&Item<Color>>,
     mut nodes: Query<&mut AccessibilityNode>,
 ) {
-    for (combo, sub_refs) in &combos {
-        let Ok(mut node) = nodes.get_mut(sub_refs.button) else {
+    for (combo, refs) in &combos {
+        let Ok(mut node) = nodes.get_mut(refs.button) else {
             continue;
         };
         let value = selections.get(combo).map_or_else(String::new, |selection| {
@@ -585,35 +390,7 @@ fn sync_accessibility(
                 .collect::<Vec<_>>()
                 .join(", ")
         });
-        popup::sync_combo_box(&mut node, &value, sub_refs.palette);
-    }
-}
-
-/// Closes an open combo when a primary button or finger goes down and lifts outside of it.
-///
-/// The button toggles on [`Activate`] and a swatch pick closes through [`close_on_swatch_click`].
-fn close_combos_on_outside_click(
-    mut inputs: MessageReader<PointerInput>,
-    mut presses: Local<Presses>,
-    pointers: PopupPointers,
-    combos: Query<(Entity, &ColorPaletteComboState, &SubRefs), With<ColorPaletteCombo>>,
-    mut commands: Commands,
-) {
-    for release in popup::primary_releases(&mut inputs, &pointers, &mut presses) {
-        if pointers.panned(release.pointer) {
-            continue;
-        }
-        for (combo_id, &combo_state, subs) in combos.iter() {
-            if popup::closes_on_outside_release(
-                combo_state == ColorPaletteComboState::Open,
-                pointers.touched(&release, subs.button),
-                pointers.touched(&release, subs.float_id),
-            ) {
-                commands
-                    .entity(combo_id)
-                    .insert(ColorPaletteComboState::Closed);
-            }
-        }
+        popup::sync_combo_box(&mut node, &value, refs.palette);
     }
 }
 
@@ -623,9 +400,9 @@ fn close_combos_on_outside_click(
 /// scroll thumb drag.
 fn close_on_swatch_click(
     t: On<MouseEvent>,
-    palettes: Query<&SubRefs, With<ColorPalette>>,
+    palettes: Query<&PaletteOwner, With<ColorPalette>>,
     swatches: Query<&ItemView>,
-    states: Query<&ColorPaletteComboState, With<ColorPaletteCombo>>,
+    states: Query<&ComboState, With<ColorPaletteCombo>>,
     selections: SelectionParam,
     mut commands: Commands,
 ) {
@@ -638,46 +415,16 @@ fn close_on_swatch_click(
     let Ok(list_ref) = swatches.get(t.event().event_target()).map(ItemView::list) else {
         return;
     };
-    let Ok(subs) = palettes.get(list_ref) else {
+    let Ok(&PaletteOwner(combo)) = palettes.get(list_ref) else {
         return;
     };
-    let Some(selection) = selections.get(subs.parent) else {
+    let Some(selection) = selections.get(combo) else {
         return;
     };
-    if selection.allow_multiple() || states.get(subs.parent) != Ok(&ColorPaletteComboState::Open) {
+    if selection.allow_multiple() || states.get(combo) != Ok(&ComboState::Open) {
         return;
     }
-    commands
-        .entity(subs.parent)
-        .insert(ColorPaletteComboState::Closed);
-}
-
-fn toggle_on_activate(
-    activate: On<Activate>,
-    buttons: Query<&SubRefs, With<ColorPaletteComboButton>>,
-    states: Query<&ColorPaletteComboState, With<ColorPaletteCombo>>,
-    mut commands: Commands,
-) {
-    let Ok(&SubRefs { parent, .. }) = buttons.get(activate.event_target()) else {
-        return;
-    };
-    let Ok(state) = states.get(parent) else {
-        return;
-    };
-    commands.entity(parent).insert(state.inverse());
-}
-
-/// Colors the button of each [`ColorPaletteCombo`] for its state.
-fn style_palette_combo_buttons(
-    mut buttons: Query<(&SubRefs, popup::LookParts), With<ColorPaletteComboButton>>,
-    states: Query<&ColorPaletteComboState>,
-    theme: Res<Theme>,
-) {
-    for (sub_refs, parts) in &mut buttons {
-        let open = states.get(sub_refs.parent) == Ok(&ColorPaletteComboState::Open);
-        // A color button shows that it is disabled with its border.
-        popup::style_button(open, parts, theme.colors().text_disabled, &theme);
-    }
+    commands.entity(combo).insert(ComboState::Closed);
 }
 
 fn theme_floats(

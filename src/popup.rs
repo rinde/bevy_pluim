@@ -1,5 +1,5 @@
-//! What the combos share: button look, popup open/close effects, outside click and ancestor scroll
-//! rules and accessibility node.
+//! The controller of the combo popups: the open state, placement, button look, the ways a popup
+//! closes and what opening and closing does.
 
 #![expect(
     clippy::redundant_pub_crate,
@@ -9,9 +9,11 @@
 use accesskit::Role;
 use bevy::a11y::AccessibilityNode;
 use bevy::ecs::entity::EntityHashMap;
-use bevy::ecs::query::QueryItem;
+use bevy::ecs::lifecycle::HookContext;
 use bevy::ecs::system::SystemParam;
-use bevy::input_focus::{FocusCause, InputFocus};
+use bevy::ecs::world::DeferredWorld;
+use bevy::input::keyboard::KeyboardInput;
+use bevy::input_focus::{FocusCause, FocusLost, FocusedInput, InputFocus};
 use bevy::picking::backend::HitData;
 use bevy::picking::hover::{HoverMap, Hovered, PreviousHoverMap};
 use bevy::picking::pointer::{
@@ -19,15 +21,201 @@ use bevy::picking::pointer::{
 };
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
-use bevy::ui::{InteractionDisabled, Pressed};
+use bevy::ui::{ComputedNode, InteractionDisabled, Pressed, UiGlobalTransform, UiSystems};
+use bevy::ui_widgets::Activate;
 
+use crate::float::{Float, UiViewport, WINDOW_MARGIN, fit_vertically, keep_in_window_x};
 use crate::focus::{Unreachable, clear_label, sync_controls, sync_role, sync_value};
-use crate::scroll_area::{PopupScrollBar, TouchPans};
+use crate::scroll_area::{PopupScrollBar, TouchPans, step_flings, update_scroll_position};
+use crate::select::{SelectionParam, SelectionValue};
 use crate::theme::Theme;
+
+/// The distance between a palette button and its popup.
+const PALETTE_GAP: f32 = 3.0;
+
+/// Registers the systems shared by the combos.
+#[derive(Debug, Copy, Clone)]
+pub(crate) struct PopupPlugin;
+
+impl Plugin for PopupPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(Update, close_on_outside_click)
+            .add_systems(
+                Update,
+                close_on_ancestor_scroll
+                    .after(update_scroll_position)
+                    .after(step_flings),
+            )
+            // After every system that restyles or changes a button.
+            .add_systems(Last, style_buttons)
+            .add_systems(PostUpdate, follow_open_popups.before(UiSystems::Layout));
+    }
+}
+
+/// Whether the popup of a [`Combo`](crate::combo::Combo), a
+/// [`FilterCombo`](crate::filter_combo::FilterCombo) or a
+/// [`ColorPaletteCombo`](crate::color_palette_combo::ColorPaletteCombo) is showing.
+#[derive(Component, Debug, Copy, Clone, Eq, PartialEq, Reflect)]
+#[reflect(Component)]
+#[type_path = "bevy_pluim::combo"]
+#[component(immutable, on_insert=Self::on_insert)]
+pub enum ComboState {
+    /// The popup is showing.
+    Open,
+    /// The popup is hidden.
+    Closed,
+}
+
+impl ComboState {
+    /// The other state.
+    #[must_use]
+    pub const fn inverse(&self) -> Self {
+        match self {
+            Self::Open => Self::Closed,
+            Self::Closed => Self::Open,
+        }
+    }
+
+    /// What opening and closing does to every kind of combo.
+    fn on_insert(mut world: DeferredWorld, context: HookContext) {
+        let entity = world.entity(context.entity);
+        let (Some(&state), Some(&parts)) = (entity.get::<Self>(), entity.get::<PopupParts>())
+        else {
+            return;
+        };
+        let open = state == Self::Open;
+        show_popup(&mut world.commands(), open, parts);
+        if let Some(mut focus) = world.get_resource_mut::<InputFocus>() {
+            move_focus(&mut focus, open, parts);
+        }
+        if let Some(mut node) = world.get_mut::<AccessibilityNode>(parts.button)
+            && node.is_expanded() != Some(open)
+        {
+            node.set_expanded(open);
+        }
+    }
+}
+
+/// Which combo a popup belongs to, for where the three differ.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub(crate) enum PopupKind {
+    List,
+    Filter,
+    Palette,
+}
+
+/// The parts of a combo the controller works on, on the combo itself.
+#[derive(Component, Debug, Copy, Clone)]
+pub(crate) struct PopupParts {
+    pub(crate) kind: PopupKind,
+    pub(crate) button: Entity,
+    /// The `Float` that shows and is placed.
+    pub(crate) popup: Entity,
+    /// Takes the focus, and is a tab stop only while open.
+    pub(crate) focus: Entity,
+    /// The options, whose scroll bar counts as part of the popup.
+    pub(crate) list: Entity,
+}
+
+/// What a popup that builds its contents lazily still has to do, on the combo itself.
+#[derive(Component, Debug, Copy, Clone, PartialEq, Eq)]
+pub(crate) enum PopupPhase {
+    /// Open and hidden until layout has sized it.
+    Placing,
+    /// Closed, with contents still to drop.
+    Sleeping,
+}
+
+/// Toggles `combo` when its button activates.
+pub(crate) fn toggle_on_activate(
+    combo: Entity,
+) -> impl Fn(On<Activate>, Query<&ComboState>, Commands) {
+    move |_, states, mut commands| {
+        if let Ok(state) = states.get(combo) {
+            commands.entity(combo).insert(state.inverse());
+        }
+    }
+}
+
+/// Closes `combo` on a key pressed on its focus target, see [`key_closes`].
+pub(crate) fn close_on_key(
+    combo: Entity,
+) -> impl Fn(On<FocusedInput<KeyboardInput>>, Query<&ComboState>, SelectionParam, Commands) {
+    move |input, states, selections, mut commands| {
+        if states.get(combo) == Ok(&ComboState::Open)
+            && key_closes(&input.event().input, selections.get(combo))
+        {
+            commands.entity(combo).insert(ComboState::Closed);
+        }
+    }
+}
+
+/// Whether a key pressed in an open popup closes it: Escape, or Enter and Space unless the
+/// selection allows many.
+fn key_closes(input: &KeyboardInput, selection: Option<&SelectionValue>) -> bool {
+    if !input.state.is_pressed() {
+        return false;
+    }
+    match input.key_code {
+        KeyCode::Escape => true,
+        KeyCode::Enter | KeyCode::Space => {
+            selection.is_some_and(|selection| !selection.allow_multiple())
+        }
+        _ => false,
+    }
+}
+
+/// Closes `combo` when the focus leaves its focus target for something outside the popup.
+///
+/// A click inside the popup keeps it open and returns the focus; focus nobody took goes back to
+/// the button.
+pub(crate) fn close_on_focus_lost(
+    combo: Entity,
+) -> impl Fn(On<FocusLost>, Query<(&ComboState, &PopupParts)>, PopupPointers, ResMut<InputFocus>, Commands)
+{
+    move |lost, combos, pointers, mut focus, mut commands| {
+        let Ok((&state, &parts)) = combos.get(combo) else {
+            return;
+        };
+        // The event bubbles: only the target itself losing the focus counts.
+        if lost.event().entity != parts.focus {
+            return;
+        }
+        let open = state == ComboState::Open;
+        if open {
+            // The release on the button toggles the popup; closing here would reopen it.
+            if pointers.pressed_over(parts.button) {
+                return;
+            }
+            if focus.get() == Some(parts.button) {
+                // Only the filter combo closes when the focus moves to its button.
+                if parts.kind == PopupKind::Filter {
+                    commands.entity(combo).insert(ComboState::Closed);
+                }
+                return;
+            }
+            if pointers.over(None, parts.popup) {
+                if focus
+                    .get()
+                    .is_none_or(|new| new == parts.list && new != parts.focus)
+                {
+                    focus.set(parts.focus, FocusCause::Navigated);
+                }
+                return;
+            }
+        }
+        if focus.get().is_none() {
+            focus.set(parts.button, FocusCause::Navigated);
+        }
+        if open {
+            commands.entity(combo).insert(ComboState::Closed);
+        }
+    }
+}
 
 /// How a combo's button is colored.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
-pub(crate) enum ButtonLook {
+enum ButtonLook {
     Resting,
     Highlighted,
     Disabled,
@@ -39,14 +227,14 @@ pub(crate) enum ButtonLook {
     reason = "four independent facts of a button's state"
 )]
 #[derive(Debug, Copy, Clone)]
-pub(crate) struct ButtonState {
-    pub(crate) open: bool,
-    pub(crate) hovered: bool,
-    pub(crate) pressed: bool,
-    pub(crate) disabled: bool,
+struct ButtonState {
+    open: bool,
+    hovered: bool,
+    pressed: bool,
+    disabled: bool,
 }
 
-pub(crate) const fn button_look(state: ButtonState) -> ButtonLook {
+const fn button_look(state: ButtonState) -> ButtonLook {
     if state.disabled {
         ButtonLook::Disabled
     } else if state.open || state.hovered || state.pressed {
@@ -56,51 +244,58 @@ pub(crate) const fn button_look(state: ButtonState) -> ButtonLook {
     }
 }
 
-/// The parts of a combo's button that its look reads and writes.
-pub(crate) type LookParts = (
-    &'static Hovered,
-    Has<Pressed>,
-    Has<InteractionDisabled>,
-    &'static mut BackgroundColor,
-    &'static mut BorderColor,
-);
-
-/// Colors a button for its state, writing only on a difference.
-///
-/// `disabled_border` differs between the kinds of button.
-pub(crate) fn style_button(
-    open: bool,
-    (hovered, pressed, disabled, mut background_color, mut border_color): QueryItem<LookParts>,
-    disabled_border: Color,
-    theme: &Theme,
+/// Colors the button of each combo for its state, writing only on a difference.
+fn style_buttons(
+    combos: Query<(&ComboState, &PopupParts)>,
+    mut buttons: Query<(
+        &Hovered,
+        Has<Pressed>,
+        Has<InteractionDisabled>,
+        &mut BackgroundColor,
+        &mut BorderColor,
+    )>,
+    theme: Res<Theme>,
 ) {
     let colors = theme.colors();
-    let (background, border) = match button_look(ButtonState {
-        open,
-        hovered: hovered.get(),
-        pressed,
-        disabled,
-    }) {
-        ButtonLook::Highlighted => (colors.background_secondary, colors.border_highlight),
-        ButtonLook::Resting => (colors.background_primary, colors.border),
-        ButtonLook::Disabled => (colors.background_primary, disabled_border),
-    };
-    background_color.set_if_neq(BackgroundColor(background));
-    border_color.set_if_neq(BorderColor::all(border));
+    for (&state, parts) in &combos {
+        let Ok((hovered, pressed, disabled, mut background_color, mut border_color)) =
+            buttons.get_mut(parts.button)
+        else {
+            continue;
+        };
+        // A color button shows that it is disabled with its border.
+        let disabled_border = if parts.kind == PopupKind::Palette {
+            colors.text_disabled
+        } else {
+            colors.border
+        };
+        let (background, border) = match button_look(ButtonState {
+            open: state == ComboState::Open,
+            hovered: hovered.get(),
+            pressed,
+            disabled,
+        }) {
+            ButtonLook::Highlighted => (colors.background_secondary, colors.border_highlight),
+            ButtonLook::Resting => (colors.background_primary, colors.border),
+            ButtonLook::Disabled => (colors.background_primary, disabled_border),
+        };
+        background_color.set_if_neq(BackgroundColor(background));
+        border_color.set_if_neq(BorderColor::all(border));
+    }
 }
 
 /// What each pointer's primary button went down on, kept until it lifts.
-pub(crate) type Presses = HashMap<PointerId, Vec<Entity>>;
+type Presses = HashMap<PointerId, Vec<Entity>>;
 
 /// A lift of a primary button or finger.
 #[derive(Debug)]
-pub(crate) struct Release {
-    pub(crate) pointer: PointerId,
+struct Release {
+    pointer: PointerId,
     pressed_on: Vec<Entity>,
 }
 
 /// The primary releases since the last call. Call it every run, so that no press is missed.
-pub(crate) fn primary_releases(
+fn primary_releases(
     inputs: &mut MessageReader<PointerInput>,
     pointers: &PopupPointers,
     presses: &mut Presses,
@@ -138,7 +333,7 @@ pub(crate) struct PopupPointers<'w, 's> {
 
 impl PopupPointers<'_, '_> {
     /// Whether the finger's last press was a scroll pan.
-    pub(crate) fn panned(&self, pointer: PointerId) -> bool {
+    fn panned(&self, pointer: PointerId) -> bool {
         self.pans.panned(pointer)
     }
 
@@ -167,7 +362,7 @@ impl PopupPointers<'_, '_> {
     }
 
     /// Whether the press or the lift of `release` was on `entity` or inside it.
-    pub(crate) fn touched(&self, release: &Release, entity: Entity) -> bool {
+    fn touched(&self, release: &Release, entity: Entity) -> bool {
         let is_entity = |hit| hit == entity;
         self.over(Some(release.pointer), entity)
             || release
@@ -177,7 +372,7 @@ impl PopupPointers<'_, '_> {
     }
 
     /// Whether the press or the lift of `release` was on the scroll bar of `list`.
-    pub(crate) fn touched_scroll_bar(&self, release: &Release, list: Entity) -> bool {
+    fn touched_scroll_bar(&self, release: &Release, list: Entity) -> bool {
         let is_bar = |hit| self.bars.get(hit).is_ok_and(|bar| bar.list() == list);
         self.over_scroll_bar(Some(release.pointer), list)
             || release
@@ -186,73 +381,180 @@ impl PopupPointers<'_, '_> {
                 .any(|&hit| self.within(hit, &is_bar))
     }
 
-    pub(crate) fn over(&self, pointer: Option<PointerId>, entity: Entity) -> bool {
+    fn over(&self, pointer: Option<PointerId>, entity: Entity) -> bool {
         self.hit(pointer, |hit| hit == entity)
     }
 
-    pub(crate) fn over_scroll_bar(&self, pointer: Option<PointerId>, list: Entity) -> bool {
+    fn over_scroll_bar(&self, pointer: Option<PointerId>, list: Entity) -> bool {
         self.hit(pointer, |hit| {
             self.bars.get(hit).is_ok_and(|bar| bar.list() == list)
         })
     }
 
-    pub(crate) fn pressed_over(&self, entity: Entity) -> bool {
+    fn pressed_over(&self, entity: Entity) -> bool {
         self.pressing
             .iter()
             .any(|(&id, press)| press.is_primary_pressed() && self.over(Some(id), entity))
     }
 }
 
-/// Finds combos under a scroll area that scrolled: their popups close.
-#[derive(SystemParam)]
-pub(crate) struct AncestorScroll<'w, 's> {
-    parents: Query<'w, 's, &'static ChildOf>,
-    scrolled: Query<'w, 's, (), Changed<ScrollPosition>>,
-}
-
-impl AncestorScroll<'_, '_> {
-    pub(crate) fn above(&self, combo: Entity) -> bool {
-        self.parents
-            .iter_ancestors(combo)
-            .any(|ancestor| self.scrolled.contains(ancestor))
-    }
-}
-
 /// Whether a primary release closes the popup: only if neither it nor its press was on the
 /// button or the popup.
-pub(crate) const fn closes_on_outside_release(
-    open: bool,
-    touched_button: bool,
-    touched_popup: bool,
-) -> bool {
+const fn closes_on_outside_release(open: bool, touched_button: bool, touched_popup: bool) -> bool {
     open && !touched_button && !touched_popup
 }
 
-/// Shows or hides `visible_part`; `popup` is a tab stop only while open.
-pub(crate) fn show_popup(commands: &mut Commands, open: bool, popup: Entity, visible_part: Entity) {
-    commands.entity(visible_part).insert(if open {
+/// Closes each open combo on a primary press and release outside its button and popup.
+fn close_on_outside_click(
+    mut inputs: MessageReader<PointerInput>,
+    mut presses: Local<Presses>,
+    pointers: PopupPointers,
+    combos: Query<(Entity, &ComboState, &PopupParts)>,
+    mut commands: Commands,
+) {
+    for release in primary_releases(&mut inputs, &pointers, &mut presses) {
+        if pointers.panned(release.pointer) {
+            continue;
+        }
+        for (combo, &state, parts) in &combos {
+            if closes_on_outside_release(
+                state == ComboState::Open,
+                pointers.touched(&release, parts.button),
+                pointers.touched(&release, parts.popup)
+                    || pointers.touched_scroll_bar(&release, parts.list),
+            ) {
+                commands.entity(combo).insert(ComboState::Closed);
+            }
+        }
+    }
+}
+
+/// Closes the combos under a scroll area that scrolled.
+fn close_on_ancestor_scroll(
+    combos: Query<(Entity, &ComboState), With<PopupParts>>,
+    parents: Query<&ChildOf>,
+    scrolled: Query<(), Changed<ScrollPosition>>,
+    mut commands: Commands,
+) {
+    for (combo, &state) in &combos {
+        if state == ComboState::Open
+            && parents
+                .iter_ancestors(combo)
+                .any(|ancestor| scrolled.contains(ancestor))
+        {
+            commands.entity(combo).insert(ComboState::Closed);
+        }
+    }
+}
+
+/// Places a popup under its button, or above it, in viewport coordinates.
+#[derive(SystemParam)]
+pub(crate) struct PopupPlacement<'w, 's> {
+    viewport: UiViewport<'w, 's>,
+    popups: Query<'w, 's, (&'static mut Node, &'static ComputedNode), With<Float>>,
+    buttons: Query<'w, 's, (&'static ComputedNode, &'static UiGlobalTransform)>,
+}
+
+impl PopupPlacement<'_, '_> {
+    pub(crate) fn place(&mut self, parts: PopupParts) {
+        let (Ok((button_computed, button_transform)), Ok((mut node, popup_computed))) = (
+            self.buttons.get(parts.button),
+            self.popups.get_mut(parts.popup),
+        ) else {
+            return;
+        };
+        let Some(target) = self.viewport.size_of(parts.button) else {
+            return;
+        };
+        let scale = button_computed.inverse_scale_factor();
+        let button_size = button_computed.size() * scale;
+        let button_center = button_transform.translation * scale;
+        let popup_size = popup_computed.size() * popup_computed.inverse_scale_factor();
+        // A palette popup is centered under its button, a list popup is aligned to its left.
+        let (width, gap) = if parts.kind == PopupKind::Palette {
+            (popup_size.x, PALETTE_GAP)
+        } else {
+            (button_size.x, 0.0)
+        };
+        let left = Val::Px(keep_in_window_x(
+            button_center.x - width / 2.0,
+            popup_size.x,
+            target.x,
+            WINDOW_MARGIN,
+        ));
+        let fit = fit_vertically(
+            button_center.y - button_size.y / 2.0,
+            button_center.y + button_size.y / 2.0,
+            gap,
+            popup_size.y,
+            target.y,
+        );
+        let top = Val::Px(fit.top);
+        let max_height = Val::Px(fit.max_height);
+        // The filter popup is as wide as its button at least and scrolls in its list.
+        let filter = parts.kind == PopupKind::Filter;
+        let min_width = if filter {
+            Val::Px(button_size.x)
+        } else {
+            node.min_width
+        };
+        let overflow_y = if filter {
+            node.overflow.y
+        } else {
+            OverflowAxis::Scroll
+        };
+        // Compare first: a write through `Mut` marks the `Node` changed.
+        if node.left != left
+            || node.top != top
+            || node.max_height != max_height
+            || node.min_width != min_width
+            || node.overflow.y != overflow_y
+        {
+            node.left = left;
+            node.top = top;
+            node.max_height = max_height;
+            node.min_width = min_width;
+            node.overflow.y = overflow_y;
+        }
+    }
+}
+
+/// Keeps the open popups at their buttons as those move.
+fn follow_open_popups(
+    combos: Query<(&ComboState, &PopupParts, Option<&PopupPhase>)>,
+    mut placement: PopupPlacement,
+) {
+    for (&state, &parts, phase) in &combos {
+        if state == ComboState::Open && phase != Some(&PopupPhase::Placing) {
+            placement.place(parts);
+        }
+    }
+}
+
+/// Shows or hides the popup; its focus target is a tab stop only while open.
+fn show_popup(commands: &mut Commands, open: bool, parts: PopupParts) {
+    commands.entity(parts.popup).insert(if open {
         Visibility::Visible
     } else {
         Visibility::Hidden
     });
     if open {
-        commands.entity(popup).remove::<Unreachable>();
+        commands.entity(parts.focus).remove::<Unreachable>();
     } else {
-        commands.entity(popup).insert(Unreachable);
+        commands.entity(parts.focus).insert(Unreachable);
     }
 }
 
 /// Moves the focus into the popup on open and back to the button on close.
-pub(crate) fn move_focus(focus: &mut InputFocus, open: bool, popup: Entity, button: Entity) {
+fn move_focus(focus: &mut InputFocus, open: bool, parts: PopupParts) {
     if open {
-        focus.set(popup, FocusCause::Navigated);
-    } else if focus.get() == Some(popup) {
-        focus.set(button, FocusCause::Navigated);
+        focus.set(parts.focus, FocusCause::Navigated);
+    } else if focus
+        .get()
+        .is_some_and(|focused| focused == parts.focus || focused == parts.list)
+    {
+        focus.set(parts.button, FocusCause::Navigated);
     }
-}
-
-pub(crate) fn set_expanded(node: &mut AccessibilityNode, open: bool) {
-    node.set_expanded(open);
 }
 
 pub(crate) fn sync_combo_box(node: &mut Mut<AccessibilityNode>, value: &str, popup: Entity) {

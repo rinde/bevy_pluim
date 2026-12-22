@@ -5,7 +5,7 @@ use bevy::picking::pointer::PointerId;
 use bevy::prelude::*;
 use bevy::ui::{ComputedNode, Pressed, UiGlobalTransform};
 
-use crate::float::{Float, UiViewport};
+use crate::float::{Float, UiViewport, below_or_above, keep_in_window_x};
 use crate::theme::Theme;
 use crate::{CancelCause, DRAG_THRESHOLD, HoverLock, MouseEvent, MouseKind, end_press};
 
@@ -340,20 +340,19 @@ fn place_popups(
         }
         let center = owner_transform.translation * scale;
         let mut left = center.x - popup_size.x / 2.0;
-        let below = center.y + owner_size.y / 2.0 + GAP;
-        let above = center.y - owner_size.y / 2.0 - GAP - popup_size.y;
         let target = viewport.size_of(popup.owner());
         if let Some(target) = target {
-            left = left.min(target.x - MARGIN - popup_size.x).max(MARGIN);
+            left = keep_in_window_x(left, popup_size.x, target.x, MARGIN);
         }
-        let fits_below = target.is_none_or(|t| below + popup_size.y + MARGIN <= t.y);
-        let top = if touch && above >= MARGIN {
-            above
-        } else if fits_below {
-            below
-        } else {
-            above.max(MARGIN)
-        };
+        let top = below_or_above(
+            center.y - owner_size.y / 2.0,
+            center.y + owner_size.y / 2.0,
+            GAP,
+            popup_size.y,
+            target.map(|target| target.y),
+            MARGIN,
+            touch,
+        );
         // Compare first: a write through `Mut` marks the `Node` changed.
         if node.left != Val::Px(left) || node.top != Val::Px(top) {
             node.left = Val::Px(left);

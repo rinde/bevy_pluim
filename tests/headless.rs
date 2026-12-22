@@ -17251,6 +17251,21 @@ fn a_closed_color_palette_combo_builds_no_swatches_until_it_opens() {
 }
 
 #[test]
+fn a_color_palette_combo_toggled_twice_in_one_frame_ends_as_its_last_state() {
+    for (last, swatches) in [(PaletteComboState::Closed, 0), (PaletteComboState::Open, 2)] {
+        let mut app = headless_app();
+        let (combo, palette) = closed_palette_combo_over(&mut app, two_color_selection());
+
+        app.world_mut().entity_mut(combo).insert(last.inverse());
+        app.world_mut().entity_mut(combo).insert(last);
+        app.update();
+        app.update();
+
+        assert_eq!(item_views(&app, palette).len(), swatches, "{last:?}");
+    }
+}
+
+#[test]
 fn a_reopened_color_palette_combo_shows_the_selection_changed_while_it_was_closed() {
     let mut app = headless_app();
     let (_, palette) = closed_palette_combo_over(&mut app, two_color_selection());

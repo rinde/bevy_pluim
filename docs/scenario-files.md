@@ -453,7 +453,7 @@ popup`, `own palette combo popup`; a combo with only its default name has
 `ColorPaletteCombo popup`), whatever order the combos are in. Its swatches
 are `Nth(60, Within(Name("first palette combo popup"),
 Component("ItemView")))`; the combo's state is `Component(target:
-Name("first palette combo"), path: "ColorPaletteComboState", is: Eq(Open))` and the popup's
+Name("first palette combo"), path: "ComboState", is: Eq(Open))` and the popup's
 position the `UiGlobalTransform.0.translation` (the center) of the float.
 The open popup lies over the first row of `palette`: swatch 0 of the popup
 (center 314, 79) is over swatch 7 of `palette`, which is not hovered, pressed

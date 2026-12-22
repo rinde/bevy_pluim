@@ -92,10 +92,31 @@ impl UiViewport<'_, '_> {
 
 pub(crate) const WINDOW_MARGIN: f32 = 10.0;
 
-/// `left` moved in until a popup `width` wide is [`WINDOW_MARGIN`] from both window edges.
-pub(crate) fn keep_in_window_x(left: f32, width: f32, window_width: f32) -> f32 {
-    left.min(window_width - WINDOW_MARGIN - width)
-        .max(WINDOW_MARGIN)
+/// `left` moved in until a popup `width` wide is `margin` from both window edges.
+pub(crate) fn keep_in_window_x(left: f32, width: f32, window_width: f32, margin: f32) -> f32 {
+    left.min(window_width - margin - width).max(margin)
+}
+
+/// The `top` of a popup `height` high that is never capped: below the button, or above it when
+/// it would run off the bottom or `prefer_above` and there is room.
+pub(crate) fn below_or_above(
+    button_top: f32,
+    button_bottom: f32,
+    gap: f32,
+    height: f32,
+    window_height: Option<f32>,
+    margin: f32,
+    prefer_above: bool,
+) -> f32 {
+    let below = button_bottom + gap;
+    let above = button_top - gap - height;
+    if prefer_above && above >= margin {
+        above
+    } else if window_height.is_none_or(|window| below + height + margin <= window) {
+        below
+    } else {
+        above.max(margin)
+    }
 }
 
 pub(crate) const MIN_POPUP_HEIGHT: f32 = 100.0;
@@ -158,7 +179,7 @@ pub(crate) fn fit_at_point(point: Vec2, offset: Vec2, size: Vec2, window: Vec2) 
     let VerticalFit { top, max_height } =
         fit_vertically(point.y, point.y, offset.y, size.y, window.y);
     PointFit {
-        left: keep_in_window_x(left, size.x, window.x),
+        left: keep_in_window_x(left, size.x, window.x, WINDOW_MARGIN),
         top,
         max_height,
     }
@@ -228,10 +249,37 @@ mod tests {
 
     #[test]
     fn a_popup_is_kept_inside_the_window_margins() {
-        assert!((keep_in_window_x(500.0, 100.0, 1000.0) - 500.0).abs() < f32::EPSILON);
-        assert!((keep_in_window_x(950.0, 100.0, 1000.0) - 890.0).abs() < f32::EPSILON);
-        assert!((keep_in_window_x(-5.0, 100.0, 1000.0) - 10.0).abs() < f32::EPSILON);
-        assert!((keep_in_window_x(0.0, 2000.0, 1000.0) - 10.0).abs() < f32::EPSILON);
+        assert!(
+            (keep_in_window_x(500.0, 100.0, 1000.0, WINDOW_MARGIN) - 500.0).abs() < f32::EPSILON
+        );
+        assert!(
+            (keep_in_window_x(950.0, 100.0, 1000.0, WINDOW_MARGIN) - 890.0).abs() < f32::EPSILON
+        );
+        assert!((keep_in_window_x(-5.0, 100.0, 1000.0, WINDOW_MARGIN) - 10.0).abs() < f32::EPSILON);
+        assert!((keep_in_window_x(0.0, 2000.0, 1000.0, WINDOW_MARGIN) - 10.0).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn an_uncapped_popup_goes_below_unless_it_runs_off_or_prefers_above() {
+        let top = |button_top: f32, window, prefer_above| {
+            below_or_above(
+                button_top,
+                button_top + 30.0,
+                6.0,
+                40.0,
+                window,
+                6.0,
+                prefer_above,
+            )
+        };
+        assert!((top(100.0, Some(720.0), false) - 136.0).abs() < f32::EPSILON);
+        assert!((top(680.0, Some(720.0), false) - 634.0).abs() < f32::EPSILON);
+        assert!((top(100.0, Some(720.0), true) - 54.0).abs() < f32::EPSILON);
+        // No room above: a preference for above gives way.
+        assert!((top(20.0, Some(720.0), true) - 56.0).abs() < f32::EPSILON);
+        // Neither side fits: above, kept at the margin.
+        assert!((top(20.0, Some(80.0), false) - 6.0).abs() < f32::EPSILON);
+        assert!((top(680.0, None, false) - 716.0).abs() < f32::EPSILON);
     }
 
     #[test]

@@ -4,26 +4,22 @@ use bevy::a11y::AccessibilityNode;
 use bevy::asset::RenderAssetUsages;
 use bevy::ecs::lifecycle::HookContext;
 use bevy::ecs::world::DeferredWorld;
-use bevy::input::keyboard::KeyboardInput;
-use bevy::input_focus::{FocusLost, FocusedInput, InputFocus};
 use bevy::picking::hover::Hovered;
-use bevy::picking::pointer::PointerInput;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
-use bevy::ui::{ComputedNode, UiGlobalTransform, UiSystems};
-use bevy::ui_widgets::{Activate, ReselectListRow, ValueChange};
+use bevy::ui_widgets::{ReselectListRow, ValueChange};
 use itertools::Itertools;
 
-use crate::float::{Float, UiViewport, fit_vertically, keep_in_window_x};
-use crate::focus::{AccessibilitySync, popup_focus_lost, popup_key_closes};
+use crate::float::Float;
+use crate::focus::AccessibilitySync;
 use crate::glyph_images::{GlyphKey, shared};
 use crate::icon::Icon;
 use crate::list::{ItemView, List, NoDefaultItems};
-use crate::popup::{self, AncestorScroll, PopupPointers, Presses};
+pub use crate::popup::ComboState;
+use crate::popup::{self, PopupKind, PopupParts};
 use crate::push_button::{NoDefaultHover, PushButton, PushButtonLabel, PushButtonRefs};
-use crate::scroll_area::{popup_scroll_bar, step_flings, update_scroll_position};
+use crate::scroll_area::popup_scroll_bar;
 use crate::select::{Item, Selection, SelectionParam, SelectionValue};
-use crate::theme::Theme;
 
 /// Registers the systems and observers of [`Combo`].
 #[derive(Debug, Copy, Clone)]
@@ -31,31 +27,10 @@ pub struct ComboPlugin;
 
 impl Plugin for ComboPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            Update,
-            (
-                close_combos_on_outside_click,
-                selection_change,
-                item_text_change,
-            ),
-        )
-        .add_systems(
-            Update,
-            close_on_ancestor_scroll
-                .after(update_scroll_position)
-                .after(step_flings),
-        )
-        // After every system that restyles or changes a button.
-        .add_systems(Last, style_combo_buttons)
-        .add_systems(
-            PostUpdate,
-            (
-                sync_accessibility.in_set(AccessibilitySync),
-                place_open_lists.before(UiSystems::Layout),
-            ),
-        )
-        .add_observer(on_insert_combo)
-        .add_observer(on_insert_placeholder);
+        app.add_systems(Update, (selection_change, item_text_change))
+            .add_systems(PostUpdate, sync_accessibility.in_set(AccessibilitySync))
+            .add_observer(on_insert_combo)
+            .add_observer(on_insert_placeholder);
     }
 }
 
@@ -124,46 +99,6 @@ impl ComboRefs {
 #[reflect(Component)]
 #[require(Name::new("ComboList"), Hovered)]
 pub struct ComboList;
-
-/// Whether the popup of a [`Combo`] is showing.
-#[derive(Component, Debug, Copy, Clone, Eq, PartialEq, Reflect)]
-#[reflect(Component)]
-#[component(immutable, on_insert=Self::on_insert)]
-pub enum ComboState {
-    /// The popup is showing.
-    Open,
-    /// The popup is hidden.
-    Closed,
-}
-
-impl ComboState {
-    /// The other state.
-    #[must_use]
-    pub const fn inverse(&self) -> Self {
-        match self {
-            Self::Open => Self::Closed,
-            Self::Closed => Self::Open,
-        }
-    }
-
-    fn on_insert(mut world: DeferredWorld, context: HookContext) {
-        let entity = world.entity(context.entity);
-        let (Some(&state), Some(&ComboRefs { list_id, button_id })) =
-            (entity.get::<Self>(), entity.get::<ComboRefs>())
-        else {
-            return;
-        };
-
-        let open = state == Self::Open;
-        popup::show_popup(&mut world.commands(), open, list_id, list_id);
-        if let Some(mut focus) = world.get_resource_mut::<InputFocus>() {
-            popup::move_focus(&mut focus, open, list_id, button_id);
-        }
-        if let Some(mut node) = world.get_mut::<AccessibilityNode>(button_id) {
-            popup::set_expanded(&mut node, open);
-        }
-    }
-}
 
 pub(crate) const PLACEHOLDER_TEXT: &str = "Select..";
 
@@ -242,123 +177,25 @@ impl Combo {
         world
             .commands()
             .entity(list_id)
-            .observe(close_on_key(combo_id))
-            .observe(close_on_focus_lost(combo_id));
+            .observe(popup::close_on_key(combo_id))
+            .observe(popup::close_on_focus_lost(combo_id));
         close_on_picks(&mut world.commands(), combo_id, list_id);
+        let parts = PopupParts {
+            kind: PopupKind::List,
+            button: button_id,
+            popup: list_id,
+            focus: list_id,
+            list: list_id,
+        };
+        world.commands().entity(combo_id).insert((
+            ComboState::Closed,
+            ComboRefs { button_id, list_id },
+            parts,
+        ));
         world
             .commands()
-            .entity(combo_id)
-            .insert((ComboState::Closed, ComboRefs { button_id, list_id }));
-        world.commands().entity(button_id).observe(
-            move |_: On<Activate>, states: Query<&ComboState>, mut commands: Commands| {
-                if let Ok(state) = states.get(combo_id) {
-                    commands.entity(combo_id).insert(state.inverse());
-                }
-            },
-        );
-    }
-}
-
-fn close_on_key(
-    combo_id: Entity,
-) -> impl Fn(On<FocusedInput<KeyboardInput>>, Query<&ComboState>, SelectionParam, Commands) {
-    move |input, states, selections, mut commands| {
-        if states.get(combo_id) == Ok(&ComboState::Open)
-            && popup_key_closes(&input.event().input, selections.get(combo_id))
-        {
-            commands.entity(combo_id).insert(ComboState::Closed);
-        }
-    }
-}
-
-fn close_on_focus_lost(
-    combo_id: Entity,
-) -> impl Fn(On<FocusLost>, Query<(&ComboState, &ComboRefs)>, PopupPointers, ResMut<InputFocus>, Commands)
-{
-    move |lost, states, pointers, mut focus, mut commands| {
-        let Ok((&state, sub_refs)) = states.get(combo_id) else {
-            return;
-        };
-        // The event bubbles: only the list itself losing the focus counts.
-        if lost.event().entity != sub_refs.list_id {
-            return;
-        }
-        // The release on the button toggles the popup; closing here would reopen it.
-        if state == ComboState::Open && pointers.pressed_over(sub_refs.button_id) {
-            return;
-        }
-        let popup_hovered = pointers.over(None, sub_refs.list_id);
-        if popup_focus_lost(
-            &mut focus,
-            state == ComboState::Open,
-            sub_refs.button_id,
-            sub_refs.list_id,
-            popup_hovered,
-        ) {
-            commands.entity(combo_id).insert(ComboState::Closed);
-        }
-    }
-}
-
-fn close_on_ancestor_scroll(
-    combos: Query<(Entity, &ComboState), With<Combo>>,
-    scroll: AncestorScroll,
-    mut commands: Commands,
-) {
-    for (entity, state) in &combos {
-        if *state == ComboState::Open && scroll.above(entity) {
-            commands.entity(entity).insert(ComboState::Closed);
-        }
-    }
-}
-
-fn place_open_lists(
-    viewport: UiViewport,
-    combos: Query<(&ComboState, &ComboRefs)>,
-    buttons: Query<(&ComputedNode, &UiGlobalTransform), With<ComboButton>>,
-    mut lists: Query<(&mut Node, &ComputedNode), With<ComboList>>,
-) {
-    for (state, sub_refs) in &combos {
-        if *state != ComboState::Open {
-            continue;
-        }
-        let (Ok((button_computed, button_transform)), Ok((mut node, list_computed))) = (
-            buttons.get(sub_refs.button_id),
-            lists.get_mut(sub_refs.list_id),
-        ) else {
-            continue;
-        };
-        let Some(target) = viewport.size_of(sub_refs.button_id) else {
-            continue;
-        };
-        let scale = button_computed.inverse_scale_factor();
-        let button_size = button_computed.size() * scale;
-        let button_center = button_transform.translation * scale;
-        let list_size = list_computed.size() * list_computed.inverse_scale_factor();
-        let left = Val::Px(keep_in_window_x(
-            button_center.x - button_size.x / 2.0,
-            list_size.x,
-            target.x,
-        ));
-        let fit = fit_vertically(
-            button_center.y - button_size.y / 2.0,
-            button_center.y + button_size.y / 2.0,
-            0.0,
-            list_size.y,
-            target.y,
-        );
-        let top = Val::Px(fit.top);
-        let max_height = Val::Px(fit.max_height);
-        if node.left != left
-            || node.top != top
-            || node.max_height != max_height
-            || node.overflow.y != OverflowAxis::Scroll
-        {
-            node.left = left;
-            node.top = top;
-            node.max_height = max_height;
-            node.overflow.y = OverflowAxis::Scroll;
-        }
+            .entity(button_id)
+            .observe(popup::toggle_on_activate(combo_id));
     }
 }
 
@@ -506,42 +343,5 @@ fn close_on_pick(
             .is_some_and(|selection| !selection.allow_multiple())
     {
         commands.entity(combo).insert(ComboState::Closed);
-    }
-}
-
-/// Closes an open combo on a primary press and release outside it.
-fn close_combos_on_outside_click(
-    mut inputs: MessageReader<PointerInput>,
-    mut presses: Local<Presses>,
-    pointers: PopupPointers,
-    combos: Query<(Entity, &ComboState, &ComboRefs), With<Combo>>,
-    mut commands: Commands,
-) {
-    for release in popup::primary_releases(&mut inputs, &pointers, &mut presses) {
-        if pointers.panned(release.pointer) {
-            continue;
-        }
-        for (combo_ref, &combo_state, subs) in combos.iter() {
-            if popup::closes_on_outside_release(
-                combo_state == ComboState::Open,
-                pointers.touched(&release, subs.button_id),
-                pointers.touched(&release, subs.list_id)
-                    || pointers.touched_scroll_bar(&release, subs.list_id),
-            ) {
-                commands.entity(combo_ref).insert(ComboState::Closed);
-            }
-        }
-    }
-}
-
-/// Colors the button of each [`Combo`] and `FilterCombo` for its state.
-fn style_combo_buttons(
-    mut buttons: Query<(&ChildOf, popup::LookParts), With<ComboButton>>,
-    states: Query<&ComboState>,
-    theme: Res<Theme>,
-) {
-    for (&ChildOf(combo), parts) in &mut buttons {
-        let open = states.get(combo) == Ok(&ComboState::Open);
-        popup::style_button(open, parts, theme.colors().border, &theme);
     }
 }
