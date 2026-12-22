@@ -5386,6 +5386,29 @@ fn a_hovered_selected_segment_keeps_the_selected_text() {
 }
 
 #[test]
+fn segments_of_two_controls_hovered_in_one_frame_are_both_restyled() {
+    let mut app = headless_app();
+    let controls = [
+        spawn_segmented_control(&mut app),
+        spawn_segmented_control(&mut app),
+    ];
+    let hovered = controls.map(|control| segments_of(&app, control)[1]);
+
+    for segment in hovered {
+        app.world_mut().entity_mut(segment).insert(Hovered(true));
+    }
+    app.world_mut().run_schedule(Update);
+
+    for segment in hovered {
+        let label = app.world().entity(segment).get::<Children>().unwrap()[0];
+        assert_eq!(
+            app.world().entity(label).get::<TextColor>().unwrap().0,
+            DEFAULT_LIGHT_THEME_COLORS.text_primary
+        );
+    }
+}
+
+#[test]
 fn adding_and_removing_items_adds_and_removes_segments() {
     let mut app = headless_app();
     let control = spawn_segmented_control(&mut app);
