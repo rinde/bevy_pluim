@@ -8664,6 +8664,30 @@ fn background_combo_color(app: &mut App) -> Option<Color> {
     selected.map(|item| world.get::<Item<Color>>(item).unwrap().data)
 }
 
+#[test]
+fn deselecting_the_theme_editors_selected_color_keeps_it_shown() {
+    let mut app = theme_editor_app();
+    let shown = background_combo_color(&mut app);
+    assert!(shown.is_some());
+    let before = app.world().get_resource::<Theme>().unwrap().clone();
+    let world = app.world_mut();
+    let combo = world
+        .query::<(Entity, &bevy_pluim::theme_editor::ThemeColorSlot)>()
+        .iter(world)
+        .find(|(_, slot)| slot.0 == "background_primary")
+        .map(|(e, _)| e)
+        .unwrap();
+    world
+        .entity_mut(combo)
+        .insert(Selection::Value(SelectionValue::ZeroOrOne(None)));
+    app.update();
+    assert_eq!(background_combo_color(&mut app), shown);
+    let theme = app.world().get_resource::<Theme>().unwrap();
+    for mode in [ThemeMode::Light, ThemeMode::Dark] {
+        assert_eq!(theme.colors_of(mode), before.colors_of(mode));
+    }
+}
+
 #[derive(Resource, Default)]
 struct ThemeWrites(usize);
 
