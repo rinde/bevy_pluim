@@ -55,8 +55,7 @@ fn selection_change(
         .chain(removed_items.read())
         .collect::<HashSet<Entity>>();
     for (bread_crumbs_ref, children, list_selection) in lists {
-        let selection_changed = q.contains(bread_crumbs_ref)
-            || matches!(list_selection, Selection::Ref(entity) if q.contains(*entity));
+        let selection_changed = list_selection.is_changed(bread_crumbs_ref, |e| q.contains(e));
         let items_touched = !touched_items.is_empty()
             && selections
                 .get(bread_crumbs_ref)

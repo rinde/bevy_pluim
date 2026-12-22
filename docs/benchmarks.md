@@ -51,8 +51,9 @@ and a Bevy `trace`/Tracy build for per-system time.
 | `filter-chips-selection-changing` | 500 rows of 3 chips | one row's selection re-inserted per frame, the other rows unrelated (#709) |
 | `list-notes-changing` | 500 `List`s of 3 noted items | many independent lists; one `ItemNote` is marked changed every frame (no relayout), so a note sync that visits every row shows (#666) |
 | `list-notes-idle` | the same | the same lists with no change: the floor `list-notes-changing` is read against |
-| `lists-selection-changing` | 2 000 `List`s | many independent lists; 50 selections are replaced in one frame (#671) |
+| `lists-selection-changing` | 500 `List`s | many independent lists; 50 selections are replaced in one frame (#671) |
 | `lists-selection-idle` | the same | the same lists with no change: the floor `lists-selection-changing` is read against |
+| `lists-items-changing` | 500 `List`s | the same lists; one source's `ItemValues` is marked changed every frame (no new view), read against `lists-selection-idle` (#904) |
 | `list-items-initial` | 5 000 | one `List` whose whole `List` entity is respawned every frame, so the first `ItemsChanged` builds every view (#676) |
 | `list-items-adding` | 5 000 | one `List`; one item is added every frame, so each `ItemsChanged` reconciles the existing views with one more (#676) |
 | `list-items-horizontal-adding` | 5 000 | the same with `ListLayout::Horizontal` (#766) |
@@ -818,3 +819,35 @@ microseconds, entities at the end, memory in MiB).
 | `list-items-grid-adding` | 4 000 | 315 100 | not changed | 16 633 / 12 559 |
 
 The numbers of the #676 section above were measured before #729 and are not comparable.
+
+## One reconciliation mechanism for picker views (#904)
+
+`StructureChanges` visits every widget of a type on a relevant change, an
+`ItemsChanged` observer only the widgets over the changed source. To compare the
+dispatch alone, `List` was built both ways with the view building stubbed out
+(throwaway builds, 600 frames, three runs, range of the mean us per
+`App::update`, 10 000 lists over separate sources):
+
+| Workload | Observer | `StructureChanges` |
+| --- | --- | --- |
+| `lists-selection-idle` | 8881 - 9722 | 8397 - 9333 |
+| `lists-items-changing` | 8458 - 9882 | 9178 - 10114 |
+| `lists-selection-changing` | 10630 - 10882 | 9930 - 10948 |
+
+The ranges overlap, so all the picker widgets use `StructureChanges`. The full
+widgets before (observers) and after, 300 frames, median of three runs' means in
+us (one run for 2 000 lists with items changing), 4-thread cloud container:
+
+| Workload | Lists | Before | After |
+| --- | --- | --- | --- |
+| `lists-selection-idle` | 500 | 4547 | 4579 |
+| `lists-selection-changing` | 500 | 4858 | 5262 |
+| `lists-items-changing` | 500 | 32842 | 4173 |
+| `lists-selection-idle` | 2 000 | 10363 | 10077 |
+| `lists-selection-changing` | 2 000 | 13426 | 12654 |
+| `lists-items-changing` | 2 000 | 144345 | 13234 |
+
+Views that already match their items are no longer restyled, which is the gain
+in `lists-items-changing`. `lists-selection-changing` with 500 lists is about
+0.4 ms slower: each replaced selection also compares its list's views with its
+items.

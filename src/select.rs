@@ -3,12 +3,10 @@
 use std::sync::Arc;
 
 use bevy::ecs::entity::EntityHashSet;
-use bevy::ecs::lifecycle::HookContext;
 use bevy::ecs::query::{QueryData, QueryFilter, QuerySingleError, ROQueryItem};
 use bevy::ecs::relationship::{RelatedSpawner, RelationshipTarget};
 use bevy::ecs::spawn::SpawnIter;
 use bevy::ecs::system::SystemParam;
-use bevy::ecs::world::DeferredWorld;
 use bevy::prelude::*;
 use bevy::scene::{EmptySceneEffect, Scene, bsn};
 use derive_more::Deref;
@@ -78,6 +76,12 @@ impl Selection {
             Self::Ref(entity) => Some(entity),
             Self::Value(_) => None,
         }
+    }
+
+    /// Whether `changed` holds for `owner`, the entity with this selection, or for the one it
+    /// refers to.
+    pub(crate) fn is_changed(&self, owner: Entity, changed: impl Fn(Entity) -> bool) -> bool {
+        changed(owner) || self.as_ref().is_some_and(|target| changed(*target))
     }
 
     /// Starts a [`SelectionBuilder`].
@@ -790,6 +794,15 @@ where
         Some((items_entity, items))
     }
 
+    /// [`Selection::is_changed`] for the selection on `widget`; a widget without one is only
+    /// changed itself.
+    pub(crate) fn is_changed(&self, widget: Entity, changed: impl Fn(Entity) -> bool) -> bool {
+        self.selection_refs.get(widget).map_or_else(
+            |_| changed(widget),
+            |selection| selection.is_changed(widget, &changed),
+        )
+    }
+
     /// Whether `widget` has a [`Selection::Ref`] that no longer resolves.
     pub(crate) fn is_dangling(&self, widget: Entity) -> bool {
         self.selection_refs
@@ -930,8 +943,8 @@ impl<W: Component, T: Send + Sync + 'static> StructureChanges<'_, '_, W, T> {
         // `ItemValues` goes when its last item does, which `Changed` does not see.
         let mut item_sources: EntityHashSet = EntityHashSet::default();
         item_sources.extend(self.values.iter());
-        // A despawned source takes its observers with it: name its widgets so they clear.
-        let removed_sources = self.removed_selections.read().count() > 0;
+        let unselected: Vec<Entity> = self.removed_selections.read().collect();
+        let removed_sources = !unselected.is_empty();
         let before = item_sources.len();
         item_sources.extend(self.removed_values.read());
         let removed_sources = removed_sources || item_sources.len() > before;
@@ -941,7 +954,8 @@ impl<W: Component, T: Send + Sync + 'static> StructureChanges<'_, '_, W, T> {
                 .into_iter()
                 .filter_map(|item| self.item_owners.get(item).ok().map(|owner| owner.0)),
         );
-        let selection_sources: EntityHashSet = self.selections.iter().collect();
+        // A widget that lost its selection has to clear.
+        let selection_sources: EntityHashSet = self.selections.iter().chain(unselected).collect();
         let replaced: EntityHashSet = self.items_refs.iter().collect();
 
         let mut affected: EntityHashSet = self.widgets.iter().collect();
@@ -954,11 +968,11 @@ impl<W: Component, T: Send + Sync + 'static> StructureChanges<'_, '_, W, T> {
                 }
                 let named = (removed_sources && selections.is_dangling(widget))
                     || item_sources.contains(&widget)
-                    || selection_sources.contains(&widget)
                     || replaced.contains(&widget)
-                    || selections.sources_of(widget).is_some_and(|(root, items)| {
-                        selection_sources.contains(&root) || item_sources.contains(&items)
-                    });
+                    || selections.is_changed(widget, |e| selection_sources.contains(&e))
+                    || selections
+                        .sources_of(widget)
+                        .is_some_and(|(_, items)| item_sources.contains(&items));
                 if named {
                     affected.insert(widget);
                 }
@@ -975,22 +989,6 @@ pub struct ItemsChanged {
     pub entity: Entity,
     /// The new items, shared by every observer.
     pub items: Arc<[Entity]>,
-}
-
-/// The observer a widget put on its [`ItemValues`] entity to hear [`ItemsChanged`].
-#[derive(Component, Debug)]
-#[component(on_discard = despawn_items_observer)]
-pub(crate) struct ItemsObserver {
-    values: Entity,
-    observer: Entity,
-}
-
-fn despawn_items_observer(mut world: DeferredWorld, context: HookContext) {
-    let Some(watch) = world.get::<ItemsObserver>(context.entity) else {
-        return;
-    };
-    let observer = watch.observer;
-    world.commands().entity(observer).try_despawn();
 }
 
 /// The `children` that show `items`, in item order, then every other child in its place.
@@ -1086,55 +1084,8 @@ pub(crate) fn order_views(
     (!ordered.iter().copied().eq(without_stale)).then_some(ordered)
 }
 
-/// Has `on_changed(commands, widget, items)` called when the items of `values` change; returns
-/// `false` when `widget` already watches `values`.
-pub(crate) fn watch_items(
-    commands: &mut Commands,
-    watches: &Query<&ItemsObserver>,
-    observers: &Query<(), With<Observer>>,
-    widget: Entity,
-    values: Entity,
-    on_changed: fn(&mut Commands, Entity, Arc<[Entity]>),
-) -> bool {
-    if let Ok(old) = watches.get(widget) {
-        if old.values == values && observers.contains(old.observer) {
-            return false;
-        }
-        commands.entity(old.observer).try_despawn();
-    }
-    let observer = commands
-        .spawn(
-            Observer::new(move |t: On<ItemsChanged>, mut commands: Commands| {
-                on_changed(&mut commands, widget, Arc::clone(&t.event().items));
-            })
-            .with_entity(values),
-        )
-        .id();
-    commands
-        .entity(widget)
-        .insert(ItemsObserver { values, observer });
-    true
-}
-
-/// Removes the [`ItemsObserver`] of each widget whose items no longer resolve and calls
-/// `clear(commands, widget)`.
-pub(crate) fn unwatch_dangling_items<F: QueryFilter>(
-    widgets: &Query<(Entity, &ItemsObserver), F>,
-    selections: &SelectionParam,
-    commands: &mut Commands,
-    clear: impl Fn(&mut Commands, Entity),
-) {
-    for (widget, _) in widgets {
-        if selections.get_items(widget).is_some() {
-            continue;
-        }
-        commands.entity(widget).remove::<ItemsObserver>();
-        clear(commands, widget);
-    }
-}
-
 /// Triggers [`ItemsChanged`] for every changed [`ItemValues`], and for an entity that lost its last item.
-fn items_change(
+pub(crate) fn items_change(
     q: Query<(Entity, &ItemValues), Changed<ItemValues>>,
     mut removed: RemovedComponents<ItemValues>,
     values: Query<(), With<ItemValues>>,
@@ -1225,30 +1176,6 @@ mod tests {
 
     #[derive(Component)]
     struct Widget;
-
-    #[test]
-    fn replacing_or_removing_an_items_observer_despawns_its_observer() {
-        let mut world = World::new();
-        let [values, first, second] = [(); 3].map(|()| world.spawn_empty().id());
-        let widget = world
-            .spawn(ItemsObserver {
-                values,
-                observer: first,
-            })
-            .id();
-
-        world.entity_mut(widget).insert(ItemsObserver {
-            values,
-            observer: second,
-        });
-        world.flush();
-        assert!(world.get_entity(first).is_err());
-        assert!(world.get_entity(second).is_ok());
-
-        world.entity_mut(widget).remove::<ItemsObserver>();
-        world.flush();
-        assert!(world.get_entity(second).is_err());
-    }
 
     fn e(n: u32) -> Entity {
         Entity::from_raw_u32(n).unwrap_or(Entity::PLACEHOLDER)
@@ -1371,6 +1298,18 @@ mod tests {
             vec![widget],
             "a removed item is a change"
         );
+        assert!(affected_in_next_frame(&mut app).is_empty());
+    }
+
+    #[test]
+    fn a_widget_that_loses_its_selection_is_named() {
+        let mut app = structure_app();
+        let (widget, _) = widget_with_items(&mut app, "a");
+        let _ = affected_in_next_frame(&mut app);
+        assert!(affected_in_next_frame(&mut app).is_empty());
+
+        app.world_mut().entity_mut(widget).remove::<Selection>();
+        assert_eq!(affected_in_next_frame(&mut app), vec![widget]);
         assert!(affected_in_next_frame(&mut app).is_empty());
     }
 

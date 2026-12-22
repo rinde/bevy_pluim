@@ -240,6 +240,8 @@ enum Workload {
     ListsSelectionChanging,
     /// The floor `ListsSelectionChanging` is read against.
     ListsSelectionIdle,
+    /// Many lists over separate sources; one source is marked changed every frame.
+    ListsItemsChanging,
     /// One `List` is replaced by a new one with all its items every frame.
     ListItemsInitial,
     /// One item is added to a `List` every frame.
@@ -323,7 +325,7 @@ enum Workload {
 }
 
 impl Workload {
-    const ALL: [Self; 67] = [
+    const ALL: [Self; 68] = [
         Self::BevyTexts,
         Self::BevyTextChildren,
         Self::PushButtons,
@@ -342,6 +344,7 @@ impl Workload {
         Self::ListNotesIdle,
         Self::ListsSelectionChanging,
         Self::ListsSelectionIdle,
+        Self::ListsItemsChanging,
         Self::SteppersIdle,
         Self::PaletteCombosIdle,
         Self::ThemeEditorsIdle,
@@ -413,6 +416,7 @@ impl Workload {
             Self::ListNotesIdle => "list-notes-idle",
             Self::ListsSelectionChanging => "lists-selection-changing",
             Self::ListsSelectionIdle => "lists-selection-idle",
+            Self::ListsItemsChanging => "lists-items-changing",
             Self::ListItemsInitial => "list-items-initial",
             Self::ListItemsAdding => "list-items-adding",
             Self::ListItemsHorizontalAdding => "list-items-horizontal-adding",
@@ -496,6 +500,7 @@ impl Workload {
             | Self::ListNotesIdle
             | Self::ListsSelectionChanging
             | Self::ListsSelectionIdle
+            | Self::ListsItemsChanging
             | Self::ToastsIdle
             | Self::ToastsBursting
             | Self::BadgesIdle
@@ -981,6 +986,17 @@ fn frame(app: &mut App, workload: Workload, size: usize, index: usize) {
             world.entity_mut(entity).insert(selection);
         }
     }
+    if workload == Workload::ListsItemsChanging {
+        // Mark changed without altering, so the frame excludes new views and relayout.
+        let world = app.world_mut();
+        let mut query = world.query::<&mut ItemValues>();
+        let count = query.iter(world).count();
+        if count > 0
+            && let Some(mut values) = query.iter_mut(world).nth(index * 7 % count)
+        {
+            values.set_changed();
+        }
+    }
     if matches!(
         workload,
         Workload::SteppersChanging | Workload::SteppersSharedChanging
@@ -1380,7 +1396,9 @@ fn spawn(world: &mut World, run: Run) {
                     ));
                 }
             }
-            Workload::ListsSelectionChanging | Workload::ListsSelectionIdle => {
+            Workload::ListsSelectionChanging
+            | Workload::ListsSelectionIdle
+            | Workload::ListsItemsChanging => {
                 for row in 0..run.size {
                     root.spawn((
                         List,

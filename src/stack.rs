@@ -74,11 +74,11 @@ fn on_selection_insert(
 ) {
     let selection = t.event_target();
     for (stack_ref, stack) in &stacks {
-        let refers_to_it = stack.selection_ref == selection
-            || matches!(
-                selections.get(stack.selection_ref),
-                Ok(Selection::Ref(target)) if *target == selection
-            );
+        let changed = |e| e == selection;
+        let refers_to_it = selections.get(stack.selection_ref).map_or_else(
+            |_| changed(stack.selection_ref),
+            |shown| shown.is_changed(stack.selection_ref, changed),
+        );
         if refers_to_it {
             commands.run_system_cached_with(switch_view, (stack_ref, *stack));
         }

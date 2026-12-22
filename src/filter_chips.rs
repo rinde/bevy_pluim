@@ -394,10 +394,7 @@ fn restyle_changed_chips(
     if !changed_selections.is_empty() || !changed_item_entities.is_empty() {
         for (row, children) in &rows {
             let selection_changed = !changed_selections.is_empty()
-                && (changed_selections.contains(&row)
-                    || selections
-                        .get_ref(row)
-                        .is_some_and(|source| changed_selections.contains(&source)));
+                && selections.is_changed(row, |e| changed_selections.contains(&e));
             let items_changed = !selection_changed
                 && !changed_item_entities.is_empty()
                 && selections
