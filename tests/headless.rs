@@ -9258,6 +9258,159 @@ fn settled_slider() -> (App, Entity, Entity, Entity) {
 }
 
 #[test]
+fn an_inserted_slider_value_is_brought_into_the_range_and_onto_a_step() {
+    #[derive(Resource, Default)]
+    struct Inserts(usize);
+
+    let mut app = headless_app();
+    app.init_resource::<Inserts>();
+    app.add_observer(|_: On<Insert<SliderValue>>, mut inserts: ResMut<Inserts>| inserts.0 += 1);
+    let world = app.world_mut();
+    world.spawn((Camera2d, UiRoot));
+    let slider = world
+        .spawn(
+            Slider::new(20.0, 10.0, 110.0)
+                .unwrap()
+                .with_step(5.0)
+                .unwrap()
+                .with_format(|value| format!("{value} km")),
+        )
+        .id();
+    app.update();
+    app.update();
+    let refs = *app.world().get::<SliderRefs>(slider).unwrap();
+    let text = app.world().get::<Children>(refs.label.unwrap()).unwrap()[0];
+
+    for (inserted, expected, percent, reinserts) in [
+        (150.0, 110.0, 100.0, 1),
+        (-50.0, 10.0, 0.0, 1),
+        (62.0, 60.0, 50.0, 1),
+        (85.0, 85.0, 75.0, 0),
+        (f32::NAN, 10.0, 0.0, 1),
+        (f32::INFINITY, 10.0, 0.0, 1),
+    ] {
+        app.world_mut().get_resource_mut::<Inserts>().unwrap().0 = 0;
+        app.world_mut()
+            .entity_mut(slider)
+            .insert(SliderValue(inserted));
+        app.update();
+        let world = app.world();
+        assert_eq!(
+            world.get::<SliderValue>(slider),
+            Some(&SliderValue(expected)),
+            "{inserted}"
+        );
+        assert_eq!(
+            world.get_resource::<Inserts>().unwrap().0,
+            1 + reinserts,
+            "{inserted}"
+        );
+        assert_eq!(
+            world.get::<Node>(refs.thumb).unwrap().left,
+            Val::Percent(percent),
+            "{inserted}"
+        );
+        assert_eq!(
+            world.get::<Node>(refs.fill).unwrap().width,
+            Val::Percent(percent),
+            "{inserted}"
+        );
+        assert_eq!(world.get::<Text>(text).unwrap().0, format!("{expected} km"));
+        assert_eq!(
+            world
+                .get::<AccessibilityNode>(slider)
+                .unwrap()
+                .numeric_value(),
+            Some(f64::from(expected))
+        );
+    }
+}
+
+#[test]
+fn an_inserted_slider_value_is_reinserted_once_even_where_snapping_cycles() {
+    #[derive(Resource, Default)]
+    struct Inserts(usize);
+
+    let mut app = headless_app();
+    app.init_resource::<Inserts>();
+    app.add_observer(|_: On<Insert<SliderValue>>, mut inserts: ResMut<Inserts>| inserts.0 += 1);
+    let world = app.world_mut();
+    world.spawn((Camera2d, UiRoot));
+    let config = Slider::new(0.0, -1_352_857.1, 4.2e10)
+        .unwrap()
+        .with_step(0.25)
+        .unwrap();
+    let once = config.snap(4_080_000.0);
+    assert_ne!(config.snap(once), once, "the case no longer cycles");
+    let slider = world.spawn(config).id();
+    app.update();
+    app.update();
+
+    app.world_mut().get_resource_mut::<Inserts>().unwrap().0 = 0;
+    for _ in 0..2 {
+        app.world_mut()
+            .entity_mut(slider)
+            .insert(SliderValue(4_080_000.0));
+        app.update();
+        assert_eq!(
+            app.world().get::<SliderValue>(slider),
+            Some(&SliderValue(once))
+        );
+    }
+    assert_eq!(app.world().get_resource::<Inserts>().unwrap().0, 4);
+}
+
+fn value_slider() -> Slider {
+    Slider::new(20.0, 10.0, 110.0)
+        .unwrap()
+        .with_step(5.0)
+        .unwrap()
+}
+
+#[test]
+fn the_configured_value_wins_over_a_slider_value_spawned_beside_the_slider() {
+    let mut app = headless_app();
+    app.world_mut().spawn((Camera2d, UiRoot));
+    for spawned in [60.0, 62.0, 150.0, f32::NAN] {
+        let slider = app
+            .world_mut()
+            .spawn((value_slider(), SliderValue(spawned)))
+            .id();
+        app.update();
+        assert_eq!(
+            app.world().get::<SliderValue>(slider),
+            Some(&SliderValue(20.0)),
+            "{spawned}"
+        );
+    }
+}
+
+#[test]
+fn two_inserts_of_a_slider_value_in_one_batch_end_on_the_last() {
+    let mut app = headless_app();
+    app.world_mut().spawn((Camera2d, UiRoot));
+    let slider = app.world_mut().spawn(value_slider()).id();
+    app.update();
+    for (first, second, expected) in [
+        (150.0, 50.0, 50.0),
+        (50.0, 150.0, 110.0),
+        (150.0, 62.0, 60.0),
+    ] {
+        let world = app.world_mut();
+        world.commands().queue(move |world: &mut World| {
+            world.insert_batch([(slider, SliderValue(first)), (slider, SliderValue(second))]);
+        });
+        world.flush();
+        app.update();
+        assert_eq!(
+            app.world().get::<SliderValue>(slider),
+            Some(&SliderValue(expected)),
+            "{first} then {second}"
+        );
+    }
+}
+
+#[test]
 fn a_slider_released_away_from_the_control_goes_back_to_rest() {
     let (mut app, slider, thumb, _) = settled_slider();
     let colors = *app.world().get_resource::<Theme>().unwrap().colors();
