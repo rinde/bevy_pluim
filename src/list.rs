@@ -320,8 +320,8 @@ pub enum NoteTone {
 /// creator for it. The flag is a field so that one array of items, which has one bundle type,
 /// can hold headers and options: `(Item::new("Ordinary"), ItemHeader(false))` next to
 /// `(Item::new("Switches"), ItemHeader(true))`. Changing it on an item that already has a row
-/// does not change that row. Nothing stops an app from selecting a header in code: the widgets
-/// only never pick it.
+/// does not change that row. A selection never picks a header on its own, but nothing stops an
+/// app from selecting one in code.
 #[derive(Component, Debug, Copy, Clone, Default, PartialEq, Eq, Reflect)]
 #[reflect(Component)]
 pub struct ItemHeader(pub bool);
