@@ -39,6 +39,7 @@ pub mod select;
 pub mod setting_row;
 pub mod slider;
 pub mod stack;
+pub(crate) mod step_range;
 pub mod tab_bar;
 pub mod tailwind;
 pub mod text_field;

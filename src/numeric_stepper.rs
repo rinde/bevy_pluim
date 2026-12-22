@@ -20,6 +20,7 @@ use itertools::Either;
 
 use crate::glyph_images::{GlyphKey, shared};
 use crate::icon_button::{IconButton, IconButtonSize};
+use crate::step_range::{RangeError, StepRange};
 use crate::text_field::{TextField, TextFieldCommit, TextFieldRefs};
 use crate::theme::Theme;
 use bevy::picking::pointer::PointerId;
@@ -423,6 +424,16 @@ impl std::fmt::Display for ValueError {
 
 impl std::error::Error for ValueError {}
 
+impl From<RangeError> for ValueError {
+    fn from(error: RangeError) -> Self {
+        match error {
+            RangeError::NonFiniteBound => Self::NotFinite,
+            RangeError::ReversedBounds => Self::MinAboveMax,
+            RangeError::InvalidStep => Self::InvalidStep,
+        }
+    }
+}
+
 /// A number with bounds and a step size.
 #[derive(Component, Clone, Copy, Debug, Reflect)]
 #[reflect(Component)]
@@ -477,7 +488,8 @@ impl Value {
     }
 
     /// Adds one step. Returns `false`, leaving the value as it is, if that would pass the
-    /// maximum, overflow, or (for a float) not change the value.
+    /// maximum, overflow, or (for a float) not change the value. A float on a step from the
+    /// minimum moves to the next one, free of accumulated rounding error.
     pub fn increment(&mut self) -> bool {
         match self {
             Self::F32(float_value) => float_value.increment(),
@@ -543,6 +555,16 @@ impl Value {
             return false;
         }
         let mut number = number.clamp(min, max);
+        if let Self::F32(v) = self {
+            let new = if snap {
+                v.range().map_or(v.value, |range| range.snap(number as f32))
+            } else {
+                (number as f32).clamp(v.min, v.max)
+            };
+            let changed = new.total_cmp(&v.value).is_ne();
+            v.value = new;
+            return changed;
+        }
         if snap {
             number = ((number - min) / step)
                 .round()
@@ -558,12 +580,7 @@ impl Value {
             }};
         }
         match self {
-            Self::F32(v) => {
-                let new = (number as f32).clamp(v.min, v.max);
-                let changed = new.total_cmp(&v.value).is_ne();
-                v.value = new;
-                changed
-            }
+            Self::F32(_) => false,
             Self::U8(v) => set_uint!(v, u8),
             Self::U16(v) => set_uint!(v, u16),
             Self::U32(v) => set_uint!(v, u32),
@@ -1274,15 +1291,10 @@ impl FloatValue {
     /// [`ValueError::MinAboveMax`] if `min > max`, [`ValueError::InvalidStep`] if `step` is not
     /// finite and above zero.
     pub fn new(initial_value: f32, min: f32, max: f32, step: f32) -> Result<Self, ValueError> {
-        if !(initial_value.is_finite() && min.is_finite() && max.is_finite()) {
+        if !initial_value.is_finite() {
             return Err(ValueError::NotFinite);
         }
-        if min > max {
-            return Err(ValueError::MinAboveMax);
-        }
-        if !(step.is_finite() && step > 0.0) {
-            return Err(ValueError::InvalidStep);
-        }
+        StepRange::new(min, max)?.with_step(step)?;
         Ok(Self {
             value: initial_value.clamp(min, max),
             min,
@@ -1315,22 +1327,32 @@ impl FloatValue {
         self.step
     }
 
+    fn range(&self) -> Result<StepRange, RangeError> {
+        StepRange::new(self.min, self.max)?.with_step(self.step)
+    }
+
     fn increment(&mut self) -> bool {
-        let new_value = self.value + self.step;
-        if new_value.is_finite() && new_value <= self.max && new_value > self.value {
-            self.value = new_value;
-            return true;
-        }
-        false
+        self.move_to(
+            self.range()
+                .ok()
+                .and_then(|range| range.step_up(self.value)),
+        )
     }
 
     fn decrement(&mut self) -> bool {
-        let new_value = self.value - self.step;
-        if new_value.is_finite() && new_value >= self.min && new_value < self.value {
-            self.value = new_value;
-            return true;
-        }
-        false
+        self.move_to(
+            self.range()
+                .ok()
+                .and_then(|range| range.step_down(self.value)),
+        )
+    }
+
+    const fn move_to(&mut self, value: Option<f32>) -> bool {
+        let Some(value) = value else {
+            return false;
+        };
+        self.value = value;
+        true
     }
 }
 
@@ -1582,21 +1604,38 @@ mod tests {
     }
 
     #[test]
-    fn repeated_tenth_steps_show_every_tenth_despite_accumulated_error() {
-        let mut value = Value::new_f32(0.0, 0.0, 1.0, 0.1).unwrap();
-        let mut shown = vec![value.to_string()];
-        while value.increment() {
-            shown.push(value.to_string());
+    fn repeated_float_steps_reach_both_bounds_exactly() {
+        for (max, step, steps) in [
+            (1.0, 0.1, 10),
+            (2.0, 0.1, 20),
+            (10.0, 0.1, 100),
+            (1.0, 0.05, 20),
+        ] {
+            let mut value = Value::new_f32(0.0, 0.0, max, step).unwrap();
+            let grid: Vec<f32> = (0..=steps)
+                .map(|i| (f64::from(i) * f64::from(max) / f64::from(steps)) as f32)
+                .collect();
+            let mut up = vec![0.0];
+            while value.increment() {
+                up.extend(value.as_f32());
+            }
+            assert_eq!(up, grid, "up to {max} by {step}");
+            let mut down = vec![max];
+            while value.decrement() {
+                down.extend(value.as_f32());
+            }
+            down.reverse();
+            assert_eq!(down, grid, "down from {max} by {step}");
         }
-        let expected: Vec<String> = (0..shown.len())
-            .map(|i| format!("{:.1}", i as f32 / 10.0))
-            .collect();
-        assert_eq!(shown, expected);
-        // Rounding error may cost the last step, never more than that.
-        assert!(shown.len() >= 10, "{shown:?}");
-        let mut last = value;
-        while last.decrement() {}
-        assert!(last.as_f32().unwrap() <= 0.1 + 1e-6);
+    }
+
+    #[test]
+    fn a_typed_float_off_the_step_is_kept_and_steps_from_there() {
+        let mut value = Value::new_f32(0.0, 0.0, 1.0, 0.1).unwrap();
+        assert!(value.set_number(0.55, false));
+        assert_eq!(value.as_f32(), Some(0.55));
+        assert!(value.increment());
+        assert_eq!(value.as_f32(), Some(0.65));
     }
 
     #[test]

@@ -19,6 +19,7 @@ use itertools::Either;
 use crate::focus::{
     AccessibilitySync, TabStop, clear_label, clear_value, sync_label, sync_role, sync_value,
 };
+use crate::step_range::{RangeError, StepRange};
 use crate::theme::{Theme, ThemeColors};
 
 /// Registers the systems and observers of [`Slider`].
@@ -74,6 +75,16 @@ impl std::fmt::Display for SliderError {
 }
 
 impl std::error::Error for SliderError {}
+
+impl From<RangeError> for SliderError {
+    fn from(error: RangeError) -> Self {
+        match error {
+            RangeError::NonFiniteBound => Self::NonFiniteBound,
+            RangeError::ReversedBounds => Self::ReversedBounds,
+            RangeError::InvalidStep => Self::InvalidStep,
+        }
+    }
+}
 
 /// The default minimum width of the value label, in logical pixels.
 pub const DEFAULT_LABEL_MIN_WIDTH_PX: f32 = 54.0;
@@ -142,12 +153,7 @@ impl Slider {
     /// [`SliderError::RangeTooWide`] when `max - min` overflows an `f32` and
     /// [`SliderError::NonFiniteValue`] when `value` is NaN or infinite.
     pub fn new(value: f32, min: f32, max: f32) -> Result<Self, SliderError> {
-        if !min.is_finite() || !max.is_finite() {
-            return Err(SliderError::NonFiniteBound);
-        }
-        if min > max {
-            return Err(SliderError::ReversedBounds);
-        }
+        StepRange::new(min, max)?;
         if !(max - min).is_finite() {
             return Err(SliderError::RangeTooWide);
         }
@@ -196,9 +202,7 @@ impl Slider {
     ///
     /// [`SliderError::InvalidStep`] unless `step` is positive and finite.
     pub fn with_step(mut self, step: f32) -> Result<Self, SliderError> {
-        if !(step.is_finite() && step > 0.0) {
-            return Err(SliderError::InvalidStep);
-        }
+        StepRange::new(self.min, self.max)?.with_step(step)?;
         self.step = Some(step);
         Ok(self)
     }
@@ -228,21 +232,12 @@ impl Slider {
     /// for a NaN or infinite `value`.
     #[must_use]
     pub fn snap(&self, value: f32) -> f32 {
-        if !value.is_finite() {
-            return self.min;
-        }
-        // f64 so that a tiny step cannot overflow the step count.
-        let (min, max) = (f64::from(self.min), f64::from(self.max));
-        let clamped = f64::from(value).clamp(min, max);
-        let Some(step) = self.step.map(f64::from) else {
-            return clamped as f32;
-        };
-        let steps = ((clamped - min) / step).round();
-        let mut snapped = step.mul_add(steps, min);
-        if let Some(decimals) = decimals_of(step) {
-            snapped = round_to_decimals(snapped, decimals);
-        }
-        snapped.clamp(min, max) as f32
+        self.range().map_or(self.min, |range| range.snap(value))
+    }
+
+    fn range(&self) -> Result<StepRange, RangeError> {
+        let range = StepRange::new(self.min, self.max)?;
+        self.step.map_or(Ok(range), |step| range.with_step(step))
     }
 
     fn key_step(&self) -> f32 {
@@ -401,18 +396,6 @@ pub struct SliderRefs {
     pub thumb: Entity,
     /// The node of the value label, when the slider has a `format`.
     pub label: Option<Entity>,
-}
-
-fn decimals_of(step: f64) -> Option<i32> {
-    (0..=6).find(|decimals| {
-        let scaled = step * 10f64.powi(*decimals);
-        scaled.round() >= 1.0 && (scaled - scaled.round()).abs() < 1e-3
-    })
-}
-
-fn round_to_decimals(value: f64, decimals: i32) -> f64 {
-    let factor = 10f64.powi(decimals);
-    (value * factor).round() / factor
 }
 
 struct Look {
@@ -725,10 +708,6 @@ mod tests {
     fn a_decimal_step_gives_round_values() {
         let slider = stepped(0.0, 0.0, 1.0, 0.1);
         assert!((slider.snap(0.299_999) - 0.3).abs() < f32::EPSILON);
-        assert_eq!(decimals_of(0.1), Some(1));
-        assert_eq!(decimals_of(0.25), Some(2));
-        assert_eq!(decimals_of(5.0), Some(0));
-        assert_eq!(decimals_of(1e-9), None);
     }
 
     #[test]
