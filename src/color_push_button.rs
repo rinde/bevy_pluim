@@ -159,7 +159,10 @@ fn handle_hover(
     theme: Res<Theme>,
 ) {
     // A `Drag` can arrive after `Out`; only the over, press, release and out events set hover.
-    if matches!(trigger.event().kind, MouseKind::Click(_) | MouseKind::Drag) {
+    if matches!(
+        trigger.event().kind,
+        MouseKind::Click(_) | MouseKind::Drag { .. }
+    ) {
         return;
     }
     if let Ok(mut background) = buttons.get_mut(trigger.event().event_target()) {
