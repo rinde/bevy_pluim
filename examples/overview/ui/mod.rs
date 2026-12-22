@@ -24,6 +24,7 @@ mod toolbars;
 mod values;
 
 use bevy::asset::HandleTemplate;
+use bevy::color::palettes::tailwind::BLUE_500;
 use bevy::prelude::*;
 use bevy::ui::InteractionDisabled;
 use bevy::ui_widgets::Activate;
@@ -36,6 +37,7 @@ use bevy_pluim::card::Card;
 use bevy_pluim::collapsible_card::{CollapsibleCard, CollapsibleCardRefs, FoldEdge};
 use bevy_pluim::color_palette::ColorPalette;
 use bevy_pluim::color_palette_combo::ColorPaletteCombo;
+use bevy_pluim::color_push_button::ColorPushButton;
 use bevy_pluim::combo::{Combo, ComboPlaceholder};
 use bevy_pluim::divider::Divider;
 use bevy_pluim::filter_chips::{Chip, FilterChips};

@@ -3,15 +3,18 @@
 use bevy::a11y::AccessibilityNode;
 use bevy::ecs::lifecycle::HookContext;
 use bevy::ecs::world::DeferredWorld;
+use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
-use bevy::ui::InteractionDisabled;
+use bevy::ui::{InteractionDisabled, Pressed};
 use bevy::ui_widgets::Button;
 use itertools::Either;
 
 use crate::color_palette_combo::ColorPaletteComboButton;
-use crate::focus::TabStop;
+use crate::focus::{AccessibilitySync, TabStop, sync_label};
+use crate::push_button::NoDefaultHover;
 use crate::tailwind::color_name;
-use crate::theme::Theme;
+use crate::theme::{Theme, ThemeColors};
+use crate::{MouseEvent, MouseKind};
 
 /// Registers the systems and observers of [`ColorPushButton`].
 #[derive(Debug, Copy, Clone)]
@@ -23,30 +26,48 @@ impl Plugin for ColorPushButtonPlugin {
             Update,
             (
                 (|| None::<Entity>)
-                    .pipe(update_theme)
+                    .pipe(theme_color_push_buttons)
                     .run_if(resource_changed::<Theme>),
-                restyle_on_disabled_change,
-                sync_accessible_names,
+                restyle_on_marker_change,
             ),
-        );
+        )
+        .add_systems(PostUpdate, sync_accessibility.in_set(AccessibilitySync));
     }
 }
 
 /// A button that shows a color square instead of a label.
 ///
-/// Its accessible name is the Tailwind name of its color, else its hex.
-#[derive(Component, Clone, Copy, Debug, Eq, PartialEq, Reflect)]
+/// Its accessible name is the Tailwind name of its color, else its hex. Observe
+/// [`Activate`](bevy::ui_widgets::Activate) to react.
+///
+/// The component is immutable; insert a new value to change the color:
+///
+/// ```compile_fail
+/// # use bevy::prelude::*;
+/// # use bevy_pluim::color_push_button::ColorPushButton;
+/// fn edit(mut buttons: Query<&mut ColorPushButton>) {}
+/// # let mut app = App::new();
+/// # app.add_systems(Update, edit);
+/// # app.update();
+/// ```
+#[derive(Component, Clone, Copy, Debug, PartialEq, Reflect)]
 #[reflect(Component)]
-#[component(on_add = Self::on_add)]
+#[component(immutable, on_insert = Self::on_insert)]
 #[require(BoxShadow::default(),
     Node{
         justify_content: JustifyContent::SpaceBetween,
         align_items: AlignItems::Center,
         ..default()
     },
-    Name::new("ColorPushButton"),Button,TabStop,
+    Name::new("ColorPushButton"),
+    Button,
+    Hovered,
+    TabStop,
 )]
-pub struct ColorPushButton;
+pub struct ColorPushButton {
+    /// The color of the square.
+    pub color: Color,
+}
 
 /// Marks the color square of a [`ColorPushButton`].
 #[derive(Component, Clone, Copy, Debug, Reflect)]
@@ -75,13 +96,25 @@ impl ColorSquareRef {
 const SQUARE_SIZE: f32 = 25.0;
 
 impl ColorPushButton {
-    fn on_add(mut world: DeferredWorld, context: HookContext) {
-        let mut commands = world.commands();
-        let mut entity_commands = commands.entity(context.entity);
+    /// A button showing `color`.
+    pub fn new(color: impl Into<Color>) -> Self {
+        Self {
+            color: color.into(),
+        }
+    }
 
-        let mut square_id = Entity::PLACEHOLDER;
-        entity_commands.with_children(|parent| {
-            square_id = parent
+    fn on_insert(mut world: DeferredWorld, context: HookContext) {
+        let entity = context.entity;
+        let mut commands = world.commands();
+        commands.queue(move |world: &mut World| {
+            let Ok(mut entity_mut) = world.get_entity_mut(entity) else {
+                return;
+            };
+            if entity_mut.contains::<ColorSquareRef>() {
+                return;
+            }
+            entity_mut.observe(handle_hover);
+            let square = world
                 .spawn((
                     Node {
                         width: Val::Px(SQUARE_SIZE),
@@ -90,71 +123,110 @@ impl ColorPushButton {
                     },
                     BackgroundColor::default(),
                     ColorSquare,
-                    Pickable {
-                        should_block_lower: false,
-                        ..default()
-                    },
+                    Pickable::IGNORE,
+                    ChildOf(entity),
                 ))
                 .id();
+            world.entity_mut(entity).insert(ColorSquareRef(square));
         });
-        entity_commands.insert(ColorSquareRef(square_id));
+        commands.run_system_cached_with(theme_color_push_buttons, Some(entity));
+    }
+}
 
-        world
-            .commands()
-            .run_system_cached_with(update_theme, Some(context.entity));
+const fn background_for(
+    colors: &ThemeColors,
+    disabled: bool,
+    pressed: bool,
+    hovered: bool,
+) -> Color {
+    if disabled {
+        colors.background_primary
+    } else if pressed {
+        colors.selected_hovered_item
+    } else if hovered {
+        colors.hovered_item
+    } else {
+        colors.background_primary
+    }
+}
+
+fn handle_hover(
+    trigger: On<MouseEvent>,
+    mut buttons: Query<
+        &mut BackgroundColor,
+        (Without<InteractionDisabled>, Without<NoDefaultHover>),
+    >,
+    theme: Res<Theme>,
+) {
+    // A `Drag` can arrive after `Out`; only the over, press, release and out events set hover.
+    if matches!(trigger.event().kind, MouseKind::Click(_) | MouseKind::Drag) {
+        return;
+    }
+    if let Ok(mut background) = buttons.get_mut(trigger.event().event_target()) {
+        background.0 = background_for(
+            theme.colors(),
+            false,
+            trigger.event().pressed(),
+            trigger.event().hovered(),
+        );
     }
 }
 
 /// Skips the button of a palette combo: it is a combo box.
-fn sync_accessible_names(
-    buttons: Query<
-        (Entity, &ColorSquareRef),
-        (With<ColorPushButton>, Without<ColorPaletteComboButton>),
+fn sync_accessibility(
+    mut buttons: Query<
+        (&ColorPushButton, &mut AccessibilityNode),
+        (
+            Without<ColorPaletteComboButton>,
+            Or<(Changed<AccessibilityNode>, Changed<ColorPushButton>)>,
+        ),
     >,
-    squares: Query<&BackgroundColor, With<ColorSquare>>,
-    mut nodes: Query<&mut AccessibilityNode>,
 ) {
-    for (entity, ColorSquareRef(square)) in &buttons {
-        let (Ok(color), Ok(mut node)) = (squares.get(*square), nodes.get_mut(entity)) else {
-            continue;
-        };
-        let name = color_name(color.0);
-        if node.label() != Some(name.as_str()) {
-            node.set_label(name);
-        }
+    for (button, mut node) in &mut buttons {
+        sync_label(&mut node, &color_name(button.color));
     }
 }
 
-fn restyle_on_disabled_change(
-    added: Query<Entity, (With<ColorPushButton>, Added<InteractionDisabled>)>,
-    mut removed: RemovedComponents<InteractionDisabled>,
+fn restyle_on_marker_change(
+    added: Query<
+        Entity,
+        (
+            With<ColorPushButton>,
+            Or<(Added<InteractionDisabled>, Added<NoDefaultHover>)>,
+        ),
+    >,
+    mut enabled: RemovedComponents<InteractionDisabled>,
+    mut hovering: RemovedComponents<NoDefaultHover>,
     buttons: Query<(), With<ColorPushButton>>,
     mut commands: Commands,
 ) {
-    for entity in added
-        .iter()
-        .chain(removed.read().filter(|e| buttons.contains(*e)))
-    {
-        commands.run_system_cached_with(update_theme, Some(entity));
+    for entity in added.iter().chain(
+        enabled
+            .read()
+            .chain(hovering.read())
+            .filter(|e| buttons.contains(*e)),
+    ) {
+        commands.run_system_cached_with(theme_color_push_buttons, Some(entity));
     }
 }
 
-pub(crate) fn update_theme(
+fn theme_color_push_buttons(
     button_id: In<Option<Entity>>,
     theme: Res<Theme>,
-    mut buttons: Query<
-        (
-            &ColorSquareRef,
-            &mut BackgroundColor,
-            &mut BorderColor,
-            &mut BoxShadow,
-            &mut Node,
-            Has<InteractionDisabled>,
-        ),
-        With<ColorPushButton>,
-    >,
+    mut buttons: Query<(
+        &ColorPushButton,
+        &ColorSquareRef,
+        &mut BackgroundColor,
+        &mut BorderColor,
+        &mut BoxShadow,
+        &mut Node,
+        Has<InteractionDisabled>,
+        Has<Pressed>,
+        &Hovered,
+        Has<NoDefaultHover>,
+    )>,
     mut squares: Query<
-        (&mut Node, &mut BorderColor, &BackgroundColor),
+        (&mut Node, &mut BorderColor, &mut BackgroundColor),
         (With<ColorSquare>, Without<ColorPushButton>),
     >,
 ) {
@@ -164,15 +236,24 @@ pub(crate) fn update_theme(
         Either::Right(buttons.iter_mut())
     };
     for (
+        button,
         ColorSquareRef(square_ref),
         mut background_color,
         mut border_color,
         mut box_shadow,
         mut node,
         disabled,
+        pressed,
+        hovered,
+        no_default_hover,
     ) in it
     {
-        background_color.0 = theme.colors().background_primary;
+        background_color.0 = background_for(
+            theme.colors(),
+            disabled,
+            pressed && !no_default_hover,
+            hovered.get() && !no_default_hover,
+        );
         border_color.set_all(if disabled {
             theme.colors().text_disabled
         } else {
@@ -183,16 +264,17 @@ pub(crate) fn update_theme(
         node.border = UiRect::all(theme.border_thickness);
         node.padding = theme.color_button_padding;
 
-        let Ok((mut square_node, mut square_border_color, square_color)) =
+        let Ok((mut square_node, mut square_border_color, mut square_color)) =
             squares.get_mut(*square_ref)
         else {
             continue;
         };
 
-        if square_color.0.luminance() < 0.5 {
-            square_border_color.set_all(square_color.0.lighter(0.1));
+        square_color.set_if_neq(BackgroundColor(button.color));
+        if button.color.luminance() < 0.5 {
+            square_border_color.set_all(button.color.lighter(0.1));
         } else {
-            square_border_color.set_all(square_color.0.darker(0.1));
+            square_border_color.set_all(button.color.darker(0.1));
         }
 
         square_node.border = UiRect::all(Val::Px(1.0));

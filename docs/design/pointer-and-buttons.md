@@ -102,7 +102,8 @@ tester's `HeadlessPlugins` add all of `UiWidgetsPlugins`; adding twice panics),
 so the order of `WidgetsPlugin` and `UiWidgetsPlugins` does not matter; an app
 driven by hand with `App::update` must call `App::finish` first. A
 `ColorPushButton` with `InteractionDisabled` has its border in `text_disabled`
-(it has no hover colors to ignore). **`Activate` and `MouseEvent`:**
+and ignores hover; enabled, its background under the pointer and while
+pressed is a `PushButton`'s. **`Activate` and `MouseEvent`:**
 "the button was used" is `Activate`, so an action observes `Activate` on the
 button itself: it does not bubble (`bevy_ui_widgets`' `Activate` has no
 `propagate`, `an_activate_does_not_bubble_to_an_observer_on_an_ancestor`), so an
