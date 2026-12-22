@@ -128,7 +128,7 @@ fn sync_swatches(
             .collect::<Vec<_>>()
     });
 
-    if existing.iter().map(|(_, view)| view.item_ref).eq(items
+    if existing.iter().map(|(_, view)| view.item()).eq(items
         .iter()
         .copied()
         .filter(|item| items_query.contains(*item)))
@@ -138,8 +138,8 @@ fn sync_swatches(
 
     let wanted: HashSet<Entity> = items.iter().copied().collect();
     let mut shown = HashSet::with_capacity(existing.len());
-    for (view_ref, ItemView { item_ref, .. }) in existing {
-        if !wanted.contains(item_ref) || !shown.insert(*item_ref) {
+    for (view_ref, view) in existing {
+        if !wanted.contains(&view.item()) || !shown.insert(view.item()) {
             commands.entity(view_ref).despawn();
         }
     }
@@ -164,10 +164,7 @@ fn sync_swatches(
                     padding: UiRect::ZERO,
                     ..default()
                 },
-                ItemView {
-                    item_ref: item_id,
-                    list_ref: *list_ref,
-                },
+                ItemView::new(item_id, *list_ref),
             ));
             view.observe(handle_mouse_events).with_children(|parent| {
                 parent.spawn((
@@ -213,10 +210,10 @@ fn sync_item_colors(
         return;
     }
     for (view_id, view, children, hovered) in &views {
-        if !changed.contains(&view.item_ref) || !palettes.contains(view.list_ref) {
+        if !changed.contains(&view.item()) || !palettes.contains(view.list()) {
             continue;
         }
-        let Ok(Item { data }) = items.get(view.item_ref) else {
+        let Ok(Item { data }) = items.get(view.item()) else {
             continue;
         };
         if let Some(mut square) = children
@@ -227,8 +224,8 @@ fn sync_item_colors(
             square.0 = *data;
         }
         let selected = selections
-            .get(view.list_ref)
-            .is_some_and(|selection| selection.is_selected(view.item_ref));
+            .get(view.list())
+            .is_some_and(|selection| selection.is_selected(view.item()));
         commands.run_system_cached_with(
             set_highlight,
             (view_id, *data, HoverState::of(selected, hovered.get())),
@@ -244,10 +241,10 @@ fn sync_accessible_names(
     mut nodes: Query<&mut AccessibilityNode>,
 ) {
     for (entity, view) in &swatches {
-        if !palettes.contains(view.list_ref) {
+        if !palettes.contains(view.list()) {
             continue;
         }
-        let (Ok(Item { data }), Ok(mut node)) = (items.get(view.item_ref), nodes.get_mut(entity))
+        let (Ok(Item { data }), Ok(mut node)) = (items.get(view.item()), nodes.get_mut(entity))
         else {
             continue;
         };
@@ -273,21 +270,18 @@ fn handle_mouse_events(
     item_views: Query<&ItemView>,
     mut commands: Commands,
 ) {
-    let Ok(ItemView {
-        item_ref: target_item_ref,
-        list_ref: target_list_ref,
-    }) = item_views.get(t.event().event_target())
-    else {
+    let Ok(view) = item_views.get(t.event().event_target()) else {
         return;
     };
-    let Ok(Item { data: item_color }) = color_items.get(*target_item_ref) else {
+    let (target_item_ref, target_list_ref) = (view.item(), view.list());
+    let Ok(Item { data: item_color }) = color_items.get(target_item_ref) else {
         return;
     };
-    let Some(selection) = selections.get(*target_list_ref) else {
+    let Some(selection) = selections.get(target_list_ref) else {
         return;
     };
 
-    let is_selected = selection.is_selected(*target_item_ref);
+    let is_selected = selection.is_selected(target_item_ref);
 
     let highlight = match t.event().kind {
         MouseKind::Pressed(_) => Some(HoverState::of(true, t.event().hovered())),
@@ -334,13 +328,8 @@ fn theme_items(
         let selection = selections.get(color_palette_ref).unwrap_or(&no_selection);
 
         for item_view_id in children {
-            let Ok((
-                children,
-                ItemView { item_ref, .. },
-                hovered,
-                mut outer_node,
-                mut outer_background_color,
-            )) = item_views.get_mut(*item_view_id)
+            let Ok((children, view, hovered, mut outer_node, mut outer_background_color)) =
+                item_views.get_mut(*item_view_id)
             else {
                 continue;
             };
@@ -363,8 +352,8 @@ fn theme_items(
             wanted.border_radius = BorderRadius::all(Val::Px(5.0));
             inner_node.set_if_neq(wanted);
 
-            let hover_state = HoverState::of(selection.is_selected(*item_ref), hovered.get());
-            let Ok(Item { data: item_color }) = color_items.get(*item_ref) else {
+            let hover_state = HoverState::of(selection.is_selected(view.item()), hovered.get());
+            let Ok(Item { data: item_color }) = color_items.get(view.item()) else {
                 continue;
             };
             commands
@@ -402,13 +391,13 @@ fn on_selection_change(
                 &mut commands,
                 item_view_id,
                 was_selected,
-                selection.is_selected(item_view.item_ref),
+                selection.is_selected(item_view.item()),
             );
-            let Ok(Item { data: item_color }) = color_items.get(item_view.item_ref) else {
+            let Ok(Item { data: item_color }) = color_items.get(item_view.item()) else {
                 continue;
             };
             let hover_state =
-                HoverState::of(selection.is_selected(item_view.item_ref), hovered.get());
+                HoverState::of(selection.is_selected(item_view.item()), hovered.get());
             commands
                 .run_system_cached_with(set_highlight, (item_view_id, *item_color, hover_state));
         }

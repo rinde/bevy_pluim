@@ -499,7 +499,7 @@ fn close_on_pick(
 ) {
     let Pick { combo, list, row } = pick.0;
     // A nested list can report a row of the list around it.
-    if item_views.get(row).is_ok_and(|view| view.list_ref == list)
+    if item_views.get(row).is_ok_and(|view| view.list() == list)
         && states.get(combo) == Ok(&ComboState::Open)
         && selections
             .get(list)

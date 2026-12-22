@@ -710,7 +710,7 @@ fn fill_setting_rows(
                             ..default()
                         },
                         Value::new_u16(100, 75, 150, 25)?,
-                        ChildOf(refs.control_slot),
+                        ChildOf(refs.control_slot()),
                     ))
                     .observe(set_text_size);
                 continue;
@@ -721,7 +721,7 @@ fn fill_setting_rows(
                         TextField::new("Rail & Co")
                             .with_name("Company name")
                             .with_max_width(px(180.0)),
-                        ChildOf(refs.control_slot),
+                        ChildOf(refs.control_slot()),
                     ))
                     .observe(|commit: On<TextFieldCommit>| {
                         info!("Company name: {}", commit.value);
@@ -735,7 +735,7 @@ fn fill_setting_rows(
             Selection::builder()
                 .one()
                 .build_with_items(options.map(Item::new)),
-            ChildOf(refs.control_slot),
+            ChildOf(refs.control_slot()),
         ));
     }
     Ok(())
@@ -852,8 +852,7 @@ fn filter_train_rows(
     selections: SelectionParam,
 ) {
     for (view, mut node) in &mut views {
-        let (Ok(train), Ok(filter)) = (trains.get(view.item_ref), filters.get(view.list_ref))
-        else {
+        let (Ok(train), Ok(filter)) = (trains.get(view.item()), filters.get(view.list())) else {
             continue;
         };
         let wanted = selections

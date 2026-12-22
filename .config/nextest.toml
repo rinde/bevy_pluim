@@ -1,0 +1,3 @@
+[profile.default]
+# Leaves out three of the four shuffle seeds; `--ignore-default-filter` runs them.
+default-filter = "not (binary(=scenarios) & test(/_(preupdate|update|postupdate|last)_seed_(2|3|5eedcafe)$/))"

@@ -2202,7 +2202,7 @@ fn a_swatch_picked_under_the_pointer_keeps_its_hover_highlight_in_a_window_and_i
         let item = world
             .get::<bevy_pluim::list::ItemView>(view)
             .unwrap()
-            .item_ref;
+            .item();
         let color = world.get::<Item<Color>>(item).unwrap().data;
         let square = *world.get::<Children>(view).unwrap().first().unwrap();
         let border = world.get::<BorderColor>(square).unwrap().top;
@@ -4008,8 +4008,8 @@ fn replacing_a_text_field_changes_its_widths_without_respawning_or_a_change_even
 
     assert_width(logical_width(&app, field), 400.0);
     assert_eq!(
-        app.world().get::<TextFieldRefs>(field).unwrap().input,
-        refs.input
+        app.world().get::<TextFieldRefs>(field).unwrap().input(),
+        refs.input()
     );
     let after: Vec<Entity> = app.world().get::<Children>(field).unwrap().iter().collect();
     assert_eq!(after, children, "the parts are not respawned");
@@ -4058,22 +4058,25 @@ fn reinserting_a_text_field_updates_value_placeholder_name_and_widths_without_ev
     }
 
     let world = app.world();
-    assert_eq!(world.get::<TextFieldRefs>(field).unwrap().input, refs.input);
+    assert_eq!(
+        world.get::<TextFieldRefs>(field).unwrap().input(),
+        refs.input()
+    );
     assert_eq!(
         world
-            .get::<bevy::text::EditableText>(refs.input)
+            .get::<bevy::text::EditableText>(refs.input())
             .unwrap()
             .value()
             .to_string(),
         ""
     );
-    assert_eq!(world.get::<Text>(refs.placeholder).unwrap().0, "New");
+    assert_eq!(world.get::<Text>(refs.placeholder()).unwrap().0, "New");
     assert_eq!(
-        world.get::<Node>(refs.placeholder).unwrap().display,
+        world.get::<Node>(refs.placeholder()).unwrap().display,
         Display::Flex
     );
     assert_eq!(world.get::<Node>(field).unwrap().min_width, px(300));
-    let node = world.get::<AccessibilityNode>(refs.input).unwrap();
+    let node = world.get::<AccessibilityNode>(refs.input()).unwrap();
     assert_eq!(node.label(), Some("New name"));
     assert_eq!(
         world.get_resource::<Events>().unwrap().0,
@@ -4116,9 +4119,9 @@ fn a_text_field_icon_sits_at_the_left_edge_and_the_text_and_placeholder_start_af
     let mut app = widgets_app();
     let field = spawn_icon_field(&mut app, TextField::new("").with_placeholder("Filter"));
     let refs = *app.world().get::<TextFieldRefs>(field).unwrap();
-    assert_eq!(refs.icon, None);
-    let plain_input = left_edge(&app, refs.input);
-    let plain_placeholder = left_edge(&app, refs.placeholder);
+    assert_eq!(refs.icon(), None);
+    let plain_input = left_edge(&app, refs.input());
+    let plain_placeholder = left_edge(&app, refs.placeholder());
 
     app.world_mut().entity_mut(field).insert(
         TextField::new("")
@@ -4130,7 +4133,7 @@ fn a_text_field_icon_sits_at_the_left_edge_and_the_text_and_placeholder_start_af
     }
     let world = app.world();
     let refs = *world.get::<TextFieldRefs>(field).unwrap();
-    let icon = refs.icon.unwrap();
+    let icon = refs.icon().unwrap();
     assert_eq!(world.get::<ImageNode>(icon).unwrap().image, image);
     assert!(world.get::<AccessibilityNode>(icon).is_none());
     assert_eq!(
@@ -4154,10 +4157,10 @@ fn a_text_field_icon_sits_at_the_left_edge_and_the_text_and_placeholder_start_af
         (left_edge(&app, icon) - field_left - 11.0).abs() < 1.0,
         "inside the left edge"
     );
-    assert!(left_edge(&app, refs.input) >= icon_right - 0.5);
-    assert!(left_edge(&app, refs.placeholder) >= icon_right - 0.5);
-    assert!(left_edge(&app, refs.input) > plain_input);
-    assert!(left_edge(&app, refs.placeholder) > plain_placeholder);
+    assert!(left_edge(&app, refs.input()) >= icon_right - 0.5);
+    assert!(left_edge(&app, refs.placeholder()) >= icon_right - 0.5);
+    assert!(left_edge(&app, refs.input()) > plain_input);
+    assert!(left_edge(&app, refs.placeholder()) > plain_placeholder);
 
     let field_node = world.get::<ComputedNode>(field).unwrap();
     let field_center = world.get::<UiGlobalTransform>(field).unwrap().translation.y;
@@ -4170,9 +4173,12 @@ fn a_text_field_icon_sits_at_the_left_edge_and_the_text_and_placeholder_start_af
     for _ in 0..6 {
         app.update();
     }
-    assert_eq!(app.world().get::<TextFieldRefs>(field).unwrap().icon, None);
+    assert_eq!(
+        app.world().get::<TextFieldRefs>(field).unwrap().icon(),
+        None
+    );
     assert!(app.world().get_entity(icon).is_err());
-    assert!((left_edge(&app, refs.input) - plain_input).abs() < 0.5);
+    assert!((left_edge(&app, refs.input()) - plain_input).abs() < 0.5);
 }
 
 #[test]
@@ -4190,7 +4196,7 @@ fn clicking_the_icon_of_a_text_field_focuses_its_input() {
         .clear();
 
     app.world_mut().trigger(PointerPress {
-        entity: refs.icon.unwrap(),
+        entity: refs.icon().unwrap(),
         pointer: Pointer::new(
             PointerId::Mouse,
             Location {
@@ -4208,7 +4214,7 @@ fn clicking_the_icon_of_a_text_field_focuses_its_input() {
     app.update();
     assert_eq!(
         app.world().get_resource::<InputFocus>().unwrap().get(),
-        Some(refs.input)
+        Some(refs.input())
     );
 }
 

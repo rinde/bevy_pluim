@@ -1687,8 +1687,11 @@ fn setting_rows(world: &mut World) {
         slots.push(row);
     }
     world.flush();
-    let slot =
-        |world: &World, row: Entity| world.get::<SettingRowRefs>(row).map(|r| r.control_slot);
+    let slot = |world: &World, row: Entity| {
+        world
+            .get::<SettingRowRefs>(row)
+            .map(SettingRowRefs::control_slot)
+    };
     if let Some(slot) = slots.first().and_then(|row| slot(world, *row)) {
         world.spawn((
             SegmentedControl,

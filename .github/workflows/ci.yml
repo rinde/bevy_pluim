@@ -60,12 +60,13 @@ jobs:
         with:
           toolchain: ${{ steps.toolchain.outputs.version }}
       - uses: Swatinem/rust-cache@v2
-      # Keep these commands in step with `just test`; separating the build
-      # makes compilation and execution times visible in the Actions UI.
+      # Keep these commands in step with `just test` (pull requests) and
+      # `just test-all-seeds` (the rest); separating the build makes compilation
+      # and execution times visible in the Actions UI.
       - name: Compile tests
         run: cargo nextest run --workspace --all-targets --no-run
       - name: Run tests
-        run: cargo nextest run --workspace --all-targets
+        run: cargo nextest run --workspace --all-targets ${{ github.event_name != 'pull_request' && '--ignore-default-filter' || '' }}
       - name: Run doctests
         run: cargo test --quiet --workspace --doc
 
