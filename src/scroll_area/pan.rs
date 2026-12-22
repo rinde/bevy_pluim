@@ -1,0 +1,541 @@
+//! A finger's pan over a scroll area, and the fling it lets go into.
+
+#![expect(
+    clippy::redundant_pub_crate,
+    reason = "the parent module re-exports these to the rest of the crate"
+)]
+
+use std::collections::{HashMap, VecDeque};
+
+use bevy::picking::pointer::{PointerButton, PointerId};
+use bevy::prelude::*;
+use bevy::ui::FixedNode;
+
+use super::{max_scroll, scroll_by};
+use crate::{DRAG_THRESHOLD, MouseEvent, MouseKind, end_press};
+
+/// Where each finger's last press began and whether it became a pan.
+///
+/// Entries outlive the lift: the click arrives a frame after the last drag.
+#[derive(Resource, Debug, Default)]
+pub(crate) struct TouchPans {
+    pans: HashMap<PointerId, Pan>,
+    /// Presses that landed on a flinging area, as the finger, the node pressed and the area,
+    /// whose pressed look is ended by [`end_caught_presses`] once the press has been delivered.
+    pub(super) caught: Vec<(PointerId, Entity, Entity)>,
+}
+
+impl TouchPans {
+    /// Whether the finger's last press moved past [`DRAG_THRESHOLD`] over a scroll area, so
+    /// what it lifts on is not a tap: nothing is activated, picked or closed by it.
+    pub(crate) fn panned(&self, pointer: PointerId) -> bool {
+        self.pans
+            .get(&pointer)
+            .is_some_and(|pan| pan.panning || pan.caught)
+    }
+}
+
+/// What the drag of a press moves.
+#[derive(Debug, Default, Copy, Clone, PartialEq, Eq)]
+enum PanTarget {
+    #[default]
+    Nothing,
+    /// The innermost scroll area above any node the finger went down on.
+    Area(Entity),
+    /// The finger went down on a slider, a stepper or a scroll bar, which keeps the drag.
+    OwnDrag,
+}
+
+#[derive(Debug, Default)]
+struct Pan {
+    /// The nodes under the finger when it went down that `target` scrolls.
+    started_on: Vec<Entity>,
+    target: PanTarget,
+    /// The press may still reach further nodes; one press sends each its own event.
+    pressing: bool,
+    /// How much of the finger's travel since the press has been scrolled.
+    applied: Vec2,
+    panning: bool,
+    /// The finger went down on an area that was flinging and stopped it: like a pan, its lift
+    /// is not a tap.
+    caught: bool,
+    /// The finger's travel since the press at the times it was seen (seconds of [`Time`]),
+    /// the last ~[`VELOCITY_WINDOW`] of it, from which the fling starts.
+    samples: VecDeque<(f32, Vec2)>,
+}
+
+impl Pan {
+    /// Takes in one node of the press. The nodes arrive in no particular order.
+    fn add(
+        &mut self,
+        entity: Entity,
+        found: PanTarget,
+        hierarchy: &Query<(Option<&ChildOf>, Has<FixedNode>)>,
+    ) {
+        let inside = |mut node: Entity, outer: Entity| {
+            while let Ok((Some(parent), _)) = hierarchy.get(node) {
+                node = parent.parent();
+                if node == outer {
+                    return true;
+                }
+            }
+            false
+        };
+        match (self.target, found) {
+            (PanTarget::OwnDrag, _) | (_, PanTarget::Nothing) => {}
+            (_, PanTarget::OwnDrag) => {
+                self.target = found;
+                self.started_on.clear();
+            }
+            (PanTarget::Area(old), PanTarget::Area(new)) if old == new => {
+                self.started_on.push(entity);
+            }
+            (PanTarget::Area(old), PanTarget::Area(new)) if !inside(new, old) => {}
+            (_, PanTarget::Area(_)) => {
+                self.target = found;
+                self.started_on = vec![entity];
+            }
+        }
+    }
+}
+
+/// Ends the gathering of last frame's presses, so the next press starts over.
+pub(super) fn close_presses(mut pans: ResMut<TouchPans>) {
+    for pan in pans.pans.values_mut() {
+        pan.pressing = false;
+    }
+}
+
+/// Scrolls the innermost scroll area under a finger as the finger drags, once it has moved
+/// past [`DRAG_THRESHOLD`], and ends the press the drag began on so the lift neither activates
+/// nor picks it.
+///
+/// A finger that goes down on an [`OwnsTouchDrag`] node keeps its own drag and does not pan.
+pub(super) fn pan_with_finger(
+    t: On<MouseEvent>,
+    mut pans: ResMut<TouchPans>,
+    hierarchy: Query<(Option<&ChildOf>, Has<FixedNode>)>,
+    own_drag: Query<(), With<OwnsTouchDrag>>,
+    mut scrolled: Query<(&mut ScrollPosition, &ComputedNode, &Node)>,
+    flinging: Query<(), With<Fling>>,
+    time: Res<Time>,
+    mut commands: Commands,
+) {
+    let event = *t.event();
+    let now = time.elapsed_secs();
+    if !event.touch() {
+        return;
+    }
+    match event.kind {
+        MouseKind::Pressed(PointerButton::Primary) => {
+            let found = find_pan_target(event.entity, &hierarchy, &own_drag, &scrolled);
+            let area = match found {
+                PanTarget::Area(area) => Some(area),
+                PanTarget::Nothing | PanTarget::OwnDrag => None,
+            };
+            // As on iOS, a finger landing on a flinging area stops it and is not a tap.
+            let caught = area.is_some_and(|area| flinging.contains(area));
+            if let Some(area) = area.filter(|_| caught) {
+                commands.entity(area).try_remove::<Fling>();
+                pans.caught.push((event.pointer, event.entity, area));
+            }
+            let pan = pans.pans.entry(event.pointer).or_default();
+            if !pan.pressing {
+                *pan = Pan {
+                    pressing: true,
+                    samples: VecDeque::from([(now, Vec2::ZERO)]),
+                    ..default()
+                };
+            }
+            pan.caught |= caught;
+            pan.add(event.entity, found, &hierarchy);
+        }
+        MouseKind::Drag {
+            button: PointerButton::Primary,
+            distance,
+        } => {
+            let Some(pan) = pans.pans.get_mut(&event.pointer) else {
+                return;
+            };
+            let PanTarget::Area(target) = pan.target else {
+                return;
+            };
+            record_sample(&mut pan.samples, now, distance);
+            if !pan.panning {
+                if distance.length() <= DRAG_THRESHOLD {
+                    return;
+                }
+                pan.panning = true;
+                for &started_on in &pan.started_on {
+                    end_press(&mut commands, event.pointer, started_on, target, |child| {
+                        parent_in(&hierarchy, child)
+                    });
+                }
+            }
+            let delta = distance - pan.applied;
+            pan.applied = distance;
+            let Ok((mut scroll_position, computed, node)) = scrolled.get_mut(target) else {
+                return;
+            };
+            let sideways_only = node.overflow.y != OverflowAxis::Scroll;
+            let dx = if sideways_only && delta.y.abs() > delta.x.abs() {
+                delta.y
+            } else {
+                delta.x
+            };
+            scroll_by(&mut scroll_position, computed, node, dx, delta.y);
+        }
+        MouseKind::Released(PointerButton::Primary) => {
+            let Some(pan) = pans.pans.get_mut(&event.pointer) else {
+                return;
+            };
+            let samples = std::mem::take(&mut pan.samples);
+            let (PanTarget::Area(area), true) = (pan.target, pan.panning) else {
+                return;
+            };
+            let Ok((scroll_position, _, node)) = scrolled.get(area) else {
+                return;
+            };
+            let velocity = fling_velocity(release_velocity(&samples, now), node);
+            if velocity.length() >= MIN_FLING_SPEED {
+                commands.entity(area).try_insert(Fling {
+                    velocity,
+                    expected: scroll_position.0,
+                });
+            }
+        }
+        _ => {}
+    }
+}
+
+/// How long a finger's last movement counts towards the speed it lets go with, in seconds.
+const VELOCITY_WINDOW: f32 = 0.1;
+
+/// The slowest release, in logical pixels a second, that still flings.
+const MIN_FLING_SPEED: f32 = 100.0;
+
+/// A fling ends when slower than this, in logical pixels a second.
+const STOP_FLING_SPEED: f32 = 30.0;
+
+/// How much of its speed a fling keeps each millisecond: iOS `DecelerationRate.normal`.
+const DECELERATION_PER_MS: f32 = 0.998;
+
+/// Adds the finger's travel `distance` at time `now` to `samples`, dropping those older than
+/// [`VELOCITY_WINDOW`] but the newest of them.
+fn record_sample(samples: &mut VecDeque<(f32, Vec2)>, now: f32, distance: Vec2) {
+    samples.push_back((now, distance));
+    while samples
+        .get(1)
+        .is_some_and(|&(time, _)| time <= now - VELOCITY_WINDOW)
+    {
+        samples.pop_front();
+    }
+}
+
+/// The finger's velocity in logical pixels a second at `now`, from the last [`VELOCITY_WINDOW`]
+/// of `samples`; none when it rested for the whole window.
+fn release_velocity(samples: &VecDeque<(f32, Vec2)>, now: f32) -> Vec2 {
+    let (Some(&(then, from)), Some(&(_, to))) = (
+        samples
+            .iter()
+            .rev()
+            .find(|&&(time, _)| time <= now - VELOCITY_WINDOW)
+            .or_else(|| samples.front()),
+        samples.back(),
+    ) else {
+        return Vec2::ZERO;
+    };
+    let elapsed = now - then;
+    if elapsed <= f32::EPSILON {
+        return Vec2::ZERO;
+    }
+    (to - from) / elapsed
+}
+
+/// The scroll velocity a finger moving at `finger` gives the area `node`: opposite to the finger,
+/// along the axes the area scrolls.
+fn fling_velocity(finger: Vec2, node: &Node) -> Vec2 {
+    let scrolls_x = node.overflow.x == OverflowAxis::Scroll;
+    let scrolls_y = node.overflow.y == OverflowAxis::Scroll;
+    let x = if !scrolls_y && finger.y.abs() > finger.x.abs() {
+        finger.y
+    } else {
+        finger.x
+    };
+    Vec2::new(
+        if scrolls_x { -x } else { 0.0 },
+        if scrolls_y { -finger.y } else { 0.0 },
+    )
+}
+
+/// A widget that a finger drags itself, so the drag pans no scroll area around it.
+#[derive(Component, Debug, Copy, Clone, Default)]
+pub(crate) struct OwnsTouchDrag;
+
+/// A scroll area that keeps scrolling after a finger let go of it, slowing down.
+#[derive(Component, Debug)]
+pub(crate) struct Fling {
+    /// Scroll velocity in logical pixels a second.
+    velocity: Vec2,
+    /// Where the fling left the [`ScrollPosition`]. Anything else moving it (the wheel, a scroll
+    /// bar, scrolling a row into view) shows as a difference, and ends the fling.
+    expected: Vec2,
+}
+
+/// How far a speed of `velocity` (logical pixels a second) travels in `dt` seconds while it decays
+/// by [`DECELERATION_PER_MS`] each millisecond, and what it is after. Exact in `dt`, so the frame
+/// rate does not change the distance.
+fn decelerate(velocity: Vec2, dt: f32) -> (Vec2, Vec2) {
+    // `v(t) = v0 * r^(1000 t)` for `r` per millisecond; its integral is `v0 (f - 1) / ln_rate`.
+    let ln_rate = DECELERATION_PER_MS.ln() * 1000.0;
+    let kept = (ln_rate * dt).exp();
+    (velocity * ((kept - 1.0) / ln_rate), velocity * kept)
+}
+
+/// Moves each flinging area on by the time since the last frame, stopping an axis at its limit and
+/// the fling when it is slow, or when something else moved the area.
+///
+/// Write the [`ScrollPosition`] only on a difference: a spurious change closes a combo in it.
+pub(crate) fn step_flings(
+    time: Res<Time>,
+    mut flinging: Query<(
+        Entity,
+        &mut Fling,
+        &mut ScrollPosition,
+        &ComputedNode,
+        &Node,
+    )>,
+    mut commands: Commands,
+) {
+    let dt = time.delta_secs();
+    for (entity, mut fling, mut position, computed, node) in &mut flinging {
+        if position.0 != fling.expected {
+            commands.entity(entity).try_remove::<Fling>();
+            continue;
+        }
+        let (distance, velocity) = decelerate(fling.velocity, dt);
+        let max = max_scroll(computed);
+        let wanted = position.0 + distance;
+        let moved = wanted.clamp(Vec2::ZERO, max);
+        let scrolls_x = node.overflow.x == OverflowAxis::Scroll;
+        let scrolls_y = node.overflow.y == OverflowAxis::Scroll;
+        let velocity = Vec2::new(
+            if scrolls_x && moved.x.to_bits() == wanted.x.to_bits() {
+                velocity.x
+            } else {
+                0.0
+            },
+            if scrolls_y && moved.y.to_bits() == wanted.y.to_bits() {
+                velocity.y
+            } else {
+                0.0
+            },
+        );
+        let moved = Vec2::new(
+            if scrolls_x { moved.x } else { position.x },
+            if scrolls_y { moved.y } else { position.y },
+        );
+        if moved != position.0 {
+            position.0 = moved;
+        }
+        if velocity.length() < STOP_FLING_SPEED {
+            commands.entity(entity).try_remove::<Fling>();
+        } else {
+            fling.velocity = velocity;
+            fling.expected = moved;
+        }
+    }
+}
+
+/// Ends the pressed look of the nodes a finger landed on while their area was flinging, so its
+/// lift activates nothing. Runs after the frame's pointer events, which may press the node late.
+pub(super) fn end_caught_presses(
+    mut pans: ResMut<TouchPans>,
+    hierarchy: Query<(Option<&ChildOf>, Has<FixedNode>)>,
+    mut commands: Commands,
+) {
+    for (pointer, started_on, area) in std::mem::take(&mut pans.caught) {
+        end_press(&mut commands, pointer, started_on, area, |child| {
+            parent_in(&hierarchy, child)
+        });
+    }
+}
+
+/// What a finger that went down on `entity` pans.
+fn find_pan_target(
+    entity: Entity,
+    hierarchy: &Query<(Option<&ChildOf>, Has<FixedNode>)>,
+    own_drag: &Query<(), With<OwnsTouchDrag>>,
+    scrolled: &Query<(&mut ScrollPosition, &ComputedNode, &Node)>,
+) -> PanTarget {
+    let mut found = None;
+    let mut current = Some(entity);
+    while let Some(entity) = current {
+        if own_drag.contains(entity) {
+            return PanTarget::OwnDrag;
+        }
+        if found.is_none()
+            && scrolled.get(entity).is_ok_and(|(_, _, node)| {
+                node.overflow.x == OverflowAxis::Scroll || node.overflow.y == OverflowAxis::Scroll
+            })
+        {
+            found = Some(entity);
+        }
+        let Ok((parent, fixed)) = hierarchy.get(entity) else {
+            return PanTarget::Nothing;
+        };
+        if found.is_some() || fixed {
+            break;
+        }
+        current = parent.map(ChildOf::parent);
+    }
+    found.map_or(PanTarget::Nothing, PanTarget::Area)
+}
+
+fn parent_in(
+    hierarchy: &Query<(Option<&ChildOf>, Has<FixedNode>)>,
+    entity: Entity,
+) -> Option<Entity> {
+    let (parent, _) = hierarchy.get(entity).ok()?;
+    parent.map(ChildOf::parent)
+}
+
+#[cfg(test)]
+#[expect(clippy::unwrap_used, reason = "tests may abort loudly")]
+mod tests {
+    use super::*;
+
+    fn samples(points: &[(f32, f32)]) -> VecDeque<(f32, Vec2)> {
+        points
+            .iter()
+            .map(|&(t, y)| (t, Vec2::new(0.0, y)))
+            .collect()
+    }
+
+    #[test]
+    fn the_release_velocity_is_the_travel_over_the_last_tenth_of_a_second() {
+        let mut recorded = VecDeque::new();
+        for frame in 0..30_u8 {
+            record_sample(
+                &mut recorded,
+                f32::from(frame) / 60.0,
+                Vec2::new(0.0, -10.0 * f32::from(frame)),
+            );
+        }
+        let velocity = release_velocity(&recorded, 29.0 / 60.0);
+        assert!((velocity.y + 600.0).abs() < 1.0, "{velocity}");
+        assert!(recorded.len() <= 8, "{}", recorded.len());
+    }
+
+    #[test]
+    fn a_pan_that_sped_up_at_the_end_lets_go_at_the_end_speed() {
+        // Slow for a second (1 px per frame), then 10 px per frame for the last tenth.
+        let mut recorded = VecDeque::new();
+        let mut y = 0.0;
+        for frame in 0..60_u8 {
+            y -= 1.0;
+            record_sample(&mut recorded, f32::from(frame) / 60.0, Vec2::new(0.0, y));
+        }
+        for frame in 60..66_u8 {
+            y -= 10.0;
+            record_sample(&mut recorded, f32::from(frame) / 60.0, Vec2::new(0.0, y));
+        }
+        let velocity = release_velocity(&recorded, 65.0 / 60.0);
+        assert!(velocity.y < -400.0, "{velocity}");
+    }
+
+    #[test]
+    fn a_finger_that_rested_for_the_window_lets_go_at_no_speed() {
+        let recorded = samples(&[(0.0, 0.0), (0.05, -40.0)]);
+        assert_eq!(release_velocity(&recorded, 0.3), Vec2::ZERO);
+        assert_eq!(release_velocity(&VecDeque::new(), 0.3), Vec2::ZERO);
+        assert_eq!(release_velocity(&samples(&[(0.2, 0.0)]), 0.2), Vec2::ZERO);
+    }
+
+    #[test]
+    fn a_fling_goes_opposite_to_the_finger_along_the_axes_the_area_scrolls() {
+        let vertical = Node {
+            overflow: Overflow::scroll_y(),
+            ..default()
+        };
+        let sideways = Node {
+            overflow: Overflow::scroll_x(),
+            ..default()
+        };
+        let finger = Vec2::new(30.0, -400.0);
+        assert_eq!(fling_velocity(finger, &vertical), Vec2::new(0.0, 400.0));
+        assert_eq!(fling_velocity(finger, &sideways), Vec2::new(400.0, 0.0));
+        assert_eq!(
+            fling_velocity(
+                finger,
+                &Node {
+                    overflow: Overflow::scroll(),
+                    ..default()
+                }
+            ),
+            Vec2::new(-30.0, 400.0)
+        );
+    }
+
+    #[test]
+    fn velocity_decays_by_0_998_a_millisecond_whatever_the_frame_length() {
+        let (_, after) = decelerate(Vec2::new(1000.0, 0.0), 0.1);
+        assert!(
+            (after.x - 0.998_f32.powi(100).mul_add(1000.0, 0.0)).abs() < 0.01,
+            "{after}"
+        );
+        let run = |frames: u32| {
+            let dt = 10.0 / frames as f32;
+            let (mut velocity, mut travelled) = (Vec2::new(1000.0, 0.0), 0.0);
+            for _ in 0..frames {
+                let (distance, next) = decelerate(velocity, dt);
+                travelled += distance.x;
+                velocity = next;
+            }
+            travelled
+        };
+        // About 1000 px a second over `1 / (1000 * -ln 0.998)` seconds in all.
+        assert!((run(600) - 499.5).abs() < 2.0, "{}", run(600));
+        assert!((run(600) - run(2400)).abs() < 0.1);
+        assert!((run(600) - run(7)).abs() < 0.1);
+    }
+
+    #[test]
+    fn a_fling_ends_on_stopping_and_an_idle_area_has_none_to_visit() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins);
+        app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            std::time::Duration::from_secs_f32(1.0 / 60.0),
+        ));
+        app.add_systems(Update, step_flings.run_if(any_with_component::<Fling>));
+        let area = app
+            .world_mut()
+            .spawn((
+                Node {
+                    overflow: Overflow::scroll_y(),
+                    ..default()
+                },
+                ScrollPosition::default(),
+                ComputedNode {
+                    size: Vec2::splat(100.0),
+                    content_size: Vec2::splat(10_000.0),
+                    inverse_scale_factor: 1.0,
+                    ..default()
+                },
+                Fling {
+                    velocity: Vec2::new(0.0, 200.0),
+                    expected: Vec2::ZERO,
+                },
+            ))
+            .id();
+        app.update();
+        for _ in 0..600 {
+            app.update();
+        }
+        assert!(!app.world().entity(area).contains::<Fling>());
+        let rested = app.world().get::<ScrollPosition>(area).unwrap().0;
+        assert!(rested.y > 50.0 && rested.x == 0.0, "{rested}");
+        app.update();
+        assert_eq!(app.world().get::<ScrollPosition>(area).unwrap().0, rested);
+    }
+}
