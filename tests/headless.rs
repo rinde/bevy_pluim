@@ -12869,6 +12869,107 @@ fn scrubbing_a_mirror_stepper_changes_the_shared_value() {
     assert!(app.world().entity(mirror).get::<Value>().is_none());
 }
 
+fn assert_one_number(app: &App, stepper: Entity, other: Entity, own: u8) {
+    assert_eq!(stepper_value(app, stepper), own);
+    assert_eq!(
+        stepper_value(app, other),
+        5,
+        "the other value is left alone"
+    );
+    assert_eq!(stepper_label(app, stepper), own.to_string());
+    assert_eq!(stepper_spin_text(app, stepper), Some(own.to_string()));
+}
+
+#[test]
+fn a_stepper_with_its_own_value_and_a_value_ref_changes_only_its_own_value() {
+    use bevy::input::keyboard::Key;
+    let (mut app, window, _, _) = scrub_stepper_app(0);
+    let other = app
+        .world_mut()
+        .spawn(Value::new_u8(5, 0, 9, 1).unwrap())
+        .id();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let stepper = app
+        .world_mut()
+        .spawn((
+            NumericStepper::default(),
+            Value::new_u8(1, 0, 9, 1).unwrap(),
+            ValueRef(other),
+            ChildOf(root),
+        ))
+        .id();
+    for _ in 0..3 {
+        app.update();
+    }
+    assert!(app.world().entity(stepper).get::<ValueRef>().is_none());
+    let children = app.world().entity(stepper).get::<Children>().unwrap();
+    let (label, increase) = (children[2], children[3]);
+
+    activate(&mut app, increase);
+    assert_one_number(&app, stepper, other, 2);
+
+    app.world_mut()
+        .insert_resource(InputFocus::from_entity(stepper));
+    press_text_key(&mut app, window, KeyCode::ArrowUp, Key::ArrowUp);
+    app.update();
+    assert_one_number(&app, stepper, other, 3);
+
+    give_width(&mut app, stepper);
+    press_and_drag(&mut app, label, PointerButton::Primary, 100.0);
+    app.update();
+    assert_one_number(&app, stepper, other, 9);
+    app.world_mut()
+        .get_resource_mut::<ButtonInput<MouseButton>>()
+        .unwrap()
+        .release_all();
+    app.update();
+
+    open_scrub_editor_and_type(&mut app, stepper, label, "7");
+    press_text_key(&mut app, window, KeyCode::Enter, Key::Enter);
+    app.update();
+    app.update();
+    assert_one_number(&app, stepper, other, 7);
+}
+
+#[test]
+fn a_value_or_value_ref_inserted_later_leaves_the_stepper_on_its_own_value() {
+    let mut app = headless_app();
+    let other = app
+        .world_mut()
+        .spawn(Value::new_u8(5, 0, 9, 1).unwrap())
+        .id();
+    let (held, _, held_increase) = spawn_stepper(&mut app, 1);
+    let mirror = app
+        .world_mut()
+        .spawn((NumericStepper::default(), ValueRef(other)))
+        .id();
+    app.update();
+
+    app.world_mut().entity_mut(held).insert(ValueRef(other));
+    app.world_mut()
+        .entity_mut(mirror)
+        .insert(Value::new_u8(2, 0, 9, 1).unwrap());
+    app.update();
+    app.update();
+
+    for stepper in [held, mirror] {
+        assert!(app.world().entity(stepper).get::<ValueRef>().is_none());
+    }
+    assert_one_number(&app, held, other, 1);
+    assert_one_number(&app, mirror, other, 2);
+    assert_eq!(
+        app.world().entity(held).get::<Children>().unwrap()[3],
+        held_increase,
+        "parts that already show the own value are kept"
+    );
+
+    activate(&mut app, held_increase);
+    assert_one_number(&app, held, other, 2);
+    let increase = app.world().entity(mirror).get::<Children>().unwrap()[3];
+    activate(&mut app, increase);
+    assert_one_number(&app, mirror, other, 3);
+}
+
 #[test]
 fn the_scrub_fill_follows_the_value() {
     let (mut app, _, stepper, _) = scrub_stepper_app(0);

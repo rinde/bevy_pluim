@@ -37,6 +37,7 @@ impl Plugin for NumericStepperPlugin {
             .add_observer(on_mouse)
             .add_observer(on_editor_commit)
             .add_observer(on_editor_focus_lost)
+            .add_observer(on_value_source_insert)
             .add_systems(Last, (finish_editors, end_scrub))
             .add_systems(
                 Update,
@@ -59,7 +60,8 @@ pub use crate::slider::DEFAULT_LABEL_MIN_WIDTH_PX;
 
 /// A [`Value`] with a decrease and an increase button.
 ///
-/// The value is on the same entity or, through [`ValueRef`], on another one. A [`ValueChange`] fires
+/// The value is on the same entity or, through [`ValueRef`], on another one. With both, the
+/// stepper's own [`Value`] wins and the [`ValueRef`] is removed. A [`ValueChange`] fires
 /// on it when the user steps it, not when the app sets it. The buttons are [`InteractionDisabled`]
 /// at a bound; the stepper owns that component on them.
 ///
@@ -227,25 +229,27 @@ impl NumericStepper {
         let Some(stepper) = world.entity(context.entity).get::<Self>().cloned() else {
             return;
         };
-        let (value, value_ref) = if let Some(value) = world.entity(context.entity).get::<Value>() {
-            (*value, ValueRef(context.entity))
-        } else if let Some(value_ref) = world.entity(context.entity).get::<ValueRef>().copied() {
-            let Some(value) = world.entity(value_ref.0).get::<Value>().copied() else {
+        let entity = world.entity(context.entity);
+        let has_own = entity.contains::<Value>();
+        let value_ref = entity.get::<ValueRef>().copied();
+        let source = ValueRef(value_entity(context.entity, has_own, value_ref.as_ref()));
+        let Some(value) = world.entity(source.0).get::<Value>().copied() else {
+            if value_ref.is_some() {
                 error!(
                     "NumericStepper {} points to {} through ValueRef, which has no Value",
-                    context.entity, value_ref.0
+                    context.entity, source.0
                 );
-                return;
-            };
-            world.commands().entity(context.entity).insert(value_ref);
-            (value, value_ref)
-        } else {
-            error!(
-                "NumericStepper {} has neither a Value nor a ValueRef; insert one with the stepper",
-                context.entity
-            );
+            } else {
+                error!(
+                    "NumericStepper {} has neither a Value nor a ValueRef; insert one with the stepper",
+                    context.entity
+                );
+            }
             return;
         };
+        if !has_own {
+            world.commands().entity(context.entity).insert(source);
+        }
 
         let mut decrease_icon = stepper.decrease_icon.clone();
         let mut increase_icon = stepper.increase_icon.clone();
@@ -309,7 +313,7 @@ impl NumericStepper {
                             width: Val::Percent(fraction_percent(&value)),
                             ..default()
                         },
-                        value_ref,
+                        source,
                     ));
                 let mut decrease = spawner.spawn((
                     IconButton::new(
@@ -321,7 +325,7 @@ impl NumericStepper {
                     StepperPart(stepper_entity),
                     Decrease,
                     EntityCursor::default(),
-                    value_ref,
+                    source,
                 ));
                 if !value.can_decrement() {
                     decrease.insert(InteractionDisabled);
@@ -341,7 +345,7 @@ impl NumericStepper {
                     },
                     TextLayout::default().with_justify(Justify::Center),
                     NumericStepperLabel(stepper_entity),
-                    value_ref,
+                    source,
                 ));
                 let mut increase = spawner.spawn((
                     IconButton::new(
@@ -353,7 +357,7 @@ impl NumericStepper {
                     StepperPart(stepper_entity),
                     Increase,
                     EntityCursor::default(),
-                    value_ref,
+                    source,
                 ));
                 if !value.can_increment() {
                     increase.insert(InteractionDisabled);
@@ -363,6 +367,50 @@ impl NumericStepper {
         world
             .commands()
             .run_system_cached_with(theme_numeric_stepper, Some(context.entity));
+    }
+}
+
+/// The entity whose [`Value`] a stepper changes: itself if it holds one, else its [`ValueRef`]'s.
+const fn value_entity(stepper: Entity, has_own: bool, value_ref: Option<&ValueRef>) -> Entity {
+    match value_ref {
+        Some(value_ref) if !has_own => value_ref.0,
+        _ => stepper,
+    }
+}
+
+fn on_value_source_insert(
+    trigger: On<Insert<(NumericStepper, Value, ValueRef)>>,
+    conflicted: Query<(), (With<NumericStepper>, With<Value>, With<ValueRef>)>,
+    mut commands: Commands,
+) {
+    if conflicted.contains(trigger.entity) {
+        commands.entity(trigger.entity).queue(drop_value_ref);
+    }
+}
+
+fn drop_value_ref(mut entity: EntityWorldMut) {
+    // Checked here, so one conflict queued twice is logged once.
+    if !(entity.contains::<Value>() && entity.contains::<ValueRef>()) {
+        return;
+    }
+    let Some(stepper) = entity.get::<NumericStepper>().cloned() else {
+        return;
+    };
+    error!(
+        "NumericStepper {} has both a Value and a ValueRef; its own Value wins and the ValueRef is removed",
+        entity.id()
+    );
+    let id = entity.id();
+    entity.remove::<ValueRef>();
+    let shows_another = entity.get::<Children>().is_some_and(|children| {
+        children.iter().any(|child| {
+            let value_ref = entity.world().get::<ValueRef>(child);
+            value_ref.is_some_and(|value_ref| value_ref.0 != id)
+        })
+    });
+    // Inserting the stepper again points its parts at its own value.
+    if shows_another {
+        entity.insert(stepper);
     }
 }
 
@@ -797,9 +845,11 @@ fn on_key_input(
         let opens = input.state == ButtonState::Pressed && !input.repeat;
         trigger.propagate(false);
         if opens {
-            let value_entity = value_refs
-                .get(stepper)
-                .map_or(stepper, |value_ref| value_ref.0);
+            let value_entity = value_entity(
+                stepper,
+                values.contains(stepper),
+                value_refs.get(stepper).ok(),
+            );
             if let Some((label, _)) = labels.iter().find(|(_, label)| label.0 == stepper) {
                 open_editor(
                     stepper,
@@ -825,9 +875,11 @@ fn on_key_input(
     if !pressed {
         return;
     }
-    let value_entity = value_refs
-        .get(stepper)
-        .map_or(stepper, |value_ref| value_ref.0);
+    let value_entity = value_entity(
+        stepper,
+        values.contains(stepper),
+        value_refs.get(stepper).ok(),
+    );
     let Ok(mut value) = values.get_mut(value_entity) else {
         return;
     };
@@ -891,7 +943,7 @@ fn on_mouse(
     let Ok((computed_node, value_ref)) = computed.get(stepper) else {
         return;
     };
-    let value_entity = value_ref.map_or(stepper, |value_ref| value_ref.0);
+    let value_entity = value_entity(stepper, values.contains(stepper), value_ref);
     let Ok(mut scrub) = scrubs.get_mut(stepper) else {
         return;
     };
@@ -1021,9 +1073,11 @@ fn on_editor_commit(
     let Some(number) = parse_number(&trigger.event().value) else {
         return;
     };
-    let value_entity = value_refs
-        .get(editor.stepper)
-        .map_or(editor.stepper, |value_ref| value_ref.0);
+    let value_entity = value_entity(
+        editor.stepper,
+        values.contains(editor.stepper),
+        value_refs.get(editor.stepper).ok(),
+    );
     let Ok(mut value) = values.get_mut(value_entity) else {
         return;
     };
