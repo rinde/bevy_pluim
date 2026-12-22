@@ -1076,6 +1076,8 @@ pub(crate) fn popup_scroll_bar(list: Entity) -> impl Bundle {
             position_type: PositionType::Absolute,
             ..default()
         },
+        // Over the rows, or a press on the bar also picks the row behind it.
+        ZIndex(1),
         Visibility::Hidden,
         ChildOf(list),
     )

@@ -31,21 +31,20 @@ the combo toggles its `ComboState` (the palette combo its `ColorPaletteComboStat
 `Activate`, so on release and on Enter / Space for a focused button, and a
 press alone opens nothing. Hover and press colors stay `MouseEvent`, observed
 on the combo, which gets the pointer because the button has `should_block_lower:
-false`. The outside-click systems read the primary-button releases of `PointerInput`
-(a mouse click or a tap) and the hover map of the pointer that released
-(`PopupPointers`), not `Activate` or `Hovered`, which follows the mouse only, and a click on the
-button is inside the combo, so they never close what the same click opens. A
-release on a palette combo's popup is inside as well, whatever the selection:
-its scroll bar, or a drag of its thumb, leaves it open. The popup closes on a
-pick by itself, not through the outside click: a global observer of
-`MouseEvent`s acts on a `MouseKind::Click` (a press and a release on the same
-swatch) on a swatch that belongs to the popup's `ColorPalette` and, for a
-selection of one item at most (`One`, `ZeroOrOne`), inserts `ColorPaletteComboState::Closed`,
-whether or not the click changed the selection (the selected color of a `One`
-combo, a deselecting click of a `ZeroOrOne` one). A selection of many keeps
-the popup open, on a click and on Enter / Space (a palette combo over many
-is supported: `color_palette_combo_many_stays_open.ron`). A `Combo` has not been moved over (#96 left it): a release on
-its list still closes it, unless the selection may hold several items. The
+false`. The outside-click systems read the primary-button presses and releases of `PointerInput`
+(a mouse click or a tap) and the hover map of the pointer concerned
+(`PopupPointers`), not `Activate` or `Hovered`, which follows the mouse only. A popup closes
+only if the press and the release were both outside it and its button, so a drag that starts
+in a popup (selecting text in a search box, a scroll thumb) and ends outside leaves it open,
+and a click on the button never closes what the same click opens. The whole popup counts as
+inside, its scroll bar too, so a click on a header row or its padding leaves it open. A popup
+closes on a pick by itself, not through the outside click, for a selection of one item at
+most (`One`, `ZeroOrOne`), whether or not the pick changed the selection (the selected item
+of a `One` combo, a deselecting click of a `ZeroOrOne` one): a `Combo` and a `FilterCombo`
+on the `ValueChange` or `ReselectListRow` of their list, a palette combo through a global
+observer of `MouseEvent`s on a `MouseKind::Click` (a press and a release on the same
+swatch) on a swatch of its `ColorPalette`. A selection of many keeps the popup open, on a
+click and on Enter / Space (`color_palette_combo_many_stays_open.ron`). The
 state is also `expanded` on the button's `AccessibilityNode` (`set_expanded`), set
 where `ComboState` / `ColorPaletteComboState` is inserted (the hook, the observer); the button is a
 `Role::ComboBox` whose value is the selection and which `controls` the popup's list

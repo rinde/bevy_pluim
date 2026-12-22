@@ -392,7 +392,7 @@ space is `MoveTo(Screen((900.0, 500.0)))` then `Click(Left)`. The chevron is
 a child `Icon` of the combo's button, `Within(Name("first combo"),
 Name("Chevron"))` (an `Icon` image, `ImageNode.color` is its tint); the chevron is a
 16 px white-on-transparent triangle drawn by the library, tinted `text_primary` like the label.
-`noted combo` (Amsterdam, Delft `< unreachable >`, Utrecht `4 km`; absolute at x 700, y 200, spawned last) shows `ItemNote`s (`combo_option_notes`). `scrolled combo` (its own selection) sits in the 100 pixel high `combo
+`header combo` (a `Switches` header over Ordinary and Symmetrical, its own selection; absolute at x 420, y 200, spawned last; reach the header row with `Nth(0, Within(Name("header combo"), Component("ItemView")))`). `noted combo` (Amsterdam, Delft `< unreachable >`, Utrecht `4 km`; absolute at x 700, y 200) shows `ItemNote`s (`combo_option_notes`). `scrolled combo` (its own selection) sits in the 100 pixel high `combo
 scroll area`, absolutely placed at the right (x 1000, y 300) and spawned last
 so nothing moves and the tab order stays; its list reaches below the area and
 "Belgium" there is picked (`combo_in_scroll_area_popup_is_not_clipped`). A 1 by 400

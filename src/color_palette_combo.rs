@@ -14,7 +14,7 @@ use crate::color_push_button::{ColorPushButton, ColorSquare, ColorSquareRef};
 use crate::float::{Float, UiViewport, fit_vertically, keep_in_window_x};
 use crate::focus::{AccessibilitySync, popup_focus_lost, popup_key_closes};
 use crate::list::{ItemView, ListLayout};
-use crate::popup::{self, ButtonLook, PopupPointers};
+use crate::popup::{self, ButtonLook, PopupPointers, Presses};
 use crate::push_button::NoDefaultHover;
 use crate::scroll_area::ScrollArea;
 use crate::select::{Item, Selection, SelectionParam, SelectionValue};
@@ -539,11 +539,12 @@ fn sync_accessibility(
     }
 }
 
-/// Closes an open combo when a pointer lifts its primary button, or a finger, outside of it.
+/// Closes an open combo when a primary button or finger goes down and lifts outside of it.
 ///
 /// The button toggles on [`Activate`] and a swatch pick closes through [`close_on_swatch_click`].
 fn close_combos_on_outside_click(
     mut inputs: MessageReader<PointerInput>,
+    mut presses: Local<Presses>,
     pointers: PopupPointers,
     combos: Query<(Entity, &ColorPaletteComboState, &SubRefs), With<ColorPaletteCombo>>,
     mut combo_buttons: Query<
@@ -553,8 +554,8 @@ fn close_combos_on_outside_click(
     theme: Res<Theme>,
     mut commands: Commands,
 ) {
-    for pointer in popup::primary_releases(&mut inputs) {
-        if pointers.panned(pointer) {
+    for release in popup::primary_releases(&mut inputs, &pointers, &mut presses) {
+        if pointers.panned(release.pointer) {
             continue;
         }
         for (combo_id, &combo_state, subs) in combos.iter() {
@@ -564,8 +565,8 @@ fn close_combos_on_outside_click(
             };
             if popup::closes_on_outside_release(
                 combo_state == ColorPaletteComboState::Open,
-                pointers.over(Some(pointer), subs.button),
-                pointers.over(Some(pointer), subs.float_id),
+                pointers.touched(&release, subs.button),
+                pointers.touched(&release, subs.float_id),
             ) {
                 close(
                     combo_id,

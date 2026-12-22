@@ -23,6 +23,7 @@ use bevy::picking::DefaultPickingPlugins;
 use bevy::picking::backend::HitData;
 use bevy::picking::events::{
     Pointer, PointerClick, PointerDrag, PointerOut, PointerOver, PointerPress, PointerRelease,
+    pointer_events,
 };
 use bevy::picking::hover::Hovered;
 use bevy::picking::pointer::{Location, PointerButton, PointerId};
@@ -17166,7 +17167,7 @@ fn an_image_the_app_removed_is_generated_again() {
 }
 
 /// Entities the pointers are on, for [`wheel_app`]: the headless app has no picking backend, so
-/// the hover map is written by hand after picking has rebuilt it.
+/// the hover map is written by hand after picking has rebuilt it, before picking reads it.
 #[derive(Resource, Default)]
 struct FakeHover(Vec<(PointerId, Entity)>);
 
@@ -17184,7 +17185,9 @@ fn wheel_app() -> App {
         app.init_resource::<FakeHover>();
         app.add_systems(
             PreUpdate,
-            write_fake_hover.after(bevy::picking::PickingSystems::Hover),
+            write_fake_hover
+                .after(bevy::picking::hover::generate_hovermap)
+                .before(pointer_events),
         );
     });
     app.update();
@@ -17193,6 +17196,27 @@ fn wheel_app() -> App {
 
 fn hover(app: &mut App, pointers: &[(PointerId, Entity)]) {
     app.world_mut().get_resource_mut::<FakeHover>().unwrap().0 = pointers.to_vec();
+}
+
+/// A primary mouse press and release on `target` as `PointerInput` messages, which picking turns
+/// into the pointer events; needs [`wheel_app`].
+fn real_click(app: &mut App, target: Entity) {
+    use bevy::picking::pointer::{PointerAction, PointerInput};
+
+    hover(app, &[(PointerId::Mouse, target)]);
+    app.update();
+    for action in [
+        PointerAction::Press(PointerButton::Primary),
+        PointerAction::Release(PointerButton::Primary),
+    ] {
+        app.world_mut().write_message(PointerInput::new(
+            PointerId::Mouse,
+            pointer_location(),
+            action,
+        ));
+        app.update();
+    }
+    settle_frames(app);
 }
 
 fn wheel(app: &mut App, unit: bevy::input::mouse::MouseScrollUnit, x: f32, y: f32) {
@@ -19939,7 +19963,7 @@ fn a_filter_combo_never_activates_or_picks_a_header_and_hides_it_while_typing() 
 
 #[test]
 fn a_combo_popup_skips_a_header_for_keys_and_clicks_and_follows_the_theme() {
-    let mut app = headless_app();
+    let mut app = wheel_app();
     app.world_mut().spawn((Window::default(), PrimaryWindow));
     let combo = app
         .world_mut()
@@ -20004,14 +20028,19 @@ fn a_combo_popup_skips_a_header_for_keys_and_clicks_and_follows_the_theme() {
     press_key_on(&mut app, KeyCode::ArrowUp);
     assert_eq!(active(&app), Some(symmetrical), "up wraps past the header");
 
-    click_and_release(&mut app, title);
+    real_click(&mut app, title);
     assert!(selected_items(&app, combo).is_empty());
     assert_eq!(
         app.world().get::<ComboState>(combo),
         Some(&ComboState::Open),
         "a click on the header leaves the popup open"
     );
-    click_and_release(&mut app, ordinary);
+    real_click(&mut app, ordinary);
+    assert_eq!(
+        app.world().get::<ComboState>(combo),
+        Some(&ComboState::Closed),
+        "picking an item closes the popup"
+    );
     let ordinary_item = app.world().get::<ItemView>(ordinary).unwrap().item_ref;
     assert_eq!(selected_items(&app, combo), vec![ordinary_item]);
 
