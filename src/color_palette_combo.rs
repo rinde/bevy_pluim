@@ -1,6 +1,7 @@
 //! `ColorPaletteCombo`: a [`ColorPalette`] inside a combo-style popup.
 
 use bevy::a11y::AccessibilityNode;
+use bevy::ecs::entity::EntityHashSet;
 use bevy::ecs::system::SystemParam;
 use bevy::input::keyboard::KeyboardInput;
 use bevy::input_focus::{FocusLost, FocusedInput, InputFocus};
@@ -11,7 +12,7 @@ use bevy::ui::UiSystems;
 use bevy::ui_widgets::Activate;
 use itertools::Either;
 
-use crate::color_palette::{ColorPalette, PaletteDormant, sleep, wake, watch_palette};
+use crate::color_palette::{ColorPalette, PaletteDormant, sleep, wake};
 use crate::color_push_button::ColorPushButton;
 use crate::float::{Float, UiViewport, fit_vertically, keep_in_window_x};
 use crate::focus::{AccessibilitySync, popup_focus_lost, popup_key_closes};
@@ -503,31 +504,29 @@ fn on_selection_change(
     items: Query<&Item<Color>>,
     mut commands: Commands,
 ) {
-    for changed_selection_ref in q {
-        for (color_palette_combo_ref, sub_refs) in combos {
-            let Some((selection_ref, selection)) = selections.get_with_ref(color_palette_combo_ref)
-            else {
-                continue;
-            };
-            if selection_ref != changed_selection_ref
-                && color_palette_combo_ref != changed_selection_ref
-            {
-                continue;
-            }
-
-            if selections
-                .get_ref(sub_refs.palette)
-                .is_none_or(|existing_ref| existing_ref != selection_ref)
-            {
-                commands
-                    .entity(sub_refs.palette)
-                    .insert(Selection::reference(selection_ref));
-            } else {
-                commands.run_system_cached_with(watch_palette, sub_refs.palette);
-            }
-
-            show_color(sub_refs.button, selection, &items, &buttons, &mut commands);
+    let changed: EntityHashSet = q.iter().collect();
+    if changed.is_empty() {
+        return;
+    }
+    for (color_palette_combo_ref, sub_refs) in combos {
+        if !selections.is_changed(color_palette_combo_ref, |e| changed.contains(&e)) {
+            continue;
         }
+        let Some((selection_ref, selection)) = selections.get_with_ref(color_palette_combo_ref)
+        else {
+            continue;
+        };
+
+        if selections
+            .get_ref(sub_refs.palette)
+            .is_none_or(|existing_ref| existing_ref != selection_ref)
+        {
+            commands
+                .entity(sub_refs.palette)
+                .insert(Selection::reference(selection_ref));
+        }
+
+        show_color(sub_refs.button, selection, &items, &buttons, &mut commands);
     }
 }
 

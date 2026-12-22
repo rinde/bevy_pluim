@@ -379,11 +379,7 @@ fn selection_change(
         return;
     }
     for (combo, selection) in &combos {
-        if changed.contains(combo)
-            || selection
-                .as_ref()
-                .is_some_and(|source| changed.contains(*source))
-        {
+        if selection.is_changed(combo, |e| changed.contains(e)) {
             commands.run_system_cached_with(update_selection, combo);
         }
     }

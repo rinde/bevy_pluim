@@ -11538,7 +11538,7 @@ fn observers_of(app: &mut App, entity: Entity) -> usize {
 }
 
 #[test]
-fn despawning_a_segmented_control_or_tab_bar_leaves_no_items_observer_on_shared_items() {
+fn a_segmented_control_or_tab_bar_puts_no_observer_on_shared_items() {
     let mut app = headless_app();
     let root = app.world_mut().spawn(Node::default()).id();
     let selection = app
@@ -11567,7 +11567,7 @@ fn despawning_a_segmented_control_or_tab_bar_leaves_no_items_observer_on_shared_
     for _ in 0..3 {
         app.update();
     }
-    assert_eq!(observers_of(&mut app, selection), before + 2);
+    assert_eq!(observers_of(&mut app, selection), before);
 
     app.world_mut()
         .entity_mut(control)
@@ -11575,7 +11575,7 @@ fn despawning_a_segmented_control_or_tab_bar_leaves_no_items_observer_on_shared_
     for _ in 0..2 {
         app.update();
     }
-    assert_eq!(observers_of(&mut app, selection), before + 2);
+    assert_eq!(observers_of(&mut app, selection), before);
 
     app.world_mut().entity_mut(control).despawn();
     app.world_mut().entity_mut(bar).despawn();
@@ -11586,7 +11586,7 @@ fn despawning_a_segmented_control_or_tab_bar_leaves_no_items_observer_on_shared_
 }
 
 #[test]
-fn despawning_a_list_or_color_palette_leaves_no_items_observer_on_shared_items() {
+fn a_list_or_color_palette_puts_no_observer_on_shared_items() {
     let mut app = headless_app();
     let root = app.world_mut().spawn(Node::default()).id();
     let strings = app
@@ -11620,8 +11620,8 @@ fn despawning_a_list_or_color_palette_leaves_no_items_observer_on_shared_items()
     for _ in 0..3 {
         app.update();
     }
-    assert_eq!(observers_of(&mut app, strings), strings_before + 1);
-    assert_eq!(observers_of(&mut app, colors), colors_before + 1);
+    assert_eq!(observers_of(&mut app, strings), strings_before);
+    assert_eq!(observers_of(&mut app, colors), colors_before);
 
     app.world_mut()
         .entity_mut(list)
@@ -11632,8 +11632,8 @@ fn despawning_a_list_or_color_palette_leaves_no_items_observer_on_shared_items()
     for _ in 0..2 {
         app.update();
     }
-    assert_eq!(observers_of(&mut app, strings), strings_before + 1);
-    assert_eq!(observers_of(&mut app, colors), colors_before + 1);
+    assert_eq!(observers_of(&mut app, strings), strings_before);
+    assert_eq!(observers_of(&mut app, colors), colors_before);
 
     app.world_mut().entity_mut(list).despawn();
     app.world_mut().entity_mut(palette).despawn();
@@ -17034,7 +17034,6 @@ fn widgets_added_after_their_selection<W: Component + Default>(
         )
         .id();
     app.update();
-    let observers = observers_of(app, source);
     let widget = app
         .world_mut()
         .spawn((Selection::reference(source), ChildOf(root)))
@@ -17045,7 +17044,6 @@ fn widgets_added_after_their_selection<W: Component + Default>(
     app.world_mut().entity_mut(widget).insert(W::default());
     settle_frames(app);
     assert_eq!(texts(app, widget), ["a", "b"]);
-    assert_eq!(observers_of(app, source), observers + 1);
 
     let together = app
         .world_mut()
@@ -17053,7 +17051,6 @@ fn widgets_added_after_their_selection<W: Component + Default>(
         .id();
     settle_frames(app);
     assert_eq!(texts(app, together), ["a", "b"]);
-    assert_eq!(observers_of(app, source), observers + 2);
 }
 
 #[test]
@@ -21744,6 +21741,66 @@ fn a_disabled_combo_button_is_not_highlighted() {
             "{kind:?}"
         );
     }
+}
+
+#[test]
+fn filter_chips_that_lose_their_selection_lose_their_chips() {
+    let mut app = headless_app();
+    let (_, chips) = spawn_chips(&mut app, three_chips());
+    assert_eq!(chip_views(&app, chips).len(), 3);
+
+    app.world_mut().entity_mut(chips).remove::<Selection>();
+    settle_frames(&mut app);
+
+    assert_eq!(chip_views(&app, chips).len(), 0);
+}
+
+#[test]
+fn a_list_keeps_its_views_when_only_an_items_text_changes() {
+    let mut app = headless_app();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let list = app
+        .world_mut()
+        .spawn((
+            List,
+            Selection::builder()
+                .one()
+                .build_with_items(["a", "b"].map(Item::new)),
+            ChildOf(root),
+        ))
+        .id();
+    settle_frames(&mut app);
+    let views = children_of(&app, list);
+    let item = app.world().get::<ItemValues>(list).unwrap()[0];
+
+    app.world_mut().get_mut::<Item<String>>(item).unwrap().data = "c".into();
+    settle_frames(&mut app);
+
+    assert_eq!(children_of(&app, list), views);
+}
+
+#[test]
+fn a_toolbar_that_loses_its_selection_loses_its_buttons() {
+    let mut app = headless_app();
+    let toolbar = spawn_toolbar(&mut app, ToolbarStyle::Filled, Selection::builder().one());
+    assert!(!toolbar_buttons(&app, toolbar).is_empty());
+
+    app.world_mut().entity_mut(toolbar).remove::<Selection>();
+    settle_frames(&mut app);
+
+    assert_eq!(toolbar_buttons(&app, toolbar).len(), 0);
+}
+
+#[test]
+fn a_gallery_that_loses_its_selection_loses_its_groups() {
+    let mut app = headless_app();
+    let gallery = spawn_gallery(&mut app);
+    assert!(!gallery_groups(&app, gallery).is_empty());
+
+    app.world_mut().entity_mut(gallery).remove::<Selection>();
+    settle_frames(&mut app);
+
+    assert_eq!(children_of(&app, gallery).len(), 0);
 }
 
 fn disable(app: &mut App, entity: Entity) {

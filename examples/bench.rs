@@ -223,6 +223,8 @@ enum Workload {
     TooltipsScrubbing,
     VirtualList,
     VirtualListScrolling,
+    /// `VirtualList` with one of each other picker, so their idle systems run over many items.
+    VirtualListPickers,
     VirtualLists,
     /// One row is marked changed every frame.
     FilterChipsOneChanging,
@@ -240,6 +242,8 @@ enum Workload {
     ListsSelectionChanging,
     /// The floor `ListsSelectionChanging` is read against.
     ListsSelectionIdle,
+    /// Many lists over separate sources; one source is marked changed every frame.
+    ListsItemsChanging,
     /// One `List` is replaced by a new one with all its items every frame.
     ListItemsInitial,
     /// One item is added to a `List` every frame.
@@ -323,7 +327,7 @@ enum Workload {
 }
 
 impl Workload {
-    const ALL: [Self; 67] = [
+    const ALL: [Self; 69] = [
         Self::BevyTexts,
         Self::BevyTextChildren,
         Self::PushButtons,
@@ -333,6 +337,7 @@ impl Workload {
         Self::TooltipsScrubbing,
         Self::VirtualList,
         Self::VirtualListScrolling,
+        Self::VirtualListPickers,
         Self::VirtualLists,
         Self::FilterChipsOneChanging,
         Self::FilterChipsIdle,
@@ -342,6 +347,7 @@ impl Workload {
         Self::ListNotesIdle,
         Self::ListsSelectionChanging,
         Self::ListsSelectionIdle,
+        Self::ListsItemsChanging,
         Self::SteppersIdle,
         Self::PaletteCombosIdle,
         Self::ThemeEditorsIdle,
@@ -404,6 +410,7 @@ impl Workload {
             Self::TooltipsScrubbing => "tooltips-scrubbing",
             Self::VirtualList => "virtual-list",
             Self::VirtualListScrolling => "virtual-list-scrolling",
+            Self::VirtualListPickers => "virtual-list-pickers",
             Self::VirtualLists => "virtual-lists",
             Self::FilterChipsOneChanging => "filter-chips-one-changing",
             Self::FilterChipsIdle => "filter-chips-idle",
@@ -413,6 +420,7 @@ impl Workload {
             Self::ListNotesIdle => "list-notes-idle",
             Self::ListsSelectionChanging => "lists-selection-changing",
             Self::ListsSelectionIdle => "lists-selection-idle",
+            Self::ListsItemsChanging => "lists-items-changing",
             Self::ListItemsInitial => "list-items-initial",
             Self::ListItemsAdding => "list-items-adding",
             Self::ListItemsHorizontalAdding => "list-items-horizontal-adding",
@@ -496,6 +504,7 @@ impl Workload {
             | Self::ListNotesIdle
             | Self::ListsSelectionChanging
             | Self::ListsSelectionIdle
+            | Self::ListsItemsChanging
             | Self::ToastsIdle
             | Self::ToastsBursting
             | Self::BadgesIdle
@@ -526,6 +535,7 @@ impl Workload {
             Self::ThemeEditorsIdle => 1,
             Self::VirtualList
             | Self::VirtualListScrolling
+            | Self::VirtualListPickers
             | Self::TicksFilterIdle
             | Self::TicksSummaryIdle
             | Self::TicksFilterOne
@@ -981,6 +991,17 @@ fn frame(app: &mut App, workload: Workload, size: usize, index: usize) {
             world.entity_mut(entity).insert(selection);
         }
     }
+    if workload == Workload::ListsItemsChanging {
+        // Mark changed without altering, so the frame excludes new views and relayout.
+        let world = app.world_mut();
+        let mut query = world.query::<&mut ItemValues>();
+        let count = query.iter(world).count();
+        if count > 0
+            && let Some(mut values) = query.iter_mut(world).nth(index * 7 % count)
+        {
+            values.set_changed();
+        }
+    }
     if matches!(
         workload,
         Workload::SteppersChanging | Workload::SteppersSharedChanging
@@ -1198,6 +1219,26 @@ struct BaselineMover;
 /// Toasts spawned per frame by `toasts-bursting`.
 const TOAST_BURST: usize = 20;
 
+/// One small picker of each kind that keeps a view per item, apart from the card ones.
+fn pickers(root: &mut ChildSpawner) {
+    let labels = || ["a", "b", "c"].map(Item::new);
+    root.spawn((List, Selection::builder().one().build_with_items(labels())));
+    root.spawn((
+        SegmentedControl,
+        Selection::builder().one().build_with_items(labels()),
+    ));
+    root.spawn((
+        TabBar,
+        Selection::builder().one().build_with_items(labels()),
+    ));
+    root.spawn((
+        ColorPalette,
+        Selection::builder()
+            .one()
+            .build_with_items([Color::BLACK, Color::WHITE].map(|data| Item { data })),
+    ));
+}
+
 fn spawn(world: &mut World, run: Run) {
     world.spawn(Camera2d);
     let root = world
@@ -1323,6 +1364,10 @@ fn spawn(world: &mut World, run: Run) {
             Workload::VirtualList | Workload::VirtualListScrolling => {
                 virtual_list(root, run.size);
             }
+            Workload::VirtualListPickers => {
+                virtual_list(root, run.size);
+                pickers(root);
+            }
             Workload::WheelDeep | Workload::WheelDeepIdle => {
                 wheel_tree(root, run.size);
             }
@@ -1380,7 +1425,9 @@ fn spawn(world: &mut World, run: Run) {
                     ));
                 }
             }
-            Workload::ListsSelectionChanging | Workload::ListsSelectionIdle => {
+            Workload::ListsSelectionChanging
+            | Workload::ListsSelectionIdle
+            | Workload::ListsItemsChanging => {
                 for row in 0..run.size {
                     root.spawn((
                         List,

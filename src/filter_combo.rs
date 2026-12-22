@@ -1013,10 +1013,7 @@ fn selection_change(
             && selections
                 .get(combo)
                 .is_some_and(|value| value.iter().any(|item| renamed.contains(item)));
-        let selection_changed = changed.iter().any(|changed| match selection {
-            Selection::Ref(entity) => changed == *entity || changed == combo,
-            Selection::Value(_) => changed == combo,
-        });
+        let selection_changed = selection.is_changed(combo, |e| changed.contains(e));
         if selection_changed
             || renamed_selected
             || fresh.contains(combo)
