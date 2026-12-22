@@ -688,6 +688,67 @@ fn bread_crumbs_follow_a_reordered_selection_and_trim_from_the_new_order() {
 }
 
 #[test]
+fn bread_crumbs_are_built_when_added_after_their_selection() {
+    let mut app = headless_app();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let selection = app
+        .world_mut()
+        .spawn((
+            Node::default(),
+            Selection::builder()
+                .one_or_more()
+                .build_with_items([(Item::new("a"),), (Item::new("b"),)]),
+            ChildOf(root),
+        ))
+        .id();
+    let referring = app
+        .world_mut()
+        .spawn((
+            Node::default(),
+            Selection::reference(selection),
+            ChildOf(root),
+        ))
+        .id();
+    let items = app
+        .world()
+        .get::<ItemValues>(selection)
+        .unwrap()
+        .iter()
+        .collect::<Vec<_>>();
+    app.world_mut()
+        .run_system_once(move |mut selections: SelectionParam| {
+            selections.update_selection(selection, |s| s.set_selection(items.clone()))
+        })
+        .unwrap();
+    app.update();
+    app.update();
+
+    for owner in [selection, referring] {
+        app.world_mut().entity_mut(owner).insert(BreadCrumbs);
+    }
+    app.update();
+    for owner in [selection, referring] {
+        assert_eq!(crumb_texts(&app, owner), ["a", "b"]);
+    }
+
+    let item = app
+        .world()
+        .get::<ItemValues>(selection)
+        .unwrap()
+        .iter()
+        .next()
+        .unwrap();
+    app.world_mut()
+        .entity_mut(selection)
+        .remove::<BreadCrumbs>();
+    app.world_mut().get_mut::<Item<String>>(item).unwrap().data = "z".into();
+    app.update();
+    app.world_mut().entity_mut(selection).insert(BreadCrumbs);
+    app.update();
+    assert_eq!(crumb_texts(&app, selection), ["z", "b"]);
+}
+
+#[test]
 fn bread_crumbs_follow_item_text_changes_and_trim_to_the_current_position() {
     let mut app = headless_app();
     let selection = app

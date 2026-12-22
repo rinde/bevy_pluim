@@ -39,7 +39,7 @@ fn selection_change(
     changed_items: Query<Entity, Changed<Item<String>>>,
     mut removed_items: RemovedComponents<Item<String>>,
     selections: SelectionParam,
-    lists: Query<(Entity, Option<&Children>, &Selection), With<BreadCrumbs>>,
+    lists: Query<(Entity, Option<&Children>, &Selection, Ref<BreadCrumbs>)>,
     items: Query<&Item<String>>,
     bread_crumb_views: Query<&BreadCrumb>,
     mut commands: Commands,
@@ -54,14 +54,16 @@ fn selection_change(
         .iter()
         .chain(removed_items.read())
         .collect::<HashSet<Entity>>();
-    for (bread_crumbs_ref, children, list_selection) in lists {
+    for (bread_crumbs_ref, children, list_selection, bread_crumbs) in lists {
         let selection_changed = q.contains(bread_crumbs_ref)
             || matches!(list_selection, Selection::Ref(entity) if q.contains(*entity));
         let items_touched = !touched_items.is_empty()
             && selections
                 .get(bread_crumbs_ref)
                 .is_some_and(|s| s.iter().any(|e| touched_items.contains(&e)));
-        if selection_changed || items_touched {
+        // A re-added trail may hold crumbs whose text changed while it was gone.
+        let rebuild = items_touched || bread_crumbs.is_added();
+        if selection_changed || rebuild {
             let Some(selection) = selections.get(bread_crumbs_ref) else {
                 continue;
             };
@@ -81,7 +83,7 @@ fn selection_change(
                 .map(|(position, e)| (position, BreadCrumb(e)))
                 .collect::<Vec<_>>();
 
-            let first_diff = if items_touched {
+            let first_diff = if rebuild {
                 0
             } else {
                 existing
