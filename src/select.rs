@@ -1256,6 +1256,30 @@ mod tests {
     #[derive(Component)]
     struct Widget;
 
+    #[test]
+    fn replacing_or_removing_an_items_observer_despawns_its_observer() {
+        let mut world = World::new();
+        let [values, first, second] = [(); 3].map(|()| world.spawn_empty().id());
+        let widget = world
+            .spawn(ItemsObserver {
+                values,
+                observer: first,
+            })
+            .id();
+
+        world.entity_mut(widget).insert(ItemsObserver {
+            values,
+            observer: second,
+        });
+        world.flush();
+        assert!(world.get_entity(first).is_err());
+        assert!(world.get_entity(second).is_ok());
+
+        world.entity_mut(widget).remove::<ItemsObserver>();
+        world.flush();
+        assert!(world.get_entity(second).is_err());
+    }
+
     fn e(n: u32) -> Entity {
         Entity::from_raw_u32(n).unwrap_or(Entity::PLACEHOLDER)
     }

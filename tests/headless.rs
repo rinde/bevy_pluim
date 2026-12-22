@@ -3789,6 +3789,112 @@ fn changing_the_layout_of_a_live_list_updates_its_grid() {
     assert_eq!(node.flex_direction, FlexDirection::Column);
 }
 
+/// The radii of each row of `list`: top left, top right, bottom right, bottom left.
+fn row_radii(app: &App, list: Entity) -> Vec<BorderRadius> {
+    item_views(app, list)
+        .into_iter()
+        .map(|view| app.world().get::<Node>(view).unwrap().border_radius)
+        .collect()
+}
+
+#[test]
+fn inserting_a_layout_or_corner_style_restyles_a_live_list_and_its_rows() {
+    let mut app = headless_app();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let list = app
+        .world_mut()
+        .spawn((
+            List,
+            Selection::builder()
+                .one()
+                .build_with_items(["a", "b", "c"].map(Item::new)),
+            ChildOf(root),
+        ))
+        .id();
+    app.update();
+    app.update();
+    let (radius, padding) = {
+        let theme = app.world().get_resource::<Theme>().unwrap();
+        (theme.control_radius, theme.item_padding)
+    };
+    let zero = Val::ZERO;
+
+    app.world_mut()
+        .entity_mut(list)
+        .insert(ListLayout::Horizontal);
+    app.update();
+    assert_eq!(
+        row_radii(&app, list),
+        [
+            BorderRadius::new(radius, zero, zero, radius),
+            BorderRadius::new(zero, zero, zero, zero),
+            BorderRadius::new(zero, radius, radius, zero),
+        ]
+    );
+
+    app.world_mut()
+        .entity_mut(list)
+        .insert(CornerStyle::Separated);
+    app.update();
+    assert_eq!(row_radii(&app, list), [BorderRadius::all(radius); 3]);
+    let row = item_views(&app, list)[0];
+    assert_ne!(app.world().get::<Node>(row).unwrap().padding, padding);
+    let node = app.world().get::<Node>(list).unwrap();
+    assert_eq!(node.padding, UiRect::all(Val::Px(6.0)));
+    assert_eq!(node.column_gap, Val::Px(2.0));
+    assert_eq!(node.border_radius, BorderRadius::all(zero));
+
+    app.world_mut().entity_mut(list).insert(CornerStyle::None);
+    app.update();
+    assert_eq!(row_radii(&app, list), [BorderRadius::ZERO; 3]);
+    assert_eq!(app.world().get::<Node>(row).unwrap().padding, padding);
+    let node = app.world().get::<Node>(list).unwrap();
+    assert_eq!(node.padding, UiRect::ZERO);
+    assert_eq!((node.row_gap, node.column_gap), (zero, zero));
+}
+
+#[test]
+fn leaving_the_separated_style_keeps_the_spacing_the_app_set() {
+    let mut app = headless_app();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let own = UiRect::all(Val::Px(17.0));
+    let list = app
+        .world_mut()
+        .spawn((
+            List,
+            Node {
+                padding: own,
+                row_gap: Val::Px(9.0),
+                ..default()
+            },
+            Selection::builder()
+                .one()
+                .build_with_items(["a", "b"].map(Item::new)),
+            ChildOf(root),
+        ))
+        .id();
+    app.update();
+    for style in [CornerStyle::Separated, CornerStyle::FollowLayout] {
+        app.world_mut().entity_mut(list).insert(style);
+        app.update();
+    }
+    let node = app.world().get::<Node>(list).unwrap();
+    assert_eq!((node.padding, node.row_gap), (own, Val::Px(9.0)));
+
+    // Set while separated: it is the app's, and stays.
+    app.world_mut()
+        .entity_mut(list)
+        .insert(CornerStyle::Separated);
+    app.update();
+    app.world_mut().get_mut::<Node>(list).unwrap().row_gap = Val::Px(30.0);
+    app.world_mut()
+        .entity_mut(list)
+        .insert(CornerStyle::FollowLayout);
+    app.update();
+    let node = app.world().get::<Node>(list).unwrap();
+    assert_eq!((node.padding, node.row_gap), (own, Val::Px(30.0)));
+}
+
 fn item_views(app: &App, list: Entity) -> Vec<Entity> {
     app.world()
         .entity(list)
@@ -10994,6 +11100,65 @@ fn despawning_a_segmented_control_or_tab_bar_leaves_no_items_observer_on_shared_
 }
 
 #[test]
+fn despawning_a_list_or_color_palette_leaves_no_items_observer_on_shared_items() {
+    let mut app = headless_app();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let strings = app
+        .world_mut()
+        .spawn(
+            Selection::builder()
+                .one()
+                .build_with_items(["Dark", "Light"].map(Item::new)),
+        )
+        .id();
+    let colors = app
+        .world_mut()
+        .spawn(
+            Selection::builder()
+                .one()
+                .build_with_items([Color::BLACK, Color::WHITE].map(|data| Item { data })),
+        )
+        .id();
+    app.update();
+    let strings_before = observers_of(&mut app, strings);
+    let colors_before = observers_of(&mut app, colors);
+
+    let list = app
+        .world_mut()
+        .spawn((List, Selection::reference(strings), ChildOf(root)))
+        .id();
+    let palette = app
+        .world_mut()
+        .spawn((ColorPalette, Selection::reference(colors), ChildOf(root)))
+        .id();
+    for _ in 0..3 {
+        app.update();
+    }
+    assert_eq!(observers_of(&mut app, strings), strings_before + 1);
+    assert_eq!(observers_of(&mut app, colors), colors_before + 1);
+
+    app.world_mut()
+        .entity_mut(list)
+        .insert(Selection::reference(strings));
+    app.world_mut()
+        .entity_mut(palette)
+        .insert(Selection::reference(colors));
+    for _ in 0..2 {
+        app.update();
+    }
+    assert_eq!(observers_of(&mut app, strings), strings_before + 1);
+    assert_eq!(observers_of(&mut app, colors), colors_before + 1);
+
+    app.world_mut().entity_mut(list).despawn();
+    app.world_mut().entity_mut(palette).despawn();
+    for _ in 0..2 {
+        app.update();
+    }
+    assert_eq!(observers_of(&mut app, strings), strings_before);
+    assert_eq!(observers_of(&mut app, colors), colors_before);
+}
+
+#[test]
 fn filter_chips_do_not_look_at_their_chips_in_a_frame_without_a_change() {
     let mut app = headless_app();
     let (_, chips) = spawn_chips(&mut app, three_chips());
@@ -12763,6 +12928,107 @@ fn scrubbing_a_mirror_stepper_changes_the_shared_value() {
     assert!(app.world().entity(mirror).get::<Value>().is_none());
 }
 
+fn assert_one_number(app: &App, stepper: Entity, other: Entity, own: u8) {
+    assert_eq!(stepper_value(app, stepper), own);
+    assert_eq!(
+        stepper_value(app, other),
+        5,
+        "the other value is left alone"
+    );
+    assert_eq!(stepper_label(app, stepper), own.to_string());
+    assert_eq!(stepper_spin_text(app, stepper), Some(own.to_string()));
+}
+
+#[test]
+fn a_stepper_with_its_own_value_and_a_value_ref_changes_only_its_own_value() {
+    use bevy::input::keyboard::Key;
+    let (mut app, window, _, _) = scrub_stepper_app(0);
+    let other = app
+        .world_mut()
+        .spawn(Value::new_u8(5, 0, 9, 1).unwrap())
+        .id();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let stepper = app
+        .world_mut()
+        .spawn((
+            NumericStepper::default(),
+            Value::new_u8(1, 0, 9, 1).unwrap(),
+            ValueRef(other),
+            ChildOf(root),
+        ))
+        .id();
+    for _ in 0..3 {
+        app.update();
+    }
+    assert!(app.world().entity(stepper).get::<ValueRef>().is_none());
+    let children = app.world().entity(stepper).get::<Children>().unwrap();
+    let (label, increase) = (children[2], children[3]);
+
+    activate(&mut app, increase);
+    assert_one_number(&app, stepper, other, 2);
+
+    app.world_mut()
+        .insert_resource(InputFocus::from_entity(stepper));
+    press_text_key(&mut app, window, KeyCode::ArrowUp, Key::ArrowUp);
+    app.update();
+    assert_one_number(&app, stepper, other, 3);
+
+    give_width(&mut app, stepper);
+    press_and_drag(&mut app, label, PointerButton::Primary, 100.0);
+    app.update();
+    assert_one_number(&app, stepper, other, 9);
+    app.world_mut()
+        .get_resource_mut::<ButtonInput<MouseButton>>()
+        .unwrap()
+        .release_all();
+    app.update();
+
+    open_scrub_editor_and_type(&mut app, stepper, label, "7");
+    press_text_key(&mut app, window, KeyCode::Enter, Key::Enter);
+    app.update();
+    app.update();
+    assert_one_number(&app, stepper, other, 7);
+}
+
+#[test]
+fn a_value_or_value_ref_inserted_later_leaves_the_stepper_on_its_own_value() {
+    let mut app = headless_app();
+    let other = app
+        .world_mut()
+        .spawn(Value::new_u8(5, 0, 9, 1).unwrap())
+        .id();
+    let (held, _, held_increase) = spawn_stepper(&mut app, 1);
+    let mirror = app
+        .world_mut()
+        .spawn((NumericStepper::default(), ValueRef(other)))
+        .id();
+    app.update();
+
+    app.world_mut().entity_mut(held).insert(ValueRef(other));
+    app.world_mut()
+        .entity_mut(mirror)
+        .insert(Value::new_u8(2, 0, 9, 1).unwrap());
+    app.update();
+    app.update();
+
+    for stepper in [held, mirror] {
+        assert!(app.world().entity(stepper).get::<ValueRef>().is_none());
+    }
+    assert_one_number(&app, held, other, 1);
+    assert_one_number(&app, mirror, other, 2);
+    assert_eq!(
+        app.world().entity(held).get::<Children>().unwrap()[3],
+        held_increase,
+        "parts that already show the own value are kept"
+    );
+
+    activate(&mut app, held_increase);
+    assert_one_number(&app, held, other, 2);
+    let increase = app.world().entity(mirror).get::<Children>().unwrap()[3];
+    activate(&mut app, increase);
+    assert_one_number(&app, mirror, other, 3);
+}
+
 #[test]
 fn the_scrub_fill_follows_the_value() {
     let (mut app, _, stepper, _) = scrub_stepper_app(0);
@@ -13094,6 +13360,61 @@ fn inserting_a_placeholder_changes_the_text_of_a_live_combo() {
     app.update();
     assert_eq!(combo_label(&app, button), "Nothing yet");
     assert_eq!(accessible_value(&app, button), Some(String::new()));
+}
+
+#[test]
+fn a_combo_pointed_at_another_selection_follows_it_and_picks_into_it_only() {
+    for inserted_late in [false, true] {
+        let mut app = headless_app();
+        let source = |app: &mut App, labels: [&str; 2]| {
+            app.world_mut()
+                .spawn(
+                    Selection::builder()
+                        .one()
+                        .build_with_items(labels.map(Item::new)),
+                )
+                .id()
+        };
+        let first = source(&mut app, ["a", "b"]);
+        let second = source(&mut app, ["c", "d"]);
+        app.update();
+        let combo = if inserted_late {
+            let combo = app.world_mut().spawn(Combo).id();
+            app.update();
+            app.world_mut()
+                .entity_mut(combo)
+                .insert(Selection::reference(first));
+            combo
+        } else {
+            app.world_mut()
+                .spawn((Combo, Selection::reference(first)))
+                .id()
+        };
+        app.update();
+        app.update();
+        let refs = *app.world().get::<ComboRefs>(combo).unwrap();
+        let list_ref = |app: &App| app.world().get::<Selection>(refs.list()).cloned();
+        assert_eq!(combo_label(&app, refs.button()), "a", "{inserted_late}");
+        assert_eq!(list_ref(&app), Some(Selection::reference(first)));
+
+        app.world_mut()
+            .entity_mut(combo)
+            .insert(Selection::reference(second));
+        app.update();
+        app.update();
+        assert_eq!(combo_label(&app, refs.button()), "c", "{inserted_late}");
+        assert_eq!(list_ref(&app), Some(Selection::reference(second)));
+
+        click(&mut app, refs.button());
+        app.update();
+        let row = item_views(&app, refs.list())[1];
+        click(&mut app, row);
+        app.update();
+        app.update();
+        assert_eq!(selection_labels(&app, second), ["d"], "{inserted_late}");
+        assert_eq!(selection_labels(&app, first), ["a"]);
+        assert_eq!(combo_label(&app, refs.button()), "d");
+    }
 }
 
 fn lay_out_scroll_contents(app: &mut App, size: Vec2, content_size: Vec2) {
@@ -17735,6 +18056,77 @@ fn two_inserts_of_an_icon_button_in_one_command_batch_build_one_icon_and_one_set
         app.world().get::<ToggleState>(button).unwrap().0,
         "one toggle observer flips the state once"
     );
+}
+
+#[test]
+fn two_inserts_of_a_slider_in_one_command_batch_build_one_set_of_parts_and_the_last_wins() {
+    let mut app = headless_app();
+    let slider = app.world_mut().spawn(Node::default()).id();
+    let app_child = app
+        .world_mut()
+        .spawn((Node::default(), ChildOf(slider)))
+        .id();
+    app.world_mut().commands().queue(move |world: &mut World| {
+        // Both inserts happen before the hooks' own commands run.
+        world.insert_batch([
+            (slider, Slider::new(2.0, 0.0, 10.0).unwrap()),
+            (
+                slider,
+                Slider::new(30.0, 0.0, 100.0)
+                    .unwrap()
+                    .with_format(|value| format!("{value:.0} km")),
+            ),
+        ]);
+    });
+    app.world_mut().flush();
+    app.update();
+    app.update();
+
+    let refs = *app.world().get::<SliderRefs>(slider).unwrap();
+    let children = app.world().get::<Children>(slider).unwrap();
+    assert_eq!(children.len(), 5);
+    assert!(children.contains(&app_child));
+    let label = refs.label.unwrap();
+    let text = app.world().get::<Children>(label).unwrap()[0];
+    assert_eq!(app.world().get::<Text>(text).unwrap().0, "30 km");
+    assert_eq!(app.world().get::<SliderValue>(slider).unwrap().0, 30.0);
+}
+
+#[test]
+fn two_inserts_of_a_numeric_stepper_in_one_command_batch_build_one_set_of_parts_and_the_last_wins()
+{
+    let mut app = headless_app();
+    let stepper = app
+        .world_mut()
+        .spawn(Value::new_u8(1, 0, 3, 1).unwrap())
+        .id();
+    let app_child = app
+        .world_mut()
+        .spawn((Node::default(), ChildOf(stepper)))
+        .id();
+    app.world_mut().commands().queue(move |world: &mut World| {
+        // Both inserts happen before the hooks' own commands run.
+        world.insert_batch(["First", "Second"].map(|name| {
+            let widget = NumericStepper {
+                decrease_name: name.into(),
+                name: Some(name.into()),
+                ..default()
+            };
+            (stepper, widget)
+        }));
+    });
+    app.world_mut().flush();
+    app.update();
+    app.update();
+
+    let children = app.world().get::<Children>(stepper).unwrap();
+    assert_eq!(children.len(), 5);
+    assert!(children.contains(&app_child));
+    let names = child_names(&app, stepper);
+    assert_eq!(names.iter().filter(|n| *n == "Second").count(), 1);
+    assert!(!names.contains(&"First".to_owned()), "{names:?}");
+    let node = app.world().get::<AccessibilityNode>(stepper).unwrap();
+    assert_eq!(node.label(), Some("Second"));
 }
 
 #[derive(Clone, Copy, Debug)]
