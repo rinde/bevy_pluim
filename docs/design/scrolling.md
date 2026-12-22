@@ -62,11 +62,17 @@ A one-finger pan (`pan_with_finger`, #800) moves the same `ScrollPosition` throu
 the same `scroll_by`, so it is clamped to `[0, max]` per scrolling axis alike and writes
 only a position that moves. It goes to the nearest scrollable ancestor of the node the finger
 went down on (found on the press, a `FixedNode` ending the search), never past a limit, and
-does not start on a `Slider`, `NumericStepper` or `ScrollBar`. A press that moves more than
+does not start on a `Slider`, `NumericStepper` or `ScrollBar`. One press reaches every node under the
+finger, each with its own event and in no fixed order, so the events of a frame are merged: a
+node that scrolls nothing (a popup card) never replaces another's area, the innermost area wins,
+and one of those controls among them vetoes the pan. A press that moves more than
 `DRAG_THRESHOLD` becomes a pan and ends there: the buttons it went down on lose `Pressed`, a
 `Cancel` restores their look, and `TouchPans` makes the producer in `lib.rs` drop the
 `MouseKind::Click` that would follow and the combos ignore its lift, so nothing it started on
-is activated, picked or closed.
+is activated, picked or closed. A `ListBox` picks on Bevy's `PointerClick`, which still follows
+a pan whose content moved with the finger, so `list.rs` stops that click at the row
+(`list_touch_pan_picks_nothing.ron`, `combo_touch_slow_pan_picks_nothing.ron`,
+`filter_combo_touch_slow_pan_picks_nothing.ron`).
 
 A pan that lifts while moving flings (#801): the velocity of the last 100 ms per axis, if at
 least 100 px a second, becomes a crate-private `Fling` on the area, and `step_flings` decays it

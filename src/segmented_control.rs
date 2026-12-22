@@ -20,8 +20,8 @@ use crate::focus::{
 use crate::indicator::{self, Indicator};
 use crate::list::sync_selected;
 use crate::select::{
-    Item, ItemsObserver, ItemsRef, Selection, SelectionParam, SelectionValue, items_in_order,
-    unwatch_dangling_items, watch_items,
+    Item, NoData, Selection, SelectionParam, SelectionValue, StructureChanges, items_change,
+    items_in_order,
 };
 use crate::theme::{Theme, ThemeColors};
 use crate::tooltip::{OwnedTooltip, Tooltip};
@@ -47,7 +47,7 @@ impl Plugin for SegmentedControlPlugin {
                 (|| None::<Entity>)
                     .pipe(theme_segmented_controls)
                     .run_if(resource_changed::<Theme>),
-                clear_dangling_controls,
+                sync_control_views.run_if(any_with_component::<SegmentedControl>),
                 selection_change,
                 sync_icons,
                 sync_label_text,
@@ -55,7 +55,8 @@ impl Plugin for SegmentedControlPlugin {
                 indicator::spawn::<SegmentIndicator, SegmentedControl>,
                 indicator::animate::<SegmentIndicator, SegmentedControl, Segment>,
             )
-                .chain(),
+                .chain()
+                .after(items_change),
         )
         .add_systems(PostUpdate, sync_accessibility.in_set(AccessibilitySync))
         .add_observer(on_insert_selection)
@@ -600,11 +601,7 @@ fn sync_accessibility(
     let changed_selections: EntityHashSet = changed_selections.iter().collect();
     if !changed_selections.is_empty() {
         for control in &all_controls {
-            if !changed_selections.contains(&control)
-                && !selections
-                    .get_ref(control)
-                    .is_some_and(|source| changed_selections.contains(&source))
-            {
+            if !selections.is_changed(control, |e| changed_selections.contains(&e)) {
                 continue;
             }
             let clearable = owner_is_clearable(&selections, control);
@@ -693,11 +690,7 @@ fn selection_change(
         return;
     }
     for (control, children) in &controls {
-        if !changed.contains(&control)
-            && !selections
-                .get_ref(control)
-                .is_some_and(|source| changed.contains(&source))
-        {
+        if !selections.is_changed(control, |e| changed.contains(&e)) {
             continue;
         }
         let Some(selection) = selections.get(control) else {
@@ -718,24 +711,45 @@ fn selection_change(
     }
 }
 
-struct ItemsChangedInput {
-    control_ref: Entity,
-    items: Arc<[Entity]>,
+fn sync_control_views(
+    mut changes: StructureChanges<SegmentedControl, NoData>,
+    selections: SelectionParam,
+    mut commands: Commands,
+) {
+    for control in changes.affected(&selections) {
+        commands.run_system_cached_with(sync_segments, control);
+    }
 }
 
-fn on_items_changed(
-    input: In<ItemsChangedInput>,
+/// Spawns, drops and orders the segments of `control_ref` to match its items.
+fn sync_segments(
+    control_ref: In<Entity>,
     items_query: Query<&Item<String>>,
     controls: Query<Option<&Children>, With<SegmentedControl>>,
     segments: Query<(Entity, &Segment)>,
     selections: SelectionParam,
     mut commands: Commands,
 ) {
-    let ItemsChangedInput { control_ref, items } = &*input;
+    let control_ref = &control_ref.0;
     let Ok(children) = controls.get(*control_ref) else {
         return;
     };
     let selection = selections.get(*control_ref);
+    let items = selections
+        .get_items(*control_ref)
+        .map_or(&[][..], |(_, items)| items);
+    if children
+        .into_iter()
+        .flat_map(RelationshipTarget::iter)
+        .filter_map(|c| segments.get(c).ok())
+        .map(|(_, segment)| segment.item())
+        .eq(items
+            .iter()
+            .copied()
+            .filter(|item| items_query.contains(*item)))
+    {
+        return;
+    }
 
     let wanted: HashSet<Entity> = items.iter().copied().collect();
     let mut shown = HashSet::new();
@@ -770,22 +784,27 @@ fn on_items_changed(
     }
     commands.run_system_cached_with(
         order_segments,
-        ItemsChangedInput {
+        SegmentOrder {
             control_ref: *control_ref,
-            items: Arc::clone(items),
+            items: items.into(),
         },
     );
     commands.run_system_cached_with(theme_segmented_controls, Some(*control_ref));
 }
 
+struct SegmentOrder {
+    control_ref: Entity,
+    items: Arc<[Entity]>,
+}
+
 /// Puts the segments of a control in the order of its items, before the indicator.
 fn order_segments(
-    input: In<ItemsChangedInput>,
+    input: In<SegmentOrder>,
     controls: Query<&Children, With<SegmentedControl>>,
     segments: Query<&Segment>,
     mut commands: Commands,
 ) {
-    let ItemsChangedInput { control_ref, items } = &*input;
+    let SegmentOrder { control_ref, items } = &*input;
     let Ok(children) = controls.get(*control_ref) else {
         return;
     };
@@ -797,77 +816,11 @@ fn order_segments(
     }
 }
 
-/// Clears the segments of the controls whose items no longer resolve.
-fn clear_dangling_controls(
-    mut removed_selections: RemovedComponents<Selection>,
-    mut removed_refs: RemovedComponents<ItemsRef>,
-    controls: Query<(Entity, &ItemsObserver), With<SegmentedControl>>,
-    selections: SelectionParam,
-    mut commands: Commands,
-) {
-    let removed = removed_selections.read().count() + removed_refs.read().count() > 0;
-    if removed {
-        unwatch_dangling_items(
-            &controls,
-            &selections,
-            &mut commands,
-            |commands, control_ref| {
-                commands.run_system_cached_with(
-                    on_items_changed,
-                    ItemsChangedInput {
-                        control_ref,
-                        items: Arc::from(Vec::<Entity>::new()),
-                    },
-                );
-            },
-        );
-    }
-}
-
 fn on_insert_selection(t: On<Insert<Selection>>, mut commands: Commands) {
-    commands.run_system_cached_with(watch_control, t.event().event_target());
+    commands.run_system_cached_with(sync_segments, t.event().event_target());
 }
 
-/// A control inserted after its selection and items starts watching them now.
+/// A control inserted after its selection and items builds its segments now.
 fn on_insert_control(t: On<Insert<SegmentedControl>>, mut commands: Commands) {
-    commands.run_system_cached_with(watch_control, t.event().event_target());
-}
-
-/// Starts watching the items of `control_ref`; deferred so two in one frame add one observer.
-fn watch_control(
-    control: In<Entity>,
-    controls: Query<(), With<SegmentedControl>>,
-    selections: SelectionParam,
-    mut commands: Commands,
-    watches: Query<&ItemsObserver>,
-    observers: Query<(), With<Observer>>,
-) {
-    let control_ref = control.0;
-    if controls.get(control_ref).is_err() {
-        return;
-    }
-    let Some((values_ref, all_items)) = selections.get_items(control_ref) else {
-        return;
-    };
-    let on_changed: fn(&mut Commands, Entity, Arc<[Entity]>) = |commands, control_ref, items| {
-        commands.run_system_cached_with(on_items_changed, ItemsChangedInput { control_ref, items });
-    };
-    if !watch_items(
-        &mut commands,
-        &watches,
-        &observers,
-        control_ref,
-        values_ref,
-        on_changed,
-    ) {
-        return;
-    }
-
-    commands.run_system_cached_with(
-        on_items_changed,
-        ItemsChangedInput {
-            control_ref,
-            items: all_items.iter().copied().collect(),
-        },
-    );
+    commands.run_system_cached_with(sync_segments, t.event().event_target());
 }

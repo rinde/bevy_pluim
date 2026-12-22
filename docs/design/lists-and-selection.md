@@ -10,7 +10,7 @@ When the behavior described here changes, update this file in the same PR.
 `List`, a registered system, like `Stack`'s `StackChildSpawner`) is run once
 per item with an `ItemViewSpawner { item, view }` and spawns the contents
 under the `ItemView`, which the list still owns, spawns and despawns with
-`ItemsChanged` and themes. The items need not be `Item<String>`. Such a view
+the items and themes. The items need not be `Item<String>`. Such a view
 is `CustomView`: its children take the pointer, so hover colors come from
 `Hovered` (`custom_view_hover`) and press and release from a global
 `MouseEvent` observer that walks up from the target to the view

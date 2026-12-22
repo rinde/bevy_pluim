@@ -17,6 +17,7 @@ use bevy::picking::hover::{HoverMap, Hovered, PreviousHoverMap};
 use bevy::picking::pointer::{
     PointerAction, PointerButton, PointerId, PointerInput, PointerPressState,
 };
+use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use bevy::ui::{InteractionDisabled, Pressed};
 
@@ -88,13 +89,40 @@ pub(crate) fn style_button(
     border_color.set_if_neq(BorderColor::all(border));
 }
 
-/// The pointers that lifted their primary button since the last call. Call it once per run.
-pub(crate) fn primary_releases(inputs: &mut MessageReader<PointerInput>) -> Vec<PointerId> {
-    inputs
-        .read()
-        .filter(|input| matches!(input.action, PointerAction::Release(PointerButton::Primary)))
-        .map(|input| input.pointer_id)
-        .collect()
+/// What each pointer's primary button went down on, kept until it lifts.
+pub(crate) type Presses = HashMap<PointerId, Vec<Entity>>;
+
+/// A lift of a primary button or finger.
+#[derive(Debug)]
+pub(crate) struct Release {
+    pub(crate) pointer: PointerId,
+    pressed_on: Vec<Entity>,
+}
+
+/// The primary releases since the last call. Call it every run, so that no press is missed.
+pub(crate) fn primary_releases(
+    inputs: &mut MessageReader<PointerInput>,
+    pointers: &PopupPointers,
+    presses: &mut Presses,
+) -> Vec<Release> {
+    let mut releases = Vec::new();
+    for input in inputs.read() {
+        let pointer = input.pointer_id;
+        match input.action {
+            PointerAction::Press(PointerButton::Primary) => {
+                presses.insert(pointer, pointers.hovered_by(pointer));
+            }
+            PointerAction::Release(PointerButton::Primary) => releases.push(Release {
+                pointer,
+                pressed_on: presses.remove(&pointer).unwrap_or_default(),
+            }),
+            PointerAction::Cancel => {
+                presses.remove(&pointer);
+            }
+            _ => {}
+        }
+    }
+    releases
 }
 
 /// Where the pointers are, fingers included, read from the hover map.
@@ -116,10 +144,7 @@ impl PopupPointers<'_, '_> {
 
     /// A finger that just lifted is gone from the hover map: look it up in the previous one.
     fn hit(&self, pointer: Option<PointerId>, test: impl Fn(Entity) -> bool) -> bool {
-        let under = |hits: &EntityHashMap<HitData>| {
-            hits.keys()
-                .any(|&hit| test(hit) || self.parents.iter_ancestors(hit).any(&test))
-        };
+        let under = |hits: &EntityHashMap<HitData>| hits.keys().any(|&hit| self.within(hit, &test));
         pointer.map_or_else(
             || self.hover_map.values().any(under),
             |id| {
@@ -129,6 +154,36 @@ impl PopupPointers<'_, '_> {
                     .is_some_and(under)
             },
         )
+    }
+
+    fn hovered_by(&self, pointer: PointerId) -> Vec<Entity> {
+        self.hover_map
+            .get(&pointer)
+            .map_or_else(Vec::new, |hits| hits.keys().copied().collect())
+    }
+
+    fn within(&self, hit: Entity, test: &impl Fn(Entity) -> bool) -> bool {
+        test(hit) || self.parents.iter_ancestors(hit).any(test)
+    }
+
+    /// Whether the press or the lift of `release` was on `entity` or inside it.
+    pub(crate) fn touched(&self, release: &Release, entity: Entity) -> bool {
+        let is_entity = |hit| hit == entity;
+        self.over(Some(release.pointer), entity)
+            || release
+                .pressed_on
+                .iter()
+                .any(|&hit| self.within(hit, &is_entity))
+    }
+
+    /// Whether the press or the lift of `release` was on the scroll bar of `list`.
+    pub(crate) fn touched_scroll_bar(&self, release: &Release, list: Entity) -> bool {
+        let is_bar = |hit| self.bars.get(hit).is_ok_and(|bar| bar.list() == list);
+        self.over_scroll_bar(Some(release.pointer), list)
+            || release
+                .pressed_on
+                .iter()
+                .any(|&hit| self.within(hit, &is_bar))
     }
 
     pub(crate) fn over(&self, pointer: Option<PointerId>, entity: Entity) -> bool {
@@ -163,13 +218,14 @@ impl AncestorScroll<'_, '_> {
     }
 }
 
-/// Whether a primary release closes the popup.
+/// Whether a primary release closes the popup: only if neither it nor its press was on the
+/// button or the popup.
 pub(crate) const fn closes_on_outside_release(
     open: bool,
-    over_button: bool,
-    over_inside_of_popup: bool,
+    touched_button: bool,
+    touched_popup: bool,
 ) -> bool {
-    open && !over_button && !over_inside_of_popup
+    open && !touched_button && !touched_popup
 }
 
 /// Shows or hides `visible_part`; `popup` is a tab stop only while open.
@@ -232,7 +288,7 @@ mod tests {
     }
 
     #[test]
-    fn only_an_open_popup_with_the_pointer_outside_closes_on_release() {
+    fn only_an_open_popup_untouched_by_press_and_release_closes() {
         assert!(closes_on_outside_release(true, false, false));
         assert!(!closes_on_outside_release(false, false, false));
         assert!(!closes_on_outside_release(true, true, false));
