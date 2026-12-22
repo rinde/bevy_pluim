@@ -21,7 +21,8 @@ pub struct IconButtonPlugin;
 
 impl Plugin for IconButtonPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(restyle_on_toggle);
+        app.add_observer(restyle_on_toggle)
+            .add_observer(restyle_on_untoggle);
         app.add_systems(
             Update,
             (
@@ -312,6 +313,10 @@ fn restyle_on_toggle(t: On<Insert<ToggleState>>, mut commands: Commands) {
     commands.run_system_cached_with(theme_icon_buttons, Some(t.event().event_target()));
 }
 
+fn restyle_on_untoggle(t: On<Remove<ToggleState>>, mut commands: Commands) {
+    commands.run_system_cached_with(theme_icon_buttons, Some(t.event().event_target()));
+}
+
 fn handle_hover(
     trigger: On<MouseEvent>,
     mut buttons: Query<
@@ -463,7 +468,7 @@ fn theme_icon_buttons(
         node.height = Val::Px(button.size.button_px());
         node.border_radius = BorderRadius::all(theme.control_radius);
 
-        if toggle.is_some() {
+        if toggle.is_some() || bar.is_some() {
             // Inset by the radius so the bar stays on the straight part of the edge.
             let bar_node = Node {
                 position_type: PositionType::Absolute,
