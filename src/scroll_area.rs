@@ -595,7 +595,8 @@ fn max_scroll(computed: &ComputedNode) -> Vec2 {
 
 /// Where each finger's last press began and whether it became a pan.
 ///
-/// Entries outlive the lift: the click arrives a frame after the last drag.
+/// Entries outlive the lift, as the click arrives a frame after the last drag, and go with their
+/// pointer entity.
 #[derive(Resource, Debug, Default)]
 pub(crate) struct TouchPans {
     pans: HashMap<PointerId, Pan>,
