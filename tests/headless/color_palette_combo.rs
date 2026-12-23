@@ -1,11 +1,11 @@
 //! `color_palette_combo` tests.
 
 use crate::helpers::{
-    BLUE, GREEN, RED, accessibility_changed_at, accessibility_node_of, click, click_row,
-    combo_square, combo_value, controls, expanded, headless_app, item_views, items_of, label,
-    label_of, mislabel, no_entity_with, pointer_location, reset_accessibility_node,
-    selected_colors, selection_colors, settle_frames, single_entity_with, three_colors,
-    typed_source,
+    BLUE, GREEN, RED, accessibility_changed_at, accessibility_node_of,
+    check_that_hiding_a_panel_closes_the_combo, click, click_row, combo_square, combo_value,
+    controls, expanded, headless_app, item_views, items_of, label, label_of, mislabel,
+    no_entity_with, pointer_location, reset_accessibility_node, selected_colors, selection_colors,
+    settle_frames, single_entity_with, three_colors, typed_source,
 };
 use bevy::a11y::AccessibilityNode;
 use bevy::ecs::system::RunSystemOnce;
@@ -1318,4 +1318,23 @@ fn a_palette_combo_value_returns_after_a_reset_and_follows_an_edited_color() {
     app.world_mut().get_mut::<Item<Color>>(item).unwrap().data = Color::WHITE;
     app.update();
     assert_ne!(value(&app), black);
+}
+
+#[test]
+fn hiding_the_panel_of_an_open_palette_combo_closes_it() {
+    let mut app = headless_app();
+    let panel = app.world_mut().spawn(Node::default()).id();
+    let combo = app
+        .world_mut()
+        .spawn((
+            ColorPaletteCombo,
+            Selection::builder()
+                .one()
+                .build_with_items([Item { data: Color::BLACK }]),
+            ChildOf(panel),
+        ))
+        .id();
+    settle_frames(&mut app);
+    let refs = *app.world().get::<ColorPaletteComboRefs>(combo).unwrap();
+    check_that_hiding_a_panel_closes_the_combo(&mut app, panel, combo, refs.button(), refs.popup());
 }

@@ -31,6 +31,7 @@ use bevy_pluim::UiRoot;
 use bevy_pluim::WidgetsPlugin;
 use bevy_pluim::color_palette::ColorPalette;
 use bevy_pluim::color_push_button::ColorSquareRef;
+use bevy_pluim::combo::ComboState;
 use bevy_pluim::combo::{Combo, ComboRefs};
 use bevy_pluim::divider::Divider;
 use bevy_pluim::filter_chips::{Chip, ChipView, FilterChips};
@@ -1376,4 +1377,52 @@ pub fn lay_out(app: &mut App, entity: Entity, size: Vec2, content: Vec2) {
     computed.content_size = content;
     computed.inverse_scale_factor = 1.0;
     app.world_mut().entity_mut(entity).insert(computed);
+}
+
+/// Hides `panel` around the closed `combo` from code, both ways, with its popup open and checks
+/// that the popup closes at once and stays closed.
+pub fn check_that_hiding_a_panel_closes_the_combo(
+    app: &mut App,
+    panel: Entity,
+    combo: Entity,
+    button: Entity,
+    popup: Entity,
+) {
+    let state = |app: &App| *app.world().get::<ComboState>(combo).unwrap();
+    let visible = |app: &App| app.world().get::<InheritedVisibility>(popup).unwrap().get();
+    let set_hidden = |app: &mut App, by_display: bool, hidden: bool| {
+        let mut panel = app.world_mut().entity_mut(panel);
+        if by_display {
+            panel.get_mut::<Node>().unwrap().display =
+                if hidden { Display::None } else { Display::Flex };
+        } else {
+            panel.insert(if hidden {
+                Visibility::Hidden
+            } else {
+                Visibility::Inherited
+            });
+        }
+    };
+    for by_display in [true, false] {
+        click(app, button);
+        settle_frames(app);
+        assert_eq!(state(app), ComboState::Open);
+        assert!(visible(app), "the open popup shows");
+
+        set_hidden(app, by_display, true);
+        app.update();
+        assert_eq!(state(app), ComboState::Closed);
+        assert!(!visible(app), "the popup hides in the same frame");
+        settle_frames(app);
+        let focus = app
+            .world()
+            .get_resource::<InputFocus>()
+            .and_then(InputFocus::get);
+        assert_eq!(focus, None, "the hidden button does not get the focus");
+
+        set_hidden(app, by_display, false);
+        settle_frames(app);
+        assert_eq!(state(app), ComboState::Closed);
+        assert!(!visible(app), "the popup does not come back");
+    }
 }

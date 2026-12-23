@@ -1,7 +1,7 @@
 //! `combo` tests.
 
 use crate::helpers::{
-    accessibility_changed_at, accessibility_node_of, activate, background, click, controls,
+    accessibility_changed_at, check_that_hiding_a_panel_closes_the_combo, accessibility_node_of, activate, background, click, controls,
     expanded, headless_app, headless_app_with, hover, item_views, items_of, label_of, mislabel,
     pointer_location, pointer_over_or_out, press, press_key_on, rename, reset_accessibility_node,
     row_text, select_by_text, selected_items, selection_labels, set_render_target, settle_frames,
@@ -25,48 +25,6 @@ use bevy_pluim::list::{ItemHeader, ItemNote, ItemView, ItemViewCreator, ItemView
 use bevy_pluim::push_button::PushButtonRefs;
 use bevy_pluim::select::{Item, Selection, SelectionParam, SelectionValue};
 use bevy_pluim::theme::{DEFAULT_DARK_THEME_COLORS, DEFAULT_LIGHT_THEME_COLORS, Theme, ThemeMode};
-
-#[test]
-fn hiding_the_panel_of_an_open_combo_hides_its_popup_without_closing_it() {
-    let mut app = headless_app();
-    let panel = app.world_mut().spawn(Node::default()).id();
-    let combo = app
-        .world_mut()
-        .spawn((
-            Combo,
-            Selection::builder()
-                .zero_or_one()
-                .build_with_items(["a", "b"].map(|s| Item::new(s.to_string()))),
-            ChildOf(panel),
-        ))
-        .id();
-    app.update();
-    app.update();
-    let refs = *app.world().entity(combo).get::<ComboRefs>().unwrap();
-    click(&mut app, refs.button());
-    app.update();
-    app.update();
-    let list_index = |app: &App| app.world().entity(refs.list()).get::<TabIndex>().unwrap().0;
-    assert_eq!(
-        app.world().entity(combo).get::<ComboState>(),
-        Some(&ComboState::Open)
-    );
-    assert_eq!(list_index(&app), 0, "an open popup is a tab stop");
-
-    app.world_mut()
-        .entity_mut(panel)
-        .get_mut::<Node>()
-        .unwrap()
-        .display = Display::None;
-    app.update();
-    app.update();
-    assert_eq!(
-        app.world().entity(combo).get::<ComboState>(),
-        Some(&ComboState::Open),
-        "the combo is still open, so the popup is hidden by the panel alone"
-    );
-    assert_eq!(list_index(&app), -1);
-}
 
 #[test]
 fn the_root_refs_of_a_combo_point_at_its_live_parts() {
@@ -883,4 +841,23 @@ fn a_combo_builds_its_rows_at_each_opening_from_what_changed_while_closed() {
         settle_frames(&mut app);
         assert!(item_views(&app, custom_list).is_empty());
     }
+}
+
+#[test]
+fn hiding_the_panel_of_an_open_combo_closes_it() {
+    let mut app = headless_app();
+    let panel = app.world_mut().spawn(Node::default()).id();
+    let combo = app
+        .world_mut()
+        .spawn((
+            Combo,
+            Selection::builder()
+                .zero_or_one()
+                .build_with_items(["a", "b"].map(|s| Item::new(s.to_string()))),
+            ChildOf(panel),
+        ))
+        .id();
+    settle_frames(&mut app);
+    let refs = *app.world().get::<ComboRefs>(combo).unwrap();
+    check_that_hiding_a_panel_closes_the_combo(&mut app, panel, combo, refs.button(), refs.list());
 }

@@ -21,8 +21,9 @@ Cross-cutting design: [popups](../design/popups.md).
 
 - `close_on_outside_click`: neither press nor release on the button or popup, unless the finger panned.
 - `close_on_ancestor_scroll`.
+- `close_hidden_combos` (`PostUpdate`, over `focus.rs`'s `HiddenDirty`): an open combo that was just hidden, by `Display::None` or `Visibility::Hidden` on itself or an ancestor, closes. A focus in its popup is cleared, not sent to the hidden button. `hide_at_once` hides the popup in the same frame, as visibility has already propagated. It does not reopen when shown again. A combo opened while already hidden is not caught.
 - `close_on_key` on the focus target: Escape, which it stops there so a `Modal` around the combo stays open, and Enter / Space unless the selection allows many. `FilterCombo` handles its own keys, since Enter picks there.
-- `close_on_focus_lost` on the focus target (and footer): closes when focus leaves the popup, to its own button too (Shift+Tab), but not on a press held on the button or a click in the popup. A press on the button that takes the focus from the popup gives it back, so Escape still closes a popup that a press slid off. A resting pointer does not hold it open: with the pointer over the popup, it stays open only if the focus is cleared or moves into the popup, or a press (`InputFocusVisible` false) gives it to one of its ancestors.
+- `close_on_focus_lost` on the focus target (and footer): closes when focus leaves the popup, to its own button too (Shift+Tab), but not on a press held on the button or a click in the popup. A press on the button that takes the focus from the popup gives it back, so Escape still closes a popup that a press slid off. A resting pointer does not hold it open: with the pointer over the popup, it stays open only if the focus is cleared or moves into the popup, or a press (`InputFocusVisible` false) gives it to one of its ancestors. A hidden combo only closes; the focus is not moved.
 - `toggle_on_activate` on the button.
 
 ## Edge cases
