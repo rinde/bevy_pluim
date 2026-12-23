@@ -59,7 +59,10 @@ use bevy_pluim::select::{Item, ItemOf, ItemValues, Selection, SelectionParam, Se
 use bevy_pluim::setting_row::{SettingRow, SettingRows};
 use bevy_pluim::slider::Slider;
 use bevy_pluim::tab_bar::{TabBar, TabBarTab};
-use bevy_pluim::text_field::{TextField, TextFieldChange, TextFieldCommit, TextFieldRefs};
+use bevy_pluim::text_field::{
+    DEFAULT_MAX_WIDTH_PX, DEFAULT_MIN_WIDTH_PX, TextField, TextFieldChange, TextFieldCommit,
+    TextFieldRefs,
+};
 use bevy_pluim::theme::{
     DEFAULT_DARK_THEME_COLORS, DEFAULT_LIGHT_THEME_COLORS, Theme, ThemeColors, ThemeMode,
 };
@@ -3962,6 +3965,44 @@ fn a_text_field_with_a_minimum_above_its_maximum_is_as_wide_as_the_minimum() {
     assert_eq!(stretched.min_width, px(400));
     assert_eq!(stretched.max_width, px(320));
     assert_width(text_field_width(stretched, px(1000), true), 400.0);
+}
+
+#[test]
+fn a_text_field_from_a_scene_keeps_its_default_widths() {
+    let mut app = App::new();
+    app.add_plugins(bevy_stagecraft::HeadlessPlugins::default());
+    app.init_resource::<ClearColor>();
+    app.add_plugins((bevy::scene::ScenePlugin, bevy_pluim::WidgetsPlugin));
+    app.finish();
+    app.cleanup();
+    app.world_mut().spawn(Camera2d);
+    let [hugging, stretching] = [AlignItems::FlexStart, AlignItems::Stretch].map(|align_items| {
+        let parent = app
+            .world_mut()
+            .spawn(Node {
+                width: px(1000),
+                flex_direction: FlexDirection::Column,
+                align_items,
+                ..default()
+            })
+            .id();
+        let mut field = app.world_mut().spawn(ChildOf(parent));
+        field
+            .apply_scene(bsn! { TextField { value: "Amsterdam Centraal" } })
+            .unwrap();
+        field.id()
+    });
+    settle(&mut app);
+
+    for (field, width) in [
+        (hugging, DEFAULT_MIN_WIDTH_PX),
+        (stretching, DEFAULT_MAX_WIDTH_PX),
+    ] {
+        let component = app.world().get::<TextField>(field).unwrap();
+        assert_eq!(component.min_width, px(DEFAULT_MIN_WIDTH_PX));
+        assert_eq!(component.max_width, px(DEFAULT_MAX_WIDTH_PX));
+        assert_width(logical_width(&app, field), width);
+    }
 }
 
 #[test]
