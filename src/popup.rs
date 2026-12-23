@@ -198,11 +198,9 @@ pub(crate) fn close_on_focus_lost(
             if pointers.pressed_over(parts.button) {
                 return;
             }
+            // Keep this above the hover check: a pointer resting on the popup must not hold it open.
             if focus.get() == Some(parts.button) {
-                // Only the filter combo closes when the focus moves to its button.
-                if parts.kind == PopupKind::Filter {
-                    commands.entity(combo).insert(ComboState::Closed);
-                }
+                commands.entity(combo).insert(ComboState::Closed);
                 return;
             }
             // Moving between the popup's own controls is not leaving it.

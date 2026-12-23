@@ -1,0 +1,28 @@
+(
+    format_version: 3,
+    name: "Shift+Tab from an open palette combo's palette to its button closes it",
+    setup: App(ColorPalette),
+    steps: [
+        Wait(2),
+        MoveTo(Within(Name("default palette combo"), Component("ColorPushButton"))),
+        Click(Left),
+        Wait(1),
+        Tap(key: Tab),
+        Wait(1),
+        Check(App(Focused(of: Within(Name("default palette combo popup"), Component("ColorPaletteDefaultButton"))))),
+        // From the default entry back to the palette stays inside the popup.
+        Key(key: ShiftLeft),
+        Tap(key: Tab),
+        KeyUp(key: ShiftLeft),
+        Wait(2),
+        Check(Component(target: Name("default palette combo"), path: "ComboState", is: Eq(Open))),
+        Check(App(Focused(of: Within(Name("default palette combo popup"), Component("ColorPalette"))))),
+        Key(key: ShiftLeft),
+        Tap(key: Tab),
+        KeyUp(key: ShiftLeft),
+        Wait(2),
+        Check(Component(target: Name("default palette combo"), path: "ComboState", is: Eq(Closed))),
+        Check(App(Focused(of: Within(Name("default palette combo"), Component("ColorPushButton"))))),
+    ],
+    expect: [],
+)
