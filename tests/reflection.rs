@@ -62,7 +62,7 @@ use bevy_pluim::slider::{Slider, SliderRefs};
 use bevy_pluim::stack::{Stack, StackItem};
 use bevy_pluim::switch::{Switch, SwitchRefs};
 use bevy_pluim::tab_bar::{TabBar, TabBarTab};
-use bevy_pluim::text_field::{TextField, TextFieldRefs};
+use bevy_pluim::text_field::{TextField, TextFieldError, TextFieldRefs};
 use bevy_pluim::theme::{Theme, ThemeColors};
 use bevy_pluim::theme_editor::{
     ThemeColorSlot, ThemeColorSwatch, ThemeEditor, ThemeEditorRefs, ThemeParameterEditor,
@@ -223,6 +223,7 @@ fn the_widget_components_are_in_the_type_registry() {
         assert_component::<CalloutAt>(registry);
         assert_component::<TextField>(registry);
         assert_component::<TextFieldRefs>(registry);
+        assert_component::<TextFieldError>(registry);
         assert_component::<Label>(registry);
         assert_component::<Float>(registry);
     });
