@@ -20,7 +20,8 @@ use crate::focus::{AccessibilitySync, HiddenDirty, collect_hidden_changes, is_hi
 use crate::indicator::{self, Indicator};
 use crate::segmented_control::segment_colors;
 use crate::select::{
-    Item, NoData, Selection, SelectionParam, StructureChanges, items_change, items_in_order,
+    ChangedItems, Item, NoData, Selection, SelectionParam, StructureChanges, items_change,
+    items_in_order,
 };
 use crate::theme::Theme;
 
@@ -315,14 +316,14 @@ fn sync_accessibility(
         Query<(&TabBarTab, &mut AccessibilityNode)>,
     )>,
     items: Query<&Item<String>>,
-    changed_items: Query<Entity, Changed<Item<String>>>,
+    changed_items: ChangedItems<String>,
 ) {
     for (tab, mut node) in &mut tabs.p0() {
         if let Ok(item) = items.get(tab.item()) {
             sync_label(&mut node, &item.data);
         }
     }
-    let changed_items: EntityHashSet = changed_items.iter().collect();
+    let changed_items: EntityHashSet = changed_items.iter().map(|(item, _)| item).collect();
     if changed_items.is_empty() {
         return;
     }
@@ -569,12 +570,12 @@ fn order_tabs(
 
 /// Shows the current text of each tab's item.
 fn sync_label_text(
-    changed_items: Query<(), Changed<Item<String>>>,
+    changed_items: ChangedItems<String>,
     tabs: Query<&TabBarTab>,
     items: Query<&Item<String>>,
     mut labels: Query<(&ChildOf, &mut Text), With<TabBarTabLabel>>,
 ) {
-    if changed_items.is_empty() {
+    if changed_items.iter().next().is_none() {
         return;
     }
     for (child_of, mut text) in &mut labels {

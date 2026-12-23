@@ -648,25 +648,25 @@ fn move_focus(focus: &mut InputFocus, open: bool, parts: PopupParts) {
 #[derive(Component, Debug, Copy, Clone)]
 pub(crate) struct ComboPartOf(pub(crate) Entity);
 
-/// What can change the value a combo over items of type `T` shows.
+/// What can change the value a combo shows from the `T` of its selected items.
 #[derive(SystemParam)]
 pub(crate) struct ValueChanges<'w, 's, T: Component> {
     selections: Query<'w, 's, Entity, Changed<Selection>>,
-    items: Query<'w, 's, Entity, Changed<T>>,
     removed_selections: RemovedComponents<'w, 's, Selection>,
     removed_items: RemovedComponents<'w, 's, T>,
 }
 
 impl<T: Component> ValueChanges<'_, '_, T> {
-    /// The `combos` whose selection, or a selected item, changed.
+    /// The `combos` whose selection changed, or a selected item is in `edited` or lost its `T`.
     pub(crate) fn affected(
         &mut self,
         combos: impl Iterator<Item = Entity>,
         selections: &SelectionParam,
+        edited: impl Iterator<Item = Entity>,
     ) -> EntityHashSet {
         let mut sources: EntityHashSet = self.selections.iter().collect();
         sources.extend(self.removed_selections.read());
-        let mut items: EntityHashSet = self.items.iter().collect();
+        let mut items: EntityHashSet = edited.collect();
         items.extend(self.removed_items.read());
         if sources.is_empty() && items.is_empty() {
             return EntityHashSet::default();

@@ -37,6 +37,7 @@ A `Selection::Ref` resolves one hop. A missing target, itself or another `Ref` r
 - `StructureChanges::<Widget, T>::affected()` names the widgets to look at this frame, so one source's change does not make every widget compare items. Used by `List`, `ColorPalette`, `SegmentedControl`, `TabBar`, `FilterChips`, `Gallery`, `Toolbar`.
   - Named: a changed widget; a changed or removed `Selection` or `ItemValues`, `Item<T>` or `ItemOf` change on its root selection (one `Ref` hop) or items entity; a replaced `ItemsRef`; a dangling `Selection::Ref` after any `Selection` was removed.
   - `T` is `NoData` for views that ignore item data, so their idle frames scan no items.
+- `Item<T>` has a summary tick. `ChangedItems<T>` yields the items added or edited since the system last ran and skips each unchanged table, so an idle frame looks at no item. Never filter on `Changed<Item<T>>` or `Added<Item<T>>`, which walk every item. An edit still makes each reader walk the edited item's table.
 - `Selection::is_changed` / `SelectionParam::is_changed` are the one test of whether a widget's own or referenced selection changed.
 - `SelectionParam::get_items` gives a source's items, empty for a source with no `ItemValues` (`get_item_values` is `None`); `sources_of` gives a widget's selection and items entities, `None` if `ItemsRef` points at a gone entity.
 - `ItemsChanged { items }` is one `Arc<[Entity]>` snapshot shared by all observers. `items_change` also triggers it, empty, for a live entity that loses its last item; not for a despawned source.

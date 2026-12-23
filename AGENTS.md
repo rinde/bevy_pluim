@@ -174,7 +174,8 @@ which doc to open, and each doc links on to the design notes it relies on.
   thousand items, so a system that runs each frame touches what is on
   screen, not every item: `VirtualList` looks at its pooled rows only, and finds an item by
   index in `ItemValues`. Work over all items belongs to a change (`ItemsChanged`, a new
-  `Selection`) or a key press, not to the frame. A `List` spawns a view per item, so use a
+  `Selection`) or a key press, not to the frame. A `Changed<Item<T>>` or `Added<Item<T>>`
+  filter walks every item; read edited items through `select::ChangedItems`. A `List` spawns a view per item, so use a
   `VirtualList` for long lists.
 - **Deferred construction decides at run time.** A hook that builds parts on first insert
   (`PushButton`, `Link`, `IconButton`, `ColorPushButton`, `Panel`, `SettingRow`) never tests the world for its refs
