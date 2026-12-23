@@ -63,9 +63,11 @@ fn theme_cards(
     };
 
     for (mut node, mut background_color, mut border_color, mut box_shadow) in iter {
-        node.border = UiRect::all(theme.border_thickness);
+        let mut wanted = node.clone();
+        wanted.border = UiRect::all(theme.border_thickness);
+        wanted.border_radius = BorderRadius::all(theme.panel_radius);
+        node.set_if_neq(wanted);
         background_color.0 = theme.colors().background_primary;
-        node.border_radius = BorderRadius::all(theme.panel_radius);
         border_color.set_all(theme.colors().border);
         *box_shadow = theme.large_shadow().into();
     }

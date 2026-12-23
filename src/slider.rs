@@ -528,11 +528,16 @@ impl SliderStyler<'_, '_> {
             hovered.get(),
         );
         let position = range.thumb_position(value.0) * 100.0;
-        if let Ok(mut node) = self.nodes.get_mut(refs.thumb) {
-            node.left = Val::Percent(position);
+        let at = Val::Percent(position);
+        if let Ok(mut node) = self.nodes.get_mut(refs.thumb)
+            && node.left != at
+        {
+            node.left = at;
         }
-        if let Ok(mut node) = self.nodes.get_mut(refs.fill) {
-            node.width = Val::Percent(position);
+        if let Ok(mut node) = self.nodes.get_mut(refs.fill)
+            && node.width != at
+        {
+            node.width = at;
         }
         for (part, color) in [
             (refs.track, look.track),
@@ -567,8 +572,11 @@ impl SliderStyler<'_, '_> {
     }
 
     fn set_radius(&mut self, refs: &SliderRefs) {
-        if let Ok(mut node) = self.nodes.get_mut(refs.thumb) {
-            node.border_radius = BorderRadius::all(self.theme.control_radius);
+        let radius = BorderRadius::all(self.theme.control_radius);
+        if let Ok(mut node) = self.nodes.get_mut(refs.thumb)
+            && node.border_radius != radius
+        {
+            node.border_radius = radius;
         }
     }
 
@@ -610,7 +618,9 @@ fn theme_sliders(
         if node.width == Val::Auto {
             node.width = Val::Px(DEFAULT_WIDTH_PX);
         }
-        node.height = Val::Px(HEIGHT_PX);
+        if node.height != Val::Px(HEIGHT_PX) {
+            node.height = Val::Px(HEIGHT_PX);
+        }
         styler.set_font(state.2);
         styler.set_shadow(state.2);
         styler.set_radius(state.2);

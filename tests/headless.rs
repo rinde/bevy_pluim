@@ -44,7 +44,9 @@ use bevy_pluim::UiRoot;
 use bevy_pluim::WidgetsPlugin;
 use bevy_pluim::badge::{Badge, BadgeTone};
 use bevy_pluim::breadcrumbs::BreadCrumbs;
+use bevy_pluim::callout::{Callout, CalloutAt};
 use bevy_pluim::card::Card;
+use bevy_pluim::collapsible_card::{CollapsibleCard, FoldEdge};
 use bevy_pluim::color_palette::{ColorName, ColorPalette};
 use bevy_pluim::color_palette_combo::{
     ColorPaletteCombo, ColorPaletteComboButton, ColorPaletteComboFloat, ColorPaletteComboRefs,
@@ -22834,4 +22836,104 @@ fn enabling_a_text_field_that_was_never_disabled_leaves_its_input_alone() {
         app.world().get::<bevy::text::TextReadWriteMode>(input),
         Some(&bevy::text::TextReadWriteMode::ReadOnly)
     );
+}
+
+fn spawn_boxed_widgets(app: &mut App) {
+    app.world_mut().spawn((Window::default(), PrimaryWindow));
+    spawn_text_widgets(app);
+    spawn_segmented_control(app);
+    spawn_tab_bar(
+        app,
+        Selection::builder()
+            .one()
+            .build_with_items(["One", "Two"].map(Item::new)),
+    );
+    spawn_chips(app, three_chips());
+    spawn_hinted_toolbar(app);
+    spawn_combo(app);
+    let world = app.world_mut();
+    let root = world.spawn(Node::default()).id();
+    let labels = || ["a", "b"].map(Item::new);
+    for style in [CornerStyle::Tabs, CornerStyle::Separated, CornerStyle::None] {
+        world.spawn((
+            List,
+            style,
+            Selection::builder().one().build_with_items(labels()),
+            ChildOf(root),
+        ));
+    }
+    world.spawn((
+        VirtualList::new(RowHeight::new(28.0).unwrap()),
+        Selection::builder().one().build_with_items(labels()),
+        ChildOf(root),
+    ));
+    world.spawn((
+        ColorPalette,
+        Selection::builder()
+            .one()
+            .build_with_items([Color::WHITE, Color::BLACK].map(|data| Item { data })),
+        ChildOf(root),
+    ));
+    world.spawn((
+        ColorPaletteCombo,
+        Selection::builder()
+            .one()
+            .build_with_items([Color::WHITE, Color::BLACK].map(|data| Item { data })),
+        ChildOf(root),
+    ));
+    world.spawn((ColorPushButton::new(RED), ChildOf(root)));
+    world.spawn((Card, ChildOf(root)));
+    world.spawn((CollapsibleCard::new(FoldEdge::Top), ChildOf(root)));
+    world.spawn((Float, ChildOf(root)));
+    world.spawn((ScrollArea, ChildOf(root)));
+    world.spawn((
+        Panel::new("Trains").with_close_icon(Handle::default()),
+        ChildOf(root),
+    ));
+    world.spawn(Modal::new(Panel::new("Stops")));
+    world.spawn((Callout::new("Here"), CalloutAt(Vec2::ZERO)));
+    world.spawn((LineBadge::new("12", RED), ChildOf(root)));
+    world.spawn((Divider::horizontal(), ChildOf(root)));
+    world.spawn((LightDarkToggle, ChildOf(root)));
+    world.spawn((
+        BreadCrumbs,
+        Selection::builder()
+            .one_or_more()
+            .build_with_items(labels()),
+        ChildOf(root),
+    ));
+    world.spawn((
+        IconButton::new(Handle::default(), "Alerts", IconButtonSize::Regular)
+            .with_tone(Tone::Warning),
+        ToggleState(true),
+        ChildOf(root),
+    ));
+    world.spawn((
+        PushButton::from_label("Small"),
+        ButtonSize::Compact,
+        ChildOf(root),
+    ));
+    world.spawn((ThemeEditor, ChildOf(root)));
+    settle(app);
+}
+
+#[test]
+fn restyling_widgets_with_an_unchanged_theme_marks_no_node_changed() {
+    let mut app = headless_app();
+    app.init_resource::<NodeWrites>();
+    app.add_systems(Last, record_node_writes);
+    spawn_boxed_widgets(&mut app);
+    settle(&mut app);
+    let writes = node_writes(&mut app, |app| {
+        app.world_mut()
+            .get_resource_mut::<Theme>()
+            .unwrap()
+            .set_changed();
+        settle(app);
+    });
+    let names: Vec<_> = writes
+        .iter()
+        .map(|&e| (e, app.world().get::<Name>(e)))
+        .collect();
+    assert!(writes.is_empty(), "nodes written again: {names:#?}");
 }

@@ -1074,14 +1074,16 @@ type ThumbFilter = (
 fn theme_bar(
     theme: &Theme,
     scrollbar: &Scrollbar,
-    node: &mut Node,
+    node: &mut Mut<Node>,
     background: &mut BackgroundColor,
     children: Option<&Children>,
     thumbs: &mut Query<ThumbData, ThumbFilter>,
 ) {
-    size_bar(node, scrollbar.orientation, theme.scroll_bar_width);
+    let mut wanted = node.clone();
+    size_bar(&mut wanted, scrollbar.orientation, theme.scroll_bar_width);
+    wanted.border_radius = BorderRadius::all(theme.control_radius);
+    node.set_if_neq(wanted);
     background.0 = theme.colors().background_secondary;
-    node.border_radius = BorderRadius::all(theme.control_radius);
 
     for thumb_entity in children.into_iter().flatten() {
         let Ok((mut thumb, mut thumb_color, mut thumb_border, hovered, pressed, drag)) =

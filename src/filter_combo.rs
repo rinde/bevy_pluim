@@ -977,7 +977,10 @@ fn theme_filter_combos(
 ) {
     let mut theme_one = |refs: &FilterComboRefs| {
         if let Ok((mut node, mut background, mut border)) = popups.get_mut(refs.popup) {
-            node.border = UiRect::all(theme.border_thickness);
+            let width = UiRect::all(theme.border_thickness);
+            if node.border != width {
+                node.border = width;
+            }
             background.0 = theme.colors().background_primary;
             border.set_all(theme.colors().border);
         }
