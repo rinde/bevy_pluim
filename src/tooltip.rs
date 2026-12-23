@@ -499,6 +499,7 @@ mod tests {
             entity,
             kind,
             pointer: PointerId::Touch(0),
+            press_hit: None,
         });
         app.world_mut().flush();
     }
@@ -568,6 +569,7 @@ mod tests {
             entity: node,
             kind: RELEASED,
             pointer: PointerId::Touch(1),
+            press_hit: None,
         });
         for _ in 0..4 {
             tick(&mut app);
