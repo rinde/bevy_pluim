@@ -12,6 +12,7 @@ Cross-cutting design: [lists and selection](../design/lists-and-selection.md), [
 - The last crumb is the current one, a `Link` with `InteractionDisabled`; a crumb that stops being last is built again without it.
 - The trail is built whichever of `BreadCrumbs` and the `Selection` is inserted first, and adding `BreadCrumbs` again rebuilds it in full.
 - A changed selection keeps the leading crumbs that still match. Adding, editing or removing the `Item<String>` of a selected item rebuilds the trail in full, so labels and click positions stay current.
+- A crumb that trims the trail triggers [`SelectionPicked`](../design/lists-and-selection.md#the-users-picks).
 
 ## Edge cases
 

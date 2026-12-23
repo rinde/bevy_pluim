@@ -715,6 +715,26 @@ impl SelectionValue {
     }
 }
 
+/// The user picked an item in a selection widget, or let one go, by pointer, finger or key.
+///
+/// Triggered once per pick, after the new [`Selection`] is in place. A change by the app, an item
+/// that goes away and a pick that changes nothing trigger none.
+#[derive(EntityEvent, Debug, Copy, Clone, PartialEq, Eq)]
+pub struct SelectionPicked {
+    /// The widget the user worked with: a combo, not the list in its popup, and with a
+    /// [`Selection::Ref`] the widget rather than the entity holding the value.
+    pub entity: Entity,
+    /// The item picked or let go; `None` when the default entry of a
+    /// [`ColorPaletteCombo`](crate::color_palette_combo::ColorPaletteCombo) clears the selection.
+    pub item: Option<Entity>,
+    /// Whether `item` is selected now.
+    pub selected: bool,
+}
+
+/// On the list in a popup: the widget its picks are reported for.
+#[derive(Component, Debug, Copy, Clone)]
+pub(crate) struct PickedFor(pub(crate) Entity);
+
 /// System parameter to read and change selections, following any [`Selection::Ref`].
 ///
 /// `F` narrows the selections that [`Self::iter`] and [`Self::single`] see.
@@ -728,6 +748,7 @@ pub struct SelectionParam<'w, 's, F: QueryFilter + 'static = ()> {
     item_values: Query<'w, 's, (Entity, &'static ItemValues)>,
     items_refs: Query<'w, 's, (Entity, &'static ItemsRef)>,
     entities: Query<'w, 's, Entity>,
+    picked_for: Query<'w, 's, &'static PickedFor>,
     commands: Commands<'w, 's>,
     queued: Deferred<'s, QueuedSelections>,
 }
@@ -902,6 +923,33 @@ where
         };
         self.do_update_selection(selection_ref, new_selection);
         true
+    }
+
+    /// [`Self::update_selection`] for the user's pick of `item` on `source`, which also triggers
+    /// [`SelectionPicked`].
+    pub(crate) fn pick(
+        &mut self,
+        source: Entity,
+        item: Option<Entity>,
+        updater: impl FnOnce(&SelectionValue) -> Option<SelectionValue>,
+    ) {
+        let Some((holder, selection)) = self.get_with_ref(source) else {
+            return;
+        };
+        let Some(new_selection) = updater(selection) else {
+            return;
+        };
+        let selected = item.is_some_and(|item| new_selection.is_selected(item));
+        let entity = self
+            .picked_for
+            .get(source)
+            .map_or(source, |widget| widget.0);
+        self.do_update_selection(holder, new_selection);
+        self.commands.trigger(SelectionPicked {
+            entity,
+            item,
+            selected,
+        });
     }
 
     fn do_update_selection(&mut self, selection_ref: Entity, new_selection: SelectionValue) {

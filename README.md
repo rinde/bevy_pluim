@@ -70,6 +70,34 @@ Colors, fonts and radii come from the `Theme` resource; switch modes with
 `ClearColor` to its background; an app with a background of its own sets
 `Theme::drives_clear_color` to `false`.
 
+## Reacting to a pick
+
+Selection widgets trigger `SelectionPicked` when the user picks something, not when the app
+changes the selection:
+
+```rust
+use bevy::prelude::*;
+use bevy_pluim::segmented_control::SegmentedControl;
+use bevy_pluim::select::{Item, Selection, SelectionPicked};
+
+fn setup(mut commands: Commands) {
+    commands.spawn(Camera2d);
+    commands.spawn(Node::default()).with_children(|root| {
+        root.spawn((
+            SegmentedControl,
+            Selection::builder()
+                .one()
+                .build_with_items(["Auto", "Manual"].map(Item::new)),
+        ))
+        .observe(|picked: On<SelectionPicked>, items: Query<&Item<String>>| {
+            if let Some(item) = picked.item.and_then(|item| items.get(item).ok()) {
+                info!("picked {}", item.data);
+            }
+        });
+    });
+}
+```
+
 ## Examples
 
 Examples need a window. With [`just`](https://just.systems):

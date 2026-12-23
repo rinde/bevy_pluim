@@ -20,6 +20,7 @@ Cross-cutting design: [popups](../design/popups.md), [lists and selection](../de
 - Button colors, placement, open/close side effects and ways of closing come from [`popup.rs`](popup.md). A disabled button keeps the `text_disabled` border of a `ColorPushButton`.
 - Accessibility: `Role::ComboBox`, label the combo's `AccessibleLabel` ([popup](popup.md); none without one), value the names (the item's `ColorName`, else `tailwind::color_name`, see [`color_palette.rs`](color_palette.md)) of the selected items that have an `Item<Color>`, joined with ", " in selection order (empty for none or a pending selection; the `ColorPaletteDefault` label when the entry is offered and nothing is selected), `controls` the palette.
 - `sync_accessibility` looks only at a combo that is new, whose button node changed (a reset), whose `AccessibleLabel` was inserted or removed, whose `ColorPaletteDefault` was inserted, replaced or removed, or whose selection, or the `Item<Color>` or `ColorName` of a selected item, changed or went (`popup.rs`'s `ValueChanges`, one for each).
+- A pick in the popup triggers [`SelectionPicked`](../design/lists-and-selection.md#the-users-picks) on the combo, with `item: None` for the default entry.
 
 ## Edge cases
 

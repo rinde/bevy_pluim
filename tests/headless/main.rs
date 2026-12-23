@@ -50,6 +50,7 @@ mod scene;
 mod scroll_area;
 mod segmented_control;
 mod select;
+mod selection_picked;
 mod setting_row;
 mod slider;
 mod stack;
