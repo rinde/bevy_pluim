@@ -25,6 +25,8 @@ pub(crate) enum GlyphKey {
     Moon,
     /// The ring of a `Spinner`.
     Spinner,
+    /// The close button of a `Toast`.
+    Cross,
 }
 
 /// The handles of the generated images, kept alive so they outlive the widgets.

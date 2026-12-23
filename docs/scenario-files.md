@@ -294,7 +294,7 @@ A `loading bar` ("Loading map") at 0, "Half" (sets it to 0.5), "Unknown" (makes 
 
 ### The `Toast` screen
 
-"Save" and "Save again" raise a toast "Saved", "Delete" one "Deleted 3 pieces", each shown for 1 s (the file waits for time with `Within`, not a number of frames, and `the_toast_scenario_passes_when_frames_are_shorter_than_a_sixtieth_of_a_second` plays it at 1/240 s), and "Change theme". `Count(with: ["Toast"], ..)` counts the toasts showing (`toast_shows_stacks_and_goes.ron`).
+"Save" and "Save again" raise a toast "Saved", "Delete" one "Deleted 3 pieces", and "Delete train" one "Train deleted" with an "Undo" action (counted in `Undos`) and a close button named "Dismiss", each shown for 1 s (the file waits for time with `Within`, not a number of frames, and `the_toast_scenario_passes_when_frames_are_shorter_than_a_sixtieth_of_a_second` plays it at 1/240 s), and "Change theme". A button "Under" as wide as the window lies 30 px above its bottom, beneath the toasts, and counts in `Clicks`. `Count(with: ["Toast"], ..)` counts the toasts showing (`toast_shows_stacks_and_goes.ron`, `toast_answers.ron`, `toast_touch.ron`).
 
 ### The `Callout` screen
 

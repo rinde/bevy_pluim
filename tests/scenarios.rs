@@ -5442,7 +5442,7 @@ fn the_overview_scroll_area_page_has_rows_and_visible_scroll_bars() {
 
 /// Gallery groups with no touch scenario because they are not interactive, or
 /// are built only from widgets whose own groups have one.
-const GROUPS_WITHOUT_TOUCH: [(&str, &str); 11] = [
+const GROUPS_WITHOUT_TOUCH: [(&str, &str); 10] = [
     (
         "ThemeEditor",
         "a card of steppers, sliders, combos and fields, each covered by its own group",
@@ -5460,7 +5460,6 @@ const GROUPS_WITHOUT_TOUCH: [(&str, &str); 11] = [
         "LineBadge",
         "display only: text on a colored circle or pill",
     ),
-    ("Toast", "display only: a timed message"),
     ("ProgressBar", "display only: how far a task is"),
     ("Callout", "display only: a text pinned to a point"),
     ("Spinner", "display only: a turning ring"),

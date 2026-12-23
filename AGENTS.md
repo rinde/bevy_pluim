@@ -77,7 +77,7 @@ which doc to open, and each doc links on to the design notes it relies on.
 - [`theme_editor.rs`](docs/modules/theme_editor.md): `ThemeEditor`: a card that edits the `Theme` in use, every color slot and number, while the widgets follow.
 - [`tailwind.rs`](docs/modules/tailwind.md): The 242 Tailwind colors and `color_name`, for color pickers and accessible names.
 - [`focus.rs`](docs/modules/focus.md): Crate-private keyboard focus: tab stops, roving groups, the focus ring, hidden-state tracking and the accessibility sync helpers.
-- [`glyph_images.rs`](docs/modules/glyph_images.md): Crate-private per-app cache of the images the library draws (check, chevron, minus, plus, sun, computer, moon, spinner ring).
+- [`glyph_images.rs`](docs/modules/glyph_images.md): Crate-private per-app cache of the images the library draws (check, chevron, minus, plus, sun, computer, moon, spinner ring, cross).
 - [`disabled.rs`](docs/modules/disabled.md): Crate-private: passes a composite widget's `InteractionDisabled` on to its item buttons, and what draws a disabled entry.
 - [`step_range.rs`](docs/modules/step_range.md): Crate-private bounds and step that `Slider` and a float `Value` snap and step within.
 
@@ -99,7 +99,7 @@ which doc to open, and each doc links on to the design notes it relies on.
 - [`context_menu.rs`](docs/modules/context_menu.md): `ContextMenu`: opens a `Menu` on a secondary click, a long press or the menu key, and says on what.
 - [`float.rs`](docs/modules/float.md): `Float`: the viewport-placed popup layer, and the helpers that keep popups inside the window.
 - [`tooltip.rs`](docs/modules/tooltip.md): `Tooltip`: a popup shown after the pointer rests on a node, a finger is held on it (a long press: no `Activate` on lift) or it has the keyboard focus.
-- [`toast.rs`](docs/modules/toast.md): `Toast`: a short-lived message stacked along the bottom of its parent.
+- [`toast.rs`](docs/modules/toast.md): `Toast`: a short-lived message stacked along the bottom of its parent, with an optional action and close button.
 - [`callout.rs`](docs/modules/callout.md): `Callout`: a short text pinned to a screen point (the cursor, say), solid, above everything and kept inside the window.
 
 **Buttons and inputs**
