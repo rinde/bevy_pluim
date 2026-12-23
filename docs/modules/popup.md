@@ -22,7 +22,7 @@ Cross-cutting design: [popups](../design/popups.md).
 - `close_on_outside_click`: neither press nor release on the button or popup, unless the finger panned.
 - `close_on_ancestor_scroll`.
 - `close_on_key` on the focus target: Escape, which it stops there so a `Modal` around the combo stays open, and Enter / Space unless the selection allows many. `FilterCombo` handles its own keys, since Enter picks there.
-- `close_on_focus_lost` on the focus target (and footer): closes when focus leaves the popup, to its own button too (Shift+Tab), but not on a press held on the button or a click in the popup.
+- `close_on_focus_lost` on the focus target (and footer): closes when focus leaves the popup, to its own button too (Shift+Tab), but not on a press held on the button or a click in the popup. A press on the button that takes the focus from the popup gives it back, so Escape still closes a popup that a press slid off.
 - `toggle_on_activate` on the button.
 
 ## Edge cases

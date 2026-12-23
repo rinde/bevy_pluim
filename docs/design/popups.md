@@ -20,7 +20,8 @@ the combo's own button, a click on something else; a palette combo's `ColorPalet
 between it and the palette is not leaving). A click on the button or in the popup also takes the focus off the
 list (nothing in them is focusable), but that is not leaving: the pointer being on
 either (any pointer, a finger too, in the hover map: `PopupPointers::over`) makes the observer ignore it (and put the focus back on the
-list for a click in the popup). On a close by losing the focus the focus goes back to the
+list for a click in the popup, and for a press on the button, which takes the focus to the button: a press
+that slides off toggles nothing, and Escape must still reach the open popup). On a close by losing the focus the focus goes back to the
 button only if nothing took it. `ComboState` stays the one source of truth. The
 `combo_keyboard_*` and `color_palette_combo_keyboard_*` files cover it.
 
