@@ -1207,6 +1207,75 @@ fn a_finger_on_a_slider_or_a_numeric_stepper_pans_no_scroll_area() {
     }
 }
 
+/// A slider and a node of it, outside every scroll area.
+fn lone_slider(app: &mut App) -> Entity {
+    let slider = app
+        .world_mut()
+        .spawn(Slider::new(0.0, 0.0, 1.0).unwrap())
+        .id();
+    app.update();
+    slider
+}
+
+#[test]
+fn a_slider_behind_the_front_most_scroll_area_does_not_veto_the_pan() {
+    for reversed in [false, true] {
+        let (mut app, area, row) = fling_app();
+        let slider = lone_slider(&mut app);
+        let mut under = [
+            (row, Entity::PLACEHOLDER, 0.0),
+            (slider, Entity::PLACEHOLDER, 0.000_01),
+        ];
+        if reversed {
+            under.reverse();
+        }
+        press_hits_and_pan(&mut app, &under);
+        assert_eq!(
+            scroll_of(&app, area),
+            Vec2::new(0.0, 20.0),
+            "reversed: {reversed}"
+        );
+    }
+}
+
+#[test]
+fn a_slider_in_front_of_the_scroll_area_under_the_finger_vetoes_the_pan() {
+    for reversed in [false, true] {
+        let (mut app, area, row) = fling_app();
+        let slider = lone_slider(&mut app);
+        let mut under = [
+            (slider, Entity::PLACEHOLDER, 0.0),
+            (row, Entity::PLACEHOLDER, 0.000_01),
+        ];
+        if reversed {
+            under.reverse();
+        }
+        press_hits_and_pan(&mut app, &under);
+        assert_eq!(scroll_of(&app, area), Vec2::ZERO, "reversed: {reversed}");
+    }
+}
+
+#[test]
+fn a_slider_inside_the_panned_area_vetoes_the_pan_even_behind_its_other_nodes() {
+    for reversed in [false, true] {
+        let (mut app, area, row) = fling_app();
+        let slider = app
+            .world_mut()
+            .spawn((Slider::new(0.0, 0.0, 1.0).unwrap(), ChildOf(area)))
+            .id();
+        app.update();
+        let mut under = [
+            (row, Entity::PLACEHOLDER, 0.0),
+            (slider, Entity::PLACEHOLDER, 0.000_01),
+        ];
+        if reversed {
+            under.reverse();
+        }
+        press_hits_and_pan(&mut app, &under);
+        assert_eq!(scroll_of(&app, area), Vec2::ZERO, "reversed: {reversed}");
+    }
+}
+
 #[test]
 fn a_fast_pan_flings_on_after_the_finger_lifts_and_stops_inside_the_area() {
     let (mut app, area, target) = fling_app();
