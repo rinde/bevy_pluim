@@ -133,6 +133,7 @@ which doc to open, and each doc links on to the design notes it relies on.
 - [`collapsible_card.rs`](docs/modules/collapsible_card.md): `CollapsibleCard`: a card whose header always shows and whose body folds, animated, toward the edge it is anchored to.
 - [`panel.rs`](docs/modules/panel.md): `Panel`: a card with a header, optional close button, strip, scrolling body and footer.
 - [`modal.rs`](docs/modules/modal.md): `Modal`: a `Panel` over a dimmed backdrop that keeps pointer, touch and focus to itself.
+- [`confirm_dialog.rs`](docs/modules/confirm_dialog.md): `ConfirmDialog`: a `Modal` with a title, a text and two buttons that sends one yes or no answer.
 - [`setting_row.rs`](docs/modules/setting_row.md): `SettingRow` and `SettingRows`: a title, description and control slot, divided rows.
 - [`label.rs`](docs/modules/label.md): `Label`: themed text in the styles of the type scale.
 - [`kbd.rs`](docs/modules/kbd.md): `Kbd`: a display-only key cap.

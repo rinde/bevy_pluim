@@ -29,6 +29,7 @@ use bevy_pluim::color_palette::{ColorName, ColorPalette};
 use bevy_pluim::color_palette_combo::{ColorPaletteCombo, ColorPaletteDefault};
 use bevy_pluim::color_push_button::ColorPushButton;
 use bevy_pluim::combo::Combo;
+use bevy_pluim::confirm_dialog::{ConfirmAnswered, ConfirmDialog, ConfirmDialogRefs};
 use bevy_pluim::filter_chips::{Chip, FilterChips};
 use bevy_pluim::filter_combo::FilterCombo;
 use bevy_pluim::gallery::{Gallery, GalleryCard};
@@ -113,6 +114,7 @@ pub enum WidgetsSetup {
     Popover,
     Menu,
     NamedSwatches,
+    ConfirmDialog,
 }
 
 impl AppSetup for WidgetsSetup {
@@ -135,6 +137,7 @@ impl AppSetup for WidgetsSetup {
             Self::FilterChips => filter_chips(world),
             Self::Panel => panel(world),
             Self::Modal => modal(world),
+            Self::ConfirmDialog => confirm_dialog(world),
             Self::Popover => popover(world),
             Self::Menu => menu(world),
             Self::ControlPanel => control_panel(world),
@@ -1757,6 +1760,65 @@ fn modal(world: &mut World) {
             body.spawn(Label::regular(format!("Line {line}")));
         }
     });
+}
+
+fn confirm_dialog(world: &mut World) {
+    world.init_resource::<Clicks>();
+    let root = row_root(world);
+    let long = "The trains and their timetables are removed. ".repeat(20);
+    let dialogs = [
+        (
+            "ordinary",
+            ConfirmDialog::new(
+                "Publish?",
+                "Passengers see it at once.",
+                "Publish",
+                "Not yet",
+            ),
+        ),
+        (
+            "dangerous",
+            ConfirmDialog::new("Delete 3 trains?", long, "Delete", "Keep").dangerous(),
+        ),
+    ]
+    .map(|(name, dialog)| {
+        let dialog = world
+            .spawn((dialog, ModalState::Closed, Name::new(name), ChildOf(root)))
+            .observe(
+                |answered: On<ConfirmAnswered>, mut clicks: ResMut<Clicks>| {
+                    clicks.0 += if answered.confirmed { 1 } else { 100 };
+                },
+            )
+            .id();
+        (name, dialog)
+    });
+    world.entity_mut(root).with_children(|root| {
+        for (name, dialog) in dialogs {
+            root.spawn((
+                PushButton::from_label(format!("Open {name}")),
+                Name::new(format!("open {name}")),
+            ))
+            .observe(move |_: On<Activate>, mut commands: Commands| {
+                commands.entity(dialog).insert(ModalState::Open);
+            });
+        }
+        spawn_theme_button(root);
+    });
+    world.flush();
+    for (name, dialog) in dialogs {
+        let Some(&refs) = world.get::<ConfirmDialogRefs>(dialog) else {
+            continue;
+        };
+        for (entity, part) in [
+            (refs.cancel(), "cancel"),
+            (refs.confirm(), "confirm"),
+            (refs.text(), "text"),
+        ] {
+            world
+                .entity_mut(entity)
+                .insert(Name::new(format!("{name} {part}")));
+        }
+    }
 }
 
 /// A button named `name` with a closed popover named `name popover` under `parent`, which its

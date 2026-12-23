@@ -219,6 +219,10 @@ Name("ToolbarButton")))`: a `Role` label would read "1 Rail".
 
 A `Modal` named "modal" ("Edit line", with a close button), closed at first, with a "modal combo" (countries), a "modal palette" (eight colors), a "Save" button and eight lines in its body. Behind it: "open" (opens it), "behind" and "behind combo" (both at fixed places, so a step can press them through the backdrop by `Screen` position) and "Change theme". `Clicks` counts 1 for each `ModalClosed` and 100 for each activation of "behind".
 
+### The `ConfirmDialog` screen
+
+Two `ConfirmDialog`s closed at first: "ordinary" ("Publish?", "Publish" / "Not yet") and "dangerous" ("Delete 3 trains?", "Delete" / "Keep", a long text), opened by "open ordinary" and "open dangerous". Their parts are named "ordinary text", "ordinary cancel", "ordinary confirm" and the same for "dangerous". `Clicks` counts 1 for each yes and 100 for each no.
+
 ### The `Slider` screen
 
 A column of `continuous slider` (0 to 1, 320 px wide, name

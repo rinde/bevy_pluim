@@ -68,6 +68,30 @@ pub(super) fn feedback(spawner: In<StackChildSpawner>, icon: Res<Icon>, mut comm
                         })
                     })
                     --
+                    @variant("Confirm dialog", bsn! {
+                        ~{PushButton::from_label("Publish")}
+                        on(|_: On<Activate>, mut commands: Commands, root: Single<Entity, With<UiRoot>>| {
+                            ask(&mut commands, *root, ConfirmDialog::new(
+                                "Publish the timetable?",
+                                "Passengers see the new departures at once.",
+                                "Publish",
+                                "Not yet",
+                            ));
+                        })
+                    })
+                    --
+                    @variant("Confirm dialog: a dangerous action", bsn! {
+                        ~{PushButton::from_label("Delete trains")}
+                        on(|_: On<Activate>, mut commands: Commands, root: Single<Entity, With<UiRoot>>| {
+                            ask(&mut commands, *root, ConfirmDialog::new(
+                                "Delete 3 trains?",
+                                "The trains and their timetables are removed. This cannot be undone.",
+                                "Delete",
+                                "Keep",
+                            ).dangerous());
+                        })
+                    })
+                    --
                     @variant("Popover: a popup beside its button", bsn! {
                         ~{PushButton::from_label("Filters")}
                         on(toggle_popover)
@@ -103,6 +127,21 @@ pub(super) fn feedback(spawner: In<StackChildSpawner>, icon: Res<Icon>, mut comm
                     })
                 ]
             ]
+        },
+    );
+}
+
+/// Asks `question`, then tells the answer in a toast.
+fn ask(commands: &mut Commands, root: Entity, question: ConfirmDialog) {
+    commands.spawn((question, ChildOf(root))).observe(
+        move |answered: On<ConfirmAnswered>, mut commands: Commands| {
+            let text = if answered.confirmed {
+                "Confirmed"
+            } else {
+                "Canceled"
+            };
+            commands.spawn((Toast::new(text), ChildOf(root)));
+            commands.entity(answered.entity).despawn();
         },
     );
 }
