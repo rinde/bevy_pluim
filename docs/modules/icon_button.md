@@ -18,7 +18,7 @@ Cross-cutting design: [pointer, touch and buttons](../design/pointer-and-buttons
 ## Toggle
 
 - An optional immutable `ToggleState(bool)` makes it on/off: `Activate` inserts the flipped value, and an app can insert one too.
-- On: `accent_subtle` background (`hovered_selected_item` hovered, as a `PushButton`), `AccentSubtleText` icon and a 2 px `accent_subtle_bar` child along the bottom edge (spawned with the first `ToggleState`), inset by the control radius to stay on the straight part.
+- On: `accent_subtle` background (`accent_subtle_hovered` hovered, as a `PushButton`), `AccentSubtleText` icon and a 2 px `accent_subtle_bar` child along the bottom edge (spawned with the first `ToggleState`), inset by the control radius to stay on the straight part.
 - A pressed `Neutral` on button keeps the bar.
 - Removing `ToggleState` restores the resting look and hides the bar.
 - Accessibility: `toggled` follows `ToggleState`; without one there is no `toggled`.
