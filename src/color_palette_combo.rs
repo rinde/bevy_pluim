@@ -12,18 +12,17 @@ use bevy::ui_widgets::Activate;
 use itertools::Either;
 
 use crate::button::OwnsAccessibility;
-use crate::color_palette::{ColorPalette, PaletteDormant, sleep, wake};
+use crate::color_palette::{ColorName, ColorPalette, PaletteDormant, item_color_name, sleep, wake};
 use crate::color_push_button::ColorPushButton;
 use crate::combo::ComboState;
 use crate::float::Float;
-use crate::focus::AccessibilitySync;
+use crate::focus::{AccessibilitySync, FOCUS_RING_REACH};
 use crate::icon_button::ToggleState;
 use crate::list::{ItemView, ListLayout};
 use crate::popup::{self, PALETTE_MAX_HEIGHT, PopupKind, PopupParts, PopupPhase, PopupPlacement};
 use crate::push_button::{NoDefaultHover, PushButton};
 use crate::scroll_area::ScrollArea;
 use crate::select::{Item, Selection, SelectionParam, SelectionValue};
-use crate::tailwind::color_name;
 use crate::theme::Theme;
 use crate::{MouseEvent, MouseKind};
 
@@ -165,6 +164,7 @@ fn on_insert_combo(
                     ..default()
                 },
                 BorderColor::all(theme.colors().border_highlight),
+                BackgroundColor(theme.colors().background_primary),
                 Visibility::Hidden,
                 ScrollArea::bundle(
                     move |parent| {
@@ -257,8 +257,6 @@ fn on_remove_default(
 fn sync_default_entry(
     In(combo): In<Entity>,
     combos: Query<(&ColorPaletteDefault, &PopupParts), With<ColorPaletteCombo>>,
-    parents: Query<&ChildOf>,
-    mut nodes: Query<&mut Node>,
     mut commands: Commands,
 ) {
     let Ok((entry_config, &parts)) = combos.get(combo) else {
@@ -269,26 +267,21 @@ fn sync_default_entry(
         commands.entity(entry).insert(button);
         return;
     }
-    let Ok(contents) = parents.get(parts.focus).map(ChildOf::parent) else {
-        return;
-    };
-    // The entry goes below the swatches.
-    if let Ok(mut node) = nodes.get_mut(contents) {
-        node.flex_direction = FlexDirection::Column;
-    }
     let entry = commands
         .spawn((
             button,
             ColorPaletteDefaultButton,
             Name::new("ColorPaletteDefaultButton"),
             Node {
-                align_self: AlignSelf::Stretch,
-                flex_shrink: 0.0,
+                // A row of the scroll area's own grid, so it never scrolls away.
+                grid_row: GridPlacement::start(3),
+                grid_column: GridPlacement::start_span(1, 2),
+                margin: UiRect::all(Val::Px(FOCUS_RING_REACH)),
                 justify_content: JustifyContent::Center,
                 ..default()
             },
             ToggleState(false),
-            ChildOf(contents),
+            ChildOf(parts.popup),
         ))
         .observe(pick_default(combo))
         .observe(close_entry_on_key(combo))
@@ -565,7 +558,7 @@ fn sync_accessibility(
         With<ColorPaletteCombo>,
     >,
     selections: SelectionParam,
-    items: Query<&Item<Color>>,
+    items: Query<(&Item<Color>, Option<&ColorName>)>,
     mut nodes: Query<&mut AccessibilityNode>,
 ) {
     for (combo, refs, default) in &combos {
@@ -581,8 +574,10 @@ fn sync_accessibility(
             });
             empty_label.map_or_else(
                 || {
-                    selected_colors(selection, &items)
-                        .map(color_name)
+                    selection
+                        .iter()
+                        .filter_map(|selected| items.get(selected).ok())
+                        .map(|(item, own)| item_color_name(item.data, own))
                         .collect::<Vec<_>>()
                         .join(", ")
                 },
@@ -629,7 +624,7 @@ fn close_on_swatch_click(
 fn theme_floats(
     float_id: In<Option<Entity>>,
     theme: Res<Theme>,
-    mut floats: Query<&mut BorderColor, With<ColorPaletteComboFloat>>,
+    mut floats: Query<(&mut BorderColor, &mut BackgroundColor), With<ColorPaletteComboFloat>>,
 ) {
     let it = if let Some(float_id) = float_id.as_ref() {
         Either::Left(floats.get_mut(*float_id).into_iter())
@@ -637,7 +632,8 @@ fn theme_floats(
         Either::Right(floats.iter_mut())
     };
 
-    for mut border_color in it {
+    for (mut border_color, mut background_color) in it {
         *border_color = BorderColor::all(theme.colors().border_highlight);
+        background_color.0 = theme.colors().background_primary;
     }
 }
