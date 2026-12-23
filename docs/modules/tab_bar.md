@@ -21,10 +21,10 @@ Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.m
 
 - A hidden bar (`Display::None` on it or an ancestor, or hidden visibility) gives all tabs -1, so Tab skips it; the 0 returns when shown. `tab_bar.rs`'s `sync_tab_index` runs after Bevy's and visibility propagation and looks only at changed bars.
 - A despawned source clears the tabs; pointing at a live one brings them back.
-- Work is per change: only bars whose selection changed are followed, a hover restyles each bar once, and `TextFont` and `Node`s are written only on a difference.
+- Work is per change: only bars whose selection changed are followed, a hover restyles each bar once, restyling one bar reaches only its own parts through `Children` (a theme change still restyles all), and `TextFont` and `Node`s are written only on a difference.
 
 ## Tests and benchmarks
 
-- `a_tab_bar_follows_only_the_selection_it_draws_from`, `a_tab_bar_slides_its_indicator_to_a_newly_selected_tab`, `changing_an_items_text_updates_its_tab_in_place`, `an_item_inserted_in_the_middle_puts_its_tab_there`, `reordering_items_reorders_their_tabs`, `a_tab_bar_added_after_its_selection_shows_its_tabs`, `a_tab_bar_is_cleared_when_the_source_behind_its_selection_is_despawned`, `a_hidden_tab_bar_gives_its_tabs_tab_index_minus_one_until_shown`, `tab_skips_a_tab_bar_in_a_hidden_stack_panel`.
+- `a_tab_bar_follows_only_the_selection_it_draws_from`, `a_tab_bar_slides_its_indicator_to_a_newly_selected_tab`, `changing_an_items_text_updates_its_tab_in_place`, `an_item_inserted_in_the_middle_puts_its_tab_there`, `reordering_items_reorders_their_tabs`, `a_tab_bar_added_after_its_selection_shows_its_tabs`, `a_tab_bar_is_cleared_when_the_source_behind_its_selection_is_despawned`, `a_hidden_tab_bar_gives_its_tabs_tab_index_minus_one_until_shown`, `tab_skips_a_tab_bar_in_a_hidden_stack_panel`, `replacing_one_bars_selection_restyles_only_that_bar`, `hovering_a_tab_restyles_only_its_bar`.
 - `tab_bar_accessible_tab_list.ron`, `tab_bar_touch_tap.ron`.
 - Workloads `tab-bars-idle`, `tab-items-adding`.
