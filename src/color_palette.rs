@@ -335,7 +335,10 @@ fn handle_mouse_events(
     let is_selected = selection.is_selected(target_item_ref);
 
     let highlight = match t.event().kind {
-        MouseKind::Pressed(_) => Some(HoverState::of(true, t.event().hovered())),
+        MouseKind::Pressed(_) => t
+            .event()
+            .pressed()
+            .then(|| HoverState::of(true, t.event().hovered())),
         MouseKind::Over => Some(HoverState::of(is_selected, t.event().hovered())),
         MouseKind::Out | MouseKind::Cancel(_) => Some(HoverState::of(is_selected, false)),
         MouseKind::Click(_) | MouseKind::Drag { .. } | MouseKind::Released(_) => None,

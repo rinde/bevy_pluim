@@ -165,11 +165,15 @@ pub const fn pointer_location() -> Location {
 }
 
 pub fn press(app: &mut App, target: Entity) {
+    press_with(app, target, PointerButton::Primary, PointerId::Mouse);
+}
+
+pub fn press_with(app: &mut App, target: Entity, button: PointerButton, pointer: PointerId) {
     app.world_mut().trigger(PointerPress {
         entity: target,
-        pointer: Pointer::new(PointerId::Mouse, pointer_location()),
+        pointer: Pointer::new(pointer, pointer_location()),
         count: 1,
-        button: PointerButton::Primary,
+        button,
         hit: HitData::new(Entity::PLACEHOLDER, 0.0, None, None),
     });
     app.update();

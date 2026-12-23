@@ -759,11 +759,13 @@ fn handle_custom_view_mouse_events(
     theme: Res<Theme>,
     hover_lock: Res<HoverLock>,
 ) {
-    let kind = t.event().kind;
-    if !matches!(
-        kind,
-        MouseKind::Pressed(_) | MouseKind::Released(_) | MouseKind::Cancel(_)
-    ) {
+    let pressed = t.event().pressed();
+    if !(pressed
+        || matches!(
+            t.event().kind,
+            MouseKind::Released(_) | MouseKind::Cancel(_)
+        ))
+    {
         return;
     }
     let Some(view) = custom_view_of(t.event().event_target(), &parents, &custom_views, &nested)
@@ -783,7 +785,7 @@ fn handle_custom_view_mouse_events(
         .get(item_view.list_ref)
         .copied()
         .unwrap_or(CornerStyle::None);
-    if matches!(kind, MouseKind::Pressed(_)) {
+    if pressed {
         background_color.0 =
             item_background(theme.colors(), style, true, hover_lock.hovered(*hovered));
         return;

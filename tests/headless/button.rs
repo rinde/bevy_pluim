@@ -1,10 +1,11 @@
 //! Which pointer buttons activate a headless button.
 
 use crate::helpers::{
-    Activations, background, click_with, headless_app_with, pointer_location, spawn_push_button,
+    Activations, background, click_with, headless_app_with, pointer_location, press_with,
+    spawn_push_button,
 };
 use bevy::picking::backend::HitData;
-use bevy::picking::events::{Pointer, PointerPress, PointerRelease, PointerState};
+use bevy::picking::events::{Pointer, PointerRelease, PointerState};
 use bevy::picking::pointer::{Location, PointerButton, PointerId};
 use bevy::prelude::*;
 use bevy::ui::{InteractionDisabled, Pressed};
@@ -15,17 +16,6 @@ const OTHERS: [PointerButton; 2] = [PointerButton::Secondary, PointerButton::Mid
 
 fn hit() -> HitData {
     HitData::new(Entity::PLACEHOLDER, 0.0, None, None)
-}
-
-fn press_with(app: &mut App, target: Entity, button: PointerButton, pointer: PointerId) {
-    app.world_mut().trigger(PointerPress {
-        entity: target,
-        pointer: Pointer::new(pointer, pointer_location()),
-        count: 1,
-        button,
-        hit: hit(),
-    });
-    app.update();
 }
 
 fn release_with(app: &mut App, target: Entity, button: PointerButton, pointer: PointerId) {
