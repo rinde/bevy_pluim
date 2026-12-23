@@ -19,6 +19,7 @@ Cross-cutting design: [popups](../design/popups.md#a-menu-is-contents-of-a-popov
   ));
   ```
 
+- A [`ContextMenu`](context_menu.md) opens a menu on a secondary click, a long press or the menu key instead.
 - The items come from its `Selection` (own or `Selection::Ref`, of any kind), as in the other widgets. The menu never changes it and draws nothing as selected.
 - `MenuEntry { label, icon, shortcut, tone, disabled, group }`. A `Divider` separates neighboring entries of different `group`. The shortcut is text only; the app binds the keys.
 - `Activate` on an entry (click, tap, Enter, Space) closes the popover, then triggers `MenuActivated { entity, item }` on the menu, then `PopoverClosed`. So the focus is back where it was when the app acts, and an app that despawns the popover on `PopoverClosed` still hears the choice.

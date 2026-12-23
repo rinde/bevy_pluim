@@ -4,6 +4,9 @@ use bevy::prelude::*;
 
 use crate::step_range::{RangeError, StepRange};
 
+/// The steps Page Up and Page Down move by.
+const PAGE_STEPS: u8 = 10;
+
 /// Why a [`Value`], [`UIntValue`] or [`FloatValue`] could not be built.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ValueError {
@@ -115,6 +118,22 @@ impl Value {
             Self::U16(uint_value) => uint_value.decrement(),
             Self::U32(uint_value) => uint_value.decrement(),
         }
+    }
+
+    /// Moves ten steps up or down, stopping at the bound. Returns whether the value changed.
+    pub(super) fn page(&mut self, up: bool) -> bool {
+        match self {
+            Self::F32(float_value) => float_value.page(up),
+            Self::U8(uint_value) => uint_value.page(up),
+            Self::U16(uint_value) => uint_value.page(up),
+            Self::U32(uint_value) => uint_value.page(up),
+        }
+    }
+
+    /// Moves to the maximum or the minimum. Returns whether the value changed.
+    pub(super) fn jump(&mut self, to_max: bool) -> bool {
+        let (_, min, max, _) = self.numbers();
+        self.set_number(if to_max { max } else { min }, false)
     }
 
     /// Whether [`Self::increment`] would change the value.
@@ -282,8 +301,8 @@ impl std::fmt::Display for Value {
     }
 }
 
-/// Triggered on the entity holding a [`Value`] after the user stepped it with a stepper button or
-/// an arrow key. Not triggered when the stepper spawns or the app sets the value.
+/// Triggered on the entity holding a [`Value`] after the user moved it with a stepper button or
+/// a key. Not triggered when the stepper spawns or the app sets the value.
 #[derive(EntityEvent, Debug, Clone, Copy)]
 pub struct ValueChange {
     /// The entity holding the [`Value`].
@@ -364,6 +383,16 @@ impl FloatValue {
             self.range()
                 .ok()
                 .and_then(|range| range.step_down(self.value)),
+        )
+    }
+
+    fn page(&mut self, up: bool) -> bool {
+        let steps = f32::from(PAGE_STEPS);
+        let steps = if up { steps } else { -steps };
+        self.move_to(
+            self.range()
+                .ok()
+                .and_then(|range| range.step_by(self.value, steps)),
         )
     }
 
@@ -451,6 +480,22 @@ impl<T: UInt> UIntValue<T> {
             return true;
         }
         false
+    }
+
+    fn page(&mut self, up: bool) -> bool {
+        let before = self.value;
+        for _ in 0..PAGE_STEPS {
+            let stepped = if up {
+                self.increment()
+            } else {
+                self.decrement()
+            };
+            if !stepped {
+                self.value = if up { self.max } else { self.min };
+                break;
+            }
+        }
+        self.value != before
     }
 }
 

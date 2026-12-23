@@ -448,9 +448,16 @@ pub struct ShownItem {
 
 /// The rows of a [`VirtualList`] and the index of the item the keyboard is on.
 #[derive(Component, Debug, Clone, Default)]
-struct VirtualListState {
+pub(crate) struct VirtualListState {
     rows: Vec<Entity>,
     active: Option<usize>,
+}
+
+impl VirtualListState {
+    /// The index of the item the keyboard is on.
+    pub(crate) const fn active(&self) -> Option<usize> {
+        self.active
+    }
 }
 
 /// The text child of a row that shows an `Item<String>`.

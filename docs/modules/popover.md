@@ -38,6 +38,8 @@ Cross-cutting design: [popups](../design/popups.md). The controller it shares wi
 - The popover is a `Role::Dialog` labeled by `name`; there is no default name.
 - An anchor with an `AccessibilityNode` says `expanded` and `controls` the popover. With more than one popover on an anchor, the open one speaks.
 
+- A [`ContextMenu`](context_menu.md) opens the popover around its menu at a point; until it closes, the node it was opened on stands in for the anchor.
+
 ## Tests
 
 - `tests/headless/popover.rs`: the ways it closes, focus, accessibility, reinsertion and nesting.

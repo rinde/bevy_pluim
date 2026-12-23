@@ -68,7 +68,21 @@ lifting activates nothing (`push_button_touch_*.ron` (looks, disabled, slide-off
 `breadcrumbs_touch_tap_trims.ron`, `breadcrumbs_touch_slide_off_and_disabled.ron`, `breadcrumbs_touch_looks.ron`, `panel_touch_close.ron`, `panel_touch_slide_off.ron`, `link_touch.ron`, `color_push_button_touch.ron`; the list widgets' `list_touch_*.ron`, `virtual_list_touch_*.ron` and `color_palette_touch_taps_pick.ron` (a tap picks as a click does, a custom row reads `Hovered`, which a finger never sets); the popups' (#796): `combo_touch_*.ron`, `filter_combo_touch_*.ron` and `color_palette_combo_touch_*.ron` (a tap opens, a second tap closes, a tap on an option picks, a tap outside closes, a tap on the popup does not reach what is beneath); the `TouchTaps` resource counts the `Activate`s of `compact button` and `no hover button` (end of the `Buttons` screen) and of `ButtonNames`' link and color button, and the `IconButtons` screen ends with a `disabled toggle button`; the other widgets' touch
 work is the rest of epic #793).
 
-**Long press on a `Tooltip` (#802).** A finger held `TOOLTIP_DELAY_SECS` on a `Tooltip` node without moving past `DRAG_THRESHOLD` shows the popup (above the node when it fits). When it shows, the press is canceled (`end_press`: `Pressed` removed, a `Cancel(CancelCause::Widget)` for the look), so the lift fires no `Activate` and the widget picks nothing; a short tap is unchanged. See [`tooltip.rs`](../modules/tooltip.md).
+**Long press on a `Tooltip` (#802).** A finger held `TOOLTIP_DELAY_SECS` on a `Tooltip` node without moving past `DRAG_THRESHOLD` shows the popup (above the node when it fits). When it shows, the press is canceled (`end_press`: `Pressed` removed, a `Cancel(CancelCause::Widget)` for the look), so the lift fires no `Activate` and the widget picks nothing; a short tap is unchanged. The - and + of a `NumericStepper` are the exception: they repeat while held. See [`tooltip.rs`](../modules/tooltip.md).
+
+**Context menus.** A node with a [`ContextMenu`](../modules/context_menu.md) opens its menu on a
+secondary click, a `MouseKind::Click(PointerButton::Secondary)` on it or inside it, and on a
+finger held there for `TOOLTIP_DELAY_SECS` without moving past `DRAG_THRESHOLD`. The observer
+reads `MouseEvent`, which is sent on the node under the pointer before any `PointerClick` is
+stopped on the way up, so a `List` row is heard while `keep_other_buttons_from_picking` still
+keeps the click from the `ListBox`. When the long press opens, the press is canceled up to the
+root (`end_press`) and the finger is claimed (`TouchPans::claim`), so it counts as panned: its
+lift picks, activates and closes nothing, and its drag scrolls nothing. Bevy's `ListBox` and
+tab list pick on `PointerClick` itself, so `List` rows and `TabBar` tabs each stop that click for
+a finger that panned or was claimed. A pan therefore opens no
+menu, and neither does a touch that stops a fling. A `Tooltip` under the same finger stays away:
+the menu wins. `MouseEvent` carries the pointer's position, which `UiViewport::ui_point` turns
+into the UI coordinates the menu is placed at.
 
 **Drag controls (#799).** `MouseEvent.pointer` says which pointer (the mouse or one finger) sent an event. A `NumericStepper` scrubs with the pointer that went down first (`Scrub.pointer`); a second finger's press and drag are ignored, so it neither starts another scrub nor moves or ends the first. `end_scrub` reads `Touches`, so a lift or a cancel of the last finger releases `HoverLock` and the cursor. The headless `Slider` ignores `PointerCancel`, so the library's `end_canceled_presses` clears its `Pressed` and drag state when `Touches` reports a canceled finger. Scenarios: `slider_touch_*.ron`, `numeric_stepper_touch_*.ron` (scrub, tap, second finger, releases hover lock), `scroll_area_touch_thumb_*.ron`. The scenario tester's `TouchCancel` despawns the pointer (an `Out`), it sends no `PointerCancel`.
 

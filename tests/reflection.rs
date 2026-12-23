@@ -27,6 +27,7 @@ use bevy_pluim::color_palette_combo::{
 use bevy_pluim::color_push_button::{ColorPushButton, ColorSquare};
 use bevy_pluim::combo::{Combo, ComboButton, ComboList, ComboPlaceholder, ComboRefs, ComboState};
 use bevy_pluim::confirm_dialog::{ConfirmDialog, ConfirmDialogRefs};
+use bevy_pluim::context_menu::{ContextMenu, ContextTarget};
 use bevy_pluim::divider::Divider;
 use bevy_pluim::filter_chips::{ChipCount, ChipLabel, ChipRefs, ChipView, FilterChips};
 use bevy_pluim::filter_combo::{FilterCombo, FilterComboRefs};
@@ -67,7 +68,7 @@ use bevy_pluim::theme::{Theme, ThemeColors};
 use bevy_pluim::theme_editor::{
     ThemeColorSlot, ThemeColorSwatch, ThemeEditor, ThemeEditorRefs, ThemeParameterEditor,
 };
-use bevy_pluim::toast::{Toast, ToastLimit, ToastPlacement, ToastStack};
+use bevy_pluim::toast::{Toast, ToastLimit, ToastPlacement, ToastRefs, ToastStack, ToastTone};
 use bevy_pluim::toolbar::{Toolbar, ToolbarButton, ToolbarButtonRefs, ToolbarLabels};
 use bevy_pluim::tooltip::{Tooltip, TooltipPopup};
 use bevy_pluim::virtual_list::{VirtualList, VirtualListHeaders, VirtualListRow};
@@ -177,6 +178,8 @@ fn the_widget_components_are_in_the_type_registry() {
         assert_component::<Modal>(registry);
         assert_component::<Popover>(registry);
         assert_component::<PopoverState>(registry);
+        assert_component::<ContextMenu>(registry);
+        assert_component::<ContextTarget>(registry);
         assert_component::<Menu>(registry);
         assert_component::<MenuEntryView>(registry);
         assert_registered::<MenuEntry>(registry);
@@ -195,6 +198,7 @@ fn the_widget_components_are_in_the_type_registry() {
         assert_component::<BadgeRef>(registry);
         assert_registered::<BadgeTone>(registry);
         assert_registered::<PillTone>(registry);
+        assert_registered::<ToastTone>(registry);
         assert_component::<LineBadge>(registry);
         assert_registered::<LineBadgeSize>(registry);
         assert_component::<FilterChips>(registry);
@@ -219,6 +223,7 @@ fn the_widget_components_are_in_the_type_registry() {
         assert_component::<TooltipPopup>(registry);
         assert_component::<Toast>(registry);
         assert_component::<ToastStack>(registry);
+        assert_component::<ToastRefs>(registry);
         assert_component::<Callout>(registry);
         assert_component::<CalloutAt>(registry);
         assert_component::<TextField>(registry);

@@ -8,7 +8,7 @@ fixed.
 ## What this is
 
 A reusable Bevy UI widget library built on Bevy's native `Node` UI: buttons,
-lists, combos, popovers, menus, scroll areas, tabs, breadcrumbs, color palettes, a slider and a
+lists, combos, popovers, menus, context menus, scroll areas, tabs, breadcrumbs, color palettes, a slider and a
 numeric stepper, all themed from one `Theme` resource. It is used by nopjes,
 but it is a library in its own right.
 
@@ -96,6 +96,7 @@ which doc to open, and each doc links on to the design notes it relies on.
 - [`popup.rs`](docs/modules/popup.md): Crate-private controller of the combo popups and the popover: open state, placement, button look, closing and open/close side effects.
 - [`popover.rs`](docs/modules/popover.md): `Popover`: a popup beside an anchor node that holds the app's own contents.
 - [`menu.rs`](docs/modules/menu.md): `Menu`: a list of actions in a popover, one entry per `Item<MenuEntry>`.
+- [`context_menu.rs`](docs/modules/context_menu.md): `ContextMenu`: opens a `Menu` on a secondary click, a long press or the menu key, and says on what.
 - [`float.rs`](docs/modules/float.md): `Float`: the viewport-placed popup layer, and the helpers that keep popups inside the window.
 - [`tooltip.rs`](docs/modules/tooltip.md): `Tooltip`: a popup shown after the pointer rests on a node, a finger is held on it (a long press: no `Activate` on lift) or it has the keyboard focus.
 - [`toast.rs`](docs/modules/toast.md): `Toast`: a short-lived message stacked along the bottom of its parent.
@@ -244,7 +245,7 @@ which doc to open, and each doc links on to the design notes it relies on.
   `MouseKind::Cancel`, so the look rests and Bevy's `Button` fires no `Activate` on the lift.
   Every `Activate` widget (`IconButton`, `Toolbar`, `SegmentedControl`, an app's button) is
   covered without code of its own; a widget that picks on `MouseKind::Click` or `Released` would
-  not be. The drag threshold is the shared `crate::DRAG_THRESHOLD`.
+  not be. A stepper's - and + repeat while held and are exempt (`NoLongPress`). The drag threshold is the shared `crate::DRAG_THRESHOLD`.
 - **No on-screen keyboard.** Bevy has no API to show one on touch targets, so `TextField`, the `FilterCombo` search box and the stepper's editor take the focus on a tap but the app must raise any soft keyboard itself.
 - **Corner radius is a `Node` field.** Since Bevy 0.18 `BorderRadius` is
   `Node::border_radius`, not a component; set it on the node. Since Bevy 0.20

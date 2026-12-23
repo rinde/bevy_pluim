@@ -12,7 +12,7 @@ use itertools::Either;
 
 use crate::float::Float;
 use crate::focus::{AccessibilitySync, clear_label, sync_controls, sync_expanded, sync_label};
-use crate::popup::{self, FocusReturn, PopupKind, PopupParts, PopupPhase};
+use crate::popup::{self, AtPoint, FocusReturn, PopupKind, PopupParts, PopupPhase};
 use crate::scroll_area::popup_scroll_bar;
 use crate::theme::Theme;
 
@@ -208,6 +208,7 @@ fn setup(
 fn sync_state(
     popover: In<Entity>,
     mut popovers: Query<(&PopoverState, &mut ScrollPosition, Has<FocusReturn>), With<PopupParts>>,
+    mut pointed: Query<(&Popover, &mut PopupParts), With<AtPoint>>,
     parents: Query<&ChildOf>,
     outer: Query<(), With<Popover>>,
     mut focus: ResMut<InputFocus>,
@@ -237,6 +238,10 @@ fn sync_state(
             focus.set(popover, FocusCause::Navigated);
         }
         PopoverState::Closed => {
+            if let Ok((config, mut parts)) = pointed.get_mut(popover) {
+                parts.button = config.anchor;
+                commands.entity(popover).remove::<AtPoint>();
+            }
             commands
                 .entity(popover)
                 .insert(Visibility::Hidden)
@@ -274,7 +279,7 @@ fn sync_accessibility(
         Query<Entity, Changed<AccessibilityNode>>,
         Query<&mut AccessibilityNode>,
     )>,
-    popovers: Query<(Entity, Ref<Popover>, Ref<PopoverState>)>,
+    popovers: Query<(Entity, Ref<Popover>, Ref<PopoverState>, Has<AtPoint>)>,
 ) {
     if popovers.is_empty() {
         return;
@@ -283,27 +288,29 @@ fn sync_accessibility(
     affected.extend(
         popovers
             .iter()
-            .filter(|(_, popover, state)| popover.is_changed() || state.is_changed())
-            .map(|(_, popover, _)| popover.anchor),
+            .filter(|(_, popover, state, _)| popover.is_changed() || state.is_changed())
+            .map(|(_, popover, ..)| popover.anchor),
     );
     if affected.is_empty() {
         return;
     }
     let mut nodes = nodes.p1();
-    for (entity, popover, state) in &popovers {
+    // One opened at a point is not open beside its anchor.
+    let open = |state: &PopoverState, pointed: bool| *state == PopoverState::Open && !pointed;
+    for (entity, popover, state, pointed) in &popovers {
         let anchor = popover.anchor;
         // An open popover speaks for its anchor; a closed one only when none is open.
-        let outspoken = *state == PopoverState::Closed
+        let outspoken = !open(&state, pointed)
             && popovers
                 .iter()
-                .any(|(_, other, open)| other.anchor == anchor && *open == PopoverState::Open);
+                .any(|(_, other, state, pointed)| other.anchor == anchor && open(&state, pointed));
         if outspoken || !affected.contains(&anchor) {
             continue;
         }
         let Ok(mut node) = nodes.get_mut(anchor) else {
             continue;
         };
-        sync_expanded(&mut node, *state == PopoverState::Open);
+        sync_expanded(&mut node, open(&state, pointed));
         sync_controls(&mut node, entity);
     }
 }

@@ -21,6 +21,15 @@ pub(super) struct Scrub {
     pointer: Option<PointerId>,
 }
 
+impl Scrub {
+    /// Moves the start of the scrub that `pointer` may begin.
+    pub(super) fn rebase(&mut self, pointer: PointerId, fraction: f64) {
+        if self.start.is_some() && self.pointer == Some(pointer) {
+            self.start = Some(fraction);
+        }
+    }
+}
+
 pub(super) const SCRUB_CURSOR: EntityCursor = EntityCursor::System(SystemCursorIcon::ColResize);
 
 fn stepper_of(

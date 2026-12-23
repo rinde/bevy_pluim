@@ -1,8 +1,8 @@
 //! `scroll_area` tests.
 
 use crate::helpers::{
-    headless_app, hover, item_views, lay_out, pointer_location, real_input, settle_frames, tick,
-    views_of_list, wheel_app,
+    headless_app, hover, item_views, lay_out, pointer_location, real_input, selected_items,
+    settle_frames, tabs_of, tick, views_of_list, wheel_app,
 };
 use bevy::MinimalPlugins;
 use bevy::asset::AssetPlugin;
@@ -30,6 +30,7 @@ use bevy_pluim::push_button::PushButton;
 use bevy_pluim::scroll_area::{ClearOfCorners, ScrollArea, ScrollBar, ScrollContents};
 use bevy_pluim::select::{Item, Selection};
 use bevy_pluim::slider::Slider;
+use bevy_pluim::tab_bar::TabBar;
 use bevy_pluim::theme::{Theme, ThemeMode};
 use bevy_pluim::virtual_list::{RowHeight, VirtualList, VirtualListRow};
 
@@ -747,6 +748,89 @@ fn a_wheel_line_is_bevys_default_of_100_pixels_and_control_swaps_the_axes() {
     assert_eq!(scroll_of(&app, area), Vec2::new(100.0, 200.0));
 }
 
+/// Where `wheels` take an area that rests at (100, 100) while `keys` are held.
+fn scrolled_with(keys: &[KeyCode], overflow: Overflow, wheels: &[(f32, f32)]) -> Vec2 {
+    use bevy::input::mouse::MouseScrollUnit::Pixel;
+    let mut app = wheel_app();
+    let area = scrolling_contents(&mut app, None, overflow, Vec2::ZERO, 1.0);
+    app.world_mut().get_mut::<ScrollPosition>(area).unwrap().0 = Vec2::splat(100.0);
+    hover(&mut app, &[(PointerId::Mouse, area)]);
+    let mut input = app
+        .world_mut()
+        .get_resource_mut::<ButtonInput<KeyCode>>()
+        .unwrap();
+    for &key in keys {
+        input.press(key);
+    }
+    for &(x, y) in wheels {
+        wheel(&mut app, Pixel, x, y);
+    }
+    app.update();
+    scroll_of(&app, area)
+}
+
+#[test]
+fn shift_or_control_turns_a_wheel_step_sideways() {
+    for key in [
+        KeyCode::ShiftLeft,
+        KeyCode::ShiftRight,
+        KeyCode::ControlLeft,
+        KeyCode::ControlRight,
+    ] {
+        assert_eq!(
+            scrolled_with(&[key], SCROLL_BOTH, &[(0.0, -30.0)]),
+            Vec2::new(130.0, 100.0),
+            "{key:?}"
+        );
+    }
+}
+
+#[test]
+fn shift_leaves_a_wheel_event_with_a_horizontal_part_as_it_is() {
+    let shift = [KeyCode::ShiftLeft];
+    assert_eq!(
+        scrolled_with(&shift, SCROLL_BOTH, &[(-30.0, 0.0)]),
+        Vec2::new(130.0, 100.0)
+    );
+    assert_eq!(
+        scrolled_with(&shift, SCROLL_BOTH, &[(-30.0, -10.0)]),
+        Vec2::new(130.0, 110.0)
+    );
+}
+
+#[test]
+fn control_swaps_both_parts_of_a_wheel_event_with_or_without_shift() {
+    for keys in [
+        &[KeyCode::ControlLeft][..],
+        &[KeyCode::ControlLeft, KeyCode::ShiftLeft],
+    ] {
+        assert_eq!(
+            scrolled_with(keys, SCROLL_BOTH, &[(-30.0, -10.0)]),
+            Vec2::new(110.0, 130.0),
+            "{keys:?}"
+        );
+    }
+}
+
+#[test]
+fn a_shift_wheel_step_does_nothing_in_an_area_that_scrolls_only_up_and_down() {
+    assert_eq!(
+        scrolled_with(&[KeyCode::ShiftLeft], Overflow::scroll_y(), &[(0.0, -30.0)]),
+        Vec2::splat(100.0)
+    );
+}
+
+#[test]
+fn an_area_that_scrolls_only_sideways_takes_a_wheel_step_with_or_without_shift() {
+    for keys in [&[][..], &[KeyCode::ShiftLeft]] {
+        assert_eq!(
+            scrolled_with(keys, SCROLL_X, &[(0.0, -30.0)]),
+            Vec2::new(130.0, 100.0),
+            "{keys:?}"
+        );
+    }
+}
+
 #[test]
 fn an_area_that_scrolls_sideways_alone_takes_a_vertical_turn_for_a_horizontal_one() {
     use bevy::input::mouse::MouseScrollUnit::Pixel;
@@ -938,6 +1022,31 @@ fn touch_gesture(app: &mut App, target: Entity, moves: &[Vec2]) {
         hit: hit(),
     });
     app.update();
+}
+
+#[test]
+fn a_finger_that_pans_from_a_tab_and_lifts_on_it_selects_nothing() {
+    let (mut app, area, _) = fling_app();
+    let bar = app
+        .world_mut()
+        .spawn((
+            TabBar,
+            Selection::builder()
+                .one()
+                .build_with_items(["First", "Second"].map(|s| Item::new(s.to_string()))),
+            ChildOf(area),
+        ))
+        .id();
+    app.update();
+    app.update();
+    let [first, second] = [0, 1].map(|n| tabs_of(&app, bar)[n]);
+    let before = selected_items(&app, bar);
+
+    touch_gesture(&mut app, second, &[]);
+    let tapped = selected_items(&app, bar);
+    assert_ne!(tapped, before, "a tap selects");
+    touch_gesture(&mut app, first, &[Vec2::new(0.0, -20.0)]);
+    assert_eq!(selected_items(&app, bar), tapped, "a pan does not");
 }
 
 #[expect(clippy::cast_sign_loss, reason = "a settle time is not negative")]

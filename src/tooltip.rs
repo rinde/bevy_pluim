@@ -9,6 +9,7 @@ use bevy::prelude::*;
 use bevy::ui::{ComputedNode, Pressed, UiGlobalTransform, UiSystems};
 use bevy::ui_widgets::Activate;
 
+use crate::context_menu::ContextNodes;
 use crate::float::{Float, UiViewport, below_or_above, keep_in_window_x};
 use crate::focus::AccessibilitySync;
 use crate::theme::Theme;
@@ -24,6 +25,10 @@ const GAP: f32 = 6.0;
 /// Marks a [`Tooltip`] a widget added, holding its text; a tooltip with other text is the app's.
 #[derive(Component, Debug, Clone)]
 pub(crate) struct OwnedTooltip(pub String);
+
+/// Keeps a long press from showing the [`Tooltip`]: the node uses the hold itself.
+#[derive(Component, Debug, Clone, Copy)]
+pub(crate) struct NoLongPress;
 
 /// Registers the systems and observers of [`Tooltip`].
 #[derive(Copy, Clone, Debug)]
@@ -60,8 +65,8 @@ impl Plugin for TooltipPlugin {
 /// a finger is held on it that long without moving, or it has had the keyboard focus that long.
 ///
 /// One shows at a time: that of the node hovered, held or focused last. A long press cancels the
-/// press: the lift activates nothing. Empty text shows no popup. Insert a `Tooltip` again to
-/// change the text.
+/// press: the lift activates nothing (a stepper's - and + repeat instead). Empty text shows no
+/// popup. Insert a `Tooltip` again to change the text.
 ///
 /// The text is also the description of the node's accessibility node, unless it repeats the label
 /// or something else has described the node.
@@ -85,7 +90,7 @@ impl Tooltip {
 struct TooltipDescription(String);
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
-struct TooltipClock {
+pub(crate) struct TooltipClock {
     elapsed: f32,
     suppressed: bool,
     touch: Option<TouchPress>,
@@ -126,7 +131,7 @@ struct TouchPress {
 
 /// Marks a [`Tooltip`] node `update_tooltips` must visit, so a quiet frame visits none.
 #[derive(Component, Clone, Copy, Debug)]
-struct TooltipActive;
+pub(crate) struct TooltipActive;
 
 /// The popup of a [`Tooltip`] node.
 #[derive(Component, Clone, Copy, Debug, Eq, PartialEq, Reflect)]
@@ -210,6 +215,21 @@ fn track_active_tooltips(
     }
 }
 
+/// Hides the tooltips at and around a node until it is hovered or focused anew.
+pub(crate) fn dismiss_at(
+    target: In<Entity>,
+    parents: Query<&ChildOf>,
+    mut nodes: Query<&mut TooltipClock, With<TooltipActive>>,
+) {
+    let chain = std::iter::once(target.0).chain(parents.iter_ancestors(target.0));
+    for entity in chain {
+        if let Ok(mut clock) = nodes.get_mut(entity) {
+            clock.suppressed = true;
+            clock.elapsed = 0.0;
+        }
+    }
+}
+
 /// Hides the tooltip of an activated node until it is hovered or focused anew.
 fn dismiss_on_activate(t: On<Activate>, mut nodes: Query<&mut TooltipClock, With<TooltipActive>>) {
     if let Ok(mut clock) = nodes.get_mut(t.event().entity) {
@@ -221,12 +241,13 @@ fn dismiss_on_activate(t: On<Activate>, mut nodes: Query<&mut TooltipClock, With
 fn track_touch(
     t: On<MouseEvent>,
     parents: Query<&ChildOf>,
-    tooltips: Query<(), With<Tooltip>>,
+    tooltips: Query<Has<NoLongPress>, With<Tooltip>>,
     mut clocks: ParamSet<(
         Query<&mut TooltipClock>,
         Query<(&mut TooltipClock, Has<TooltipRef>), With<TooltipActive>>,
     )>,
     mut claims: ResMut<TooltipClaims>,
+    contexts: ContextNodes,
     mut commands: Commands,
 ) {
     let event = t.event();
@@ -234,11 +255,16 @@ fn track_touch(
         return;
     }
     if matches!(event.kind, MouseKind::Pressed(_)) {
+        // A long press there opens the context menu instead.
+        if contexts.at(event.entity).is_some() {
+            return;
+        }
         let node = std::iter::successors(Some(event.entity), |e| {
             parents.get(*e).ok().map(ChildOf::parent)
         })
         .find(|e| tooltips.contains(*e));
         if let Some(node) = node
+            && !tooltips.get(node).unwrap_or_default()
             && let Ok(mut clock) = clocks.p0().get_mut(node)
             && clock.touch.is_none()
         {
@@ -666,6 +692,7 @@ mod tests {
             kind,
             pointer: PointerId::Touch(0),
             press_hit: None,
+            position: Vec2::ZERO,
         });
         app.world_mut().flush();
     }
@@ -736,6 +763,7 @@ mod tests {
             kind: RELEASED,
             pointer: PointerId::Touch(1),
             press_hit: None,
+            position: Vec2::ZERO,
         });
         for _ in 0..4 {
             tick(&mut app);

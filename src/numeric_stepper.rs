@@ -2,6 +2,7 @@
 
 mod editor;
 mod parse;
+mod repeat;
 mod scrub;
 mod value;
 
@@ -27,6 +28,7 @@ use crate::glyph_images::{GlyphKey, shared};
 use crate::icon_button::{IconButton, IconButtonSize};
 use crate::scroll_area::OwnsTouchDrag;
 use crate::theme::Theme;
+use crate::tooltip::NoLongPress;
 
 use crate::HoverLock;
 
@@ -34,6 +36,7 @@ use editor::{
     EditorDone, ScrubEditor, finish_editors, focus_new_editors, on_editor_commit,
     on_editor_focus_lost, open_editor,
 };
+use repeat::{HoldRepeat, end_stale_holds, repeat_holds, track_holds};
 use scrub::{SCRUB_CURSOR, Scrub, ScrubFill, end_scrub, on_mouse};
 pub use value::{FloatValue, UInt, UIntValue, Value, ValueChange, ValueError};
 
@@ -50,6 +53,7 @@ impl Plugin for NumericStepperPlugin {
         app.add_observer(on_activate)
             .add_observer(on_key_input)
             .add_observer(on_mouse)
+            .add_observer(track_holds)
             .add_observer(on_editor_commit)
             .add_observer(on_editor_focus_lost)
             .add_observer(on_value_source_insert)
@@ -60,13 +64,14 @@ impl Plugin for NumericStepperPlugin {
                 (
                     finish_editors.in_set(FinishEditors),
                     (end_scrub, crate::restore_hover).chain(),
+                    end_stale_holds,
                 ),
             )
             .add_systems(
                 Update,
                 (
                     focus_new_editors,
-                    on_change,
+                    (repeat_holds, on_change).chain(),
                     (|| None::<Entity>)
                         .pipe(theme_numeric_stepper)
                         .run_if(resource_changed::<Theme>),
@@ -357,6 +362,7 @@ impl NumericStepper {
                     Name::new(stepper.decrease_name.clone()),
                     StepperPart(stepper_entity),
                     Decrease,
+                    NoLongPress,
                     EntityCursor::default(),
                     source,
                 ));
@@ -389,6 +395,7 @@ impl NumericStepper {
                     Name::new(stepper.increase_name.clone()),
                     StepperPart(stepper_entity),
                     Increase,
+                    NoLongPress,
                     EntityCursor::default(),
                     source,
                 ));
@@ -725,6 +732,7 @@ fn on_activate(
     mut values: Query<&mut Value>,
     parents: Query<&ChildOf>,
     scrubs: Query<&Scrub>,
+    holds: Query<&HoldRepeat>,
     disabled: DisabledSteppers,
     mut commands: Commands,
 ) {
@@ -733,6 +741,9 @@ fn on_activate(
         && (disabled.contains(parent.parent())
             || scrubs.get(parent.parent()).is_ok_and(|scrub| scrub.dragged))
     {
+        return;
+    }
+    if holds.get(button).is_ok_and(|hold| hold.repeated) {
         return;
     }
     if let Ok(vr) = decrease.get(button) {
@@ -760,7 +771,7 @@ fn on_activate(
     }
 }
 
-/// Stops the arrow keys while a button of the stepper has the focus, so directional navigation
+/// Stops the arrow, Home, End and Page keys while a button of the stepper has the focus, so directional navigation
 /// never sees them.
 fn on_key_input(
     mut trigger: On<FocusedInput<KeyboardInput>>,
@@ -779,7 +790,7 @@ fn on_key_input(
     if !steppers.contains(stepper) {
         return;
     }
-    // The arrow keys of the number being typed belong to its text field.
+    // The navigation keys of the number being typed belong to its text field.
     if editors.iter().any(|editor| editor.stepper == stepper) {
         return;
     }
@@ -809,9 +820,13 @@ fn on_key_input(
         }
         return;
     }
-    let up = match input.key_code {
-        KeyCode::ArrowUp | KeyCode::ArrowRight => true,
-        KeyCode::ArrowDown | KeyCode::ArrowLeft => false,
+    let move_value: fn(&mut Value) -> bool = match input.key_code {
+        KeyCode::ArrowUp | KeyCode::ArrowRight => Value::increment,
+        KeyCode::ArrowDown | KeyCode::ArrowLeft => Value::decrement,
+        KeyCode::PageUp => |value| value.page(true),
+        KeyCode::PageDown => |value| value.page(false),
+        KeyCode::Home => |value| value.jump(false),
+        KeyCode::End => |value| value.jump(true),
         _ => return,
     };
     let pressed = input.state == ButtonState::Pressed;
@@ -827,16 +842,14 @@ fn on_key_input(
     let Ok(mut value) = values.get_mut(value_entity) else {
         return;
     };
-    if up && value.can_increment() {
-        value.increment();
-    } else if !up && value.can_decrement() {
-        value.decrement();
-    } else {
+    let mut moved = *value;
+    if !move_value(&mut moved) {
         return;
     }
+    *value = moved;
     commands.trigger(ValueChange {
         entity: value_entity,
-        value: *value,
+        value: moved,
     });
 }
 

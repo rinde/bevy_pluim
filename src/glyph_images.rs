@@ -25,6 +25,12 @@ pub(crate) enum GlyphKey {
     Moon,
     /// The ring of a `Spinner`.
     Spinner,
+    /// The circle of an information `Toast`.
+    ToastInfo,
+    /// The triangle of a warning `Toast`.
+    ToastWarning,
+    /// The octagon of a problem `Toast`.
+    ToastProblem,
 }
 
 /// The handles of the generated images, kept alive so they outlive the widgets.

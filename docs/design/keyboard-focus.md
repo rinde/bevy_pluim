@@ -114,7 +114,9 @@ only while the list itself is `InputFocus`, so the keys of a focused descendant,
 in a creator's row, go on past it), a focused `Slider` keeps left, right, Home and End
 (`keep_navigation_keys` in `slider.rs`, also at a limit) and lets up and down through, and a
 `NumericStepper`
-keeps the arrows that reach it from its buttons, also at a limit. The focus ring follows
+keeps the arrows, Home, End, Page Up and Page Down that reach it from its buttons, also at a
+limit (arrows move one step, the page keys ten, Home and End go to the bounds), but not while
+its number editor is open. The focus ring follows
 `InputFocus` whatever moved it, while `InputFocusVisible` is true. A `SegmentedControl`, `FilterChips` and
 `Gallery` and `LightDarkToggle` keep the arrows, Home and End while one of their own items has the focus, a `Toolbar`
 left, right, Home and End (up and down go through), a `Menu` up, down, Home and End, all through `navigate_roving_group` (see

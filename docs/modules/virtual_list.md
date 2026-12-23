@@ -20,7 +20,7 @@ Cross-cutting design: [lists and selection](../design/lists-and-selection.md), [
 
 ## Selection and keyboard
 
-- Selection is as for a `List`; only a primary click or tap toggles, and other buttons bubble on for an app's context menu.
+- Selection is as for a `List`; only a primary click or tap toggles, and other buttons pick nothing, so a secondary click is free for a [`ContextMenu`](context_menu.md).
 - With `InteractionDisabled` on the list, no click, tap, Enter or Space changes the selection, also if it is disabled while focused; the navigation keys still move the active row, and it scrolls as before. Removing the component undoes this.
 - It is not a `ListBox` (that would see only pooled rows) but one tab stop with its own observer: arrows move the active row, wrapping; Page Up / Down move by a view of rows, stopping at the ends (first Page Down goes to the first item); Home / End; Enter / Space toggle it (`toggle_selected`, so a `One` keeps its item). Moving scrolls the row into view, as does Tab to the list for the active row, pooled or not. These keys do not propagate.
 - `ActiveDescendant` names the active row while it is pooled. Focus loss clears the active row.
