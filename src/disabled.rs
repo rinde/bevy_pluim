@@ -1,0 +1,93 @@
+//! Passes the [`InteractionDisabled`] of a composite widget on to the buttons it spawned.
+
+#![expect(clippy::redundant_pub_crate, reason = "pub would trip unreachable_pub")]
+
+use bevy::prelude::*;
+use bevy::ui::{InteractionDisabled, Pressed};
+
+use crate::focus::{RovingGroup, RovingItem};
+
+/// Registers the observers that keep the items of a [`RovingGroup`] disabled with it.
+#[derive(Debug, Copy, Clone)]
+pub(crate) struct DisabledPlugin;
+
+impl Plugin for DisabledPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_observer(on_item_added)
+            .add_observer(on_disabled_added)
+            .add_observer(on_disabled_inserted)
+            .add_observer(on_disabled_removed);
+    }
+}
+
+/// Marks an item whose [`InteractionDisabled`] is its group's, not the app's.
+#[derive(Component, Debug, Copy, Clone)]
+struct DisabledByOwner;
+
+fn on_item_added(add: On<Add<RovingItem>>, mut commands: Commands) {
+    commands.run_system_cached_with(sync_disabled, add.entity);
+}
+
+fn on_disabled_added(
+    add: On<Add<InteractionDisabled>>,
+    groups: Query<(), With<RovingGroup>>,
+    mut commands: Commands,
+) {
+    if groups.contains(add.entity) {
+        commands.run_system_cached_with(sync_disabled, add.entity);
+    }
+}
+
+/// An insert on an item that is already disabled with its group makes it the app's.
+fn on_disabled_inserted(
+    insert: On<Insert<InteractionDisabled>>,
+    ours: Query<(), With<DisabledByOwner>>,
+    mut commands: Commands,
+) {
+    if ours.contains(insert.entity) {
+        commands.entity(insert.entity).remove::<DisabledByOwner>();
+    }
+}
+
+/// Runs before the component is gone, so the queued system is what sees it removed.
+fn on_disabled_removed(
+    remove: On<Remove<InteractionDisabled>>,
+    affected: Query<(), Or<(With<RovingGroup>, With<RovingItem>)>>,
+    mut commands: Commands,
+) {
+    if affected.contains(remove.entity) {
+        commands.run_system_cached_with(sync_disabled, remove.entity);
+    }
+}
+
+/// Disables or enables the items at or under `root` to match their group.
+fn sync_disabled(
+    root: In<Entity>,
+    children: Query<&Children>,
+    items: Query<(&RovingItem, Has<InteractionDisabled>, Has<DisabledByOwner>)>,
+    groups: Query<Has<InteractionDisabled>, With<RovingGroup>>,
+    mut commands: Commands,
+) {
+    for entity in std::iter::once(root.0).chain(children.iter_descendants(root.0)) {
+        let Ok((item, disabled, by_owner)) = items.get(entity) else {
+            continue;
+        };
+        let Ok(owner_disabled) = groups.get(item.owner()) else {
+            continue;
+        };
+        if owner_disabled && !disabled {
+            // Two inserts: one bundle would look like the app's insert to `on_disabled_inserted`.
+            // A disabled Bevy button never drops `Pressed` itself.
+            commands
+                .entity(entity)
+                .remove::<Pressed>()
+                .insert(InteractionDisabled)
+                .insert(DisabledByOwner);
+        } else if !owner_disabled && by_owner {
+            commands
+                .entity(entity)
+                .remove::<DisabledByOwner>()
+                .remove::<InteractionDisabled>();
+        }
+    }
+}

@@ -13,6 +13,7 @@ Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.m
 - The selected look is a `SegmentIndicator` ([indicator](indicator.md)); segment backgrounds are transparent and text colors follow selection and hover.
 - A changed item text updates in place; inserted or reordered items are ordered without respawning the others; a second segment of one item is despawned.
 - It can be inserted before or after its `Selection`. It is its own widget, not a `List` style.
+- `InteractionDisabled` goes on the widget: it is passed on to every segment, also one added later, so no click, tap or key picks and there is no tab stop. An entry can also be disabled by itself, and stays so ([disabled widgets](../design/keyboard-focus.md#disabled-widgets)).
 - Touch: a tap picks, a finger that slides off picks nothing, no hover look stays, and the roving stop follows the tap.
 - Accessibility: `Role::RadioGroup` of `Role::RadioButton`s with `toggled` following `Selected`; the segments keep `Button`, so `Role(role: Button, ..)` still finds them.
 
