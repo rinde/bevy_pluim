@@ -42,6 +42,7 @@ Cross-cutting design: [popups](../design/popups.md).
 - A release, a system cancel, leaving the pressed entity or a drag past the threshold before the popup shows ends the touch and hides it.
 - When the popup shows, `end_press` removes `Pressed` up to the tooltip node and sends `MouseKind::Cancel(CancelCause::Widget)`, so `Button` fires no `Activate` on the lift. A widget that picks on `Click` or `Released` would not be covered.
 - A short tap shows nothing and activates as usual.
+- A node with the crate-private `NoLongPress` starts no `TouchPress`: a [`NumericStepper`](numeric_stepper.md)'s - and + repeat while held instead. Their tooltip still shows on hover, and an ancestor's does not stand in.
 
 ## Edge cases
 
