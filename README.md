@@ -24,6 +24,25 @@ bevy_pluim = { git = "https://github.com/rinde/bevy-pluim" }
 
 Pin a `rev` for reproducible builds. 
 
+### Copy and paste
+
+Without Bevy's `system_clipboard` feature, a `TextField` copies to and pastes
+from a buffer inside the app, not the system clipboard. For copy and paste with
+other programs, turn it on in your `Cargo.toml`:
+
+```toml
+bevy = { version = "0.20", features = ["system_clipboard"] }
+```
+
+An app that also builds for Android or iOS should turn it on for the other
+targets only, as it does not work there
+([details](docs/modules/text_field.md#clipboard)):
+
+```toml
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+bevy = { version = "0.20", features = ["system_clipboard"] }
+```
+
 ## A minimal app
 
 Add `WidgetsPlugin` and spawn a camera and one root `Node`; widgets go below
