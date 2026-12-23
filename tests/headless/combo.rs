@@ -8,8 +8,8 @@ use crate::helpers::{
     spawn_combo, toggle_theme, views_of_list, wheel_app,
 };
 use bevy::a11y::AccessibilityNode;
-use bevy::input_focus::{FocusCause, InputFocus, InputFocusVisible};
 use bevy::input_focus::tab_navigation::TabIndex;
+use bevy::input_focus::{FocusCause, InputFocus, InputFocusVisible};
 use bevy::picking::hover::Hovered;
 use bevy::picking::pointer::{PointerButton, PointerId};
 use bevy::prelude::*;
@@ -492,7 +492,7 @@ fn a_combo_popup_skips_a_header_for_keys_and_clicks_and_follows_the_theme() {
     app.world_mut()
         .get_resource_mut::<InputFocus>()
         .unwrap()
-        .set(list, bevy::input_focus::FocusCause::Navigated);
+        .set(list, FocusCause::Navigated);
     settle_frames(&mut app);
     let active = |app: &App| app.world().get::<ActiveDescendant>(list).unwrap().0;
     assert_eq!(active(&app), Some(ordinary));
@@ -649,7 +649,7 @@ fn a_combo_button_rests_once_its_popup_loses_the_focus() {
         app.world_mut()
             .get_resource_mut::<InputFocus>()
             .unwrap()
-            .set(other, bevy::input_focus::FocusCause::Navigated);
+            .set(other, FocusCause::Navigated);
         for _ in 0..3 {
             app.update();
         }

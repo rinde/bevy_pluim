@@ -2,8 +2,9 @@
 
 use crate::helpers::{headless_app, press_key_on, settle};
 use bevy::a11y::AccessibilityNode;
-use bevy::input_focus::InputFocus;
+use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::prelude::*;
+use bevy::window::PrimaryWindow;
 use bevy_pluim::color_palette_combo::ColorPaletteCombo;
 use bevy_pluim::combo::{Combo, ComboState};
 use bevy_pluim::label::Label;
@@ -33,7 +34,7 @@ fn despawning_an_open_modal_gives_the_focus_back_and_reports_nothing() {
     app.world_mut()
         .get_resource_mut::<InputFocus>()
         .unwrap()
-        .set(opener, bevy::input_focus::FocusCause::Navigated);
+        .set(opener, FocusCause::Navigated);
 
     let modal = app
         .world_mut()
@@ -212,6 +213,7 @@ fn closing_a_modal_closes_the_popups_inside_it() {
 #[test]
 fn an_escape_on_the_dialog_closes_a_popup_the_focus_has_left_before_the_modal() {
     let mut app = headless_app();
+    app.world_mut().spawn((Window::default(), PrimaryWindow));
     let root = app.world_mut().spawn(Node::default()).id();
     let modal = app
         .world_mut()
@@ -238,12 +240,15 @@ fn an_escape_on_the_dialog_closes_a_popup_the_focus_has_left_before_the_modal() 
     app.world_mut()
         .get_resource_mut::<InputFocus>()
         .unwrap()
-        .set(panel, bevy::input_focus::FocusCause::Navigated);
+        .set(panel, FocusCause::Navigated);
     press_key_on(&mut app, KeyCode::Escape);
 
     assert_eq!(
         app.world().get::<ComboState>(combo),
         Some(&ComboState::Closed)
     );
-    assert_eq!(app.world().get::<ModalState>(modal), Some(&ModalState::Open));
+    assert_eq!(
+        app.world().get::<ModalState>(modal),
+        Some(&ModalState::Open)
+    );
 }
