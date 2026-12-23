@@ -5,10 +5,10 @@ use crate::helpers::{
     assert_views_follow_item_order, background, children_of, click_and_release, click_row,
     click_with, despawns_the_source_of_a_widget, headless_app, hover_and_toggle_theme, item_label,
     item_views, items_of, label_of, mislabel, node_writes, pointer_over_or_out,
-    points_a_live_selection_at_items_that_are_gone, press, press_key_on, record_node_writes,
-    rename, reset_accessibility_node, row_text, selected_colors, selected_items, selection_labels,
-    settle, settle_frames, spawn_drawn, spawn_item_source, spawn_palette, spawn_row, toggle_theme,
-    views_of_list,
+    points_a_live_selection_at_items_that_are_gone, press, press_key_on, press_with,
+    record_node_writes, rename, reset_accessibility_node, row_text, selected_colors,
+    selected_items, selection_labels, settle, settle_frames, spawn_drawn, spawn_item_source,
+    spawn_palette, spawn_row, toggle_theme, views_of_list,
 };
 use bevy::a11y::AccessibilityNode;
 use bevy::ecs::system::RunSystemOnce;
@@ -1735,6 +1735,43 @@ fn a_secondary_or_middle_click_picks_no_custom_row_or_swatch() {
             assert!(selected_colors(&app, palette).is_empty());
         }
     }
+}
+
+#[test]
+fn a_secondary_or_middle_press_shows_no_custom_row_or_swatch_pressed() {
+    let mut app = headless_app();
+    let (list, _) = spawn_custom_list(&mut app, Selection::builder().zero_or_more());
+    let (_, swatches, _) = spawn_palette(&mut app, Selection::builder().zero_or_more());
+    let row = item_views(&app, list)[1];
+    let (text, _) = nested(&app, row);
+    let colors = *app.world().get_resource::<Theme>().unwrap().colors();
+    let border = |app: &App| {
+        app.world()
+            .entity(swatches[0])
+            .get::<BorderColor>()
+            .copied()
+    };
+    let resting = border(&app);
+
+    for button in [PointerButton::Secondary, PointerButton::Middle] {
+        for target in [row, text, swatches[0]] {
+            press_with(&mut app, target, button, PointerId::Mouse);
+            assert_eq!(background(&app, row), colors.background_primary);
+            assert_eq!(border(&app), resting);
+        }
+    }
+
+    for target in [text, swatches[0]] {
+        press(&mut app, target);
+    }
+    let pressed = border(&app);
+    assert_eq!(background(&app, row), colors.selected_item);
+    assert_ne!(pressed, resting);
+    for target in [text, swatches[0]] {
+        press_with(&mut app, target, PointerButton::Secondary, PointerId::Mouse);
+    }
+    assert_eq!(background(&app, row), colors.selected_item, "still held");
+    assert_eq!(border(&app), pressed, "still held");
 }
 
 #[test]
