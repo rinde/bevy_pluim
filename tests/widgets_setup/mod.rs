@@ -14,6 +14,7 @@ use bevy::color::palettes::tailwind::{
 };
 use bevy::ecs::spawn::{SpawnIter, SpawnWith};
 use bevy::input_focus::tab_navigation::TabIndex;
+use bevy::picking::events::PointerClick;
 use bevy::prelude::*;
 use bevy::ui::{Checked, InteractionDisabled};
 use bevy::ui_widgets::{Activate, ValueChange};
@@ -1399,6 +1400,8 @@ fn slider(world: &mut World) {
 pub struct CheckboxChanges {
     pub last: bool,
     pub count: u32,
+    /// The `PointerClick`s that reached the node around `tooltip checkbox`.
+    pub clicks_around: u32,
 }
 
 fn checkboxes(world: &mut World) {
@@ -1424,11 +1427,17 @@ fn checkboxes(world: &mut World) {
             Name::new("disabled checkbox"),
         ));
         spawn_theme_button(root);
-        root.spawn((
-            Checkbox::new("Show tracks"),
-            Tooltip::new("The tracks under the trains"),
-            Name::new("tooltip checkbox"),
-        ));
+        root.spawn(Node::default())
+            .observe(
+                |_: On<PointerClick>, mut changes: ResMut<CheckboxChanges>| {
+                    changes.clicks_around += 1;
+                },
+            )
+            .with_child((
+                Checkbox::new("Show tracks"),
+                Tooltip::new("The tracks under the trains"),
+                Name::new("tooltip checkbox"),
+            ));
         root.spawn(sized_scroll_area(
             "checkbox scroll area",
             ScrollArea::bundle(

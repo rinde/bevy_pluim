@@ -6,7 +6,7 @@ use crate::helpers::{
 };
 use bevy::a11y::AccessibilityNode;
 use bevy::picking::backend::HitData;
-use bevy::picking::events::{Pointer, PointerRelease};
+use bevy::picking::events::{Pointer, PointerClick, PointerRelease};
 use bevy::picking::pointer::{PointerAction, PointerButton, PointerId, PointerInput};
 use bevy::prelude::*;
 use bevy::ui::{Checked, InteractionDisabled, Pressed};
@@ -146,6 +146,67 @@ fn another_button_toggles_nothing_and_leaves_the_next_click_working() {
         checkbox,
         PointerAction::Press(PRIMARY),
     );
+    send(
+        &mut app,
+        PointerId::Mouse,
+        checkbox,
+        PointerAction::Release(PRIMARY),
+    );
+    app.update();
+    assert_eq!(changes(&app), [true]);
+}
+
+#[derive(Resource, Default)]
+struct ParentClicks(u32);
+
+#[test]
+fn an_ancestor_gets_no_click_from_a_checkbox_that_lost_its_press() {
+    let mut app = wheel_app();
+    app.init_resource::<ParentClicks>();
+    let checkbox = spawn_checkbox(&mut app);
+    let parent = app.world().get::<ChildOf>(checkbox).unwrap().parent();
+    app.world_mut()
+        .entity_mut(parent)
+        .observe(|_: On<PointerClick>, mut clicks: ResMut<ParentClicks>| clicks.0 += 1);
+    for button in [OTHERS[0], OTHERS[1], PRIMARY] {
+        send(
+            &mut app,
+            PointerId::Mouse,
+            checkbox,
+            PointerAction::Press(button),
+        );
+        send(
+            &mut app,
+            PointerId::Mouse,
+            checkbox,
+            PointerAction::Release(button),
+        );
+    }
+    app.update();
+    assert_eq!(app.world().get_resource::<ParentClicks>().unwrap().0, 0);
+    assert_eq!(changes(&app), [true]);
+}
+
+#[test]
+fn a_checkbox_muted_by_a_press_released_elsewhere_toggles_on_the_next_release() {
+    let mut app = wheel_app();
+    let checkbox = spawn_checkbox(&mut app);
+    let elsewhere = app.world_mut().spawn(Node::default()).id();
+    let other = PointerAction::Press(OTHERS[0]);
+    send(&mut app, PointerId::Mouse, checkbox, other);
+    let away = PointerAction::Move { delta: Vec2::ONE };
+    send(&mut app, PointerId::Mouse, elsewhere, away);
+    let up = PointerAction::Release(OTHERS[0]);
+    send(&mut app, PointerId::Mouse, elsewhere, up);
+    assert!(app.world().entity(checkbox).contains::<ActivateOnPress>());
+
+    send(
+        &mut app,
+        PointerId::Mouse,
+        checkbox,
+        PointerAction::Press(PRIMARY),
+    );
+    assert!(!checked(&app, checkbox), "toggled on the press");
     send(
         &mut app,
         PointerId::Mouse,

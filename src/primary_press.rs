@@ -26,6 +26,7 @@ impl Plugin for PrimaryPressPlugin {
             .add_observer(drop_rejected_press)
             .add_observer(end_other_drags)
             .add_observer(unmute_on_release)
+            .add_observer(stop_muted_click)
             .add_systems(
                 PreUpdate,
                 (
@@ -75,6 +76,13 @@ pub(crate) fn mute(commands: &mut Commands, entity: Entity) {
             entity.insert((ActivateOnPress, Muted));
         }
     });
+}
+
+// Bevy's checkbox swallows its clicks, but not one that has an `ActivateOnPress`.
+fn stop_muted_click(mut click: On<PointerClick>, muted: Query<(), With<Muted>>) {
+    if muted.contains(click.entity) {
+        click.propagate(false);
+    }
 }
 
 // The click comes before the release, so a muted checkbox is done once its last button is up.

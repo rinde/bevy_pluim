@@ -13,7 +13,7 @@ A press or drag is rejected when its button is not the primary one, or when a se
 Bevy's observers run in no set order with ours, and all see the world as it was before any of their commands, so each effect is held back where it can be:
 
 - `Pressed` (buttons, checkboxes, sliders): removed as Bevy's queued insert adds it.
-- A checkbox's click: Bevy's toggles on it without looking at `Pressed`, so a checkbox that lost a press (rejected here, or taken over through `end_press`) is muted with an `ActivateOnPress`, which its click observer skips. It is removed after its last button's release, or before the next press is sent, since a muted checkbox would toggle on that press.
+- A checkbox's click: Bevy's toggles on it without looking at `Pressed`, so a checkbox that lost a press (rejected here, or taken over through `end_press`) is muted with an `ActivateOnPress`, which its click observer skips. It is removed after its last button's release, or before the next press is sent, since a muted checkbox would toggle on that press. Its click is stopped at the checkbox, as Bevy stops an unmuted one, so no ancestor gets it.
 - `Activate` of an `ActivateOnPress` button, the `ValueChange` of a slider track click and the page scroll of a scroll bar track cannot be taken back. A system before picking's `pointer_events` reads the `PointerInput` presses and the `HoverMap`, then removes `ActivateOnPress`, sets `TrackClick::Drag` and records the target's `ScrollPosition`; a system after it restores all three.
 - Drags: Bevy marks the `SliderDragState` or `ScrollbarDragState` as dragging at `PointerDragStart`; a queued command unmarks it before the first `PointerDrag`. A slider also loses `Pressed` and its pointer capture.
 

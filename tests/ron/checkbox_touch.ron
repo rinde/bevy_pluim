@@ -44,6 +44,7 @@
         Wait(60),
         TouchUp(finger: 0),
         Wait(2),
+        Check(Resource(path: "CheckboxChanges.clicks_around", is: Eq(0))),
         Check(Component(target: Within(Name("tooltip checkbox"), Name("CheckboxBox")), path: "BackgroundColor.0", is: Eq(Captured("off")))),
         // The next tap works again.
         TouchTap(Name("tooltip checkbox")),

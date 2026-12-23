@@ -17,7 +17,8 @@ use bevy::platform::collections::HashSet;
 use bevy::prelude::*;
 use bevy::ui::{InteractionDisabled, Selectable, Selected};
 use bevy::ui_widgets::{
-    ActiveDescendant, Button, ListBox, ListBoxMultiSelect, ListItem, ReselectListRow, ValueChange,
+    ActiveDescendant, Button, Checkbox as HeadlessCheckbox, ListBox, ListBoxMultiSelect, ListItem,
+    ReselectListRow, ValueChange,
 };
 use bevy::window::PrimaryWindow;
 use itertools::Either;
@@ -216,7 +217,12 @@ fn restyle(world: &mut DeferredWorld, entity: Entity) {
 pub(crate) struct OwnsPointer;
 
 /// What keeps the pointer from the row of the custom view it is in.
-type NestedWidget = Or<(With<Button>, With<List>, With<OwnsPointer>)>;
+type NestedWidget = Or<(
+    With<Button>,
+    With<HeadlessCheckbox>,
+    With<List>,
+    With<OwnsPointer>,
+)>;
 
 /// Makes a [`List`] build the contents of its item views with a system of the app's own.
 ///
@@ -761,7 +767,7 @@ fn custom_view_of(
     }
 }
 
-/// Stops a click that began inside a button, list, combo or filter combo in a custom view from
+/// Stops a click that began inside a button, checkbox, list, combo or filter combo in a custom view from
 /// reaching the outer list.
 ///
 /// The `ListBox` finds a row from any ancestor of the original target, so a click on a nested

@@ -226,7 +226,8 @@ accessibility node is a `Slider`.
 A column of `signals checkbox` ("Show signals", off; the `CheckboxChanges` resource keeps the
 `last` value of its `ValueChange<bool>`s and their `count`), `stations checkbox` (on),
 `disabled checkbox` (on, `InteractionDisabled`), "Change theme", `tooltip checkbox` (off, with a
-`Tooltip`) and a `checkbox scroll area` of `layer 1 checkbox` to `layer 12 checkbox`. The parts of
+`Tooltip`, in a node whose `PointerClick`s
+`CheckboxChanges.clicks_around` counts) and a `checkbox scroll area` of `layer 1 checkbox` to `layer 12 checkbox`. The parts of
 one are `Within(Name(..), Name("CheckboxBox"))` (and `CheckboxMark`, `CheckboxLabel`); the box's
 fill is `accent` when on and `card_surface` when off.
 

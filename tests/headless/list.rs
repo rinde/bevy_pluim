@@ -20,6 +20,7 @@ use bevy::ui::{InteractionDisabled, Selected};
 use bevy::ui_widgets::{ActiveDescendant, ListBox, ListBoxMultiSelect, ListItem, ValueChange};
 use bevy::window::{PrimaryWindow, Window};
 use bevy_pluim::UiRoot;
+use bevy_pluim::checkbox::Checkbox;
 use bevy_pluim::color_palette::ColorPalette;
 use bevy_pluim::combo::Combo;
 use bevy_pluim::filter_combo::FilterCombo;
@@ -698,6 +699,21 @@ fn a_press_on_a_nested_button_leaves_the_custom_view_and_the_selection_alone() {
     assert_eq!(selection_labels(&app, selection_ref), ["a"]);
     assert!(!app.world().entity(views[1]).contains::<Selected>());
     assert_eq!(background(&app, views[1]), colors.background_primary);
+}
+
+#[test]
+fn a_press_on_a_nested_checkbox_leaves_the_custom_view_alone() {
+    let mut app = headless_app();
+    let (list, _) = spawn_custom_list(&mut app, Selection::builder().one());
+    let view = views_of_list(&mut app, list)[1];
+    let checkbox = app
+        .world_mut()
+        .spawn((Checkbox::new("Shown"), ChildOf(view)))
+        .id();
+    app.update();
+    let before = background(&app, view);
+    press(&mut app, checkbox);
+    assert_eq!(background(&app, view), before);
 }
 
 #[test]
