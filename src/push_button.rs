@@ -269,7 +269,7 @@ pub(crate) const fn background_for(colors: &ThemeColors, state: ButtonState) -> 
         colors.selected_hovered_item
     } else if on {
         if hovered {
-            colors.hovered_selected_item
+            colors.accent_subtle_hovered
         } else {
             colors.accent_subtle
         }

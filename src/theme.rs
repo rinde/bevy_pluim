@@ -279,9 +279,11 @@ pub struct ThemeColors {
     pub accent_subtle_text: Color,
     /// The bar along the bottom edge of an on button filled with [`accent_subtle`](Self::accent_subtle).
     pub accent_subtle_bar: Color,
+    /// The background of an on button filled with [`accent_subtle`](Self::accent_subtle) while hovered.
+    pub accent_subtle_hovered: Color,
     /// The ring around a selected list row or gallery card.
     pub selection_ring: Color,
-    /// The background of a selected row or card while hovered, stronger than the selected one.
+    /// The background of a selected separated row or picked gallery card.
     pub hovered_selected_item: Color,
     /// The fill of an active dangerous action, such as the bulldoze tool.
     pub danger: Color,
@@ -360,6 +362,7 @@ pub const DEFAULT_LIGHT_THEME_COLORS: ThemeColors = ThemeColors {
     accent_subtle: Color::srgb_u8(0xF8, 0xE6, 0xC8),
     accent_subtle_text: Color::srgb_u8(0x7A, 0x4E, 0x0E),
     accent_subtle_bar: Color::srgb_u8(0xE9, 0xB6, 0x6A),
+    accent_subtle_hovered: Color::srgb_u8(0xE7, 0xE3, 0xD9),
     selection_ring: Color::srgb_u8(0xAE, 0x6E, 0x14),
     hovered_selected_item: Color::srgb_u8(0xE7, 0xE3, 0xD9),
     danger: Color::srgb_u8(0xF6, 0xC3, 0xB6),
@@ -410,6 +413,7 @@ pub const DEFAULT_DARK_THEME_COLORS: ThemeColors = ThemeColors {
     accent_subtle: Color::srgb_u8(0x2C, 0x31, 0x38),
     accent_subtle_text: Color::srgb_u8(0xF2, 0xA9, 0x3B),
     accent_subtle_bar: Color::srgb_u8(0xF2, 0xA9, 0x3B),
+    accent_subtle_hovered: Color::srgb_u8(0x3A, 0x40, 0x48),
     selection_ring: Color::srgb_u8(0xF2, 0xA9, 0x3B),
     hovered_selected_item: Color::srgb_u8(0x2C, 0x31, 0x38),
     danger: Color::srgb_u8(0xE3, 0x66, 0x4A),
@@ -514,6 +518,11 @@ mod tests {
                 "accent_subtle_bar",
                 l.accent_subtle_bar,
                 d.accent_subtle_bar,
+            ),
+            (
+                "accent_subtle_hovered",
+                l.accent_subtle_hovered,
+                d.accent_subtle_hovered,
             ),
             ("selection_ring", l.selection_ring, d.selection_ring),
             (
@@ -762,6 +771,11 @@ mod tests {
                     "accent_subtle_text on accent_subtle",
                     c.accent_subtle_text,
                     c.accent_subtle,
+                ),
+                (
+                    "accent_subtle_text on accent_subtle_hovered",
+                    c.accent_subtle_text,
+                    c.accent_subtle_hovered,
                 ),
                 ("danger_text on danger", c.danger_text, c.danger),
                 (

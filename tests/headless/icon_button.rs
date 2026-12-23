@@ -12,7 +12,7 @@ use bevy::ui_widgets::Activate;
 use bevy_pluim::icon::Icon;
 use bevy_pluim::icon_button::{IconButton, IconButtonRefs, IconButtonSize, ToggleState, Tone};
 use bevy_pluim::push_button::{PushButton, PushButtonRefs};
-use bevy_pluim::theme::{DEFAULT_DARK_THEME_COLORS, DEFAULT_LIGHT_THEME_COLORS};
+use bevy_pluim::theme::{DEFAULT_DARK_THEME_COLORS, DEFAULT_LIGHT_THEME_COLORS, Theme, ThemeMode};
 use bevy_pluim::tooltip::Tooltip;
 
 #[test]
@@ -257,18 +257,27 @@ fn a_hovered_toggle_that_is_on_looks_hovered_on_both_buttons() {
         .id();
     app.update();
 
-    let colors = DEFAULT_LIGHT_THEME_COLORS;
-    for button in [push, icon] {
-        pointer_over_or_out(&mut app, button, true);
-        assert_eq!(background(&app, button), colors.hovered_selected_item);
-        pointer_over_or_out(&mut app, button, false);
-        assert_eq!(background(&app, button), colors.accent_subtle);
-        // Inserting the state again restyles the button, which then reads `Hovered`.
+    for mode in [ThemeMode::Light, ThemeMode::Dark] {
         app.world_mut()
-            .entity_mut(button)
-            .insert((Hovered(true), ToggleState(true)));
+            .get_resource_mut::<Theme>()
+            .unwrap()
+            .set_mode(mode);
         app.update();
-        assert_eq!(background(&app, button), colors.hovered_selected_item);
+        let colors = *app.world().get_resource::<Theme>().unwrap().colors();
+        assert_ne!(colors.accent_subtle_hovered, colors.accent_subtle);
+        for button in [push, icon] {
+            pointer_over_or_out(&mut app, button, true);
+            assert_eq!(background(&app, button), colors.accent_subtle_hovered);
+            pointer_over_or_out(&mut app, button, false);
+            assert_eq!(background(&app, button), colors.accent_subtle);
+            // Inserting the state again restyles the button, which then reads `Hovered`.
+            app.world_mut()
+                .entity_mut(button)
+                .insert((Hovered(true), ToggleState(true)));
+            app.update();
+            assert_eq!(background(&app, button), colors.accent_subtle_hovered);
+            app.world_mut().entity_mut(button).insert(Hovered(false));
+        }
     }
 }
 
