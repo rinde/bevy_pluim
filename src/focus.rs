@@ -613,10 +613,7 @@ fn sync_roving_groups(
                 focus_moved && (group.holds_focus || focused_owner == Some(entity));
             let selection_concerns = group.entry == RovingEntry::Selected
                 && !changed_selections.is_empty()
-                && (changed_selections.contains(&entity)
-                    || selections
-                        .get_ref(entity)
-                        .is_some_and(|source| changed_selections.contains(&source)));
+                && selections.is_changed(entity, |e| changed_selections.contains(&e));
             let item_gone =
                 !gone.is_empty() && group.order.iter().any(|(item, _)| gone.contains(item));
             if focus_concerns || selection_concerns || item_gone {
@@ -817,4 +814,43 @@ fn navigate_roving_group(
     commands.trigger(ScrollIntoView {
         entity: destination,
     });
+}
+
+#[cfg(test)]
+mod tests {
+    #![expect(clippy::unwrap_used, reason = "tests may abort loudly")]
+
+    use super::*;
+    use crate::select::{Selection, SelectionValue};
+
+    #[test]
+    fn a_roving_group_follows_a_change_of_a_referenced_selection() {
+        let mut app = App::new();
+        app.init_resource::<HiddenDirty>()
+            .init_resource::<InputFocus>()
+            .add_systems(Update, sync_roving_groups);
+        let world = app.world_mut();
+        let items = [world.spawn_empty().id(), world.spawn_empty().id()];
+        let holder = world
+            .spawn(SelectionValue::One(items[0]).into_component())
+            .id();
+        let group = world
+            .spawn((RovingGroup::radio(), Selection::Ref(holder)))
+            .id();
+        let buttons = items.map(|item| {
+            world
+                .spawn((RovingItem::new(group, item), TabIndex(-1), ChildOf(group)))
+                .id()
+        });
+        let indices = |app: &App| buttons.map(|b| app.world().get::<TabIndex>(b).unwrap().0);
+        app.update();
+        assert_eq!(indices(&app), [0, -1]);
+
+        app.world_mut()
+            .entity_mut(holder)
+            .insert(SelectionValue::One(items[1]).into_component());
+        app.update();
+
+        assert_eq!(indices(&app), [-1, 0]);
+    }
 }
