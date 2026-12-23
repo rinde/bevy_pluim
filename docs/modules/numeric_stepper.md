@@ -47,7 +47,7 @@ Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.m
 
 - A horizontal drag anywhere on the stepper, buttons included, moves the value by `distance.x / width` of the range from the press, snapped to the step. It needs `DRAG_THRESHOLD` (3 px) first.
 - `ScrubTrack` spans the gap between the buttons (inset 30 px) and holds `ScrubFill` (`slider_fill` at 25 % alpha), `Value::fraction()` of the track wide. The value label has `flex_grow: 1`, so the app can set the stepper's width.
-- While scrubbing, a drag that ends on a button does not step it. `end_scrub` (`Last`) clears the scrub once no button or finger is down, and releases the cursor and `HoverLock`.
+- While scrubbing, a drag that ends on a button does not step it. `end_scrub` (`Last`) clears the scrub once no button or finger is down, and releases the cursor and `HoverLock`; then [`restore_hover`](lib.md) shows hover again under the mouse.
 - Only the primary button or a touch presses, drags and clicks. `Scrub.pointer` is the pointer that went down; a second finger is ignored.
 
 ## Typing
@@ -73,5 +73,5 @@ The stepper node is one `Role::SpinButton` with numeric value, minimum, maximum 
 
 - Values and steps: unit tests of `fraction`, `set_fraction`, `set_number`, `parse_number`; `a_primary_drag_scrubs_but_a_right_button_drag_does_not`, `scrubbing_a_mirror_stepper_changes_the_shared_value`, `the_scrub_fill_follows_the_value`, `a_numeric_stepper_shows_a_resize_cursor_and_a_text_cursor_on_its_value`.
 - Sharing and reinsertion: `an_external_value_change_updates_only_the_steppers_that_show_that_value`, `a_stepper_with_its_own_value_and_a_value_ref_changes_only_its_own_value`, `a_value_or_value_ref_inserted_later_leaves_the_stepper_on_its_own_value`, `a_stepper_whose_target_was_despawned_moves_to_the_next_value`, `a_value_ref_replaced_on_a_built_stepper_moves_every_input_and_the_display`, `replacing_a_value_ref_drops_an_open_number_editor`, `a_stepper_with_a_value_ref_to_a_missing_entity_logs_an_error_and_is_not_built`, `inserting_a_numeric_stepper_keeps_app_children_at_first_and_every_later_insert`, `two_inserts_of_a_numeric_stepper_in_one_command_batch_build_one_set_of_parts_and_the_last_wins`, `reinserting_a_numeric_stepper_while_its_number_editor_is_open_keeps_app_children_and_leaves_no_stale_editor`.
-- Scenarios `numeric_stepper_drag_scrubs.ron`, `_type_number.ron`, `_keyboard_editor.ron`, `_touch_scrub.ron`, `_touch_tap.ron`, `_touch_second_finger.ron`, `_touch_releases_hover_lock.ron`, `_touch_editor.ron`.
+- Scenarios `numeric_stepper_drag_scrubs.ron`, `_type_number.ron`, `_keyboard_editor.ron`, `_touch_scrub.ron`, `_touch_tap.ron`, `_touch_second_finger.ron`, `_touch_releases_hover_lock.ron`, `_touch_editor.ron`, `_scrub_lift_restores_hover.ron`; `disabling_a_scrubbed_stepper_shows_hover_under_the_mouse`.
 - Workloads `steppers-*`.

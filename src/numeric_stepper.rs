@@ -51,7 +51,10 @@ impl Plugin for NumericStepperPlugin {
             .add_observer(on_value_source_insert)
             .add_observer(on_disabled)
             .add_observer(on_enabled)
-            .add_systems(Last, (finish_editors, end_scrub))
+            .add_systems(
+                Last,
+                (finish_editors, (end_scrub, crate::restore_hover).chain()),
+            )
             .add_systems(
                 Update,
                 (
@@ -648,7 +651,9 @@ fn apply_disabled(
         {
             cursor.0 = None;
         }
-        if let Some(lock) = hover_lock.as_deref_mut() {
+        if let Some(lock) = hover_lock.as_deref_mut()
+            && lock.0
+        {
             lock.0 = false;
         }
     }
