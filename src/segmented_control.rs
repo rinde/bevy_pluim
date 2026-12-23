@@ -21,8 +21,8 @@ use crate::focus::{
 use crate::indicator::{self, Indicator};
 use crate::list::sync_selected;
 use crate::select::{
-    ChangedItems, Item, NoData, Selection, SelectionParam, SelectionValue, StructureChanges,
-    items_change, items_in_order,
+    ChangedItems, ChangedRows, Item, NoData, Selection, SelectionParam, SelectionValue,
+    StructureChanges, items_change, items_in_order,
 };
 use crate::theme::{Theme, ThemeColors};
 use crate::tooltip::{OwnedTooltip, Tooltip};
@@ -127,6 +127,7 @@ impl SegmentedControl {
 /// The image is white on transparent, like those of [`Icon`](crate::icon::Icon).
 #[derive(Component, Debug, Clone, Reflect)]
 #[reflect(Component)]
+#[component(summary_tick)]
 pub struct ItemIcon(pub Handle<Image>);
 
 /// Whether the segments of a [`SegmentedControl`] show their text next to their icon.
@@ -431,7 +432,7 @@ fn theme_segmented_controls(
 
 /// Keeps each segment's icon, text visibility and tooltip in step with its [`ItemIcon`] and [`SegmentLabels`].
 fn sync_icons(
-    changed_icons: Query<(), Changed<ItemIcon>>,
+    changed_icons: ChangedRows<ItemIcon>,
     mut removed_icons: RemovedComponents<ItemIcon>,
     changed_labels: Query<(), Changed<SegmentLabels>>,
     changed_items: ChangedItems<String>,
@@ -452,7 +453,7 @@ fn sync_icons(
 ) {
     let removed = removed_icons.read().count() > 0;
     if !removed
-        && changed_icons.is_empty()
+        && !changed_icons.any()
         && changed_labels.is_empty()
         && changed_items.iter().next().is_none()
         && added.is_empty()

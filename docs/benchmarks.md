@@ -46,6 +46,9 @@ and a Bevy `trace`/Tracy build for per-system time.
 | `virtual-list` | 100 000 items | one `VirtualList` in a scroll area, idle |
 | `virtual-list-scrolling` | 100 000 items | the same list, scroll position moved every frame |
 | `virtual-list-pickers` | 100 000 items | the `virtual-list` list plus one `List`, `SegmentedControl`, `TabBar` and `ColorPalette`, idle (#904) |
+| `item-extras-idle` | 100 000 of each kind | idle pickers plus loose items: `Item<String>` with `ItemNote` and `ItemIcon`, `Item<Color>` with `ColorName`, `Item<Tool>` with `Badge` (#1015) |
+| `item-bare-idle` | the same | the same items without those components: the floor `item-extras-idle` is read against |
+| `picker-views-idle` | 5 000 | one `List` and one `ColorPalette`, a view per item, idle (#1015) |
 | `virtual-lists` | 20 lists of 1 000 | many virtual lists at once, idle |
 | `filter-chips-one-changing` | 500 rows of 3 chips | many independent `FilterChips`; one row is marked changed every frame (no relayout), so a rebuild check that visits every row shows |
 | `filter-chips-idle` | 500 rows of 3 chips | the same rows with no change: the floor `filter-chips-one-changing` is read against |
@@ -893,3 +896,33 @@ The scans cost about 0.6 ms per frame. After the change, five alternated runs of
 and 1402 - 1540 us), so the idle frame no longer grows measurably with the items.
 A frame that edits an item still has each reader walk that item's table, as
 before. The summary tick adds one store to each mutation of an item.
+
+## Idle scans of notes, icons, color names and badges (#1015)
+
+`ItemNote`, `ItemIcon`, `ColorName` and `Badge` now have a summary tick like
+`Item<T>`, and the systems read them through `select::ChangedRows`, which skips
+a table in which nothing changed.
+
+Median us per `App::update`, idle, 100 000 items of each kind; the median of
+eleven alternated runs of 1 000 frames and, in brackets, their range (release
+build, Intel Xeon 2.10 GHz cloud container, before at 942f43f;
+`bench --workload NAME --size 100000 --frames 1000`, one CPU with
+`taskset -c 2`):
+
+| Workload | CPUs | Before | After |
+| --- | --- | --- | --- |
+| `item-bare-idle` | 4 | 1752 (1704 - 1810) | 1796 (1725 - 1899) |
+| `item-extras-idle` | 4 | 2033 (1974 - 2125) | 1787 (1613 - 1846) |
+| `item-bare-idle` | 1 | 809 (741 - 854) | 813 (703 - 876) |
+| `item-extras-idle` | 1 | 1166 (978 - 1243) | 766 (716 - 871) |
+
+The scans cost about 0.25 ms per frame on four CPUs and 0.4 ms on one; after
+the change the extras are not measurable against bare items.
+
+**`ItemView` scans are kept** (`Added<ItemView>` in `list.rs`,
+`Changed<ItemView>` in `list.rs` and `color_palette.rs`). `picker-views-idle`
+with 5 000 items (10 000 views), one CPU, fifteen alternated runs, reads 8983
+(8065 - 9553) before and 8878 (7762 - 9733) with `ItemView` on a summary tick
+too: no measurable difference in a frame that the views themselves dominate.
+The `Changed<ItemView>` filters also sit in an `Or` with
+`Changed<AccessibilityNode>`, which reads a tick of every view regardless.

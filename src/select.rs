@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use bevy::ecs::change_detection::ContiguousRef;
 use bevy::ecs::entity::EntityHashSet;
-use bevy::ecs::query::{QueryData, QueryFilter, QuerySingleError, ROQueryItem};
+use bevy::ecs::query::{ArchetypeFilter, QueryData, QueryFilter, QuerySingleError, ROQueryItem};
 use bevy::ecs::relationship::{RelatedSpawner, RelationshipTarget};
 use bevy::ecs::spawn::SpawnIter;
 use bevy::ecs::system::{SystemChangeTick, SystemParam};
@@ -941,28 +941,27 @@ impl<T: Into<String>> From<T> for Item<String> {
     }
 }
 
-/// The [`Item<T>`]s added or edited since the system last ran.
+/// The entities whose `C` was added or changed since the system last ran.
 ///
-/// Use it instead of a `Changed<Item<T>>` filter, which looks at every item in every run; this
-/// skips each table of items that the summary tick says is unchanged.
+/// Use it instead of a `Changed<C>` filter, which looks at every `C` in every run; this skips
+/// each table that the summary tick says is unchanged. `C` needs `#[component(summary_tick)]`.
 #[derive(SystemParam)]
-pub(crate) struct ChangedItems<'w, 's, T: Send + Sync + 'static> {
-    items: Query<'w, 's, (Entity, Ref<'static, Item<T>>, Option<&'static ItemOf>)>,
+pub(crate) struct ChangedRows<'w, 's, C: Component, F: ArchetypeFilter + 'static = ()> {
+    rows: Query<'w, 's, (Entity, Ref<'static, C>), F>,
     ticks: SystemChangeTick,
 }
 
-impl<T: Send + Sync + 'static> ChangedItems<'_, '_, T> {
-    /// Each changed item, with its [`ItemValues`] entity if it has one.
-    pub(crate) fn iter(&self) -> impl Iterator<Item = (Entity, Option<Entity>)> + '_ {
+impl<C: Component, F: ArchetypeFilter + 'static> ChangedRows<'_, '_, C, F> {
+    pub(crate) fn iter(&self) -> impl Iterator<Item = Entity> + '_ {
         let (last_run, this_run) = (self.ticks.last_run(), self.ticks.this_run());
-        self.items
+        self.rows
             .contiguous_iter()
             .ok()
             .into_iter()
             .flatten()
-            .flat_map(move |(entities, items, owners)| {
-                let (_, ticks) = ContiguousRef::split(items);
-                let rows = if ticks.summary_tick_is_changed() == Some(false) {
+            .flat_map(move |(entities, rows)| {
+                let (_, ticks) = ContiguousRef::split(rows);
+                let len = if ticks.summary_tick_is_changed() == Some(false) {
                     0
                 } else {
                     entities.len()
@@ -970,14 +969,30 @@ impl<T: Send + Sync + 'static> ChangedItems<'_, '_, T> {
                 entities
                     .iter()
                     .zip(ticks.changed())
-                    .take(rows)
-                    .enumerate()
-                    .filter(move |(_, (_, tick))| tick.is_newer_than(last_run, this_run))
-                    .map(move |(row, (entity, _))| {
-                        let owner = owners.and_then(|owners| owners.get(row));
-                        (*entity, owner.map(|owner| owner.0))
-                    })
+                    .take(len)
+                    .filter(move |(_, tick)| tick.is_newer_than(last_run, this_run))
+                    .map(|(entity, _)| *entity)
             })
+    }
+
+    pub(crate) fn any(&self) -> bool {
+        self.iter().next().is_some()
+    }
+}
+
+/// The [`Item<T>`]s added or edited since the system last ran.
+#[derive(SystemParam)]
+pub(crate) struct ChangedItems<'w, 's, T: Send + Sync + 'static> {
+    items: ChangedRows<'w, 's, Item<T>>,
+    owners: Query<'w, 's, &'static ItemOf>,
+}
+
+impl<T: Send + Sync + 'static> ChangedItems<'_, '_, T> {
+    /// Each changed item, with its [`ItemValues`] entity if it has one.
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (Entity, Option<Entity>)> + '_ {
+        self.items
+            .iter()
+            .map(|item| (item, self.owners.get(item).ok().map(|owner| owner.0)))
     }
 }
 
@@ -2635,6 +2650,22 @@ mod tests {
     }
 
     #[test]
+    fn the_components_read_as_changed_rows_keep_a_summary_tick() {
+        let mut world = World::new();
+        let ids = [
+            world.register_component::<Item<String>>(),
+            world.register_component::<crate::badge::Badge>(),
+            world.register_component::<crate::color_palette::ColorName>(),
+            world.register_component::<crate::list::ItemNote>(),
+            world.register_component::<crate::segmented_control::ItemIcon>(),
+        ];
+        for id in ids {
+            let info = world.components().get_info(id);
+            assert!(info.is_some_and(bevy::ecs::component::ComponentInfo::summary_tick));
+        }
+    }
+
+    #[test]
     fn changed_items_are_the_added_and_the_edited_ones_in_any_table() {
         let mut world = World::new();
         let source = world.spawn_empty().id();
@@ -2671,12 +2702,6 @@ mod tests {
             world.run_system(changed).ok(),
             Some(vec![(b, Some(source))])
         );
-
-        // Without it, an idle frame walks every item again.
-        let info = world
-            .component_id::<Item<String>>()
-            .and_then(|id| world.components().get_info(id));
-        assert!(info.is_some_and(bevy::ecs::component::ComponentInfo::summary_tick));
 
         // A move to another table is no change.
         world.entity_mut(a).insert(Widget);
