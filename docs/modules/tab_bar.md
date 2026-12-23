@@ -17,6 +17,7 @@ Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.m
 - `InteractionDisabled` goes on the bar: no click, tap or key picks, also not on a tab added later, and there is no tab stop. It is not passed on to the tabs, as Bevy unselects a disabled tab. A tab can be disabled by itself ([disabled widgets](../design/keyboard-focus.md#disabled-widgets)).
 - Touch: a tap picks, a finger that slides off picks nothing, no hover look stays, and the roving stop follows the tap.
 - Accessibility: `Role::TabList`; each `Role::Tab` labeled with its text, `selected` while it is `SelectedTab`.
+- Look when disabled (see [disabled](disabled.md#look)): a disabled tab, and every tab of a disabled bar, has `text_disabled` text and no hover look. A disabled bar keeps the indicator behind its selected tab; Bevy unselects a tab that is disabled itself, so that one loses it.
 
 ## Edge cases
 

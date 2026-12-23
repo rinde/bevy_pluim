@@ -16,6 +16,8 @@ use bevy::ui::InteractionDisabled;
 use bevy::ui_widgets::{SelectedTab, Tab, TabList, ValueChange};
 
 use crate::HoverLock;
+use crate::button::restyle_on;
+use crate::disabled::restyle_owner_on;
 use crate::focus::{AccessibilitySync, HiddenDirty, collect_hidden_changes, is_hidden, sync_label};
 use crate::indicator::{self, Indicator};
 use crate::segmented_control::segment_colors;
@@ -38,6 +40,8 @@ pub struct TabBarPlugin;
 
 impl Plugin for TabBarPlugin {
     fn build(&self, app: &mut App) {
+        restyle_on::<TabBar, InteractionDisabled, _>(app, theme_tab_bars);
+        restyle_owner_on(app, TabBarTab::owner, theme_tab_bars);
         app.add_systems(
             Update,
             (
@@ -289,10 +293,14 @@ fn theme_tab_bars(
     >,
     mut indicators: Query<(&TabIndicator, &mut Node, &mut BackgroundColor), Without<TabBarTab>>,
     mut labels: Query<(&ChildOf, &mut TextColor, &mut TextFont), With<TabBarTabLabel>>,
-    states: Query<(&TabBarTab, &Hovered)>,
+    states: Query<(&TabBarTab, &Hovered, Has<InteractionDisabled>)>,
+    disabled_bars: Query<(), (With<TabBar>, With<InteractionDisabled>)>,
     hover_lock: Res<HoverLock>,
 ) {
-    let ink_of = |tab: &TabBarTab, hovered: &Hovered| {
+    let ink_of = |tab: &TabBarTab, hovered: &Hovered, disabled: bool| {
+        if disabled || disabled_bars.contains(tab.owner()) {
+            return theme.colors().text_disabled;
+        }
         let selected = selections
             .get(tab.owner())
             .is_some_and(|selection| selection.is_selected(tab.item()));
@@ -322,10 +330,10 @@ fn theme_tab_bars(
                 continue;
             }
             style_tab(&theme, node, background);
-            let Ok((_, hovered)) = states.get(kid) else {
+            let Ok((_, hovered, disabled)) = states.get(kid) else {
                 continue;
             };
-            let ink = ink_of(tab, hovered);
+            let ink = ink_of(tab, hovered, disabled);
             let Ok(grandkids) = children.get(kid) else {
                 continue;
             };
@@ -348,10 +356,11 @@ fn theme_tab_bars(
         style_indicator(&theme, node, background);
     }
     for (child_of, text_color, text_font) in &mut labels {
-        let Ok((tab, hovered)) = states.get(child_of.parent()) else {
+        let Ok((tab, hovered, disabled)) = states.get(child_of.parent()) else {
             continue;
         };
-        style_label(&theme, ink_of(tab, hovered), text_color, text_font);
+        let ink = ink_of(tab, hovered, disabled);
+        style_label(&theme, ink, text_color, text_font);
     }
 }
 

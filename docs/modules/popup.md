@@ -1,6 +1,6 @@
 # `popup.rs`
 
-Crate-private controller of the combo popups: open state, placement, button look, closing and open/close side effects.
+Crate-private controller of the combo popups and the popover: open state, placement, button look, closing and open/close side effects.
 
 Read this before changing `src/popup.rs`. When the module's behavior changes, update this file in the same PR.
 
@@ -8,7 +8,7 @@ Cross-cutting design: [popups](../design/popups.md).
 
 ## Behavior
 
-`PopupPlugin` runs it for `Combo`, `FilterCombo` and `ColorPaletteCombo`. Each puts `PopupParts` on its root: `PopupKind`, `button`, `popup` (the placed `Float`), `focus` (a tab stop only while open), `footer` (an optional second focusable control, the palette combo's default entry; focus moving between it and `focus` keeps the popup open) and `list` (its scroll bar counts as part of the popup). For a `Combo` the last three are one entity; for a `FilterCombo` they are card, search input and list; for a palette combo they are the float and, twice, the palette.
+`PopupPlugin` runs it for `Combo`, `FilterCombo`, `ColorPaletteCombo` and [`Popover`](popover.md). The notes below are about the combos where they name `ComboState` or a button's look; a popover has `PopoverState` and is closed through `popover::dismiss`. `FocusReturn`, where the focus goes on closing, is shared by popovers and modals. Each puts `PopupParts` on its root: `PopupKind`, `button`, `popup` (the placed `Float`), `focus` (a tab stop only while open), `footer` (an optional second focusable control, the palette combo's default entry; focus moving between it and `focus` keeps the popup open) and `list` (its scroll bar counts as part of the popup). For a `Combo` the last three are one entity; for a `FilterCombo` they are card, search input and list; for a palette combo they are the float and, twice, the palette.
 
 - **State:** `ComboState` (`Open` / `Closed`), also `combo::ComboState` and `ColorPaletteComboState`. Its `on_insert` hook shows or hides the popup, moves `InputFocus` in or back to the button and sets `expanded`. Widgets observe `Insert<ComboState>` for the rest.
 - **Placement:** `follow_open_popups` (`PostUpdate`, before layout), on `float.rs`'s `keep_in_window_x` and `fit_vertically`, under or above the button. A palette popup is centered, 3 px from the button, at most 250 px high, and scrolls; a list popup is left-aligned and scrolls; a filter popup is aligned, at least as wide as the button, and leaves scrolling to its list.
@@ -22,9 +22,9 @@ Cross-cutting design: [popups](../design/popups.md).
 
 - `close_on_outside_click`: neither press nor release on the button or popup, unless the finger panned.
 - `close_on_ancestor_scroll`.
-- `close_hidden_combos` (`PostUpdate`, over `focus.rs`'s `HiddenDirty`, before the focus events so that `close_on_focus_lost` sees fresh visibility): an open combo that was just hidden, by `Display::None` or `Visibility::Hidden` on itself or an ancestor, closes. A focus in its popup is cleared, not sent to the hidden button. `hide_at_once` hides the popup in the same frame, as visibility has already propagated. It does not reopen when shown again. A combo opened while already hidden is not caught.
+- `close_hidden_popups` (`PostUpdate`, over `focus.rs`'s `HiddenDirty`, before the focus events so that `close_on_focus_lost` sees fresh visibility): an open combo that was just hidden, by `Display::None` or `Visibility::Hidden` on itself or an ancestor, closes. A focus in its popup is cleared, not sent to the hidden button. `hide_at_once` hides the popup in the same frame, as visibility has already propagated. It does not reopen when shown again. A combo opened while already hidden is not caught. A popover is checked by its anchor and parent, on opening too, and also closes when its anchor is gone.
 - `close_on_key` on the focus target: Escape, which it stops there so a `Modal` around the combo stays open, and Enter / Space unless the selection allows many. `FilterCombo` handles its own keys, since Enter picks there.
-- `close_on_focus_lost` on the focus target (and footer): closes when focus leaves the popup, to its own button too (Shift+Tab), but not on a press held on the button or a click in the popup. A press on the button that takes the focus from the popup gives it back, so Escape still closes a popup that a press slid off. A resting pointer does not hold it open: with the pointer over the popup, it stays open only if the focus is cleared or moves into the popup, or a press (`InputFocusVisible` false) gives it to one of its ancestors. A hidden combo only closes; the focus is not moved.
+- `close_on_focus_lost` on the focus target (and footer): closes when focus leaves the popup, to its own button too (Shift+Tab), but not on a press held on the button or a click in the popup. A press on the button that takes the focus from the popup gives it back, so Escape still closes a popup that a press slid off. A resting pointer does not hold it open: with the pointer over the popup, it stays open only if the focus is cleared or moves into the popup, or a press (`InputFocusVisible` false) gives it to one of its ancestors. A hidden combo only closes; the focus is not moved. A popover does not close on focus lost to nothing: `refocus_popovers` (`Last`) focuses it.
 - `toggle_on_activate` on the button.
 
 ## Edge cases

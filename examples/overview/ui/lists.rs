@@ -25,6 +25,12 @@ pub(super) fn lists(spawner: In<StackChildSpawner>, mut commands: Commands) {
                         @{Selection::builder().one().scene_with_items(countries())}
                     })
                     --
+                    @variant("Disabled", bsn! {
+                        List
+                        InteractionDisabled
+                        @{Selection::builder().one().scene_with_items(countries())}
+                    })
+                    --
                     @variant("Separated, many selected", bsn! {
                         List
                         ~{CornerStyle::Separated}
@@ -41,6 +47,13 @@ pub(super) fn lists(spawner: In<StackChildSpawner>, mut commands: Commands) {
                     @variant("Virtual list, 10,000 rows", bsn! {
                         Node { width: px(220.0), height: px(260.0) }
                         @virtual_list_scroll_area(VirtualList::new(row_height(28.0)))
+                    })
+                    --
+                    @variant("Disabled virtual list", bsn! {
+                        ~{VirtualList::new(row_height(28.0))}
+                        Node { width: px(220.0) }
+                        InteractionDisabled
+                        @{Selection::builder().one().scene_with_items((1..=5).map(|row| Item::new(format!("Row {row}"))))}
                     })
                     --
                     @variant("Virtual list, separated", bsn! {

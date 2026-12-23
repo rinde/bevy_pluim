@@ -7,6 +7,7 @@ use bevy::text::LetterSpacing;
 use bevy::ui::widget::Label as UiLabel;
 use itertools::Either;
 
+use crate::button::restyle_on;
 use crate::theme::Theme;
 
 /// Letter spacing of an overline, in logical pixels.
@@ -16,6 +17,7 @@ pub(crate) struct LabelPlugin;
 
 impl Plugin for LabelPlugin {
     fn build(&self, app: &mut App) {
+        restyle_on::<Label, DisabledLabel, _>(app, theme_labels);
         app.add_systems(
             Update,
             ((|| None::<Entity>)
@@ -118,9 +120,19 @@ impl Label {
     }
 }
 
+/// Marks a [`Label`] that is part of a disabled entry.
+#[derive(Component, Debug, Copy, Clone)]
+pub(crate) struct DisabledLabel;
+
 fn theme_labels(
     label_id: In<Option<Entity>>,
-    mut labels: Query<(&mut TextColor, &mut TextFont, &mut LetterSpacing, &Label)>,
+    mut labels: Query<(
+        &mut TextColor,
+        &mut TextFont,
+        &mut LetterSpacing,
+        &Label,
+        Has<DisabledLabel>,
+    )>,
     theme: Res<Theme>,
 ) {
     let it = if let Some(button_id) = label_id.as_ref() {
@@ -129,7 +141,7 @@ fn theme_labels(
         Either::Right(labels.iter_mut())
     };
 
-    for (mut text_color, mut text_font, mut letter_spacing, label) in it {
+    for (mut text_color, mut text_font, mut letter_spacing, label, disabled) in it {
         let (font, font_size, color) = match label {
             Label::Title(_) => (
                 &theme.display_font,
@@ -158,7 +170,11 @@ fn theme_labels(
             ),
         };
         let overline = matches!(label, Label::Overline(_));
-        text_color.set_if_neq(TextColor(color));
+        text_color.set_if_neq(TextColor(if disabled {
+            theme.colors().text_disabled
+        } else {
+            color
+        }));
         text_font.set_if_neq(TextFont {
             font: font.clone().into(),
             font_size: Theme::font_size(font_size),

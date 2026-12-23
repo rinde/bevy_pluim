@@ -82,6 +82,12 @@ pub(super) fn navigation(spawner: In<StackChildSpawner>, mut commands: Commands)
                         @{Selection::builder().one().scene_with_items(["Overview", "Trains", "Stops"].map(Item::new))}
                     })
                     --
+                    @variant("Disabled tab bar", bsn! {
+                        TabBar
+                        InteractionDisabled
+                        @{Selection::builder().one().scene_with_items(["Overview", "Trains", "Stops"].map(Item::new))}
+                    })
+                    --
                     @variant("Bread crumbs", bsn! {
                         ~{BreadCrumbs}
                         @{Selection::builder().one_or_more().scene_with_items(["Home", "Lines", "Line 4"].map(Item::new))}
