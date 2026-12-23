@@ -34,6 +34,7 @@ use bevy_pluim::modal::Modal;
 use bevy_pluim::numeric_stepper::{NumericStepper, Value};
 use bevy_pluim::panel::Panel;
 use bevy_pluim::pill::Pill;
+use bevy_pluim::progress_bar::{Progress, ProgressBar};
 use bevy_pluim::push_button::ButtonSize;
 use bevy_pluim::push_button::{PushButton, PushButtonRefs};
 use bevy_pluim::scroll_area::ScrollArea;
@@ -564,6 +565,8 @@ fn spawn_boxed_widgets(app: &mut App) {
     world.spawn((Callout::new("Here"), CalloutAt(Vec2::ZERO)));
     world.spawn((LineBadge::new("12", RED), ChildOf(root)));
     world.spawn((Divider::horizontal(), ChildOf(root)));
+    world.spawn((ProgressBar::new("Loading"), ChildOf(root)));
+    world.spawn((ProgressBar::new("Saving"), Progress::Unknown, ChildOf(root)));
     world.spawn((LightDarkToggle, ChildOf(root)));
     world.spawn((
         BreadCrumbs,

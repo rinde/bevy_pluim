@@ -43,6 +43,7 @@ mod panel;
 mod pill;
 mod plugin;
 mod popover;
+mod progress_bar;
 mod push_button;
 mod reveal;
 mod scene;
