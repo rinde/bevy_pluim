@@ -46,7 +46,8 @@ enum PanTarget {
     Nothing,
     /// The front-most scroll area under the finger, or the innermost one nested in it.
     Area(Entity),
-    /// The finger went down on a slider, a stepper or a scroll bar, which keeps the drag.
+    /// The finger went down on a slider, a stepper or a scroll bar, which keeps the drag: for
+    /// a whole press only when it is inside the area that would pan, or in front of it.
     OwnDrag,
 }
 
@@ -54,6 +55,8 @@ enum PanTarget {
 struct Pan {
     /// The nodes under the finger when it went down that some scroll area scrolls.
     under: Vec<UnderFinger>,
+    /// The nodes under the finger when it went down that belong to an [`OwnsTouchDrag`] widget.
+    own_drags: Vec<(Entity, HitRank)>,
     target: PanTarget,
     /// The press may still reach further nodes; one press sends each its own event.
     pressing: bool,
@@ -100,21 +103,58 @@ impl Pan {
         hierarchy: &Query<(Option<&ChildOf>, Has<FixedNode>)>,
     ) {
         match found {
-            PanTarget::Nothing => {}
-            PanTarget::OwnDrag => self.target = found,
-            PanTarget::Area(area) => {
-                self.under.push(UnderFinger {
-                    node,
-                    area,
-                    rank,
-                    flinging,
-                });
-                if self.target != PanTarget::OwnDrag {
-                    self.target = target_area(&self.under, hierarchy);
-                }
-            }
+            PanTarget::Nothing => return,
+            PanTarget::OwnDrag => self.own_drags.push((node, rank)),
+            PanTarget::Area(area) => self.under.push(UnderFinger {
+                node,
+                area,
+                rank,
+                flinging,
+            }),
+        }
+        self.target = self.resolve(hierarchy);
+    }
+
+    /// The area the nodes gathered so far pan, unless a widget inside it or in front of it keeps
+    /// the drag. One behind it, outside it, does not.
+    fn resolve(&self, hierarchy: &Query<(Option<&ChildOf>, Has<FixedNode>)>) -> PanTarget {
+        let PanTarget::Area(area) = target_area(&self.under, hierarchy) else {
+            return PanTarget::Nothing;
+        };
+        let Some(front) = self
+            .under
+            .iter()
+            .filter(|hit| hit.area == area)
+            .map(|hit| hit.rank)
+            .min()
+        else {
+            return PanTarget::Nothing;
+        };
+        let kept = self
+            .own_drags
+            .iter()
+            .any(|&(node, rank)| rank <= front || inside(hierarchy, node, area));
+        if kept {
+            PanTarget::OwnDrag
+        } else {
+            PanTarget::Area(area)
         }
     }
+}
+
+/// Whether `outer` is an ancestor of `node`.
+fn inside(
+    hierarchy: &Query<(Option<&ChildOf>, Has<FixedNode>)>,
+    mut node: Entity,
+    outer: Entity,
+) -> bool {
+    while let Some(parent) = parent_in(hierarchy, node) {
+        node = parent;
+        if node == outer {
+            return true;
+        }
+    }
+    false
 }
 
 /// The area of the front-most node, or the front-most of those nested in it, and so on inwards.
@@ -122,19 +162,10 @@ fn target_area(
     under: &[UnderFinger],
     hierarchy: &Query<(Option<&ChildOf>, Has<FixedNode>)>,
 ) -> PanTarget {
-    let inside = |mut node: Entity, outer: Entity| {
-        while let Some(parent) = parent_in(hierarchy, node) {
-            node = parent;
-            if node == outer {
-                return true;
-            }
-        }
-        false
-    };
     let front_most = |outer: Option<Entity>| {
         under
             .iter()
-            .filter(|hit| outer.is_none_or(|outer| inside(hit.area, outer)))
+            .filter(|hit| outer.is_none_or(|outer| inside(hierarchy, hit.area, outer)))
             .min_by_key(|hit| hit.rank)
             .map(|hit| hit.area)
     };
@@ -169,7 +200,8 @@ pub(super) fn forget_pointer(
 /// finger drags, once it has moved past [`DRAG_THRESHOLD`], and ends the press the drag began on
 /// so the lift neither activates nor picks it.
 ///
-/// A finger that goes down on an [`OwnsTouchDrag`] node keeps its own drag and does not pan.
+/// A finger that goes down on an [`OwnsTouchDrag`] node inside that area, or in front of it,
+/// keeps its own drag and does not pan.
 pub(super) fn pan_with_finger(
     t: On<MouseEvent>,
     mut pans: ResMut<TouchPans>,

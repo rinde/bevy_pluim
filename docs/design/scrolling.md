@@ -65,8 +65,10 @@ only a position that moves. Each node under the finger names its nearest scrolla
 does not start on a `Slider`, `NumericStepper` or `ScrollBar` (they require the `OwnsTouchDrag` marker). One press reaches every node under the
 finger, each with its own event and in no fixed order, so the events of a frame are merged: a
 node that scrolls nothing (a popup card) names no area, the area of the front-most hit (camera
-order, then depth) wins, or the innermost one nested in it, and one of those controls among them
-vetoes the pan. A press that moves more than
+order, then depth) wins, or the innermost one nested in it. One of those controls among them
+vetoes the pan only when it is inside that area or in front of it: a slider seen through a
+non-blocking list or overlay (`should_block_lower: false`) does not keep the list from scrolling,
+though picking still sends it the drag. A press that moves more than
 `DRAG_THRESHOLD` becomes a pan and ends there: the buttons it went down on lose `Pressed`, a
 `Cancel` restores their look, and `TouchPans` makes the producer in `lib.rs` drop the
 `MouseKind::Click` that would follow and the combos ignore its lift, so nothing it started on
