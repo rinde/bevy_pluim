@@ -504,6 +504,7 @@ mod tests {
     use crate::icon_button::{IconButtonSize, ToggleState, Tone, look};
     use crate::list::{NoteTone, note_ink};
     use crate::push_button;
+    use crate::toast::ToastTone;
     use itertools::iproduct;
 
     #[test]
@@ -922,7 +923,17 @@ mod tests {
                     c.card_surface,
                 ),
             ];
-            for (name, fg, bg) in non_text {
+            let toast_accents = [ToastTone::Info, ToastTone::Warning, ToastTone::Problem]
+                .iter()
+                .filter_map(|tone| tone.accent())
+                .map(|accent| {
+                    (
+                        "toast accent on background_primary",
+                        accent.color(&c),
+                        c.background_primary,
+                    )
+                });
+            for (name, fg, bg) in non_text.into_iter().chain(toast_accents) {
                 let ratio = contrast_ratio(fg, bg);
                 if ratio < 3.0 {
                     failures.push(format!("{theme}: {name} is {ratio:.2}, needs 3"));

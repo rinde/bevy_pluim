@@ -44,6 +44,10 @@ pub enum IconColor {
     WarningText,
     /// [`ThemeColors::danger_hover_text`], the text of a dangerous action while hovered.
     DangerHoverText,
+    /// [`ThemeColors::info_text`].
+    InfoText,
+    /// [`ThemeColors::wait_text`].
+    WaitText,
 }
 
 impl IconColor {
@@ -60,6 +64,8 @@ impl IconColor {
             Self::DangerText => colors.danger_text,
             Self::WarningText => colors.warning_text,
             Self::DangerHoverText => colors.danger_hover_text,
+            Self::InfoText => colors.info_text,
+            Self::WaitText => colors.wait_text,
         }
     }
 }
