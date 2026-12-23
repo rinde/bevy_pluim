@@ -106,6 +106,15 @@ and once it shows, `focus_opened_menus` moves the focus on to the menu's first e
 then, so that Shift+Tab can still reach the popover and leave it. It waits for the popover to show,
 since a roving group moves the focus off a hidden item.
 
+## A context menu is a popover opened at a point
+
+A [`ContextMenu`](../modules/context_menu.md) opens the popover around its menu with `AtPoint` on
+it: `PopupPlacement::place` then puts it at the point with `fit_at_point`, not beside an anchor.
+While open, its `PopupParts::button` is the node with the `ContextMenu`, so scrolling around that
+node, hiding it and despawning it close the menu, but a press on it counts as outside (it is no
+button that toggles) and the anchor's accessibility node is left alone. Closing restores the
+popover's own anchor.
+
 ## Hiding a combo closes its popup
 
 A popup is a `FixedNode`, which lays out against the viewport and so ignores the

@@ -43,6 +43,8 @@ Cross-cutting design: [popups](../design/popups.md).
 - When the popup shows, `end_press` removes `Pressed` up to the tooltip node and sends `MouseKind::Cancel(CancelCause::Widget)`, so `Button` fires no `Activate` on the lift. A widget that picks on `Click` or `Released` would not be covered.
 - A short tap shows nothing and activates as usual.
 
+A press at or inside a [`ContextMenu`](context_menu.md) node starts no long press: the menu opens instead. Opening a context menu also hides the tooltips at that node until it is hovered or focused anew.
+
 ## Edge cases
 
 - Only nodes marked `TooltipActive` (hovered, touched or keyboard-focused) are visited, so a hover counts from the next frame.

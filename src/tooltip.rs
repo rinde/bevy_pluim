@@ -9,6 +9,7 @@ use bevy::prelude::*;
 use bevy::ui::{ComputedNode, Pressed, UiGlobalTransform, UiSystems};
 use bevy::ui_widgets::Activate;
 
+use crate::context_menu::ContextNodes;
 use crate::float::{Float, UiViewport, below_or_above, keep_in_window_x};
 use crate::focus::AccessibilitySync;
 use crate::theme::Theme;
@@ -85,7 +86,7 @@ impl Tooltip {
 struct TooltipDescription(String);
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
-struct TooltipClock {
+pub(crate) struct TooltipClock {
     elapsed: f32,
     suppressed: bool,
     touch: Option<TouchPress>,
@@ -126,7 +127,7 @@ struct TouchPress {
 
 /// Marks a [`Tooltip`] node `update_tooltips` must visit, so a quiet frame visits none.
 #[derive(Component, Clone, Copy, Debug)]
-struct TooltipActive;
+pub(crate) struct TooltipActive;
 
 /// The popup of a [`Tooltip`] node.
 #[derive(Component, Clone, Copy, Debug, Eq, PartialEq, Reflect)]
@@ -210,6 +211,21 @@ fn track_active_tooltips(
     }
 }
 
+/// Hides the tooltips at and around a node until it is hovered or focused anew.
+pub(crate) fn dismiss_at(
+    target: In<Entity>,
+    parents: Query<&ChildOf>,
+    mut nodes: Query<&mut TooltipClock, With<TooltipActive>>,
+) {
+    let chain = std::iter::once(target.0).chain(parents.iter_ancestors(target.0));
+    for entity in chain {
+        if let Ok(mut clock) = nodes.get_mut(entity) {
+            clock.suppressed = true;
+            clock.elapsed = 0.0;
+        }
+    }
+}
+
 /// Hides the tooltip of an activated node until it is hovered or focused anew.
 fn dismiss_on_activate(t: On<Activate>, mut nodes: Query<&mut TooltipClock, With<TooltipActive>>) {
     if let Ok(mut clock) = nodes.get_mut(t.event().entity) {
@@ -227,6 +243,7 @@ fn track_touch(
         Query<(&mut TooltipClock, Has<TooltipRef>), With<TooltipActive>>,
     )>,
     mut claims: ResMut<TooltipClaims>,
+    contexts: ContextNodes,
     mut commands: Commands,
 ) {
     let event = t.event();
@@ -234,6 +251,10 @@ fn track_touch(
         return;
     }
     if matches!(event.kind, MouseKind::Pressed(_)) {
+        // A long press there opens the context menu instead.
+        if contexts.at(event.entity).is_some() {
+            return;
+        }
         let node = std::iter::successors(Some(event.entity), |e| {
             parents.get(*e).ok().map(ChildOf::parent)
         })
@@ -666,6 +687,7 @@ mod tests {
             kind,
             pointer: PointerId::Touch(0),
             press_hit: None,
+            position: Vec2::ZERO,
         });
         app.world_mut().flush();
     }
@@ -736,6 +758,7 @@ mod tests {
             kind: RELEASED,
             pointer: PointerId::Touch(1),
             press_hit: None,
+            position: Vec2::ZERO,
         });
         for _ in 0..4 {
             tick(&mut app);

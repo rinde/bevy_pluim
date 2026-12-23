@@ -20,8 +20,9 @@ pub(super) fn lists(spawner: In<StackChildSpawner>, mut commands: Commands) {
                 --
                 ~{groups()}
                 Children [
-                    @variant("One selected", bsn! {
+                    @variant("Right-click", bsn! {
                         List
+                        DemoContextList
                         @{Selection::builder().one().scene_with_items(countries())}
                     })
                     --
@@ -66,6 +67,63 @@ pub(super) fn lists(spawner: In<StackChildSpawner>, mut commands: Commands) {
             ]
         },
     );
+}
+
+/// Marks a list of the overview whose context menu is still to be made.
+#[derive(Component, Default, Clone)]
+pub(super) struct DemoContextList;
+
+/// Gives each new [`DemoContextList`] a menu that says what was chosen on which row.
+pub(super) fn add_context_menus(
+    mut commands: Commands,
+    lists: Query<Entity, Added<DemoContextList>>,
+    root: Single<Entity, With<UiRoot>>,
+) {
+    for list in &lists {
+        let popover = commands
+            .spawn((
+                Popover::new(list).with_name("Country"),
+                PopoverState::Closed,
+                ChildOf(*root),
+            ))
+            .id();
+        let entries = [
+            MenuEntry::new("Show on the map"),
+            MenuEntry::new("Delete").with_tone(Tone::Danger).in_group(1),
+        ];
+        let menu = commands
+            .spawn((
+                Menu,
+                Selection::builder()
+                    .zero_or_one()
+                    .build_with_items(entries.map(|data| Item { data })),
+                ChildOf(popover),
+            ))
+            .observe(say_chosen_country)
+            .id();
+        commands.entity(list).insert(ContextMenu::new(menu));
+    }
+}
+
+fn say_chosen_country(
+    chosen: On<MenuActivated>,
+    targets: Query<&ContextTarget>,
+    entries: Query<&Item<MenuEntry>>,
+    countries: Query<&Item<String>>,
+    root: Single<Entity, With<UiRoot>>,
+    mut commands: Commands,
+) {
+    let Ok(entry) = entries.get(chosen.item) else {
+        return;
+    };
+    let country = targets
+        .get(chosen.entity)
+        .ok()
+        .and_then(ContextTarget::item)
+        .and_then(|item| countries.get(item).ok());
+    let on = country.map_or("no row", |country| country.data.as_str());
+    let text = format!("Chose {} on {on}", entry.data.label);
+    commands.spawn((Toast::new(text), ChildOf(*root)));
 }
 
 pub(super) fn virtual_list_scroll_area(list: VirtualList) -> impl Scene {

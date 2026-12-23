@@ -35,7 +35,13 @@ impl TouchPans {
     pub(crate) fn panned(&self, pointer: PointerId) -> bool {
         self.pans
             .get(&pointer)
-            .is_some_and(|pan| pan.panning || pan.caught().is_some())
+            .is_some_and(|pan| pan.panning || pan.claimed || pan.caught().is_some())
+    }
+
+    /// Takes over the finger's press, as a long press does: its drag pans nothing and its lift is
+    /// no tap.
+    pub(crate) fn claim(&mut self, pointer: PointerId) {
+        self.pans.entry(pointer).or_default().claimed = true;
     }
 }
 
@@ -63,6 +69,8 @@ struct Pan {
     /// How much of the finger's travel since the press has been scrolled.
     applied: Vec2,
     panning: bool,
+    /// A long press took the press over.
+    claimed: bool,
     /// The finger's travel since the press at the times it was seen (seconds of [`Time`]),
     /// the last ~[`VELOCITY_WINDOW`] of it, from which the fling starts.
     samples: VecDeque<(f32, Vec2)>,
@@ -253,6 +261,9 @@ pub(super) fn pan_with_finger(
             let PanTarget::Area(target) = pan.target else {
                 return;
             };
+            if pan.claimed {
+                return;
+            }
             record_sample(&mut pan.samples, now, distance);
             if !pan.panning {
                 if distance.length() <= DRAG_THRESHOLD {

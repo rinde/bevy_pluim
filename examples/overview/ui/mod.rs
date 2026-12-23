@@ -39,6 +39,7 @@ use bevy_pluim::color_palette::ColorPalette;
 use bevy_pluim::color_palette_combo::{ColorPaletteCombo, ColorPaletteDefault};
 use bevy_pluim::color_push_button::ColorPushButton;
 use bevy_pluim::combo::{Combo, ComboPlaceholder};
+use bevy_pluim::context_menu::{ContextMenu, ContextTarget};
 use bevy_pluim::divider::Divider;
 use bevy_pluim::filter_chips::{Chip, FilterChips};
 use bevy_pluim::filter_combo::FilterCombo;
@@ -57,7 +58,7 @@ use bevy_pluim::modal::{Modal, ModalClosed, ModalRefs};
 use bevy_pluim::numeric_stepper::{NumericStepper, Value};
 use bevy_pluim::panel::{Panel, PanelRefs};
 use bevy_pluim::pill::{Pill, PillTone};
-use bevy_pluim::popover::{Popover, PopoverClosed};
+use bevy_pluim::popover::{Popover, PopoverClosed, PopoverState};
 use bevy_pluim::progress_bar::{Progress, ProgressBar};
 use bevy_pluim::push_button::{ButtonSize, IconPlacement, PushButton};
 use bevy_pluim::scroll_area::ScrollArea;
@@ -89,6 +90,7 @@ impl Plugin for OverviewPlugin {
                 cards::fill_setting_rows,
                 feedback::follow_cursor,
                 feedback::fill_modals,
+                lists::add_context_menus,
             ),
         );
     }

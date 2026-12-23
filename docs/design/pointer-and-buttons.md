@@ -70,6 +70,18 @@ work is the rest of epic #793).
 
 **Long press on a `Tooltip` (#802).** A finger held `TOOLTIP_DELAY_SECS` on a `Tooltip` node without moving past `DRAG_THRESHOLD` shows the popup (above the node when it fits). When it shows, the press is canceled (`end_press`: `Pressed` removed, a `Cancel(CancelCause::Widget)` for the look), so the lift fires no `Activate` and the widget picks nothing; a short tap is unchanged. See [`tooltip.rs`](../modules/tooltip.md).
 
+**Context menus.** A node with a [`ContextMenu`](../modules/context_menu.md) opens its menu on a
+secondary click, a `MouseKind::Click(PointerButton::Secondary)` on it or inside it, and on a
+finger held there for `TOOLTIP_DELAY_SECS` without moving past `DRAG_THRESHOLD`. The observer
+reads `MouseEvent`, which is sent on the node under the pointer before any `PointerClick` is
+stopped on the way up, so a `List` row is heard while `keep_other_buttons_from_picking` still
+keeps the click from the `ListBox`. When the long press opens, the press is canceled up to the
+root (`end_press`) and the finger is claimed (`TouchPans::claim`), so it counts as panned: its
+lift picks, activates and closes nothing, and its drag scrolls nothing. A pan therefore opens no
+menu, and neither does a touch that stops a fling. A `Tooltip` under the same finger stays away:
+the menu wins. `MouseEvent` carries the pointer's position, which `UiViewport::ui_point` turns
+into the UI coordinates the menu is placed at.
+
 **Drag controls (#799).** `MouseEvent.pointer` says which pointer (the mouse or one finger) sent an event. A `NumericStepper` scrubs with the pointer that went down first (`Scrub.pointer`); a second finger's press and drag are ignored, so it neither starts another scrub nor moves or ends the first. `end_scrub` reads `Touches`, so a lift or a cancel of the last finger releases `HoverLock` and the cursor. The headless `Slider` ignores `PointerCancel`, so the library's `end_canceled_presses` clears its `Pressed` and drag state when `Touches` reports a canceled finger. Scenarios: `slider_touch_*.ron`, `numeric_stepper_touch_*.ron` (scrub, tap, second finger, releases hover lock), `scroll_area_touch_thumb_*.ron`. The scenario tester's `TouchCancel` despawns the pointer (an `Out`), it sends no `PointerCancel`.
 
 ## "Is the pointer on it?" is picking's `Hovered`

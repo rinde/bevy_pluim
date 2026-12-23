@@ -26,6 +26,7 @@ use bevy_pluim::color_palette_combo::{
 };
 use bevy_pluim::color_push_button::{ColorPushButton, ColorSquare};
 use bevy_pluim::combo::{Combo, ComboButton, ComboList, ComboPlaceholder, ComboRefs, ComboState};
+use bevy_pluim::context_menu::{ContextMenu, ContextTarget};
 use bevy_pluim::divider::Divider;
 use bevy_pluim::filter_chips::{ChipCount, ChipLabel, ChipRefs, ChipView, FilterChips};
 use bevy_pluim::filter_combo::{FilterCombo, FilterComboRefs};
@@ -176,6 +177,8 @@ fn the_widget_components_are_in_the_type_registry() {
         assert_component::<Modal>(registry);
         assert_component::<Popover>(registry);
         assert_component::<PopoverState>(registry);
+        assert_component::<ContextMenu>(registry);
+        assert_component::<ContextTarget>(registry);
         assert_component::<Menu>(registry);
         assert_component::<MenuEntryView>(registry);
         assert_registered::<MenuEntry>(registry);
