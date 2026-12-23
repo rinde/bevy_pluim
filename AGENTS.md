@@ -372,7 +372,7 @@ through the `justfile` and so do not use it.
 | Task | `just` | Plain cargo |
 | --- | --- | --- |
 | Format | `just fmt` | `cargo fmt --all` |
-| Lint | `just lint` | `cargo fmt --all --check`, `cargo clippy --all-targets --locked -- -D warnings`, `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --document-private-items` |
+| Lint | `just lint` | `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --document-private-items` |
 | Test (one shuffle seed) | `just test` | `cargo nextest run --workspace --all-targets` then `cargo test --workspace --doc` |
 | Test (all shuffle seeds) | `just test-all-seeds` | `cargo test --workspace --all-targets` then `cargo test --workspace --doc` |
 | Run an example | `just example NAME` | `cargo run --example NAME` |
