@@ -17,7 +17,8 @@ use crate::list::{
     order_item_views, sync_multi_select, sync_selected,
 };
 use crate::select::{
-    Item, NoData, Selection, SelectionParam, SelectionValue, StructureChanges, items_change,
+    ChangedItems, Item, NoData, Selection, SelectionParam, SelectionValue, StructureChanges,
+    items_change,
 };
 use crate::tailwind::color_name;
 use crate::theme::Theme;
@@ -213,7 +214,7 @@ fn sync_swatches(
 
 /// Puts the edited color of an [`Item<Color>`] on its swatches.
 fn sync_item_colors(
-    changed: Query<Entity, Changed<Item<Color>>>,
+    changed: ChangedItems<Color>,
     items: Query<&Item<Color>>,
     palettes: Query<(), With<ColorPalette>>,
     selections: SelectionParam,
@@ -222,7 +223,7 @@ fn sync_item_colors(
     mut commands: Commands,
     hover_lock: Res<HoverLock>,
 ) {
-    let changed: HashSet<Entity> = changed.iter().collect();
+    let changed: HashSet<Entity> = changed.iter().map(|(item, _)| item).collect();
     if changed.is_empty() {
         return;
     }
@@ -263,7 +264,8 @@ fn sync_accessible_names(
         >,
         Query<(&ItemView, &mut AccessibilityNode)>,
     )>,
-    changed_items: Query<&NoteViews, Or<(Changed<Item<Color>>, Changed<ColorName>)>>,
+    changed_items: ChangedItems<Color>,
+    changed_names: Query<&NoteViews, Changed<ColorName>>,
     mut removed_names: RemovedComponents<ColorName>,
     views_of_item: Query<&NoteViews>,
     palettes: Query<(), With<ColorPalette>>,
@@ -276,8 +278,11 @@ fn sync_accessible_names(
         .read()
         .filter_map(|item| views_of_item.get(item).ok());
     let mut all = swatches.p1();
-    for swatch in changed_items
+    let edited = changed_items
         .iter()
+        .filter_map(|(item, _)| views_of_item.get(item).ok());
+    for swatch in edited
+        .chain(&changed_names)
         .chain(unnamed)
         .flat_map(NoteViews::iter)
     {

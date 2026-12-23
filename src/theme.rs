@@ -489,7 +489,10 @@ pub(crate) fn readable_ink(fill: Color) -> Color {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::button::ButtonState;
+    use crate::icon_button::{IconButtonSize, ToggleState, Tone, look};
     use crate::list::{NoteTone, note_ink};
+    use crate::push_button;
 
     #[test]
     fn the_default_themes_differ_in_every_new_slot() {
@@ -694,7 +697,19 @@ mod tests {
             ("light", DEFAULT_LIGHT_THEME_COLORS),
             ("dark", DEFAULT_DARK_THEME_COLORS),
         ] {
+            let pressed_on = ButtonState::new(false, true, true, Some(&ToggleState(true)));
+            let pressed_icon = look(&c, Tone::Neutral, IconButtonSize::Regular, pressed_on);
             let text = [
+                (
+                    "pressed on PushButton",
+                    push_button::ink_for(&c, pressed_on),
+                    push_button::background_for(&c, pressed_on),
+                ),
+                (
+                    "pressed on IconButton",
+                    pressed_icon.icon.color(&c),
+                    pressed_icon.background,
+                ),
                 (
                     "text_primary on background_primary",
                     c.text_primary,

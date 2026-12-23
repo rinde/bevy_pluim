@@ -280,12 +280,24 @@ pub(crate) const fn background_for(colors: &ThemeColors, state: ButtonState) -> 
     }
 }
 
+/// The color of the label and the icon.
+pub(crate) const fn ink_for(colors: &ThemeColors, state: ButtonState) -> Color {
+    if state.disabled {
+        colors.text_disabled
+    } else if state.on && !state.pressed {
+        colors.accent_subtle_text
+    } else {
+        colors.text_primary
+    }
+}
+
 fn handle_hover(
     trigger: On<MouseEvent>,
     mut query: Query<
-        (&mut BackgroundColor, Option<&ToggleState>),
+        (&mut BackgroundColor, &PushButtonRefs, Option<&ToggleState>),
         (Without<InteractionDisabled>, Without<NoDefaultHover>),
     >,
+    mut texts: Query<&mut TextColor, Or<(With<PushButtonLabel>, With<PushButtonIcon>)>>,
     theme: Res<Theme>,
 ) {
     if !changes_look(trigger.event().kind) {
@@ -293,11 +305,15 @@ fn handle_hover(
     }
     let pressed = trigger.event().pressed();
     let hovered = trigger.event().hovered();
-    if let Ok((mut background, toggle)) = query.get_mut(trigger.event().event_target()) {
-        *background = BackgroundColor(background_for(
-            theme.colors(),
-            ButtonState::new(false, pressed, hovered, toggle),
-        ));
+    if let Ok((mut background, refs, toggle)) = query.get_mut(trigger.event().event_target()) {
+        let state = ButtonState::new(false, pressed, hovered, toggle);
+        *background = BackgroundColor(background_for(theme.colors(), state));
+        let ink = TextColor(ink_for(theme.colors(), state));
+        for id in std::iter::once(refs.label_id).chain(refs.icon_id) {
+            if let Ok(mut color) = texts.get_mut(id) {
+                color.set_if_neq(ink);
+            }
+        }
     }
 }
 
@@ -372,7 +388,7 @@ fn theme_push_button(
             hover_lock.hovered(*hovered) && !no_default_hover,
             toggle,
         );
-        let on = state.on;
+        let ink = TextColor(ink_for(theme.colors(), state));
         let mut wanted = node.clone();
         background_color.0 = background_for(theme.colors(), state);
         border_color.set_all(theme.colors().border);
@@ -398,13 +414,7 @@ fn theme_push_button(
         };
 
         if let Ok((mut text_color, mut text_font)) = labels.get_mut(refs.label_id) {
-            text_color.set_if_neq(TextColor(if disabled {
-                theme.colors().text_disabled
-            } else if on {
-                theme.colors().accent_subtle_text
-            } else {
-                theme.colors().text_primary
-            }));
+            text_color.set_if_neq(ink);
             text_font.set_if_neq(TextFont {
                 font: theme.body_font.clone().into(),
                 font_size: Theme::font_size(font_size),
@@ -416,13 +426,7 @@ fn theme_push_button(
         if let Some(icon_id) = refs.icon_id
             && let Ok((mut text_color, mut text_font)) = icons.get_mut(icon_id)
         {
-            text_color.set_if_neq(TextColor(if disabled {
-                theme.colors().text_disabled
-            } else if on {
-                theme.colors().accent_subtle_text
-            } else {
-                theme.colors().text_primary
-            }));
+            text_color.set_if_neq(ink);
             text_font.set_if_neq(TextFont {
                 font: theme.body_font.clone().into(),
                 font_size: Theme::font_size(font_size),

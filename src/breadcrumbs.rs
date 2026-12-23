@@ -9,7 +9,7 @@ use bevy::ui_widgets::Activate;
 
 use crate::label::Label;
 use crate::link::Link;
-use crate::select::{Item, Selection, SelectionParam};
+use crate::select::{ChangedItems, Item, Selection, SelectionParam};
 
 /// Registers the systems and observers of [`BreadCrumbs`].
 ///
@@ -36,7 +36,7 @@ pub struct BreadCrumb(Entity);
 
 fn selection_change(
     q: Query<(), Changed<Selection>>,
-    changed_items: Query<Entity, Changed<Item<String>>>,
+    changed_items: ChangedItems<String>,
     mut removed_items: RemovedComponents<Item<String>>,
     selections: SelectionParam,
     lists: Query<(Entity, Option<&Children>, &Selection, Ref<BreadCrumbs>)>,
@@ -52,6 +52,7 @@ fn selection_change(
     // Rebuild a trail once per run: two passes would both see the old children and spawn it twice.
     let touched_items = changed_items
         .iter()
+        .map(|(item, _)| item)
         .chain(removed_items.read())
         .collect::<HashSet<Entity>>();
     for (bread_crumbs_ref, children, list_selection, bread_crumbs) in lists {
