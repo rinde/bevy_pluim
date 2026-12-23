@@ -96,7 +96,7 @@ which doc to open, and each doc links on to the design notes it relies on.
 - [`popup.rs`](docs/modules/popup.md): Crate-private controller of the combo popups and the popover: open state, placement, button look, closing and open/close side effects.
 - [`popover.rs`](docs/modules/popover.md): `Popover`: a popup beside an anchor node that holds the app's own contents.
 - [`float.rs`](docs/modules/float.md): `Float`: the viewport-placed popup layer, and the helpers that keep popups inside the window.
-- [`tooltip.rs`](docs/modules/tooltip.md): `Tooltip`: a popup shown after the pointer rests on a node, or a finger is held on it (a long press: no `Activate` on lift).
+- [`tooltip.rs`](docs/modules/tooltip.md): `Tooltip`: a popup shown after the pointer rests on a node, a finger is held on it (a long press: no `Activate` on lift) or it has the keyboard focus.
 - [`toast.rs`](docs/modules/toast.md): `Toast`: a short-lived message stacked along the bottom of its parent.
 - [`callout.rs`](docs/modules/callout.md): `Callout`: a short text pinned to a screen point (the cursor, say), solid, above everything and kept inside the window.
 
