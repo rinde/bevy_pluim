@@ -23,6 +23,8 @@ pub(crate) enum GlyphKey {
     Computer,
     /// The `LightDarkToggle`'s moon.
     Moon,
+    /// The ring of a `Spinner`.
+    Spinner,
 }
 
 /// The handles of the generated images, kept alive so they outlive the widgets.

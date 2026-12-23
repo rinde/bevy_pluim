@@ -2,13 +2,14 @@
 
 use crate::helpers::{
     headless_app, hover, item_views, lay_out, pointer_location, real_input, selected_items,
-    settle_frames, tabs_of, tick, wheel_app,
+    settle_frames, tabs_of, tick, views_of_list, wheel_app,
 };
 use bevy::MinimalPlugins;
 use bevy::asset::AssetPlugin;
 use bevy::camera::ClearColor;
 use bevy::ecs::event::PropagateEntityTrigger;
 use bevy::input::InputPlugin;
+use bevy::input::mouse::MouseScrollPixelsPerLine;
 use bevy::picking::DefaultPickingPlugins;
 use bevy::picking::backend::HitData;
 use bevy::picking::events::{Pointer, PointerClick, PointerDrag, PointerPress, PointerRelease};
@@ -730,21 +731,21 @@ fn many_wheel_messages_in_one_frame_are_applied_and_clamped_one_after_another() 
 }
 
 #[test]
-fn a_wheel_line_is_21_pixels_and_control_swaps_the_axes() {
+fn a_wheel_line_is_bevys_default_of_100_pixels_and_control_swaps_the_axes() {
     use bevy::input::mouse::MouseScrollUnit::Line;
     let mut app = wheel_app();
     let area = scrolling_contents(&mut app, None, SCROLL_BOTH, Vec2::ZERO, 1.0);
     hover(&mut app, &[(PointerId::Mouse, area)]);
     wheel(&mut app, Line, 0.0, -2.0);
     app.update();
-    assert_eq!(scroll_of(&app, area), Vec2::new(0.0, 42.0));
+    assert_eq!(scroll_of(&app, area), Vec2::new(0.0, 200.0));
     app.world_mut()
         .get_resource_mut::<ButtonInput<KeyCode>>()
         .unwrap()
         .press(KeyCode::ControlLeft);
     wheel(&mut app, Line, 0.0, -1.0);
     app.update();
-    assert_eq!(scroll_of(&app, area), Vec2::new(21.0, 42.0));
+    assert_eq!(scroll_of(&app, area), Vec2::new(100.0, 200.0));
 }
 
 #[test]
@@ -955,13 +956,14 @@ fn a_finger_that_pans_from_a_tab_and_lifts_on_it_selects_nothing() {
         .id();
     app.update();
     app.update();
-    let second = tabs_of(&app, bar)[1];
+    let [first, second] = [0, 1].map(|n| tabs_of(&app, bar)[n]);
     let before = selected_items(&app, bar);
 
-    touch_gesture(&mut app, second, &[Vec2::new(0.0, -20.0)]);
-    assert_eq!(selected_items(&app, bar), before, "a pan");
     touch_gesture(&mut app, second, &[]);
-    assert_ne!(selected_items(&app, bar), before, "a tap");
+    let tapped = selected_items(&app, bar);
+    assert_ne!(tapped, before, "a tap selects");
+    touch_gesture(&mut app, first, &[Vec2::new(0.0, -20.0)]);
+    assert_eq!(selected_items(&app, bar), tapped, "a pan does not");
 }
 
 #[expect(clippy::cast_sign_loss, reason = "a settle time is not negative")]
@@ -1913,4 +1915,83 @@ fn a_row_of_a_disabled_list_still_scrolls_its_area_with_the_wheel_and_a_finger()
     hover(&mut app, &[]);
     press_and_pan(&mut app, &[row]);
     assert_eq!(scroll_of(&app, area), Vec2::new(0.0, 50.0));
+}
+
+/// Turns the wheel one line over `row` and returns how far its scrolling ancestor moved.
+fn wheel_one_line_over(app: &mut App, row: Entity) -> f32 {
+    let mut area = row;
+    while app.world().get::<Node>(area).unwrap().overflow.y != OverflowAxis::Scroll {
+        area = app.world().get::<ChildOf>(area).unwrap().parent();
+    }
+    app.world_mut().entity_mut(area).insert(ComputedNode {
+        size: Vec2::splat(100.0),
+        content_size: Vec2::splat(400.0),
+        inverse_scale_factor: 1.0,
+        ..default()
+    });
+    hover(app, &[(PointerId::Mouse, row)]);
+    let before = app.world().get::<ScrollPosition>(area).unwrap().y;
+    wheel(app, bevy::input::mouse::MouseScrollUnit::Line, 0.0, -1.0);
+    app.update();
+    app.world().get::<ScrollPosition>(area).unwrap().y - before
+}
+
+#[test]
+fn a_wheel_line_moves_areas_popup_lists_and_virtual_lists_by_bevys_pixels_per_line() {
+    let mut app = wheel_app();
+    let mut pixels = MouseScrollPixelsPerLine::default();
+    *pixels = 40.0;
+    app.insert_resource(pixels);
+    app.world_mut().spawn((Window::default(), PrimaryWindow));
+
+    let area = scrolling_contents(&mut app, None, Overflow::scroll_y(), Vec2::ZERO, 1.0);
+    let in_area = app.world_mut().spawn((Node::default(), ChildOf(area))).id();
+    let items = || ["a", "b"].map(|s| Item::new(s.to_string()));
+    let combo = app
+        .world_mut()
+        .spawn((
+            Combo,
+            Selection::builder().zero_or_one().build_with_items(items()),
+        ))
+        .id();
+    let virtual_area = scrolling_contents(&mut app, None, Overflow::scroll_y(), Vec2::ZERO, 1.0);
+    app.world_mut().spawn((
+        VirtualList::new(RowHeight::new(28.0).unwrap()),
+        Selection::builder().zero_or_one().build_with_items(items()),
+        ChildOf(virtual_area),
+    ));
+    app.update();
+    app.world_mut().entity_mut(combo).insert(ComboState::Open);
+    app.update();
+    app.update();
+
+    let list = app.world().get::<ComboRefs>(combo).unwrap().list();
+    let popup_row = views_of_list(&mut app, list)[0];
+    let virtual_row = app
+        .world_mut()
+        .query_filtered::<Entity, With<VirtualListRow>>()
+        .iter(app.world())
+        .next()
+        .unwrap();
+
+    for row in [in_area, popup_row, virtual_row] {
+        assert_eq!(wheel_one_line_over(&mut app, row), 40.0);
+    }
+}
+
+#[test]
+fn a_wheel_line_is_bevys_default_in_an_app_without_pixels_per_line() {
+    let mut app = wheel_app();
+    app.world_mut()
+        .remove_resource::<MouseScrollPixelsPerLine>();
+    let area = scrolling_contents(&mut app, None, Overflow::scroll_y(), Vec2::ZERO, 1.0);
+    hover(&mut app, &[(PointerId::Mouse, area)]);
+    wheel(
+        &mut app,
+        bevy::input::mouse::MouseScrollUnit::Line,
+        0.0,
+        -1.0,
+    );
+    app.update();
+    assert_eq!(scroll_of(&app, area), Vec2::new(0.0, 100.0));
 }

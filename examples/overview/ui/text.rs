@@ -70,6 +70,12 @@ pub(super) fn tags(spawner: In<StackChildSpawner>, icon: Res<Icon>, mut commands
                 --
                 ~{groups()}
                 Children [
+                    @variant("Spinner", bsn! { ~{Spinner::new("Loading")} })
+                    --
+                    @variant("Spinner: large, accent", bsn! {
+                        ~{Spinner::new("Saving").with_size(32.0).with_color(IconColor::AccentSubtleText)}
+                    })
+                    --
                     @variant("Pill: neutral", bsn! { ~{Pill::new("Idle")} })
                     --
                     @variant("Pill: info", bsn! { ~{Pill::new("Running").with_tone(PillTone::Info)} })

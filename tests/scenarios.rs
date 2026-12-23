@@ -1644,6 +1644,7 @@ fn every_widgets_setup_screen_builds_and_shows_its_theme_button() {
         WidgetsSetup::SettingRows,
         WidgetsSetup::Badge,
         WidgetsSetup::LineBadges,
+        WidgetsSetup::Spinners,
         WidgetsSetup::IconButtons,
         WidgetsSetup::Gallery,
         WidgetsSetup::Toolbar,
@@ -4656,6 +4657,36 @@ fn a_text_field_from_a_scene_keeps_its_default_widths() {
 }
 
 #[test]
+fn a_text_field_from_a_scene_takes_limits() {
+    let mut app = App::new();
+    app.add_plugins(bevy_stagecraft::HeadlessPlugins::default());
+    app.init_resource::<ClearColor>();
+    app.add_plugins((bevy::scene::ScenePlugin, bevy_pluim::WidgetsPlugin));
+    app.finish();
+    app.cleanup();
+    let mut field = app.world_mut().spawn_empty();
+    field
+        .apply_scene(bsn! {
+            TextField {
+                max_characters: {Some(6)},
+                filter: {Some::<fn(char) -> bool>(|c| c.is_ascii_digit())},
+            }
+        })
+        .unwrap();
+    let field = field.id();
+    settle(&mut app);
+
+    let input = app.world().get::<TextFieldRefs>(field).unwrap().input();
+    let editable = app.world().get::<bevy::text::EditableText>(input).unwrap();
+    assert_eq!(editable.max_characters, Some(6));
+    assert!(
+        app.world()
+            .get::<bevy::text::EditableTextFilter>(input)
+            .is_some()
+    );
+}
+
+#[test]
 fn a_horizontal_list_in_a_narrow_parent_keeps_the_content_width_of_its_rows() {
     let mut app = widgets_app();
     app.world_mut().spawn(Camera2d);
@@ -5338,7 +5369,7 @@ fn the_overview_scroll_area_page_has_rows_and_visible_scroll_bars() {
 
 /// Gallery groups with no touch scenario because they are not interactive, or
 /// are built only from widgets whose own groups have one.
-const GROUPS_WITHOUT_TOUCH: [(&str, &str); 10] = [
+const GROUPS_WITHOUT_TOUCH: [(&str, &str); 11] = [
     (
         "ThemeEditor",
         "a card of steppers, sliders, combos and fields, each covered by its own group",
@@ -5359,6 +5390,7 @@ const GROUPS_WITHOUT_TOUCH: [(&str, &str); 10] = [
     ("Toast", "display only: a timed message"),
     ("ProgressBar", "display only: how far a task is"),
     ("Callout", "display only: a text pinned to a point"),
+    ("Spinner", "display only: a turning ring"),
     ("Theme", "colors and fonts, no input"),
     ("Accessibility", "the accessibility tree, not input"),
 ];
