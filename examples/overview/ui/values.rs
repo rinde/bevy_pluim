@@ -13,7 +13,7 @@ use bevy::ui::Checked;
 use bevy::ui_widgets::{SliderValue, ValueChange};
 use bevy_pluim::checkbox::Checkbox;
 use bevy_pluim::numeric_stepper::{self, FloatValue, ValueFormat};
-use bevy_pluim::text_field::{TextFieldChange, TextFieldCommit};
+use bevy_pluim::text_field::{TextFieldChange, TextFieldCommit, TextFieldError};
 
 #[derive(Component, Debug, Clone, Copy, Default)]
 struct ReportLabel;
@@ -245,6 +245,15 @@ pub(super) fn text_fields(
                         }
                     })
                     --
+                    @variant("Several lines", bsn! {
+                        TextField {
+                            value: {"Change at Utrecht.\nThe bicycle stays in the rear carriage, next to the door with the blue sign.\nCall on arrival.\nBring the signed form.".to_string()},
+                            placeholder: {Some("Notes".to_string())},
+                            name: {Some("Notes".to_string())},
+                            lines: 3_u32,
+                        }
+                    })
+                    --
                     @variant("Disabled", bsn! {
                         TextField {
                             placeholder: {Some("Unavailable".to_string())},
@@ -252,6 +261,12 @@ pub(super) fn text_fields(
                             icon: {Some(HandleTemplate::Handle(locked_search))},
                         }
                         InteractionDisabled
+                    })
+                    --
+                    @variant("Checked while typing", bsn! {
+                        TextField { value: {"Jo".to_string()}, name: {Some("Station".to_string())} }
+                        TextFieldError({NAME_TOO_SHORT.to_string()})
+                        on(check_name)
                     })
                     --
                     @variant("Change and commit events", bsn! {
@@ -273,6 +288,17 @@ pub(super) fn text_fields(
             ]
         },
     );
+}
+
+const NAME_TOO_SHORT: &str = "Enter at least 3 characters, so the station can be told apart";
+
+fn check_name(change: On<TextFieldChange>, mut commands: Commands) {
+    let mut field = commands.entity(change.entity);
+    if change.value.chars().count() < 3 {
+        field.insert(TextFieldError::new(NAME_TOO_SHORT));
+    } else {
+        field.remove::<TextFieldError>();
+    }
 }
 
 fn level(value: &Value) -> String {

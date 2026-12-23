@@ -89,6 +89,10 @@ touch stops only the fling of the area its press resolves to, and is then not a 
 area, like the wheel; one that does not writes nothing. Non-goal: no rubber band or bounce past
 the limits, the fling stops at `[0, max]`.
 
+The text of a `TextField` of several lines that has more than it shows scrolls like a nested
+area, by the wheel and a finger, though it has no `ScrollPosition`
+([`text_field.md`](../modules/text_field.md#several-lines)).
+
 ## A scroll area scrolls what the keys focus into view
 
 `scroll_into_view` in

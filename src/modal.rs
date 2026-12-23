@@ -42,6 +42,11 @@ impl Plugin for ModalPlugin {
     }
 }
 
+/// Where an opening modal puts the focus instead of its dialog, which it then keeps in its
+/// contents: a press on nothing leaves the focus where it is.
+#[derive(Component, Clone, Copy, Debug)]
+pub(crate) struct InitialFocus(pub(crate) Entity);
+
 /// A dialog: a [`Panel`] centered on a backdrop that covers the window.
 ///
 /// Spawn it as a child of the app's UI root. While it is open, the backdrop takes all pointer
@@ -250,33 +255,38 @@ fn open_combos(
 /// Stacks a newly opened modal above the open ones and moves the focus to its dialog.
 fn take_focus(
     modal: In<Entity>,
-    refs: Query<&ModalRefs, Without<FocusReturn>>,
+    refs: Query<(&ModalRefs, Option<&InitialFocus>), Without<FocusReturn>>,
     open: Query<&GlobalZIndex, (With<FocusReturn>, With<ModalRefs>)>,
     mut focus: ResMut<InputFocus>,
     mut commands: Commands,
 ) {
     let modal = modal.0;
-    let Ok(refs) = refs.get(modal) else {
+    let Ok((refs, initial)) = refs.get(modal) else {
         return;
     };
     let z = open.iter().map(|z| z.0 + 1).max().unwrap_or(MODAL_Z);
     commands
         .entity(modal)
         .insert((FocusReturn(focus.get()), GlobalZIndex(z)));
-    focus.set(refs.panel, FocusCause::Navigated);
+    focus.set(home(*refs, initial), FocusCause::Navigated);
+}
+
+/// Where the focus of a modal goes when nothing in it has it.
+fn home(refs: ModalRefs, initial: Option<&InitialFocus>) -> Entity {
+    initial.map_or(refs.panel, |initial| initial.0)
 }
 
 /// Returns a focus that was cleared or has left the top modal, so Tab cannot reach behind it.
 fn keep_focus_in_modal(
-    open: Query<(Entity, &GlobalZIndex, &ModalRefs), With<FocusReturn>>,
+    open: Query<(Entity, &GlobalZIndex, &ModalRefs, Option<&InitialFocus>), With<FocusReturn>>,
     shown: Query<(Option<&Node>, Option<&InheritedVisibility>)>,
     parents: Query<&ChildOf>,
     mut focus: ResMut<InputFocus>,
 ) {
-    let Some((modal, _, refs)) = open
+    let Some((modal, _, refs, initial)) = open
         .iter()
         .filter(|(modal, ..)| !is_hidden(*modal, &shown, &parents))
-        .max_by_key(|(_, z, _)| z.0)
+        .max_by_key(|(_, z, ..)| z.0)
     else {
         return;
     };
@@ -284,29 +294,37 @@ fn keep_focus_in_modal(
         focused == modal || parents.iter_ancestors(focused).any(|a| a == modal)
     });
     if !inside {
-        focus.set(refs.panel, FocusCause::Navigated);
+        focus.set(home(*refs, initial), FocusCause::Navigated);
     }
 }
 
 /// A press on nothing focusable inside a modal focuses its dialog instead of clearing the focus.
 fn keep_focus_on_press(
     mut acquire: On<AcquireFocus>,
-    modals: Query<&ModalRefs, With<Modal>>,
+    modals: Query<(&ModalRefs, Option<&InitialFocus>), With<Modal>>,
     floats: Query<(), With<Float>>,
     parents: Query<&ChildOf>,
     mut focus: ResMut<InputFocus>,
 ) {
-    let Ok(refs) = modals.get(acquire.focused_entity) else {
+    let modal = acquire.focused_entity;
+    let Ok((refs, initial)) = modals.get(modal) else {
         return;
     };
     acquire.propagate(false);
+    let inside = focus
+        .get()
+        .is_some_and(|focused| parents.iter_ancestors(focused).any(|a| a == modal));
+    if initial.is_some() && inside {
+        return;
+    }
     // A press in a popup leaves the focus on its list, or the popup would close.
     let pressed = acquire.original_event_target();
     let in_popup = std::iter::once(pressed)
         .chain(parents.iter_ancestors(pressed))
         .any(|entity| floats.contains(entity));
-    if !in_popup && focus.get() != Some(refs.panel) {
-        focus.set(refs.panel, FocusCause::Navigated);
+    let home = home(*refs, initial);
+    if !in_popup && focus.get() != Some(home) {
+        focus.set(home, FocusCause::Navigated);
     }
 }
 

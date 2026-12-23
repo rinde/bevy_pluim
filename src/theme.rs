@@ -376,7 +376,7 @@ pub const DEFAULT_LIGHT_THEME_COLORS: ThemeColors = ThemeColors {
     danger_text: Color::srgb_u8(0x5C, 0x1A, 0x0C),
     danger_hover_text: Color::srgb_u8(0xB8, 0x43, 0x2B),
     warning_background: Color::srgb_u8(0xFB, 0xE1, 0xDC),
-    warning_border: Color::srgb_u8(0xE3, 0x9A, 0x8F),
+    warning_border: Color::srgb_u8(0xD9, 0x73, 0x66),
     warning_text: Color::srgb_u8(0xB3, 0x26, 0x1E),
     info_background: Color::srgb_u8(0xD8, 0xE8, 0xF7),
     info_text: Color::srgb_u8(0x1F, 0x4E, 0x7A),
@@ -706,7 +706,7 @@ mod tests {
     }
 
     /// Exempt: `text_disabled`, `text_tertiary` and the decorative colors (`border`, `divider`,
-    /// `chip_border`, `warning_border`, `accent_subtle_bar`, `slider_track`).
+    /// `chip_border`, `accent_subtle_bar`, `slider_track`).
     #[test]
     fn the_default_themes_meet_wcag_aa_contrast() {
         let mut failures = Vec::new();
@@ -746,6 +746,11 @@ mod tests {
                     "text_secondary on card_surface",
                     c.text_secondary,
                     c.card_surface,
+                ),
+                (
+                    "warning_text on background_primary",
+                    c.warning_text,
+                    c.background_primary,
                 ),
                 ("info_text on card_surface", c.info_text, c.card_surface),
                 (
@@ -906,6 +911,16 @@ mod tests {
                     c.background_primary,
                 ),
                 ("slider_fill on card_surface", c.slider_fill, c.card_surface),
+                (
+                    "warning_border on background_primary",
+                    c.warning_border,
+                    c.background_primary,
+                ),
+                (
+                    "warning_border on card_surface",
+                    c.warning_border,
+                    c.card_surface,
+                ),
             ];
             for (name, fg, bg) in non_text {
                 let ratio = contrast_ratio(fg, bg);

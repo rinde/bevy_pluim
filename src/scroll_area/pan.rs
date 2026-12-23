@@ -15,6 +15,7 @@ use bevy::prelude::*;
 use bevy::ui::FixedNode;
 
 use super::{max_scroll, scroll_by};
+use crate::text_field::TextScroller;
 use crate::{DRAG_THRESHOLD, MouseEvent, MouseKind, end_press};
 
 /// Where each finger's last press began and whether it became a pan.
@@ -219,6 +220,7 @@ pub(super) fn pan_with_finger(
     flinging: Query<(), With<Fling>>,
     cameras: Query<&Camera>,
     time: Res<Time>,
+    mut texts: TextScroller,
     mut commands: Commands,
 ) {
     let event = *t.event();
@@ -228,7 +230,7 @@ pub(super) fn pan_with_finger(
     }
     match event.kind {
         MouseKind::Pressed(PointerButton::Primary) => {
-            let found = find_pan_target(event.entity, &hierarchy, &own_drag, &scrolled);
+            let found = find_pan_target(event.entity, &hierarchy, &own_drag, &scrolled, &texts);
             let on_flinging = matches!(found, PanTarget::Area(area) if flinging.contains(area));
             if on_flinging {
                 pans.on_fling.push(event.pointer);
@@ -278,6 +280,10 @@ pub(super) fn pan_with_finger(
             }
             let delta = distance - pan.applied;
             pan.applied = distance;
+            if texts.overflows(target) {
+                texts.scroll(target, -delta.y);
+                return;
+            }
             let Ok((mut scroll_position, computed, node)) = scrolled.get_mut(target) else {
                 return;
             };
@@ -482,6 +488,7 @@ fn find_pan_target(
     hierarchy: &Query<(Option<&ChildOf>, Has<FixedNode>)>,
     own_drag: &Query<(), With<OwnsTouchDrag>>,
     scrolled: &Query<(&mut ScrollPosition, &ComputedNode, &Node)>,
+    texts: &TextScroller,
 ) -> PanTarget {
     let mut found = None;
     let mut current = Some(entity);
@@ -490,9 +497,11 @@ fn find_pan_target(
             return PanTarget::OwnDrag;
         }
         if found.is_none()
-            && scrolled.get(entity).is_ok_and(|(_, _, node)| {
-                node.overflow.x == OverflowAxis::Scroll || node.overflow.y == OverflowAxis::Scroll
-            })
+            && (texts.overflows(entity)
+                || scrolled.get(entity).is_ok_and(|(_, _, node)| {
+                    node.overflow.x == OverflowAxis::Scroll
+                        || node.overflow.y == OverflowAxis::Scroll
+                }))
         {
             found = Some(entity);
         }

@@ -1,6 +1,6 @@
 # `text_field.rs`
 
-`TextField`: a single-line text input with change and commit events.
+`TextField`: a text input of one line or several with change and commit events, and `TextFieldError` for a wrong value.
 
 Read this before changing `src/text_field.rs`. When the module's behavior changes, update this file in the same PR.
 
@@ -8,14 +8,39 @@ Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.m
 
 ## Behavior
 
-- `TextField::new(value)`, `with_placeholder`, `with_name`, `with_min_width`, `with_max_width`, `with_icon`, `with_max_characters`, `with_filter`: a single-line input over Bevy's `TextInput` / `EditableText`.
-- A bordered box (1 px `border`, `card_surface`, control radius, 10 / 7 px padding) holding the input (`TextFieldRefs::input()`, a tab stop, body text, no wrap, scrolls inside) and a placeholder (`placeholder()`, `text_tertiary`, shown while empty).
-- A click or tap on the box or its border focuses the input; a press elsewhere takes focus off. Enter (also numpad) gives it up; Escape restores the text from focus and gives it up. Both are matched by key code and do not propagate.
+- `TextField::new(value)`, `with_placeholder`, `with_name`, `with_min_width`, `with_max_width`, `with_icon`, `with_max_characters`, `with_filter`, `with_lines`: an input over Bevy's `TextInput` / `EditableText`, of one line by default (see [Several lines](#several-lines)).
+- A bordered box (1 px `border`, `card_surface`, control radius, 10 / 7 px padding) holding the input (`TextFieldRefs::input()`, a tab stop, body text, scrolls inside; one line does not wrap) and a placeholder (`placeholder()`, `text_tertiary`, shown while empty).
+- A click or tap on the box or its border focuses the input; a press elsewhere takes focus off. Enter (also numpad) gives it up in a field of one line; Escape restores the text from focus and gives it up. Both are matched by key code and do not propagate.
 - Events on the field: `TextFieldChange { value }` on every edit (and an Escape restore); `TextFieldCommit { value }` when focus leaves other than by Escape, changed or not.
-- Insert a new `TextField` to set text (no change event), placeholder, name, widths or [limits](#limits).
+- Insert a new `TextField` to set text (no change event), placeholder, name, widths, lines or [limits](#limits).
 - The focus ring is on the box, after a click too (`RingOn` / `RingTarget`).
-- Accessibility: `Role::TextInput` with the text as value and `name` as label.
+- Accessibility: `Role::TextInput`, or `Role::MultilineTextInput` with several lines, with the text as value and `name` as label.
 - It owns these fields of its `Node`, also when the app brings the `Node`: `border` and `overflow`. A value the app gave one at spawn is kept; every other field is the app's. `min_width` and `max_width` come from the component (see [Widths](#widths)).
+
+## Error
+
+- The app inserts `TextFieldError(message)` on the field while it holds a wrong value, inserts a new one to change the message and removes it afterwards. What is wrong is the app's to decide. It is not a field of `TextField`, as inserting a new `TextField` sets the text while the person may be typing.
+- Text, caret and focus are left alone, and no event is sent. A new `TextField` keeps the error.
+- The box's border is `warning_border`. The message (`TextFieldRefs::error()`, `warning_text`, secondary size) hangs below the box, wraps within its width and takes no pointer.
+- The field keeps room for it in `margin.bottom`, sized after layout to the wrapped height (so it settles a frame later). It owns that margin while the error is there and puts the earlier value back when the error is removed.
+- The input's accessibility node is marked invalid (`Invalid::True`) with the message as its description; both are cleared with the error.
+- A disabled field keeps showing its error.
+- The box clips only sideways (`Overflow::clip_x`), so the message can hang below it. An app that gives the field's `Node` another `overflow` that clips vertically hides the message.
+
+## Several lines
+
+With `lines` above 1 (0 counts as 1) the input is `lines` lines high (`EditableText::visible_lines`), long lines and the placeholder wrap (`LineBreak::WordOrCharacter`), a placeholder longer than the field is cut off at its last line (the frame around `placeholder()` clips it), and the icon sits beside the first line. The field does not grow with its text.
+
+- Enter, with or without Shift, starts a line. Ctrl+Enter or Command+Enter (either modifier on every platform) gives up the focus, so it commits; so does leaving the field. Escape restores the text as with one line.
+- Up and Down move the caret (Bevy's), Page Up and Page Down move it `lines` lines; Shift selects. The view follows the caret. These keys do not propagate. A field of one line lets Page Up and Page Down go on.
+- A text longer than the field scrolls by the wheel over any part of the box: the text takes the wheel, also at either end, and no scroll area around it moves. A text that fits leaves the wheel to the area.
+- A finger that drags over such a field scrolls the text, past `DRAG_THRESHOLD`, and neither selects in it nor pans the area around it. There is no fling. The tap still focuses the field and places the caret when the finger goes down, also if it then drags; a double tap still selects a word. A text that fits is panned over as with one line.
+- A disabled field still scrolls by wheel and finger.
+- A mouse drag selects and scrolls at the edges (Bevy's). There is no scroll bar.
+
+`TextScroller` in `text_field.rs` is what `scroll_area.rs`'s wheel handler and `pan.rs` ask; it writes `EditableText::viewport.offset`. `keep_finger_drags_from_selecting` drops the selection edits Bevy queues for a finger's drag. It reads the frame's `PointerDrag` messages besides the live drags, as a lift or cancel in the same frame as the last move ends the drag before the filter runs.
+
+A line break is a character like any other to the [limits](#limits): it counts towards `max_characters`, and a `filter` that refuses `'\n'` keeps the field to one line.
 
 ## Widths
 
@@ -52,13 +77,15 @@ Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.m
 
 - It needs `TextInputPlugin` and `PointerFocusPlugin` from `UiWidgetsPlugins`; `WidgetsPlugin` does not add them.
 - No on-screen keyboard: Bevy has no API for it.
-- Caret placement by tap is untested (headless has no glyph layout); it is left to Bevy's `EditableText`.
+- Caret placement by tap is untested; it is left to Bevy's `EditableText`.
 
 ## Tests
 
+- `a_text_field_error_*` in `tests/headless/text_field.rs`; `a_long_text_field_error_wraps_within_the_field_and_has_room_below_it` in `tests/scenarios.rs`; the contrast of `warning_border` and `warning_text` in `src/theme.rs`.
 - `enter_and_numpad_enter_commit_the_text_and_stop_there`, `escape_puts_the_text_back_without_a_commit_and_stops_like_enter`, `tab_commits_the_text_even_when_it_did_not_change`, `inserting_a_new_text_field_sets_the_text_without_a_change_event` in `tests/headless/text_field.rs` (with `TextPlugin` so edits apply).
 - `a_text_field_with_a_minimum_above_its_maximum_is_as_wide_as_the_minimum`, `a_text_field_icon_sits_at_the_left_edge_and_the_text_and_placeholder_start_after_it`, `clicking_the_icon_of_a_text_field_focuses_its_input` in `tests/scenarios.rs`.
 - `a_text_field_from_a_scene_keeps_its_default_widths` in `tests/scenarios.rs`.
+- Several lines: `*_of_several_lines*`, `control_or_command_enter_*`, `pasted_line_breaks_*` and `the_lines_of_a_text_field_*` in `tests/headless/text_field.rs`; with a laid-out text, `a_text_field_of_three_lines_*`, `the_wheel_over_a_text_field_*`, `a_finger_*`, `the_caret_keys_*`, `a_long_line_wraps_*` and `a_long_placeholder_*` in `tests/scenarios.rs`.
 - `text_field_accessible_text_input.ron`, `text_field_border_click_focuses.ron`, `text_field_touch_border_tap_focuses.ron`, `text_field_touch_tap_elsewhere_commits.ron`.
 - `typing_respects_the_limits_of_a_text_field`, `pasting_respects_the_limits_of_a_text_field`, `a_value_that_breaks_a_limit_is_shown_as_it_is_and_escape_restores_it`, `a_new_text_field_changes_and_takes_off_the_limits` in `tests/headless/text_field.rs`; `a_text_field_value_that_breaks_a_limit_is_logged` in `tests/logs.rs`; `a_text_field_from_a_scene_takes_limits` in `tests/scenarios.rs`.
 - `a_disabled_text_field_*`, `a_text_field_disabled_*` and `enabling_a_text_field_*` in `tests/headless/text_field.rs`; `text_field_disabled_ignores_the_pointer.ron`, `text_field_disabled_is_skipped_by_tab.ron`.

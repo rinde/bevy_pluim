@@ -26,6 +26,7 @@ use bevy_pluim::color_palette_combo::{
 };
 use bevy_pluim::color_push_button::{ColorPushButton, ColorSquare};
 use bevy_pluim::combo::{Combo, ComboButton, ComboList, ComboPlaceholder, ComboRefs, ComboState};
+use bevy_pluim::confirm_dialog::{ConfirmDialog, ConfirmDialogRefs};
 use bevy_pluim::context_menu::{ContextMenu, ContextTarget};
 use bevy_pluim::divider::Divider;
 use bevy_pluim::filter_chips::{ChipCount, ChipLabel, ChipRefs, ChipView, FilterChips};
@@ -62,7 +63,7 @@ use bevy_pluim::slider::{Slider, SliderRefs};
 use bevy_pluim::stack::{Stack, StackItem};
 use bevy_pluim::switch::{Switch, SwitchRefs};
 use bevy_pluim::tab_bar::{TabBar, TabBarTab};
-use bevy_pluim::text_field::{TextField, TextFieldRefs};
+use bevy_pluim::text_field::{TextField, TextFieldError, TextFieldRefs};
 use bevy_pluim::theme::{Theme, ThemeColors};
 use bevy_pluim::theme_editor::{
     ThemeColorSlot, ThemeColorSwatch, ThemeEditor, ThemeEditorRefs, ThemeParameterEditor,
@@ -184,6 +185,8 @@ fn the_widget_components_are_in_the_type_registry() {
         assert_registered::<MenuEntry>(registry);
         assert_component::<ModalRefs>(registry);
         assert_component::<ModalState>(registry);
+        assert_component::<ConfirmDialog>(registry);
+        assert_component::<ConfirmDialogRefs>(registry);
         assert_component::<CollapsibleCard>(registry);
         assert_component::<FoldState>(registry);
         assert_registered::<FoldEdge>(registry);
@@ -223,6 +226,7 @@ fn the_widget_components_are_in_the_type_registry() {
         assert_component::<CalloutAt>(registry);
         assert_component::<TextField>(registry);
         assert_component::<TextFieldRefs>(registry);
+        assert_component::<TextFieldError>(registry);
         assert_component::<Label>(registry);
         assert_component::<Float>(registry);
     });
