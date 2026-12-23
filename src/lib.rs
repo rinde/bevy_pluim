@@ -33,6 +33,7 @@ pub mod numeric_stepper;
 pub mod panel;
 pub mod pill;
 pub(crate) mod popup;
+mod primary_press;
 pub mod push_button;
 pub mod reveal;
 pub mod scroll_area;
@@ -67,7 +68,6 @@ use bevy::ui_widgets::{
 
 use crate::badge::BadgePlugin;
 use crate::breadcrumbs::BreadCrumbsPlugin;
-use crate::button::PrimaryPressPlugin;
 use crate::callout::CalloutPlugin;
 use crate::card::CardPlugin;
 use crate::collapsible_card::CollapsibleCardPlugin;
@@ -94,6 +94,7 @@ use crate::numeric_stepper::NumericStepperPlugin;
 use crate::panel::PanelPlugin;
 use crate::pill::PillPlugin;
 use crate::popup::PopupPlugin;
+use crate::primary_press::PrimaryPressPlugin;
 use crate::push_button::PushButtonPlugin;
 use crate::reveal::RevealPlugin;
 use crate::scroll_area::{ScrollAreaPlugin, TouchPans};

@@ -14,7 +14,7 @@ Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.m
 - Colors come from one function of disabled, pressed or dragged, and hovered (`look`). Disabled draws in `text_disabled` and ignores pointer and keys.
 - With a `format`, the value shows in a `SliderLabel` (at least 54 px) absolutely placed in a right margin the slider reserves, so the track does not move. Such a slider owns its `margin.right`.
 - One tab stop; left / right move by `step` (a hundredth of the range without one), Home / End to the ends. Those keys do not bubble; up and down do.
-- A tap or press on the track jumps the thumb, a drag moves it.
+- A tap or press on the track jumps the thumb, a drag moves it. A secondary or middle button does neither ([`primary_press.rs`](primary_press.md)).
 - Fields are read at insert, and parts are rebuilt by a queued command, so two inserts in one batch leave one set.
 - `SliderRefs` (`track()`, `fill()`, `travel()`, `thumb()`, `label()`) names the parts.
 - Accessibility: `Role::Slider` with value, bounds and step; `value` is the formatted text, the label `name`.

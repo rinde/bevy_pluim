@@ -1,0 +1,254 @@
+//! Lets only a primary button or a finger drive Bevy's headless buttons, sliders and scroll bars.
+
+#![expect(clippy::redundant_pub_crate, reason = "pub would trip unreachable_pub")]
+
+use bevy::picking::PickingSystems;
+use bevy::picking::events::{PointerState, pointer_events};
+use bevy::picking::hover::{HoverMap, PointerCaptureMap, update_interactions};
+use bevy::picking::pointer::{PointerAction, PointerId, PointerInput};
+use bevy::prelude::*;
+use bevy::ui::{InteractionDisabled, Pressed};
+use bevy::ui_widgets::{
+    ActivateOnPress, Button, Scrollbar, ScrollbarDragState, Slider, SliderDragState, SliderValue,
+    TrackClick, ValueChange,
+};
+
+/// Guards the headless widgets, which take any pointer button.
+#[derive(Debug, Copy, Clone)]
+pub(crate) struct PrimaryPressPlugin;
+
+impl Plugin for PrimaryPressPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<RejectedPress>()
+            .init_resource::<Suspended>()
+            .add_observer(reject_other_presses)
+            .add_observer(drop_rejected_press)
+            .add_observer(end_other_drags)
+            .add_systems(
+                PreUpdate,
+                (
+                    suspend_press_reactions
+                        .after(update_interactions)
+                        .before(pointer_events)
+                        .run_if(resource_exists::<Messages<PointerInput>>),
+                    restore_press_reactions.after(pointer_events),
+                )
+                    .in_set(PickingSystems::Hover),
+            );
+    }
+}
+
+/// Whether a press or drag with `button` must leave `target` alone: it is not the primary
+/// button, or another one is held on `target` too.
+fn is_rejected(
+    button: PointerButton,
+    pointer: PointerId,
+    target: Entity,
+    pointers: Option<&PointerState>,
+    parents: &Query<&ChildOf>,
+) -> bool {
+    button != PointerButton::Primary
+        || pointers.is_some_and(|pointers| {
+            [PointerButton::Secondary, PointerButton::Middle]
+                .into_iter()
+                .filter_map(|other| pointers.get(pointer, other))
+                .flat_map(|held| held.pressing.keys())
+                // Picking records the hovered node, which may be a child of the widget.
+                .any(|&held| held == target || parents.iter_ancestors(held).any(|a| a == target))
+        })
+}
+
+/// The button or slider that is about to get a [`Pressed`] it must not keep.
+#[derive(Resource, Debug, Default)]
+struct RejectedPress(Option<Entity>);
+
+// Bevy's observer only queues its `Pressed`, so this runs first whatever their order.
+fn reject_other_presses(
+    press: On<PointerPress>,
+    widgets: Query<(Has<Pressed>, Has<InteractionDisabled>), Or<(With<Button>, With<Slider>)>>,
+    pointers: Option<Res<PointerState>>,
+    parents: Query<&ChildOf>,
+    mut rejected: ResMut<RejectedPress>,
+    mut commands: Commands,
+) {
+    let Ok((pressed, disabled)) = widgets.get(press.entity) else {
+        return;
+    };
+    if !is_rejected(
+        press.button,
+        press.pointer.id,
+        press.entity,
+        pointers.as_deref(),
+        &parents,
+    ) {
+        rejected.0 = None;
+    } else if pressed {
+        // Bevy would activate on the click of any button while the primary one holds it.
+        commands.entity(press.entity).try_remove::<Pressed>();
+    } else if !disabled {
+        rejected.0 = Some(press.entity);
+    }
+}
+
+fn drop_rejected_press(
+    add: On<Add<Pressed>>,
+    mut rejected: ResMut<RejectedPress>,
+    mut commands: Commands,
+) {
+    let entity = add.event().event_target();
+    if rejected.0 == Some(entity) {
+        rejected.0 = None;
+        commands.entity(entity).try_remove::<Pressed>();
+    }
+}
+
+/// What Bevy's press observers would act on at once, set aside while a rejected press is sent.
+#[derive(Resource, Debug, Default)]
+struct Suspended {
+    activate_on_press: Vec<Entity>,
+    track_clicks: Vec<(Entity, TrackClick)>,
+    scroll_positions: Vec<(Entity, Vec2)>,
+}
+
+// An `Activate`, a `ValueChange` and a page scroll cannot be taken back, so act before the press.
+fn suspend_press_reactions(
+    mut inputs: MessageReader<PointerInput>,
+    hover_map: Option<Res<HoverMap>>,
+    pointers: Option<Res<PointerState>>,
+    parents: Query<&ChildOf>,
+    buttons: Query<(), (With<Button>, With<ActivateOnPress>)>,
+    mut sliders: Query<&mut Slider>,
+    bars: Query<&Scrollbar>,
+    positions: Query<&ScrollPosition>,
+    mut suspended: ResMut<Suspended>,
+    mut commands: Commands,
+) {
+    for input in inputs.read() {
+        let PointerAction::Press(button) = input.action else {
+            continue;
+        };
+        let Some(hits) = hover_map
+            .as_ref()
+            .and_then(|map| map.get(&input.pointer_id))
+        else {
+            continue;
+        };
+        for &hit in hits.keys() {
+            for target in std::iter::once(hit).chain(parents.iter_ancestors(hit)) {
+                if !is_rejected(
+                    button,
+                    input.pointer_id,
+                    target,
+                    pointers.as_deref(),
+                    &parents,
+                ) {
+                    continue;
+                }
+                if buttons.contains(target) {
+                    commands.entity(target).try_remove::<ActivateOnPress>();
+                    suspended.activate_on_press.push(target);
+                }
+                if let Ok(mut slider) = sliders.get_mut(target)
+                    && slider.track_click != TrackClick::Drag
+                {
+                    suspended.track_clicks.push((target, slider.track_click));
+                    slider.track_click = TrackClick::Drag;
+                }
+                if let Ok(bar) = bars.get(target)
+                    && let Ok(position) = positions.get(bar.target)
+                {
+                    suspended.scroll_positions.push((bar.target, position.0));
+                }
+            }
+        }
+    }
+}
+
+fn restore_press_reactions(
+    mut suspended: ResMut<Suspended>,
+    mut sliders: Query<&mut Slider>,
+    mut positions: Query<&mut ScrollPosition>,
+    mut commands: Commands,
+) {
+    for entity in suspended.activate_on_press.drain(..) {
+        commands.entity(entity).try_insert(ActivateOnPress);
+    }
+    for (entity, track_click) in suspended.track_clicks.drain(..) {
+        if let Ok(mut slider) = sliders.get_mut(entity) {
+            slider.track_click = track_click;
+        }
+    }
+    for (entity, offset) in suspended.scroll_positions.drain(..) {
+        if let Ok(mut position) = positions.get_mut(entity)
+            && position.0 != offset
+        {
+            position.0 = offset;
+        }
+    }
+}
+
+// Bevy's observers mark the drag at once; the queued command unmarks it before the first `Drag`.
+fn end_other_drags(
+    start: On<PointerDragStart>,
+    draggables: Query<(), Or<(With<SliderDragState>, With<ScrollbarDragState>)>>,
+    pointers: Option<Res<PointerState>>,
+    parents: Query<&ChildOf>,
+    mut commands: Commands,
+) {
+    let (entity, button, pointer) = (start.entity, start.button, start.pointer.id);
+    if !draggables.contains(entity)
+        || !is_rejected(button, pointer, entity, pointers.as_deref(), &parents)
+    {
+        return;
+    }
+    // Another button joining a live primary drag ends it: Bevy has already moved its origin.
+    let ends_primary = pointers.is_some_and(|pointers| {
+        let pressed_at = |button| {
+            pointers
+                .get(pointer, button)?
+                .pressing
+                .iter()
+                .find(|&(&held, _)| {
+                    held == entity || parents.iter_ancestors(held).any(|a| a == entity)
+                })
+                .map(|(_, (_, at, _))| *at)
+        };
+        matches!(
+            (pressed_at(PointerButton::Primary), pressed_at(button)),
+            (Some(primary), Some(joined)) if primary < joined
+        )
+    });
+    commands.queue(move |world: &mut World| end_drag(world, entity, pointer, ends_primary));
+}
+
+fn end_drag(world: &mut World, entity: Entity, pointer: PointerId, ends_primary: bool) {
+    let Ok(mut target) = world.get_entity_mut(entity) else {
+        return;
+    };
+    if let Some(mut drag) = target.get_mut::<ScrollbarDragState>() {
+        drag.dragging = false;
+    }
+    let Some(mut drag) = target.get_mut::<SliderDragState>() else {
+        return;
+    };
+    if !drag.dragging {
+        return;
+    }
+    drag.dragging = false;
+    target.remove::<Pressed>();
+    let value = target.get::<SliderValue>().map(|value| value.0);
+    if let Some(mut captures) = world.get_resource_mut::<PointerCaptureMap>()
+        && captures
+            .get(&pointer)
+            .is_some_and(|(held, _)| held == entity)
+    {
+        captures.release(pointer);
+    }
+    if ends_primary && let Some(value) = value {
+        world.trigger(ValueChange {
+            source: entity,
+            value,
+            is_final: true,
+        });
+    }
+}
