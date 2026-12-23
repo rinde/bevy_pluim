@@ -186,6 +186,7 @@ fn the_widget_components_are_in_the_type_registry() {
         assert_registered::<FoldEdge>(registry);
         assert_component::<ToggleState>(registry);
         assert_component::<Kbd>(registry);
+        assert_component::<bevy_pluim::spinner::Spinner>(registry);
         assert_component::<Pill>(registry);
         assert_component::<Badge>(registry);
         assert_component::<BadgeRef>(registry);

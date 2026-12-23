@@ -1,0 +1,27 @@
+// A spinner is a named progress indicator without a value, in the theme's colors, at its size.
+(
+    format_version: 3,
+    name: "a spinner is a named progress indicator in the theme's colors",
+    setup: App(Spinners),
+    steps: [
+        Wait(2),
+        Check(App(Accessible(of: Name("spinner"), role: Some("ProgressIndicator"), label: Some("Loading"), value: None, states: []))),
+        Check(Component(target: Name("spinner"), path: "ComputedNode.size.x", unit: Logical, is: Eq(16.0))),
+        Check(Component(target: Name("large spinner"), path: "ComputedNode.size.x", unit: Logical, is: Eq(32.0))),
+        Check(Component(
+            target: Name("spinner"),
+            path: "ImageNode.color",
+            is: Eq(Srgba((red:0.06666667,green:0.09411765,blue:0.15294118,alpha:1.0))),
+        )),
+        MoveTo(Role(role: Button, label: "Change theme")),
+        Click(Left),
+        Wait(2),
+        Check(Component(
+            target: Name("spinner"),
+            path: "ImageNode.color",
+            is: Eq(Srgba((red:0.9529412,green:0.95686275,blue:0.9647059,alpha:1.0))),
+        )),
+        Check(App(Accessible(of: Name("spinner"), role: Some("ProgressIndicator"), label: Some("Loading"), value: None, states: []))),
+    ],
+    expect: [],
+)

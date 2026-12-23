@@ -45,6 +45,7 @@ use bevy_pluim::filter_combo::FilterCombo;
 use bevy_pluim::gallery::{
     Gallery, GalleryActivated, GalleryActs, GalleryCard, GalleryLayer, GalleryLayout,
 };
+use bevy_pluim::icon::IconColor;
 use bevy_pluim::icon_button::{IconButton, IconButtonSize, ToggleState, Tone};
 use bevy_pluim::kbd::Kbd;
 use bevy_pluim::label::Label;
@@ -65,6 +66,7 @@ use bevy_pluim::segmented_control::{ItemIcon, SegmentLabels, SegmentedControl};
 use bevy_pluim::select::{Item, Selection};
 use bevy_pluim::setting_row::{SettingRow, SettingRowRefs, SettingRows};
 use bevy_pluim::slider::Slider;
+use bevy_pluim::spinner::Spinner;
 use bevy_pluim::stack::{Stack, StackChildSpawner, StackItem};
 use bevy_pluim::switch::Switch;
 use bevy_pluim::tab_bar::TabBar;
