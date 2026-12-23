@@ -5220,8 +5220,8 @@ fn the_default_entry_of_a_palette_taller_than_the_popup_stays_in_view() {
     );
 }
 
-#[test]
-fn a_long_combo_first_shows_its_popup_in_place_with_the_selected_row_in_view() {
+/// A combo of 200 options whose option 150 was selected while it was closed.
+fn long_combo_app() -> (App, Entity) {
     let mut app = widgets_app();
     let root = spawn_camera_and_root(app.world_mut());
     let combo = app
@@ -5241,8 +5241,6 @@ fn a_long_combo_first_shows_its_popup_in_place_with_the_selected_row_in_view() {
         ))
         .id();
     settle(&mut app);
-    let list = app.world().get::<ComboRefs>(combo).unwrap().list();
-    assert!(item_views(&app, list).is_empty());
 
     // Picked while closed, far below the first page of the popup.
     let item = app
@@ -5257,6 +5255,28 @@ fn a_long_combo_first_shows_its_popup_in_place_with_the_selected_row_in_view() {
             selections.update_selection(combo, |selection| selection.set_selection([item]));
         })
         .unwrap();
+    (app, combo)
+}
+
+/// The top and bottom of a node in logical pixels.
+fn edges(app: &App, node: Entity) -> (f32, f32) {
+    let computed = app.world().get::<ComputedNode>(node).unwrap();
+    let center = app
+        .world()
+        .get::<UiGlobalTransform>(node)
+        .unwrap()
+        .translation
+        .y;
+    let scale = computed.inverse_scale_factor();
+    let half = computed.size().y / 2.0;
+    ((center - half) * scale, (center + half) * scale)
+}
+
+#[test]
+fn a_long_combo_first_shows_its_popup_in_place_with_the_selected_row_in_view() {
+    let (mut app, combo) = long_combo_app();
+    let list = app.world().get::<ComboRefs>(combo).unwrap().list();
+    assert!(item_views(&app, list).is_empty());
     for opening in 0..2 {
         app.world_mut().entity_mut(combo).insert(ComboState::Open);
         let shown = |app: &App| app.world().get::<InheritedVisibility>(list).unwrap().get();
@@ -5269,18 +5289,6 @@ fn a_long_combo_first_shows_its_popup_in_place_with_the_selected_row_in_view() {
         let rows = item_views(&app, list);
         assert_eq!(rows.len(), 200, "opening {opening}");
         assert!(app.world().entity(rows[150]).contains::<Selected>());
-        let edges = |app: &App, node: Entity| {
-            let computed = app.world().get::<ComputedNode>(node).unwrap();
-            let center = app
-                .world()
-                .get::<UiGlobalTransform>(node)
-                .unwrap()
-                .translation
-                .y;
-            let scale = computed.inverse_scale_factor();
-            let half = computed.size().y / 2.0;
-            ((center - half) * scale, (center + half) * scale)
-        };
         let (popup, row) = (edges(&app, list), edges(&app, rows[150]));
         assert!(
             popup.0 >= 9.0 && popup.1 <= DEFAULT_WINDOW_SIZE.1 as f32 - 9.0,
@@ -5313,4 +5321,35 @@ fn item_views(app: &App, list: Entity) -> Vec<Entity> {
                 })
                 .collect()
         })
+}
+
+#[test]
+fn a_key_right_after_opening_a_long_combo_keeps_the_active_row_in_view() {
+    // The key arrives in the frame of the opening, and in each of the two after it.
+    for frames_before_key in 0..3 {
+        let (mut app, combo) = long_combo_app();
+        let list = app.world().get::<ComboRefs>(combo).unwrap().list();
+        for opening in 0..2 {
+            app.world_mut().entity_mut(combo).insert(ComboState::Open);
+            for _ in 0..frames_before_key {
+                app.update();
+            }
+            send_key(&mut app, KeyCode::ArrowDown, ButtonState::Pressed, false);
+            send_key(&mut app, KeyCode::ArrowDown, ButtonState::Released, false);
+            settle(&mut app);
+            let rows = item_views(&app, list);
+            assert_eq!(
+                app.world().get::<ActiveDescendant>(list).unwrap().0,
+                Some(rows[151]),
+                "{frames_before_key} {opening}"
+            );
+            let (popup, row) = (edges(&app, list), edges(&app, rows[151]));
+            assert!(
+                row.0 >= popup.0 && row.1 <= popup.1,
+                "{frames_before_key} {opening}: {row:?} {popup:?}"
+            );
+            app.world_mut().entity_mut(combo).insert(ComboState::Closed);
+            settle(&mut app);
+        }
+    }
 }

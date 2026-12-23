@@ -25,7 +25,7 @@ use bevy::prelude::*;
 use bevy::ui::{
     ComputedNode, InteractionDisabled, Pressed, Selected, UiGlobalTransform, UiSystems,
 };
-use bevy::ui_widgets::Activate;
+use bevy::ui_widgets::{Activate, ActiveDescendant};
 
 use crate::HoverLock;
 use crate::color_palette;
@@ -62,7 +62,9 @@ impl Plugin for PopupPlugin {
             .add_systems(
                 PostUpdate,
                 (
-                    follow_open_popups.before(UiSystems::Layout),
+                    (follow_open_popups, reveal_placed_popups)
+                        .chain()
+                        .before(UiSystems::Layout),
                     // Shown before visibility propagates, it would draw with the old layout.
                     place_opened_popups
                         .after(UiSystems::PostLayout)
@@ -145,6 +147,8 @@ pub(crate) struct PopupParts {
 pub(crate) enum PopupPhase {
     /// Open and hidden until layout has sized it.
     Placing,
+    /// A list popup placed last frame, with its row still to reveal in the capped height.
+    Revealing,
     /// Closed, with contents still to drop.
     Sleeping,
 }
@@ -600,8 +604,9 @@ impl PopupPlacement<'_, '_> {
         }
     }
 
-    /// Scrolls a list popup just far enough to show its first selected row, at its new height.
-    fn reveal_selection(&mut self, list: Entity, selected: &Query<(), With<Selected>>) {
+    /// Scrolls a list popup just far enough to show a row, at its new height: the active one, or
+    /// else the first selected one.
+    fn reveal_row(&mut self, list: Entity, rows: &RevealedRows) {
         let out_of_sight = self.scrolled_away(list);
         let (Ok((computed, transform)), Ok(children), Ok((node, _))) = (
             self.buttons.get(list),
@@ -610,9 +615,13 @@ impl PopupPlacement<'_, '_> {
         ) else {
             return;
         };
-        let Some((_, row, row_transform)) = children
+        let active = rows.active.get(list).ok().and_then(|active| active.0);
+        let first_selected = children
             .iter()
-            .filter(|child| selected.contains(*child))
+            .filter(|child| rows.selected.contains(*child));
+        let Some((_, row, row_transform)) = active
+            .into_iter()
+            .chain(first_selected)
             .find_map(|child| self.rows.get(child).ok())
         else {
             return;
@@ -691,6 +700,13 @@ impl PopupPlacement<'_, '_> {
     }
 }
 
+/// What says which row of a list popup to reveal.
+#[derive(SystemParam)]
+pub(crate) struct RevealedRows<'w, 's> {
+    active: Query<'w, 's, &'static ActiveDescendant>,
+    selected: Query<'w, 's, (), With<Selected>>,
+}
+
 /// Keeps the open popups at their buttons as those move.
 fn follow_open_popups(
     combos: Query<(&ComboState, &PopupParts, Option<&PopupPhase>)>,
@@ -744,10 +760,26 @@ fn sleep_closed_popups(combos: Query<(Entity, &PopupParts, &PopupPhase)>, mut co
     }
 }
 
+/// Reveals the row again: a key in the frame after placing meets a list not yet capped, so
+/// does not scroll to the row it makes active.
+fn reveal_placed_popups(
+    combos: Query<(Entity, &PopupParts, &PopupPhase)>,
+    rows: RevealedRows,
+    mut placement: PopupPlacement,
+    mut commands: Commands,
+) {
+    for (combo, parts, &phase) in &combos {
+        if phase == PopupPhase::Revealing {
+            placement.reveal_row(parts.list, &rows);
+            commands.entity(combo).remove::<PopupPhase>();
+        }
+    }
+}
+
 /// Places the popups that just opened once layout has sized them, then shows them.
 fn place_opened_popups(
     combos: Query<(Entity, &PopupParts, &PopupPhase)>,
-    selected: Query<(), With<Selected>>,
+    rows: RevealedRows,
     mut placement: PopupPlacement,
     mut commands: Commands,
 ) {
@@ -755,9 +787,11 @@ fn place_opened_popups(
         if phase == PopupPhase::Placing {
             placement.place(parts);
             if parts.kind == PopupKind::List {
-                placement.reveal_selection(parts.list, &selected);
+                placement.reveal_row(parts.list, &rows);
+                commands.entity(combo).insert(PopupPhase::Revealing);
+            } else {
+                commands.entity(combo).remove::<PopupPhase>();
             }
-            commands.entity(combo).remove::<PopupPhase>();
             commands.entity(parts.popup).insert(Visibility::Visible);
         }
     }
