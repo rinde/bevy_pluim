@@ -14,7 +14,9 @@ use bevy::ecs::lifecycle::HookContext;
 use bevy::ecs::system::SystemParam;
 use bevy::ecs::world::DeferredWorld;
 use bevy::input::keyboard::KeyboardInput;
-use bevy::input_focus::{FocusCause, FocusLost, FocusedInput, InputFocus, InputFocusVisible};
+use bevy::input_focus::{
+    FocusCause, FocusLost, FocusedInput, InputFocus, InputFocusSystems, InputFocusVisible,
+};
 use bevy::picking::backend::HitData;
 use bevy::picking::hover::{HoverMap, Hovered, PreviousHoverMap};
 use bevy::picking::pointer::{
@@ -31,7 +33,8 @@ use crate::HoverLock;
 use crate::color_palette;
 use crate::float::{Float, UiViewport, WINDOW_MARGIN, fit_vertically, keep_in_window_x};
 use crate::focus::{
-    FOCUS_RING_REACH, Unreachable, clear_label, sync_controls, sync_role, sync_value,
+    FOCUS_RING_REACH, HiddenDirty, Unreachable, clear_label, collect_hidden_changes, is_hidden,
+    sync_controls, sync_role, sync_value,
 };
 use crate::list;
 use crate::scroll_area::{PopupScrollBar, TouchPans, step_flings, update_scroll_position};
@@ -70,6 +73,16 @@ impl Plugin for PopupPlugin {
                         .after(UiSystems::PostLayout)
                         .after(VisibilitySystems::VisibilityPropagate),
                 ),
+            )
+            // Before the focus events: their observer needs fresh visibility, and would else
+            // close the combo first, leaving its popup unhidden for a frame. Keep it ordered with
+            // the placing, which could else show a popup closed here.
+            .add_systems(
+                PostUpdate,
+                close_hidden_combos
+                    .after(collect_hidden_changes)
+                    .after(place_opened_popups)
+                    .before(InputFocusSystems::FocusChangeEvents),
             )
             .add_observer(on_insert_state);
     }
@@ -142,6 +155,13 @@ pub(crate) struct PopupParts {
     pub(crate) footer: Option<Entity>,
 }
 
+impl PopupParts {
+    /// Whether `entity` is a part of the popup that takes the focus.
+    fn holds(&self, entity: Entity) -> bool {
+        entity == self.focus || entity == self.list || Some(entity) == self.footer
+    }
+}
+
 /// What a popup that builds its contents lazily still has to do, on the combo itself.
 #[derive(Component, Debug, Copy, Clone, PartialEq, Eq)]
 pub(crate) enum PopupPhase {
@@ -199,19 +219,20 @@ fn key_closes(input: &KeyboardInput, selection: Option<&SelectionValue>) -> bool
 /// Closes `combo` when the focus leaves its focus target for something outside the popup.
 ///
 /// A click inside the popup or a press on the button keeps it open and returns the focus; focus
-/// nobody took otherwise goes back to the button. A resting pointer does not keep it open when the
-/// focus moves elsewhere.
+/// nobody took otherwise goes back to the button, unless the combo is hidden. A resting pointer
+/// does not keep it open when the focus moves elsewhere.
 pub(crate) fn close_on_focus_lost(
     combo: Entity,
 ) -> impl Fn(
     On<FocusLost>,
     Query<(&ComboState, &PopupParts)>,
     PopupPointers,
+    Query<(Option<&Node>, Option<&InheritedVisibility>)>,
     Res<InputFocusVisible>,
     ResMut<InputFocus>,
     Commands,
 ) {
-    move |lost, combos, pointers, focus_visible, mut focus, mut commands| {
+    move |lost, combos, pointers, shown, focus_visible, mut focus, mut commands| {
         let Ok((&state, &parts)) = combos.get(combo) else {
             return;
         };
@@ -221,6 +242,12 @@ pub(crate) fn close_on_focus_lost(
             return;
         }
         let open = state == ComboState::Open;
+        if is_hidden(combo, &shown, &pointers.parents) {
+            if open {
+                commands.entity(combo).insert(ComboState::Closed);
+            }
+            return;
+        }
         if open {
             // The release on the button toggles the popup; closing here would reopen it.
             if pointers.pressed_over(parts.button) {
@@ -504,6 +531,50 @@ fn close_on_ancestor_scroll(
                 .any(|ancestor| scrolled.contains(ancestor))
         {
             commands.entity(combo).insert(ComboState::Closed);
+        }
+    }
+}
+
+/// Closes the open combos that were just hidden, leaving their hidden buttons without the focus.
+fn close_hidden_combos(
+    dirty: Res<HiddenDirty>,
+    combos: Query<(&ComboState, &PopupParts)>,
+    shown: Query<(Option<&Node>, Option<&InheritedVisibility>)>,
+    parents: Query<&ChildOf>,
+    mut focus: ResMut<InputFocus>,
+    mut commands: Commands,
+) {
+    for combo in dirty.iter() {
+        let Ok((&ComboState::Open, &parts)) = combos.get(combo) else {
+            continue;
+        };
+        if !is_hidden(combo, &shown, &parents) {
+            continue;
+        }
+        if focus.get().is_some_and(|focused| parts.holds(focused)) {
+            focus.clear();
+        }
+        commands.entity(combo).insert(ComboState::Closed);
+        commands.run_system_cached_with(hide_at_once, parts.popup);
+    }
+}
+
+/// Hides a closed popup in this frame: Bevy propagated visibility before the combo was closed.
+fn hide_at_once(
+    popup: In<Entity>,
+    mut nodes: Query<(&Visibility, &mut InheritedVisibility)>,
+    children: Query<&Children>,
+) {
+    let mut stack = vec![popup.0];
+    while let Some(entity) = stack.pop() {
+        if let Ok((&visibility, mut inherited)) = nodes.get_mut(entity) {
+            if visibility == Visibility::Visible {
+                continue;
+            }
+            inherited.set_if_neq(InheritedVisibility::HIDDEN);
+        }
+        if let Ok(children) = children.get(entity) {
+            stack.extend(children.iter());
         }
     }
 }
@@ -815,9 +886,7 @@ fn show_popup(commands: &mut Commands, open: bool, parts: PopupParts) {
 fn move_focus(focus: &mut InputFocus, open: bool, parts: PopupParts) {
     if open {
         focus.set(parts.focus, FocusCause::Navigated);
-    } else if focus.get().is_some_and(|focused| {
-        focused == parts.focus || focused == parts.list || Some(focused) == parts.footer
-    }) {
+    } else if focus.get().is_some_and(|focused| parts.holds(focused)) {
         focus.set(parts.button, FocusCause::Navigated);
     }
 }

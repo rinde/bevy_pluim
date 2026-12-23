@@ -13,7 +13,7 @@ use bevy::camera::NormalizedRenderTarget;
 use bevy::camera::visibility::VisibilityPlugin;
 use bevy::ecs::system::RunSystemOnce;
 use bevy::input::InputPlugin;
-use bevy::input_focus::InputFocus;
+use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::mesh::MeshPlugin;
 use bevy::picking::DefaultPickingPlugins;
 use bevy::picking::backend::HitData;
@@ -31,6 +31,7 @@ use bevy_pluim::UiRoot;
 use bevy_pluim::WidgetsPlugin;
 use bevy_pluim::color_palette::ColorPalette;
 use bevy_pluim::color_push_button::ColorSquareRef;
+use bevy_pluim::combo::ComboState;
 use bevy_pluim::combo::{Combo, ComboRefs};
 use bevy_pluim::divider::Divider;
 use bevy_pluim::filter_chips::{Chip, ChipView, FilterChips};
@@ -832,7 +833,7 @@ pub fn focus_text_input(app: &mut App, input: Entity) {
     app.world_mut()
         .get_resource_mut::<InputFocus>()
         .unwrap()
-        .set(input, bevy::input_focus::FocusCause::Navigated);
+        .set(input, FocusCause::Navigated);
     for _ in 0..2 {
         app.update();
     }
@@ -1376,4 +1377,82 @@ pub fn lay_out(app: &mut App, entity: Entity, size: Vec2, content: Vec2) {
     computed.content_size = content;
     computed.inverse_scale_factor = 1.0;
     app.world_mut().entity_mut(entity).insert(computed);
+}
+
+/// Hides `panel` around the closed `combo` from code, both ways, with its popup open and checks
+/// that the popup closes at once and stays closed.
+pub fn check_that_hiding_a_panel_closes_the_combo(
+    app: &mut App,
+    panel: Entity,
+    combo: Entity,
+    button: Entity,
+    popup: Entity,
+) {
+    let state = |app: &App| *app.world().get::<ComboState>(combo).unwrap();
+    let visible = |app: &App| app.world().get::<InheritedVisibility>(popup).unwrap().get();
+    let set_hidden = |app: &mut App, by_display: bool, hidden: bool| {
+        let mut panel = app.world_mut().entity_mut(panel);
+        if by_display {
+            panel.get_mut::<Node>().unwrap().display =
+                if hidden { Display::None } else { Display::Flex };
+        } else {
+            panel.insert(if hidden {
+                Visibility::Hidden
+            } else {
+                Visibility::Inherited
+            });
+        }
+    };
+    let elsewhere = app.world_mut().spawn_empty().id();
+    // What the app does to the focus in the frame it hides the panel.
+    let focus_changes = [None, Some(None), Some(Some(elsewhere))];
+    for (by_display, focus_change) in [true, false]
+        .into_iter()
+        .flat_map(|by_display| focus_changes.map(|change| (by_display, change)))
+    {
+        click(app, button);
+        settle_frames(app);
+        assert_eq!(state(app), ComboState::Open);
+        assert!(visible(app), "the open popup shows");
+
+        set_hidden(app, by_display, true);
+        if let Some(to) = focus_change {
+            let mut focus = app.world_mut().get_resource_mut::<InputFocus>().unwrap();
+            match to {
+                Some(to) => focus.set(to, FocusCause::Navigated),
+                None => focus.clear(),
+            }
+        }
+        app.update();
+        assert_eq!(state(app), ComboState::Closed);
+        assert!(!visible(app), "the popup hides in the same frame");
+        settle_frames(app);
+        let focus = app
+            .world()
+            .get_resource::<InputFocus>()
+            .and_then(InputFocus::get);
+        assert_eq!(
+            focus,
+            focus_change.flatten(),
+            "the hidden button does not get the focus"
+        );
+
+        set_hidden(app, by_display, false);
+        settle_frames(app);
+        assert_eq!(state(app), ComboState::Closed);
+        assert!(!visible(app), "the popup does not come back");
+    }
+
+    // A popup that is still being placed stays hidden.
+    app.world_mut().entity_mut(combo).insert(ComboState::Open);
+    app.world_mut()
+        .entity_mut(panel)
+        .get_mut::<Node>()
+        .unwrap()
+        .display = Display::None;
+    app.update();
+    assert_eq!(state(app), ComboState::Closed);
+    assert!(!visible(app), "the popup never shows");
+    settle_frames(app);
+    assert!(!visible(app), "the popup never shows");
 }

@@ -1,9 +1,10 @@
 //! `filter_combo` tests.
 
 use crate::helpers::{
-    CreatedViews, accessibility_node_of, click_row, headless_app, headless_app_with, input_text,
-    item_views, items_of, label_of, mislabel, pointer_location, rename, reset_accessibility_node,
-    row_text, select_by_text, spawn_row,
+    CreatedViews, accessibility_node_of, check_that_hiding_a_panel_closes_the_combo, click_row,
+    headless_app, headless_app_with, input_text, item_views, items_of, label_of, mislabel,
+    pointer_location, rename, reset_accessibility_node, row_text, select_by_text, settle_frames,
+    spawn_row,
 };
 use bevy::a11y::AccessibilityNode;
 use bevy::ecs::system::RunSystemOnce;
@@ -1247,4 +1248,23 @@ fn filter_combo_nodes_follow_renames_and_resets_and_idle_frames_do_not_visit_the
         accessibility_node_of(&app, refs.button()).value(),
         Some("c")
     );
+}
+
+#[test]
+fn hiding_the_panel_of_an_open_filter_combo_closes_it() {
+    let mut app = headless_app();
+    let panel = app.world_mut().spawn(Node::default()).id();
+    let combo = app
+        .world_mut()
+        .spawn((
+            FilterCombo::default(),
+            Selection::builder()
+                .zero_or_one()
+                .build_with_items(["a", "b"].map(|s| Item::new(s.to_string()))),
+            ChildOf(panel),
+        ))
+        .id();
+    settle_frames(&mut app);
+    let refs = *app.world().get::<FilterComboRefs>(combo).unwrap();
+    check_that_hiding_a_panel_closes_the_combo(&mut app, panel, combo, refs.button(), refs.popup());
 }

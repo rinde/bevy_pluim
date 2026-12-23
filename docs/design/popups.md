@@ -76,6 +76,16 @@ On anything else that moves the button, such as a window resize, the popup stays
 placed again under the button before the next layout (`popup.rs`'s `follow_open_popups`). Scenarios: `panel_scroll_closes_combo.ron`,
 `filter_combo_scroll_closes.ron` and `color_palette_combo_scroll_closes.ron`.
 
+## Hiding a combo closes its popup
+
+A popup is a `FixedNode`, which lays out against the viewport and so ignores the
+`Display::None` of its parents, and its `Visibility::Visible` overrides a hidden ancestor.
+So `popup.rs`'s `close_hidden_combos` closes an open combo that is hidden itself or through
+any ancestor (a `Stack` page, a closed `Modal`, any panel), taking its candidates from
+`HiddenDirty` instead of looking at every combo. The focus is cleared if it was in the popup,
+since the button it would return to is hidden too; inside a `Modal` that is still open it
+then goes to the dialog. Showing the panel again opens nothing.
+
 ## Popups are placed against the UI target of their widget, not the primary window (#669)
 
 `float.rs`'s crate-private `UiViewport::size_of(node)` returns the logical size of the render
@@ -109,7 +119,7 @@ popup in another window needs its own `Window`, a `Camera2d` with
 What that breaks, and why it is a design of its own rather than a change to `Float`:
 - the popup is no longer a descendant of its widget, so the hover-map test (the outside-click
   systems of `Combo` and `ColorPaletteCombo` rely on "the popup is a descendant"),
-  visibility and `Display::None` inheritance (a popup of a hidden `Stack` panel), the
+  visibility inheritance, the
   `Within(..)` reach of the scenarios, the closing of the popup with its widget and event
   bubbling from the popup to the combo would all need an explicit link and cleanup;
 - the popup window takes the OS focus from the application window, so `InputFocus`, the

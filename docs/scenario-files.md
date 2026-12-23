@@ -432,7 +432,7 @@ Text("Panel A"))))` and that one was never created with `Not(Exists(..))`.
 The panels that were created are counted by `Count` of `PushButton`s
 (`stack_shows_only_the_selected_item`); the `Tabs` screen's number list
 keeps its selection while its panel is hidden
-(`stack_keeps_state_of_hidden_item`). The combos in Panel A open popups that are descendants of the panel, so hiding it hides them and takes the list out of the tab order (`stack_hidden_panel_hides_combo_popups`). The tabs are the `Tab`s of a
+(`stack_keeps_state_of_hidden_item`). Hiding Panel A closes its open combos, which hides their popups and takes the list out of the tab order (`stack_hidden_panel_hides_combo_popups`). The tabs are the `Tab`s of a
 `TabBar` (its sliding indicator is `Name("TabIndicator")`, `tab_bar_indicator_slides.ron`), `Role(role: Tab, label: "Panel A")`, `Panel B` and `Card demo`;
 the bar is one tab stop, the arrows move between its tabs and Enter or
 Space picks the focused one.

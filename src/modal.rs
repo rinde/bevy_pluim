@@ -261,10 +261,6 @@ fn sync_state(
             commands.run_system_cached_with(take_focus, modal);
         }
         ModalState::Closed if opened => {
-            // A popup is a `FixedNode`: hiding the modal does not hide it.
-            for combo in open_combos(&combos, &parents, modal, true) {
-                commands.entity(combo).insert(ComboState::Closed);
-            }
             commands.entity(modal).remove::<FocusReturn>();
         }
         _ => {}
