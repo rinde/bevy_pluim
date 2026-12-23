@@ -862,3 +862,177 @@ fn hiding_the_panel_of_an_open_combo_closes_it() {
     let refs = *app.world().get::<ComboRefs>(combo).unwrap();
     check_that_hiding_a_panel_closes_the_combo(&mut app, panel, combo, refs.button(), refs.list());
 }
+
+fn combo_of(app: &App, button: Entity) -> Entity {
+    app.world().get::<ChildOf>(button).unwrap().parent()
+}
+
+fn set_combo_disabled(app: &mut App, entity: Entity, disabled: bool) {
+    let mut entity = app.world_mut().entity_mut(entity);
+    if disabled {
+        entity.insert(InteractionDisabled);
+    } else {
+        entity.remove::<InteractionDisabled>();
+    }
+    for _ in 0..3 {
+        app.update();
+    }
+}
+
+fn is_tab_stop(app: &App, entity: Entity) -> bool {
+    app.world().get::<TabIndex>(entity).unwrap().0 >= 0
+}
+
+fn is_disabled_node(app: &App, entity: Entity) -> bool {
+    app.world()
+        .get::<AccessibilityNode>(entity)
+        .unwrap()
+        .is_disabled()
+}
+
+#[test]
+fn disabling_a_combo_disables_its_button_until_it_is_enabled_again() {
+    for kind in COMBO_KINDS {
+        let (mut app, button) = spawn_look_combo(kind);
+        let combo = combo_of(&app, button);
+
+        set_combo_disabled(&mut app, combo, true);
+
+        click(&mut app, button);
+        app.world_mut()
+            .get_resource_mut::<InputFocus>()
+            .unwrap()
+            .set(button, FocusCause::Navigated);
+        press_key_on(&mut app, KeyCode::Enter);
+        assert!(!combo_is_expanded(&app, button), "{kind:?}");
+        assert!(!is_tab_stop(&app, button), "{kind:?}");
+        assert!(is_disabled_node(&app, button), "{kind:?}");
+        assert!(
+            !app.world().entity(button).contains::<Pressed>(),
+            "{kind:?}"
+        );
+        let colors = *app.world().get_resource::<Theme>().unwrap().colors();
+        assert_eq!(background(&app, button), colors.background_primary);
+
+        set_combo_disabled(&mut app, combo, false);
+
+        assert!(is_tab_stop(&app, button), "{kind:?}");
+        assert!(!is_disabled_node(&app, button), "{kind:?}");
+        click(&mut app, button);
+        app.update();
+        assert!(combo_is_expanded(&app, button), "{kind:?}");
+    }
+}
+
+#[test]
+fn disabling_a_combo_closes_its_open_popup() {
+    for kind in COMBO_KINDS {
+        let (mut app, button) = spawn_look_combo(kind);
+        let combo = combo_of(&app, button);
+        activate(&mut app, button);
+        assert!(combo_is_expanded(&app, button), "{kind:?}");
+
+        set_combo_disabled(&mut app, combo, true);
+
+        assert_eq!(
+            app.world().get::<ComboState>(combo),
+            Some(&ComboState::Closed),
+            "{kind:?}"
+        );
+        assert!(!combo_is_expanded(&app, button), "{kind:?}");
+    }
+}
+
+#[test]
+fn a_disabled_combo_spawned_as_such_starts_disabled() {
+    let mut app = headless_app();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let items = || [Item::new("a".to_string())];
+    let strings = || Selection::builder().zero_or_one();
+    let world = app.world_mut();
+    let combos = [
+        world
+            .spawn((
+                Combo,
+                strings().build_with_items(items()),
+                InteractionDisabled,
+            ))
+            .id(),
+        world
+            .spawn((
+                FilterCombo::default(),
+                strings().build_with_items(items()),
+                InteractionDisabled,
+            ))
+            .id(),
+        world
+            .spawn((
+                ColorPaletteCombo,
+                strings().build_with_items([Item { data: Color::WHITE }]),
+                InteractionDisabled,
+            ))
+            .id(),
+    ];
+    for combo in combos {
+        world.entity_mut(combo).insert(ChildOf(root));
+    }
+    for _ in 0..4 {
+        app.update();
+    }
+
+    let world = app.world();
+    let buttons = [
+        world.get::<ComboRefs>(combos[0]).unwrap().button(),
+        world.get::<FilterComboRefs>(combos[1]).unwrap().button(),
+        world
+            .get::<ColorPaletteComboRefs>(combos[2])
+            .unwrap()
+            .button(),
+    ];
+    for button in buttons {
+        assert!(!is_tab_stop(&app, button), "{button}");
+        assert!(is_disabled_node(&app, button), "{button}");
+    }
+}
+
+#[test]
+fn an_interaction_disabled_the_app_put_on_a_combo_button_outlasts_the_combos() {
+    for kind in COMBO_KINDS {
+        for app_first in [true, false] {
+            let (mut app, button) = spawn_look_combo(kind);
+            let combo = combo_of(&app, button);
+            let (first, second) = if app_first {
+                (button, combo)
+            } else {
+                (combo, button)
+            };
+            set_combo_disabled(&mut app, first, true);
+            set_combo_disabled(&mut app, second, true);
+
+            set_combo_disabled(&mut app, combo, false);
+
+            let context = format!("{kind:?}, app first: {app_first}");
+            assert!(!is_tab_stop(&app, button), "{context}");
+            assert!(is_disabled_node(&app, button), "{context}");
+            set_combo_disabled(&mut app, button, false);
+            assert!(is_tab_stop(&app, button), "{context}");
+        }
+    }
+}
+
+#[test]
+fn a_disabled_combo_keeps_its_button_disabled_when_the_app_enables_the_button() {
+    for kind in COMBO_KINDS {
+        let (mut app, button) = spawn_look_combo(kind);
+        let combo = combo_of(&app, button);
+        set_combo_disabled(&mut app, button, true);
+        set_combo_disabled(&mut app, combo, true);
+
+        set_combo_disabled(&mut app, button, false);
+
+        assert!(!is_tab_stop(&app, button), "{kind:?}");
+        assert!(is_disabled_node(&app, button), "{kind:?}");
+        set_combo_disabled(&mut app, combo, false);
+        assert!(is_tab_stop(&app, button), "{kind:?}");
+    }
+}

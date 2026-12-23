@@ -84,7 +84,11 @@ impl Plugin for PopupPlugin {
                     .after(place_opened_popups)
                     .before(InputFocusSystems::FocusChangeEvents),
             )
-            .add_observer(on_insert_state);
+            .add_observer(on_insert_state)
+            .add_observer(on_disabled_added)
+            .add_observer(on_disabled_inserted)
+            .add_observer(on_disabled_removed)
+            .add_observer(on_parts_inserted);
     }
 }
 
@@ -364,6 +368,103 @@ fn style_buttons(
         };
         background_color.set_if_neq(BackgroundColor(background));
         border_color.set_if_neq(BorderColor::all(border));
+    }
+}
+
+/// Marks a button whose [`InteractionDisabled`] comes from its combo, not from the app.
+#[derive(Component, Debug, Copy, Clone)]
+struct DisabledByCombo;
+
+fn on_disabled_added(
+    add: On<Add<InteractionDisabled>>,
+    combos: Query<(), With<PopupParts>>,
+    mut commands: Commands,
+) {
+    if combos.contains(add.entity) {
+        commands.run_system_cached_with(sync_disabled, add.entity);
+    }
+}
+
+/// An insert on a button the combo already disabled is the app's, which then owns it.
+fn on_disabled_inserted(
+    insert: On<Insert<InteractionDisabled>>,
+    ours: Query<(), With<DisabledByCombo>>,
+    mut commands: Commands,
+) {
+    if ours.contains(insert.entity) {
+        commands
+            .entity(insert.entity)
+            .try_remove::<DisabledByCombo>();
+    }
+}
+
+/// Also runs for a button, which stays disabled while its combo is.
+fn on_disabled_removed(
+    remove: On<Remove<InteractionDisabled>>,
+    combos: Query<&PopupParts>,
+    parents: Query<&ChildOf>,
+    mut commands: Commands,
+) {
+    let entity = remove.entity;
+    let combo = if combos.contains(entity) {
+        entity
+    } else {
+        let Ok(parent) = parents.get(entity) else {
+            return;
+        };
+        let parent = parent.parent();
+        if combos.get(parent).map(|parts| parts.button) != Ok(entity) {
+            return;
+        }
+        parent
+    };
+    commands.run_system_cached_with(sync_disabled, combo);
+}
+
+fn on_parts_inserted(insert: On<Insert<PopupParts>>, mut commands: Commands) {
+    commands.run_system_cached_with(sync_disabled, insert.entity);
+}
+
+/// Passes the combo's [`InteractionDisabled`] on to its button, and closes a disabled combo.
+fn sync_disabled(
+    combo: In<Entity>,
+    combos: Query<(&PopupParts, Option<&ComboState>, Has<InteractionDisabled>)>,
+    buttons: Query<(Has<InteractionDisabled>, Has<DisabledByCombo>)>,
+    mut nodes: Query<&mut AccessibilityNode>,
+    mut commands: Commands,
+) {
+    let Ok((parts, state, disabled)) = combos.get(combo.0) else {
+        return;
+    };
+    let Ok((button_disabled, ours)) = buttons.get(parts.button) else {
+        return;
+    };
+    if let Ok(mut node) = nodes.get_mut(parts.button) {
+        let wanted = disabled || (button_disabled && !ours);
+        if node.is_disabled() != wanted {
+            if wanted {
+                node.set_disabled();
+            } else {
+                node.clear_disabled();
+            }
+        }
+    }
+    let mut button = commands.entity(parts.button);
+    if disabled {
+        if !button_disabled {
+            // The mark goes on last, or `on_disabled_inserted` takes the insert for the app's.
+            button
+                .remove::<DisabledByCombo>()
+                .insert(InteractionDisabled)
+                .insert(DisabledByCombo);
+        }
+        // Bevy's `Button` keeps a `Pressed` whose release it sees while disabled.
+        button.remove::<Pressed>();
+        if state == Some(&ComboState::Open) {
+            commands.entity(combo.0).insert(ComboState::Closed);
+        }
+    } else if ours {
+        button.remove::<(DisabledByCombo, InteractionDisabled)>();
     }
 }
 

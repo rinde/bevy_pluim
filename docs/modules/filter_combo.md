@@ -10,6 +10,7 @@ Cross-cutting design: [popups](../design/popups.md), [keyboard focus and navigat
 
 - A sibling of `Combo` (not a mode of it) whose popup has a search box above the options: `FilterCombo::default().with_name("City")`, on a node with a `Selection` (own or `Selection::Ref`), with an optional `ComboPlaceholder`.
 - It owns its `Node`'s `flex_direction` (column), also when the app brings the `Node`. The 200 px width is a default: an app that brings its own `Node` chooses the width.
+- Insert `InteractionDisabled` on the combo (not its button) to disable it, which also closes an open popup ([popup](popup.md)).
 - It reuses `ComboButton`, `ComboList`, `ComboState`, [`popup.rs`](popup.md) and `combo.rs`'s chevron and text helpers.
 - `FilterComboRefs` (`button()`, `popup()`, `field()`, `input()`, `list()`, `empty()`) is built by `finish_setup` once the search `TextField` has its input.
 - The popup is a `Float` card holding the `TextField`, a `List` (`CornerStyle::Separated`, `Unreachable` so Tab skips it, its own `overflow.y` scroll) and a `FilterEmpty` "No matching items" line (`Role::Status`, polite). It closes when an ancestor scrolls ([popups](../design/popups.md)).
