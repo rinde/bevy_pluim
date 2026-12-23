@@ -14,6 +14,13 @@ Cross-cutting design: [popups](../design/popups.md).
 - While a `NumericStepper` scrub holds `HoverLock`, none shows or counts its delay.
 - `IconButton` and underlined `Toolbar` buttons get one.
 
+## Accessibility
+
+- The text is the `description` of the node's `AccessibilityNode`, whether the popup shows or not. A node without one is not given one; it is described once it has one.
+- A text that is empty or equals the label is left out, since an `IconButton` uses its name for both.
+- A description from elsewhere (the app, `Badge`, `SettingRow`) stays. `TooltipDescription` records what the tooltip wrote, and only that is updated or cleared; when the other description is cleared, the tooltip's returns.
+- `sync_accessibility` runs after `AccessibilitySync`, where the labels are set, and visits only changed `Tooltip`s and `AccessibilityNode`s and removed `Tooltip`s.
+
 ## Touch (long press)
 
 - A finger is not `Hovered`. `track_touch` observes `MouseEvent`: a press on the node or a descendant starts a `TouchPress`; the first finger wins.
@@ -32,5 +39,6 @@ Cross-cutting design: [popups](../design/popups.md).
 
 - Unit tests in `tooltip.rs`: `only_a_hovered_or_showing_tooltip_is_visited`, `an_unmarked_tooltip_is_not_visited_in_a_quiet_frame`, `a_touch_is_visited_only_while_it_is_down_or_its_popup_shows`, `a_short_tap_or_a_moving_touch_shows_no_popup`, `only_the_first_finger_counts_and_a_cancel_ends_it`.
 - `a_tooltip_stays_hidden_while_a_numeric_stepper_is_scrubbed`, `a_resting_tooltip_marks_no_node_changed`.
+- `a_tooltip_describes_its_node_and_follows_a_changed_or_removed_tooltip`, `a_tooltip_that_repeats_the_label_describes_nothing`, `a_reset_accessibility_node_is_described_again_and_an_idle_frame_writes_none`, `a_description_the_app_set_stays_beside_a_tooltip`, `a_setting_row_keeps_its_description_beside_a_tooltip`, `a_badge_describes_its_button_before_the_tooltip_does`.
 - `tooltip_touch_long_press.ron`, `_toolbar.ron`, `_segmented_control.ron`.
 - Workloads `tooltips-hovering`, `tooltips-scrubbing`.

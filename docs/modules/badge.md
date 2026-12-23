@@ -11,12 +11,12 @@ Read this before changing `src/badge.rs`. When the module's behavior changes, up
 - The host is an `IconButton` or an `Item<Tool>` of a `Toolbar`; `mirror_item_badges` copies an item's badge onto its button. The overlay is an absolute, pointer-ignoring child.
 - Colors: `Neutral` is `pill_background` / `pill_text`; `Warning` is `warning_text` as fill with `warning_background` text.
 - Immutable: insert a new `Badge` to change it. The host's `BadgeRef` is the widget's own read-only record of the badge node (`entity()`).
-- Accessibility: the badge node is not in the tree. Its text is the `description` of the host's `AccessibilityNode`.
+- Accessibility: the badge node is not in the tree. Its text is the `description` of the host's `AccessibilityNode`, and takes the place of a `Tooltip`'s.
 - A theme change writes the label's `TextFont` only when it differs.
 
 ## Edge cases
 
-- Removing the badge, or giving it empty text, hides the overlay and clears the host's description. A nonempty text brings it back.
+- Removing the badge, or giving it empty text, hides the overlay and clears the description the badge set; any other stays. A nonempty text brings it back.
 - Change-driven: `mirror_item_badges` and `sync_badges` look only at hosts whose `Badge` changed or was removed, new nodes, changed `AccessibilityNode`s (Bevy rewrites them) and the buttons of a changed or new `Item<Tool>` or `ToolbarButton`. A `Theme` change looks at all; a quiet frame does nothing.
 
 ## Tests and benchmarks
