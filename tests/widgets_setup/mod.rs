@@ -15,13 +15,14 @@ use bevy::color::palettes::tailwind::{
 use bevy::ecs::spawn::{SpawnIter, SpawnWith};
 use bevy::input_focus::tab_navigation::TabIndex;
 use bevy::prelude::*;
-use bevy::ui::InteractionDisabled;
+use bevy::ui::{Checked, InteractionDisabled};
 use bevy::ui_widgets::{Activate, ValueChange};
 use bevy_pluim::UiRoot;
 use bevy_pluim::badge::{Badge, BadgeTone};
 use bevy_pluim::breadcrumbs::BreadCrumbs;
 use bevy_pluim::callout::{Callout, CalloutAt, CalloutSpan, CalloutTone};
 use bevy_pluim::card::Card;
+use bevy_pluim::checkbox::Checkbox;
 use bevy_pluim::collapsible_card::{CollapsibleCard, CollapsibleCardRefs, FoldEdge};
 use bevy_pluim::color_palette::{ColorName, ColorPalette};
 use bevy_pluim::color_palette_combo::{ColorPaletteCombo, ColorPaletteDefault};
@@ -77,6 +78,7 @@ pub enum WidgetsSetup {
     ColorPalette,
     NumericStepper,
     Slider,
+    Checkboxes,
     SegmentedControls,
     LightDarkToggle,
     FilterChips,
@@ -122,6 +124,7 @@ impl AppSetup for WidgetsSetup {
             Self::NamedSwatches => named_swatches(world),
             Self::NumericStepper => numeric_stepper(world),
             Self::Slider => slider(world),
+            Self::Checkboxes => checkboxes(world),
             Self::SegmentedControls => segmented_controls(world),
             Self::LightDarkToggle => light_dark_toggle(world),
             Self::FilterChips => filter_chips(world),
@@ -1387,6 +1390,67 @@ fn slider(world: &mut World) {
                 changes.off_bound += u32::from((change.value - 3.0).abs() > f32::EPSILON);
             },
         );
+    });
+}
+
+/// The `ValueChange<bool>`s of the `Checkboxes` screen: the last value and how many.
+#[derive(Resource, Debug, Default, Reflect)]
+#[reflect(Resource)]
+pub struct CheckboxChanges {
+    pub last: bool,
+    pub count: u32,
+}
+
+fn checkboxes(world: &mut World) {
+    world.init_resource::<CheckboxChanges>();
+    let root = spawn_camera_and_root(world);
+    world.entity_mut(root).with_children(|root| {
+        root.spawn((Checkbox::new("Show signals"), Name::new("signals checkbox")))
+            .observe(
+                |change: On<ValueChange<bool>>, mut changes: ResMut<CheckboxChanges>| {
+                    changes.last = change.value;
+                    changes.count += 1;
+                },
+            );
+        root.spawn((
+            Checkbox::new("Show stations"),
+            Checked,
+            Name::new("stations checkbox"),
+        ));
+        root.spawn((
+            Checkbox::new("Locked"),
+            Checked,
+            InteractionDisabled,
+            Name::new("disabled checkbox"),
+        ));
+        spawn_theme_button(root);
+        root.spawn((
+            Checkbox::new("Show tracks"),
+            Tooltip::new("The tracks under the trains"),
+            Name::new("tooltip checkbox"),
+        ));
+        root.spawn(sized_scroll_area(
+            "checkbox scroll area",
+            ScrollArea::bundle(
+                |parent: &mut ChildSpawner| {
+                    let column = Node {
+                        flex_direction: FlexDirection::Column,
+                        flex_shrink: 0.0,
+                        ..default()
+                    };
+                    parent.spawn(column).with_children(|column| {
+                        for n in 1..=12 {
+                            column.spawn((
+                                Checkbox::new(format!("Layer {n}")),
+                                Name::new(format!("layer {n} checkbox")),
+                            ));
+                        }
+                    });
+                },
+                true,
+                false,
+            ),
+        ));
     });
 }
 

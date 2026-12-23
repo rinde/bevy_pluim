@@ -1323,6 +1323,7 @@ fn every_widgets_setup_screen_builds_and_shows_its_theme_button() {
         WidgetsSetup::NamedSwatches,
         WidgetsSetup::NumericStepper,
         WidgetsSetup::Slider,
+        WidgetsSetup::Checkboxes,
         WidgetsSetup::SegmentedControls,
         WidgetsSetup::LightDarkToggle,
         WidgetsSetup::FilterChips,

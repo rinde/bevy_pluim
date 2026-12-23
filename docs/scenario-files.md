@@ -27,7 +27,7 @@ the numbers of a theme slot, build the scenario in Rust and print
 
 is `setup: App(Buttons)`: a variant of `WidgetsSetup`, the one
 `#[reflect(AppSetup)]` enum of the tests (`Buttons`, `Combos`, `Lists`,
-`ScrollAreas`, `BreadCrumbs`, `Tabs`, `ColorPalette`, `NamedSwatches`, `NumericStepper`, `Slider`, `SegmentedControls`, `LightDarkToggle`, `FilterChips`,
+`ScrollAreas`, `BreadCrumbs`, `Tabs`, `ColorPalette`, `NamedSwatches`, `NumericStepper`, `Slider`, `Checkboxes`, `SegmentedControls`, `LightDarkToggle`, `FilterChips`,
 `Panel`, `CollapsibleCard`, `SettingRows`, `Badge`, `LineBadges`, `Gallery`, `Toolbar`, `Tooltip`, `Callout`, `Themed`, `IconButtons`, `TextFields`, `VirtualList`, `SeparatedVirtualList`, `GroupedVirtualList`, `ComboRows`, `FilterComboRows`, `ComboInGroup`, `FilterCombos`, `ThemeEditor`, `Reveal`, `Modal`), which spawns a `Camera2d`, the one root `Node` and a screen, each
 with a "Change theme" button.
 - **A screen is a fixture of its own.** It starts from the example of the
@@ -220,6 +220,15 @@ resource count its `ValueChange<f32>`s (`count`) and those not at 3 (`off_bound`
 `slider_zero_range_pointer.ron` presses its track and drags the thumb past both ends and
 checks the value stays 3, `off_bound` is 0, the thumb stays at a finite position and the
 accessibility node is a `Slider`.
+
+### The `Checkboxes` screen
+
+A column of `signals checkbox` ("Show signals", off; the `CheckboxChanges` resource keeps the
+`last` value of its `ValueChange<bool>`s and their `count`), `stations checkbox` (on),
+`disabled checkbox` (on, `InteractionDisabled`), "Change theme", `tooltip checkbox` (off, with a
+`Tooltip`) and a `checkbox scroll area` of `layer 1 checkbox` to `layer 12 checkbox`. The parts of
+one are `Within(Name(..), Name("CheckboxBox"))` (and `CheckboxMark`, `CheckboxLabel`); the box's
+fill is `accent` when on and `card_surface` when off.
 
 ### The `TextFields` screen
 
