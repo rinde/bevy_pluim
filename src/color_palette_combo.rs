@@ -7,12 +7,11 @@ use bevy::input::keyboard::KeyboardInput;
 use bevy::input_focus::{FocusCause, FocusedInput, InputFocus};
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
-use bevy::ui::UiSystems;
 use bevy::ui_widgets::Activate;
 use itertools::Either;
 
 use crate::button::OwnsAccessibility;
-use crate::color_palette::{ColorName, ColorPalette, PaletteDormant, item_color_name, sleep, wake};
+use crate::color_palette::{ColorName, ColorPalette, PaletteDormant, item_color_name};
 use crate::color_push_button::ColorPushButton;
 use crate::combo::ComboState;
 use crate::float::Float;
@@ -20,8 +19,7 @@ use crate::focus::{AccessibilitySync, FOCUS_RING_REACH};
 use crate::icon_button::ToggleState;
 use crate::list::{ItemView, ListLayout};
 use crate::popup::{
-    self, ComboPartOf, PALETTE_MAX_HEIGHT, PopupKind, PopupParts, PopupPhase, PopupPlacement,
-    ValueChanges,
+    self, ComboPartOf, PALETTE_MAX_HEIGHT, PopupKind, PopupParts, PopupPhase, ValueChanges,
 };
 use crate::push_button::{NoDefaultHover, PushButton};
 use crate::scroll_area::ScrollArea;
@@ -46,17 +44,9 @@ impl Plugin for ColorPaletteComboPlugin {
                 sync_default_states,
             ),
         )
-        .add_systems(Last, sleep_closed_popups)
-        .add_systems(
-            PostUpdate,
-            (
-                sync_accessibility.in_set(AccessibilitySync),
-                place_opened_popups.after(UiSystems::PostLayout),
-            ),
-        )
+        .add_systems(PostUpdate, sync_accessibility.in_set(AccessibilitySync))
         .add_observer(on_insert_combo)
         .add_observer(on_remove_combo)
-        .add_observer(on_insert_state)
         .add_observer(close_on_swatch_click)
         .add_observer(on_insert_default)
         .add_observer(on_remove_default);
@@ -426,50 +416,6 @@ struct PaletteOwner(Entity);
 
 /// Whether the popup of a [`ColorPaletteCombo`] is showing.
 pub type ColorPaletteComboState = ComboState;
-
-fn on_insert_state(
-    t: On<Insert<ComboState>>,
-    combos: Query<(&ComboState, &ColorPaletteComboRefs)>,
-    mut commands: Commands,
-) {
-    let combo = t.event().event_target();
-    let Ok((&state, refs)) = combos.get(combo) else {
-        return;
-    };
-    if state == ComboState::Open {
-        // Hide the popup until `place_opened_popups` has placed it.
-        commands.run_system_cached_with(wake, refs.palette);
-        commands.entity(refs.popup).insert(Visibility::Hidden);
-        commands.entity(combo).insert(PopupPhase::Placing);
-    } else {
-        // Sleep at the end of the frame: the `ListBox` is still handling the pick that closed it.
-        commands.entity(combo).insert(PopupPhase::Sleeping);
-    }
-}
-
-fn sleep_closed_popups(combos: Query<(Entity, &PopupParts, &PopupPhase)>, mut commands: Commands) {
-    for (combo, parts, &phase) in &combos {
-        if phase == PopupPhase::Sleeping {
-            commands.run_system_cached_with(sleep, parts.focus);
-            commands.entity(combo).remove::<PopupPhase>();
-        }
-    }
-}
-
-/// Places the popups that just opened once layout has sized them, then shows them.
-fn place_opened_popups(
-    combos: Query<(Entity, &PopupParts, &PopupPhase)>,
-    mut placement: PopupPlacement,
-    mut commands: Commands,
-) {
-    for (combo, &parts, &phase) in &combos {
-        if phase == PopupPhase::Placing {
-            placement.place(parts);
-            commands.entity(combo).remove::<PopupPhase>();
-            commands.entity(parts.popup).insert(Visibility::Visible);
-        }
-    }
-}
 
 /// The colors of the selected items that have an [`Item<Color>`], in selection order.
 fn selected_colors<'a>(

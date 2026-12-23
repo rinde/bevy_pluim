@@ -4,15 +4,15 @@
     setup: App(Combos),
     steps: [
         Wait(2),
+        MoveTo(Within(Name("noted combo"), Component("ComboButton"))),
+        Click(Left),
+        Wait(1),
         Check(Exists(Text("< unreachable >"))),
         Check(Component(
             target: Text("< unreachable >"),
             path: "TextColor.0",
             is: Eq(Srgba((red: 0.7019608, green: 0.14901961, blue: 0.11764706, alpha: 1.0))),
         )),
-        MoveTo(Within(Name("noted combo"), Component("ComboButton"))),
-        Click(Left),
-        Wait(1),
         Check(Visible(Within(Name("noted combo"), Role(role: ListItem, label: "Delft < unreachable >")))),
         Check(Visible(Within(Name("noted combo"), Role(role: ListItem, label: "Utrecht 4 km")))),
         Check(Visible(Within(Name("noted combo"), Role(role: ListItem, label: "Amsterdam")))),

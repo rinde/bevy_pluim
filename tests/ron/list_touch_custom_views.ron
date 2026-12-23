@@ -9,7 +9,7 @@
         Wait(2),
         Check(App(Selected(of: Name("row list"), items: ["b"]))),
         Check(Component(
-            target: Nth(4, Within(Name("row list"), Component("ItemView"))),
+            target: Nth(1, Within(Name("row list"), Component("ItemView"))),
             path: "BackgroundColor.0",
             is: Eq(Srgba((red:0.23137255,green:0.50980395,blue:0.9647059,alpha:1.0))),
         )),
@@ -17,11 +17,12 @@
         Wait(2),
         Check(App(Selected(of: Name("row list"), items: []))),
         Check(Component(
-            target: Nth(4, Within(Name("row list"), Component("ItemView"))),
+            target: Nth(1, Within(Name("row list"), Component("ItemView"))),
             path: "BackgroundColor.0",
             is: Eq(Srgba((red:0.9764706,green:0.98039216,blue:0.9843137,alpha:1.0))),
         )),
         TouchTap(Within(Name("combo in row a"), Component("ComboButton"))),
+        Wait(1),
         Check(Visible(Within(Name("combo in row a"), Component("ComboList")))),
         Check(App(Selected(of: Name("row list"), items: []))),
         TouchTap(Within(Name("combo in row a"), Role(role: ListItem, label: "Beta"))),

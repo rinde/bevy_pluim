@@ -220,7 +220,8 @@ type NestedWidget = Or<(With<Button>, With<List>, With<OwnsPointer>)>;
 
 /// Makes a [`List`] build the contents of its item views with a system of the app's own.
 ///
-/// The creator runs once per view and adds children to [`ItemViewSpawner::view`]. A nested
+/// The creator runs once per view and adds children to [`ItemViewSpawner::view`]; a
+/// [`Combo`](crate::combo::Combo) builds its views, and so runs it, at each opening. A nested
 /// [`Button`], [`List`], [`Combo`](crate::combo::Combo) or
 /// [`FilterCombo`](crate::filter_combo::FilterCombo) handles its own pointer. Add it with the
 /// [`List`], before the first update.
@@ -250,6 +251,41 @@ pub struct ItemViewSpawner {
 /// Marks an [`ItemView`] whose contents come from an [`ItemViewCreator`].
 #[derive(Component, Debug, Copy, Clone)]
 struct CustomView;
+
+/// Marks a list that builds no item views until [`wake`] runs.
+#[derive(Component, Debug, Clone, Copy)]
+pub(crate) struct ListDormant;
+
+/// Builds the views of a dormant list.
+pub(crate) fn wake(list: In<Entity>, mut commands: Commands) {
+    commands.entity(list.0).remove::<ListDormant>();
+    commands.run_system_cached_with(sync_item_views, list.0);
+}
+
+/// Despawns the views of a list and makes it dormant; a list with its own views keeps them.
+pub(crate) fn sleep(
+    list: In<Entity>,
+    children: Query<&Children>,
+    views: Query<(), With<ItemView>>,
+    lists: Query<(), (With<List>, Without<NoDefaultItems>)>,
+    mut commands: Commands,
+) {
+    if !lists.contains(list.0) {
+        return;
+    }
+    // The active row goes with the views.
+    commands
+        .entity(list.0)
+        .insert((ListDormant, ActiveDescendant::default()));
+    for child in children
+        .get(list.0)
+        .into_iter()
+        .flat_map(RelationshipTarget::iter)
+        .filter(|child| views.contains(*child))
+    {
+        commands.entity(child).despawn();
+    }
+}
 
 /// Opt out of the default item views, for a [`List`] that renders its items itself.
 #[derive(Component, Copy, Clone, Default, Debug)]
@@ -1117,7 +1153,7 @@ fn sync_item_views(
     mut commands: Commands,
     lists: Query<
         (Option<&Children>, Option<&ItemViewCreator>),
-        (With<List>, Without<NoDefaultItems>),
+        (With<List>, Without<NoDefaultItems>, Without<ListDormant>),
     >,
     item_views: Query<(Entity, &ItemView)>,
     selections: SelectionParam,
