@@ -62,7 +62,7 @@ Selection: `List`, `VirtualList` (thousands of rows), `Combo`, `ColorPalette`,
 `ColorPaletteCombo`, `SegmentedControl`, `TabBar`, `FilterChips`, `Gallery`,
 `Toolbar`, `Menu`, `BreadCrumbs`, `Stack`.
 Inputs: `Checkbox`, `Switch`, `Slider`, `NumericStepper`, `TextField`, `LightDarkToggle`.
-Layout: `Card`, `Panel`, `Modal`, `Popover`, `ScrollArea`, `SettingRow`, `Divider`.
+Layout: `Card`, `Panel`, `Modal`, `ConfirmDialog`, `Popover`, `ScrollArea`, `SettingRow`, `Divider`.
 Display: `Label`, `Icon`, `Kbd`, `Badge`, `LineBadge`, `Pill`, `ProgressBar`, `Spinner`, `Tooltip`, `Toast`.
 
 Colors, fonts and radii come from the `Theme` resource; switch modes with

@@ -28,6 +28,7 @@ pub mod color_palette;
 pub mod color_palette_combo;
 pub mod color_push_button;
 pub mod combo;
+pub mod confirm_dialog;
 pub(crate) mod disabled;
 pub mod divider;
 pub mod filter_chips;
@@ -100,6 +101,7 @@ use crate::color_palette::ColorPalettePlugin;
 use crate::color_palette_combo::ColorPaletteComboPlugin;
 use crate::color_push_button::ColorPushButtonPlugin;
 use crate::combo::ComboPlugin;
+use crate::confirm_dialog::ConfirmDialogPlugin;
 use crate::disabled::DisabledPlugin;
 use crate::divider::DividerPlugin;
 use crate::filter_chips::FilterChipsPlugin;
@@ -201,6 +203,7 @@ impl Plugin for WidgetsPlugin {
             .add_plugins(SpinnerPlugin)
             .add_plugins(PanelPlugin)
             .add_plugins(ModalPlugin)
+            .add_plugins(ConfirmDialogPlugin)
             .add_plugins(CollapsibleCardPlugin)
             .add_plugins(TextFieldPlugin)
             .add_plugins(ThemePlugin)

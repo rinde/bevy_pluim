@@ -39,6 +39,7 @@ use bevy_pluim::color_palette::ColorPalette;
 use bevy_pluim::color_palette_combo::{ColorPaletteCombo, ColorPaletteDefault};
 use bevy_pluim::color_push_button::ColorPushButton;
 use bevy_pluim::combo::{Combo, ComboPlaceholder};
+use bevy_pluim::confirm_dialog::{ConfirmAnswered, ConfirmDialog};
 use bevy_pluim::divider::Divider;
 use bevy_pluim::filter_chips::{Chip, FilterChips};
 use bevy_pluim::filter_combo::FilterCombo;

@@ -18,6 +18,7 @@ mod color_palette;
 mod color_palette_combo;
 mod color_push_button;
 mod combo;
+mod confirm_dialog;
 mod disabled;
 mod disabled_look;
 mod divider;
