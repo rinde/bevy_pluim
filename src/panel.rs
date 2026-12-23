@@ -15,6 +15,7 @@ use crate::focus::{clear_label, sync_labeled_by};
 use crate::icon_button::{IconButton, IconButtonSize};
 use crate::label::Label;
 use crate::scroll_area::ScrollArea;
+use crate::stack_in_column;
 use crate::theme::Theme;
 
 /// Registers the systems and observers of [`Panel`].
@@ -320,6 +321,7 @@ impl Panel {
 
     fn on_insert(mut world: DeferredWorld, context: HookContext) {
         let panel = context.entity;
+        stack_in_column(&mut world, panel);
         let mut commands = world.commands();
         // Test for existing parts inside the command: two inserts before a flush build them once.
         commands.run_system_cached_with(spawn_missing_parts, panel);

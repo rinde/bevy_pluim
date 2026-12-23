@@ -14,6 +14,7 @@ use crate::list::ListLayout;
 use crate::numeric_stepper::{NumericStepper, Value, ValueChange};
 use crate::scroll_area::ScrollArea;
 use crate::select::{Item, Selection, SelectionParam, SelectionValue};
+use crate::stack_in_column;
 use crate::tailwind::COLORS;
 use crate::theme::{
     DEFAULT_DARK_THEME_COLORS, DEFAULT_LIGHT_THEME_COLORS, Theme, ThemeColors, ThemeMode,
@@ -60,6 +61,7 @@ pub struct ThemeEditor;
 impl ThemeEditor {
     fn on_add(mut world: DeferredWorld, context: HookContext) {
         let editor = context.entity;
+        stack_in_column(&mut world, editor);
         let snapshot = world.get_resource::<Theme>().cloned().unwrap_or_default();
         let mut commands = world.commands();
         let colors = commands

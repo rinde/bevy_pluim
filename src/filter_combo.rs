@@ -31,6 +31,7 @@ use crate::popup::{self, PopupKind, PopupParts, ValueChanges};
 use crate::push_button::{NoDefaultHover, PushButton, PushButtonLabel, PushButtonRefs};
 use crate::scroll_area::popup_scroll_bar;
 use crate::select::{ChangedItems, Item, Selection, SelectionParam, SelectionValue};
+use crate::stack_in_column;
 use crate::text_field::{OwnKeys, TextField, TextFieldChange, TextFieldRefs};
 use crate::theme::Theme;
 
@@ -123,6 +124,7 @@ impl FilterCombo {
 
     fn on_add(mut world: DeferredWorld, context: HookContext) {
         let root = context.entity;
+        stack_in_column(&mut world, root);
         let combo_name = world.get::<Self>(root).and_then(|combo| combo.name.clone());
         let placeholder = world
             .get::<ComboPlaceholder>(root)

@@ -7,6 +7,7 @@ Read this before changing `src/panel.rs`. When the module's behavior changes, up
 ## Behavior
 
 - A `Card` 380 px wide: header (title, optional subtitle, optional close `IconButton`), strip, `Divider`, body in a `ScrollArea`, and a footer above a divider.
+- It owns its `Node`'s `flex_direction` (column) and the [`Card`](card.md) fields `border` and `border_radius`. The 380 px width is a default: an app that brings its own `Node` chooses the width.
 - The body grows with its content up to `max_body_height` (620) and then scrolls; only `max_height` on the area is needed.
 - The app spawns contents into `PanelRefs` `strip()`, `body()`, `footer()`; an empty strip or footer is hidden.
 - The close button triggers the `PanelClosed` entity event on the panel.
