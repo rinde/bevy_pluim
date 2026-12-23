@@ -3,6 +3,7 @@
 use accesskit::Role;
 use bevy::a11y::AccessibilityNode;
 use bevy::asset::HandleTemplate;
+use bevy::ecs::entity::EntityHashSet;
 use bevy::ecs::lifecycle::HookContext;
 use bevy::ecs::system::SystemParam;
 use bevy::ecs::template::{OptionTemplate, SpecializeFromTemplate, Template, TemplateContext};
@@ -19,17 +20,18 @@ use bevy::text::{
     EditableText, EditableTextFilter, EditableTextSystems, LineBreak, TextCursorStyle, TextEdit,
     TextEditChange, TextLayoutInfo, TextReadWriteMode, apply_text_edits,
 };
-use bevy::ui::InteractionDisabled;
+use bevy::ui::{InteractionDisabled, UiSystems};
 use bevy::ui_widgets::TextInput;
 use itertools::Either;
 
 use crate::focus::{
-    AccessibilitySync, RingOn, RingTarget, TabStop, clear_label, sync_label, sync_value,
+    AccessibilitySync, RingOn, RingTarget, TabStop, clear_label, sync_invalid, sync_label,
+    sync_value,
 };
 use crate::icon::{Icon, IconColor};
 use crate::theme::Theme;
 
-/// Registers the systems of [`TextField`].
+/// Registers the systems of [`TextField`] and [`TextFieldError`].
 /// Needs Bevy's `TextInputPlugin` and `PointerFocusPlugin`, which `UiWidgetsPlugins` adds.
 #[derive(Copy, Clone, Debug)]
 pub struct TextFieldPlugin;
@@ -50,6 +52,7 @@ impl Plugin for TextFieldPlugin {
             )
                 .in_set(AccessibilitySync),
         )
+        .add_systems(PostUpdate, keep_error_room.after(UiSystems::Layout))
         .add_systems(
             PostUpdate,
             keep_finger_drags_from_selecting
@@ -106,10 +109,14 @@ pub const DEFAULT_MIN_WIDTH_PX: f32 = 160.0;
 /// The default [`TextField::max_width`], as `Val::Px` (logical pixels).
 pub const DEFAULT_MAX_WIDTH_PX: f32 = 320.0;
 
+/// The gap between the box and its [`TextFieldError`] message, with the border it starts inside.
+const ERROR_OFFSET_PX: f32 = 5.0;
+
+// Clip sideways only: the error message hangs below the box.
 fn own_node() -> Node {
     Node {
         border: UiRect::all(Val::Px(1.0)),
-        overflow: Overflow::clip(),
+        overflow: Overflow::clip_x(),
         ..default()
     }
 }
@@ -427,6 +434,7 @@ impl TextField {
                 input,
                 placeholder,
                 icon: None,
+                error: None,
             })
             .observe(on_field_acquire_focus);
     }
@@ -438,9 +446,151 @@ impl TextField {
         world
             .commands()
             .run_system_cached_with(sync_disabled, context.entity);
+        // An error inserted with the field found no parts to add to.
+        world
+            .commands()
+            .run_system_cached_with(sync_error, context.entity);
         world
             .commands()
             .run_system_cached_with(theme_text_fields, Some(context.entity));
+    }
+}
+
+/// Says that the value of the [`TextField`] beside it is wrong, with a message for the person.
+///
+/// Insert it on the field, insert a new one to change the message and remove it once the value
+/// is right; the text, caret and focus stay. The box's border turns `warning_border`, the message
+/// shows below it in `warning_text`, and the input is marked invalid with the message as its
+/// accessible description.
+///
+/// While it is there the field owns `margin.bottom` of its `Node`, to keep room for the message;
+/// removing it puts the margin back.
+///
+/// The component is immutable. A `&mut` query does not compile:
+///
+/// ```compile_fail
+/// use bevy::prelude::*;
+/// use bevy_pluim::text_field::TextFieldError;
+///
+/// fn edit(mut errors: Query<&mut TextFieldError>) {
+///     for mut error in &mut errors {
+///         let _ = &mut *error;
+///     }
+/// }
+/// ```
+#[derive(Component, Clone, Debug, Default, PartialEq, Eq, Reflect)]
+#[reflect(Component)]
+#[component(immutable, on_insert = Self::sync, on_remove = Self::sync)]
+pub struct TextFieldError(
+    /// The message shown under the field.
+    pub String,
+);
+
+impl TextFieldError {
+    /// The error with `message`.
+    pub fn new(message: impl Into<String>) -> Self {
+        Self(message.into())
+    }
+
+    fn sync(mut world: DeferredWorld, context: HookContext) {
+        world
+            .commands()
+            .run_system_cached_with(sync_error, context.entity);
+    }
+}
+
+/// The `margin.bottom` a [`TextField`] had before it made room for its error message.
+#[derive(Component, Clone, Copy, Debug)]
+struct MarginBeforeError(Val);
+
+/// Builds, updates or drops the message of a field, to match its [`TextFieldError`].
+fn sync_error(
+    field: In<Entity>,
+    mut fields: Query<(
+        &TextFieldRefs,
+        Option<&TextFieldError>,
+        Option<&MarginBeforeError>,
+        &mut Node,
+    )>,
+    mut texts: Query<&mut Text>,
+    mut commands: Commands,
+) {
+    let Ok((refs, error, before, mut node)) = fields.get_mut(field.0) else {
+        return;
+    };
+    match (error, refs.error) {
+        (Some(error), Some(message)) => {
+            if let Ok(mut text) = texts.get_mut(message)
+                && text.0 != error.0
+            {
+                text.0.clone_from(&error.0);
+            }
+            return;
+        }
+        (Some(error), None) => {
+            let message = commands
+                .spawn((
+                    Name::new("TextFieldErrorMessage"),
+                    Text::new(error.0.clone()),
+                    TextLayout::default().with_linebreak(LineBreak::WordOrCharacter),
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: Val::Px(0.0),
+                        right: Val::Px(0.0),
+                        top: Val::Percent(100.0),
+                        margin: UiRect::top(Val::Px(ERROR_OFFSET_PX)),
+                        ..default()
+                    },
+                    Pickable::IGNORE,
+                    ChildOf(field.0),
+                ))
+                .id();
+            commands.entity(field.0).insert((
+                TextFieldRefs {
+                    error: Some(message),
+                    ..*refs
+                },
+                MarginBeforeError(node.margin.bottom),
+            ));
+        }
+        (None, Some(message)) => {
+            if let Some(before) = before
+                && node.margin.bottom != before.0
+            {
+                node.margin.bottom = before.0;
+            }
+            commands.entity(message).despawn();
+            commands
+                .entity(field.0)
+                .insert(TextFieldRefs {
+                    error: None,
+                    ..*refs
+                })
+                .remove::<MarginBeforeError>();
+        }
+        (None, None) => return,
+    }
+    commands.run_system_cached_with(theme_text_fields, Some(field.0));
+}
+
+/// Sizes the bottom margin of a field with an error to the height its message wrapped to.
+fn keep_error_room(
+    mut fields: Query<(&TextFieldRefs, &mut Node), With<MarginBeforeError>>,
+    messages: Query<&ComputedNode>,
+) {
+    for (refs, mut node) in &mut fields {
+        let Some(message) = refs.error.and_then(|error| messages.get(error).ok()) else {
+            continue;
+        };
+        let height = message.size().y * message.inverse_scale_factor();
+        // Not laid out yet; a laid-out empty message has a width but no height.
+        if message.size().x <= 0.0 {
+            continue;
+        }
+        let room = Val::Px(height + ERROR_OFFSET_PX - 1.0);
+        if node.margin.bottom != room {
+            node.margin.bottom = room;
+        }
     }
 }
 
@@ -464,7 +614,7 @@ fn remove_icon_accessibility(
 /// # use bevy::prelude::*;
 /// # use bevy_pluim::text_field::TextFieldRefs;
 /// # let e = Entity::PLACEHOLDER;
-/// let _ = TextFieldRefs { input: e, placeholder: e, icon: None };
+/// let _ = TextFieldRefs { input: e, placeholder: e, icon: None, error: None };
 /// ```
 ///
 /// ```compile_fail
@@ -480,6 +630,7 @@ pub struct TextFieldRefs {
     input: Entity,
     placeholder: Entity,
     icon: Option<Entity>,
+    error: Option<Entity>,
 }
 
 impl TextFieldRefs {
@@ -499,6 +650,12 @@ impl TextFieldRefs {
     #[must_use]
     pub const fn icon(&self) -> Option<Entity> {
         self.icon
+    }
+
+    /// The message of the [`TextFieldError`], while the field has one.
+    #[must_use]
+    pub const fn error(&self) -> Option<Entity> {
+        self.error
     }
 }
 
@@ -937,11 +1094,16 @@ fn on_text_edit(
 
 fn sync_accessibility(
     mut inputs: Query<(&TextFieldInput, Ref<EditableText>, &mut AccessibilityNode)>,
-    fields: Query<Ref<TextField>>,
+    fields: Query<(Ref<TextField>, Option<Ref<TextFieldError>>)>,
+    mut removed_errors: RemovedComponents<TextFieldError>,
 ) {
+    let removed: EntityHashSet = removed_errors.read().collect();
     for (input, editable, mut node) in &mut inputs {
-        let field = fields.get(input.field).ok();
-        let field_changed = field.as_ref().is_some_and(DetectChanges::is_changed);
+        let (field, error) = fields.get(input.field).ok().unzip();
+        let error = error.flatten();
+        let field_changed = field.as_ref().is_some_and(DetectChanges::is_changed)
+            || error.as_ref().is_some_and(DetectChanges::is_changed)
+            || removed.contains(&input.field);
         if !(editable.is_changed() || field_changed || node.is_changed()) {
             continue;
         }
@@ -960,6 +1122,10 @@ fn sync_accessibility(
             Some(name) => sync_label(&mut node, name),
             None => clear_label(&mut node),
         }
+        // Without an error of ours, an `invalid` on the input is the app's.
+        if error.is_some() || removed.contains(&input.field) {
+            sync_invalid(&mut node, error.as_ref().map(|error| error.0.as_str()));
+        }
     }
 }
 
@@ -972,6 +1138,7 @@ fn theme_text_fields(
         &mut BorderColor,
         &mut BackgroundColor,
         Has<InteractionDisabled>,
+        Has<TextFieldError>,
     )>,
     icons: Query<&Icon>,
     mut texts: Query<(&mut TextColor, &mut TextFont, Option<&mut TextCursorStyle>)>,
@@ -996,12 +1163,20 @@ fn theme_text_fields(
         selected_text_color: Some(colors.accent_subtle_text),
         selection_radius: 0.0,
     };
-    for (refs, mut node, mut border, mut background, disabled) in iter {
+    let error_font = TextFont {
+        font_size: Theme::font_size(theme.font_size_secondary),
+        ..font.clone()
+    };
+    for (refs, mut node, mut border, mut background, disabled, invalid) in iter {
         let radius = BorderRadius::all(theme.control_radius);
         if node.border_radius != radius {
             node.border_radius = radius;
         }
-        *border = BorderColor::all(colors.border);
+        border.set_if_neq(BorderColor::all(if invalid {
+            colors.warning_border
+        } else {
+            colors.border
+        }));
         background.0 = colors.card_surface;
         let (text, placeholder, icon) = if disabled {
             (
@@ -1035,6 +1210,12 @@ fn theme_text_fields(
                     }
                 }
             }
+        }
+        if let Some(part) = refs.error
+            && let Ok((mut text_color, mut text_font, _)) = texts.get_mut(part)
+        {
+            text_color.set_if_neq(TextColor(colors.warning_text));
+            text_font.set_if_neq(error_font.clone());
         }
     }
 }

@@ -72,7 +72,7 @@ use bevy_pluim::slider::Slider;
 use bevy_pluim::tab_bar::{TabBar, TabBarTab};
 use bevy_pluim::text_field::{
     DEFAULT_MAX_WIDTH_PX, DEFAULT_MIN_WIDTH_PX, TextField, TextFieldChange, TextFieldCommit,
-    TextFieldRefs,
+    TextFieldError, TextFieldRefs,
 };
 use bevy_pluim::theme::{
     DEFAULT_DARK_THEME_COLORS, DEFAULT_LIGHT_THEME_COLORS, Theme, ThemeColors, ThemeMode,
@@ -4723,6 +4723,73 @@ fn a_horizontal_list_in_a_narrow_parent_keeps_the_content_width_of_its_rows() {
         let width = logical_width(&app, row);
         assert!(width > 100.0, "a row shrank to {width} px in a 200 px list");
     }
+}
+
+#[test]
+fn a_long_text_field_error_wraps_within_the_field_and_has_room_below_it() {
+    let mut app = widgets_app();
+    app.world_mut().spawn(Camera2d);
+    let parent = app
+        .world_mut()
+        .spawn(Node {
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::FlexStart,
+            ..default()
+        })
+        .id();
+    let field = app
+        .world_mut()
+        .spawn((
+            TextField::new(""),
+            TextFieldError::new("Wrong"),
+            ChildOf(parent),
+        ))
+        .id();
+    let below = app
+        .world_mut()
+        .spawn((
+            Node {
+                height: px(10),
+                ..default()
+            },
+            ChildOf(parent),
+        ))
+        .id();
+    let rect = |app: &App, entity: Entity| {
+        let node = app.world().get::<ComputedNode>(entity).unwrap();
+        let center = app.world().get::<UiGlobalTransform>(entity).unwrap();
+        Rect::from_center_size(center.translation, node.size())
+    };
+    let shown = |app: &mut App| {
+        settle(app);
+        let message = app.world().get::<TextFieldRefs>(field).unwrap().error();
+        let [field, message, below] =
+            [field, message.unwrap(), below].map(|entity| rect(app, entity));
+        assert!(
+            message.min.x >= field.min.x && message.max.x <= field.max.x,
+            "{message:?} is not within {field:?}"
+        );
+        assert!(message.min.y > field.max.y, "{message:?} covers {field:?}");
+        assert!(below.min.y >= message.max.y - 0.5, "{below:?}, {message:?}");
+        message.height()
+    };
+
+    let one_line = shown(&mut app);
+    app.world_mut()
+        .entity_mut(field)
+        .insert(TextFieldError::new(
+            "Enter a name of at least three letters, so that this station can be told apart \
+             from all the other stations along the line",
+        ));
+    let wrapped = shown(&mut app);
+    assert!(wrapped > 2.0 * one_line, "{wrapped} against {one_line}");
+
+    app.world_mut()
+        .entity_mut(field)
+        .insert(TextFieldError::new(""));
+    settle(&mut app);
+    let margin = app.world().get::<Node>(field).unwrap().margin.bottom;
+    assert_eq!(margin, px(4), "the room of the long message stayed");
 }
 
 #[test]

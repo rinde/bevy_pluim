@@ -2,7 +2,7 @@
 
 #![expect(clippy::redundant_pub_crate, reason = "pub would trip unreachable_pub")]
 
-use accesskit::Role;
+use accesskit::{Invalid, Role};
 use bevy::a11y::{AccessibilityNode, AccessibilitySystems};
 use bevy::camera::visibility::VisibilitySystems;
 use bevy::ecs::entity::EntityHashSet;
@@ -116,6 +116,22 @@ pub(crate) fn sync_label(node: &mut Mut<AccessibilityNode>, label: &str) {
 pub(crate) fn sync_value(node: &mut Mut<AccessibilityNode>, value: &str) {
     if node.value() != Some(value) {
         node.set_value(value);
+    }
+}
+
+/// Marks `node` invalid with `error` as its description, or with `None` clears both, whoever set
+/// them; writes only on a difference.
+pub(crate) fn sync_invalid(node: &mut Mut<AccessibilityNode>, error: Option<&str>) {
+    if let Some(error) = error {
+        if node.invalid() != Some(Invalid::True) {
+            node.set_invalid(Invalid::True);
+        }
+        if node.description() != Some(error) {
+            node.set_description(error);
+        }
+    } else if node.invalid().is_some() {
+        node.clear_invalid();
+        node.clear_description();
     }
 }
 

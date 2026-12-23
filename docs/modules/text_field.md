@@ -1,6 +1,6 @@
 # `text_field.rs`
 
-`TextField`: a text input of one line or several with change and commit events.
+`TextField`: a text input of one line or several with change and commit events, and `TextFieldError` for a wrong value.
 
 Read this before changing `src/text_field.rs`. When the module's behavior changes, update this file in the same PR.
 
@@ -16,6 +16,16 @@ Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.m
 - The focus ring is on the box, after a click too (`RingOn` / `RingTarget`).
 - Accessibility: `Role::TextInput`, or `Role::MultilineTextInput` with several lines, with the text as value and `name` as label.
 - It owns these fields of its `Node`, also when the app brings the `Node`: `border` and `overflow`. A value the app gave one at spawn is kept; every other field is the app's. `min_width` and `max_width` come from the component (see [Widths](#widths)).
+
+## Error
+
+- The app inserts `TextFieldError(message)` on the field while it holds a wrong value, inserts a new one to change the message and removes it afterwards. What is wrong is the app's to decide. It is not a field of `TextField`, as inserting a new `TextField` sets the text while the person may be typing.
+- Text, caret and focus are left alone, and no event is sent. A new `TextField` keeps the error.
+- The box's border is `warning_border`. The message (`TextFieldRefs::error()`, `warning_text`, secondary size) hangs below the box, wraps within its width and takes no pointer.
+- The field keeps room for it in `margin.bottom`, sized after layout to the wrapped height (so it settles a frame later). It owns that margin while the error is there and puts the earlier value back when the error is removed.
+- The input's accessibility node is marked invalid (`Invalid::True`) with the message as its description; both are cleared with the error.
+- A disabled field keeps showing its error.
+- The box clips only sideways (`Overflow::clip_x`), so the message can hang below it. An app that gives the field's `Node` another `overflow` that clips vertically hides the message.
 
 ## Several lines
 
@@ -71,6 +81,7 @@ A line break is a character like any other to the [limits](#limits): it counts t
 
 ## Tests
 
+- `a_text_field_error_*` in `tests/headless/text_field.rs`; `a_long_text_field_error_wraps_within_the_field_and_has_room_below_it` in `tests/scenarios.rs`; the contrast of `warning_border` and `warning_text` in `src/theme.rs`.
 - `enter_and_numpad_enter_commit_the_text_and_stop_there`, `escape_puts_the_text_back_without_a_commit_and_stops_like_enter`, `tab_commits_the_text_even_when_it_did_not_change`, `inserting_a_new_text_field_sets_the_text_without_a_change_event` in `tests/headless/text_field.rs` (with `TextPlugin` so edits apply).
 - `a_text_field_with_a_minimum_above_its_maximum_is_as_wide_as_the_minimum`, `a_text_field_icon_sits_at_the_left_edge_and_the_text_and_placeholder_start_after_it`, `clicking_the_icon_of_a_text_field_focuses_its_input` in `tests/scenarios.rs`.
 - `a_text_field_from_a_scene_keeps_its_default_widths` in `tests/scenarios.rs`.
