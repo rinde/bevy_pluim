@@ -87,6 +87,7 @@ has no tab stop, and the focus leaves it. A button the app disabled itself, befo
 the widget is disabled, stays disabled when the widget is enabled. A `TabBar` passes nothing
 on, because Bevy unselects a disabled tab: its `TabList` ignores clicks and keys itself, and
 `tab_bar.rs` gives every tab -1 and clears a focus on one. Tests: `tests/headless/disabled.rs`.
+How a disabled entry looks: [disabled](../modules/disabled.md#look).
 
 ## Directional navigation is the app's
 

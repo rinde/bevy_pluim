@@ -13,6 +13,7 @@ Cross-cutting design: [lists and selection](../design/lists-and-selection.md), [
 - A row shows an `Item<String>`'s text, or `List`'s `ItemViewCreator` fills it, running again on the emptied row when it gets another item.
 - `RowHeight::new(f32)` is finite and at least `MIN_ROW_HEIGHT` (10 px), which bounds the pool. The fields are private.
 - Accessibility: `Role::ListBox` with `size_of_set` the item count; each shown row a list item with `position_in_set` (index + 1).
+- Look when disabled (see [disabled](disabled.md#look)): Rows of a disabled list look like those of a disabled [`List`](list.md). Disabling a single row is not supported.
 
 ## Selection and keyboard
 

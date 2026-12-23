@@ -23,6 +23,8 @@ use bevy::ui_widgets::{
 use bevy::window::PrimaryWindow;
 use itertools::Either;
 
+use crate::button::restyle_on;
+use crate::disabled::restyle_owner_on;
 use crate::float::UiViewport;
 use crate::focus::{AccessibilitySync, TabStop, sync_label, sync_role};
 use crate::scroll_area::TouchPans;
@@ -31,6 +33,7 @@ use crate::select::{
     StructureChanges, items_change, items_in_order, order_views,
 };
 use crate::theme::{Theme, ThemeColors, contrast_ratio};
+use crate::virtual_list::{VirtualList, VirtualListRow};
 use crate::{HoverLock, MouseEvent, MouseKind};
 
 /// Padding around a [`CornerStyle::Separated`] list.
@@ -47,30 +50,32 @@ pub(crate) struct ListPlugin;
 impl Plugin for ListPlugin {
     fn build(&self, app: &mut App) {
         // Bevy's own type; registered so a check can read the row the keyboard is on.
-        app.register_type::<ActiveDescendant>()
-            .add_systems(
-                Update,
-                (
-                    (|| None::<Entity>)
-                        .pipe(theme_items)
-                        .run_if(resource_changed::<Theme>),
-                    (|| None::<Entity>)
-                        .pipe(theme_lists)
-                        .run_if(resource_changed::<Theme>),
-                    (|| None::<Entity>)
-                        .pipe(theme_item_labels)
-                        .run_if(resource_changed::<Theme>),
-                    sync_list_views
-                        .run_if(any_with_component::<List>)
-                        .after(items_change),
-                    selection_change.after(sync_list_views),
-                    custom_view_hover,
-                    sync_item_notes.run_if(item_notes_changed),
-                    sync_item_label_text,
-                    note_ink_follows_row.after(selection_change),
-                ),
-            )
-            .add_systems(PostUpdate, sync_item_labels.in_set(AccessibilitySync))
+        app.register_type::<ActiveDescendant>().add_systems(
+            Update,
+            (
+                (|| None::<Entity>)
+                    .pipe(theme_items)
+                    .run_if(resource_changed::<Theme>),
+                (|| None::<Entity>)
+                    .pipe(theme_lists)
+                    .run_if(resource_changed::<Theme>),
+                (|| None::<Entity>)
+                    .pipe(theme_item_labels)
+                    .run_if(resource_changed::<Theme>),
+                sync_list_views
+                    .run_if(any_with_component::<List>)
+                    .after(items_change),
+                selection_change.after(sync_list_views),
+                custom_view_hover,
+                sync_item_notes.run_if(item_notes_changed),
+                sync_item_label_text,
+                note_ink_follows_row.after(selection_change),
+            ),
+        );
+        restyle_on::<List, InteractionDisabled, _>(app, restyle_rows);
+        restyle_on::<VirtualList, InteractionDisabled, _>(app, restyle_rows);
+        restyle_owner_on(app, ItemView::list, restyle_rows);
+        app.add_systems(PostUpdate, sync_item_labels.in_set(AccessibilitySync))
             .add_observer(on_insert_selection)
             .add_observer(on_insert_list)
             .add_observer(on_value_change)
@@ -95,7 +100,7 @@ impl Plugin for ListPlugin {
 ///
 /// It is a [`ListBox`] of [`ListItem`]s. It does not scroll: wrap it in a
 /// [`ScrollArea`](crate::scroll_area::ScrollArea) with a `max_height`. A view costs several
-/// entities per item, so use a [`VirtualList`](crate::virtual_list::VirtualList) for thousands.
+/// entities per item, so use a [`VirtualList`] for thousands.
 #[derive(Component, Debug, Copy, Clone, Default, Reflect)]
 #[reflect(Component)]
 #[component(on_insert = Self::on_insert)]
@@ -501,16 +506,78 @@ pub(crate) fn note_ink(colors: &ThemeColors, tone: NoteTone, background: Color) 
     }
 }
 
+/// [`note_ink`], unless the row is disabled.
+fn row_note_ink(colors: &ThemeColors, tone: NoteTone, background: Color, disabled: bool) -> Color {
+    if disabled {
+        colors.text_disabled
+    } else {
+        note_ink(colors, tone, background)
+    }
+}
+
+/// Puts the backgrounds, labels and notes of the rows of `list` in step with what is disabled.
+fn restyle_rows(
+    list: In<Option<Entity>>,
+    lists: Query<&Children, Or<(With<List>, With<VirtualList>)>>,
+    rows: Query<(&BackgroundColor, &Children, Has<InteractionDisabled>), With<ItemView>>,
+    virtual_rows: Query<&Children, With<VirtualListRow>>,
+    labels: Query<(), With<ItemLabel>>,
+    mut notes: Query<(&ItemNoteView, &mut TextColor)>,
+    disabled_entities: Query<(), With<InteractionDisabled>>,
+    theme: Res<Theme>,
+    mut commands: Commands,
+) {
+    let Some(list) = list.0 else {
+        return;
+    };
+    let Ok(children) = lists.get(list) else {
+        return;
+    };
+    commands.run_system_cached_with(theme_items, Some(list));
+    for row in children {
+        let Ok(parts) = rows
+            .get(*row)
+            .map(|(_, parts, _)| parts)
+            .or_else(|_| virtual_rows.get(*row))
+        else {
+            continue;
+        };
+        for &part in parts {
+            if labels.contains(part) {
+                commands.run_system_cached_with(theme_item_labels, Some(part));
+            }
+            if let Ok((ItemNoteView(tone), mut color)) = notes.get_mut(part)
+                && let Ok((background, _, row_disabled)) = rows.get(*row)
+            {
+                let disabled = row_disabled || disabled_entities.contains(list);
+                let ink = row_note_ink(theme.colors(), *tone, background.0, disabled);
+                color.set_if_neq(TextColor(ink));
+            }
+        }
+    }
+}
+
 /// Keeps the note of a row readable when the row's background changes.
 fn note_ink_follows_row(
-    rows: Query<(&BackgroundColor, &Children), (With<ItemView>, Changed<BackgroundColor>)>,
+    rows: Query<
+        (
+            &BackgroundColor,
+            &Children,
+            &ItemView,
+            Has<InteractionDisabled>,
+        ),
+        Changed<BackgroundColor>,
+    >,
+    disabled_lists: Query<(), (With<List>, With<InteractionDisabled>)>,
     mut notes: Query<(&ItemNoteView, &mut TextColor)>,
     theme: Res<Theme>,
 ) {
-    for (background, children) in &rows {
+    for (background, children, view, row_disabled) in &rows {
+        let disabled = row_disabled || disabled_lists.contains(view.list_ref);
         for child in children {
             if let Ok((ItemNoteView(tone), mut color)) = notes.get_mut(*child) {
-                color.set_if_neq(TextColor(note_ink(theme.colors(), *tone, background.0)));
+                let ink = row_note_ink(theme.colors(), *tone, background.0, disabled);
+                color.set_if_neq(TextColor(ink));
             }
         }
     }
@@ -529,7 +596,17 @@ fn item_notes_changed(
 /// Shows, updates and removes the note text in each default view to match the item's
 /// [`ItemNote`].
 fn sync_item_notes(
-    views: Query<(Entity, &ItemView, Option<&Children>, &BackgroundColor), Without<CustomView>>,
+    views: Query<
+        (
+            Entity,
+            &ItemView,
+            Option<&Children>,
+            &BackgroundColor,
+            Has<InteractionDisabled>,
+        ),
+        Without<CustomView>,
+    >,
+    disabled_lists: Query<(), (With<List>, With<InteractionDisabled>)>,
     changed_notes: ChangedRows<ItemNote>,
     mut removed_notes: RemovedComponents<ItemNote>,
     new_views: Query<Entity, Added<ItemView>>,
@@ -554,9 +631,12 @@ fn sync_item_notes(
     // Drain the removals the theme branch skipped, or they are read again.
     removed_notes.clear();
     for view in affected {
-        let Ok((view, ItemView { item_ref, .. }, children, background)) = views.get(view) else {
+        let Ok((view, ItemView { item_ref, list_ref }, children, background, row_disabled)) =
+            views.get(view)
+        else {
             continue;
         };
+        let disabled = row_disabled || disabled_lists.contains(*list_ref);
         let wanted = notes
             .get(*item_ref)
             .ok()
@@ -566,7 +646,8 @@ fn sync_item_notes(
             .flatten()
             .copied()
             .find(|child| note_texts.contains(*child));
-        let color = |note: &ItemNote| note_ink(theme.colors(), note.tone, background.0);
+        let color =
+            |note: &ItemNote| row_note_ink(theme.colors(), note.tone, background.0, disabled);
         let font = || TextFont {
             font: theme.body_font.clone().into(),
             font_size: Theme::font_size(theme.font_size_caption),
@@ -722,6 +803,7 @@ fn handle_mouse_events(
     t: On<MouseEvent>,
     selections: SelectionParam,
     mut item_views: Query<(&ItemView, &mut BackgroundColor), With<DefaultRow>>,
+    disabled: Query<(), With<InteractionDisabled>>,
     styles: Query<&CornerStyle>,
     theme: Res<Theme>,
 ) {
@@ -739,6 +821,10 @@ fn handle_mouse_events(
     else {
         return;
     };
+    // A disabled row keeps the look `theme_items` gave it.
+    if disabled.contains(t.event().event_target()) || disabled.contains(*list_ref) {
+        return;
+    }
     let Some(selection) = selections.get(*list_ref) else {
         return;
     };
@@ -799,6 +885,7 @@ fn handle_custom_view_mouse_events(
     nested: Query<(), NestedWidget>,
     selections: SelectionParam,
     mut item_views: Query<(&ItemView, &Hovered, &mut BackgroundColor)>,
+    disabled: Query<(), With<InteractionDisabled>>,
     styles: Query<&CornerStyle>,
     theme: Res<Theme>,
     hover_lock: Res<HoverLock>,
@@ -819,6 +906,9 @@ fn handle_custom_view_mouse_events(
     let Ok((item_view, hovered, mut background_color)) = item_views.get_mut(view) else {
         return;
     };
+    if disabled.contains(view) || disabled.contains(item_view.list_ref) {
+        return;
+    }
     let Some(is_selected) = selections
         .get(item_view.list_ref)
         .map(|selection| selection.is_selected(item_view.item_ref))
@@ -845,15 +935,16 @@ fn handle_custom_view_mouse_events(
 /// Colors a custom view when the pointer enters or leaves it or anything inside it.
 fn custom_view_hover(
     mut item_views: Query<
-        (&ItemView, &Hovered, &mut BackgroundColor),
+        (Entity, &ItemView, &Hovered, &mut BackgroundColor),
         (With<CustomView>, Changed<Hovered>),
     >,
+    disabled: Query<(), With<InteractionDisabled>>,
     selections: SelectionParam,
     styles: Query<&CornerStyle>,
     theme: Res<Theme>,
     hover_lock: Res<HoverLock>,
 ) {
-    for (item_view, hovered, mut background_color) in &mut item_views {
+    for (row, item_view, hovered, mut background_color) in &mut item_views {
         let style = styles
             .get(item_view.list_ref)
             .copied()
@@ -861,12 +952,30 @@ fn custom_view_hover(
         let is_selected = selections
             .get(item_view.list_ref)
             .is_some_and(|selection| selection.is_selected(item_view.item_ref));
-        background_color.0 = item_background(
+        background_color.0 = row_background(
             theme.colors(),
             style,
             is_selected,
             hover_lock.hovered(*hovered),
+            disabled.contains(row) || disabled.contains(item_view.list_ref),
         );
+    }
+}
+
+/// [`item_background`], or for a disabled row no hover and a quieter fill when selected.
+pub(crate) const fn row_background(
+    colors: &ThemeColors,
+    style: CornerStyle,
+    selected: bool,
+    hovered: bool,
+    disabled: bool,
+) -> Color {
+    if !disabled {
+        item_background(colors, style, selected, hovered)
+    } else if selected {
+        colors.hovered_selected_item
+    } else {
+        item_background(colors, style, false, false)
     }
 }
 
@@ -1245,7 +1354,9 @@ fn selection_change(
         &mut BorderColor,
         Has<Selected>,
         Has<HeaderRow>,
+        Has<InteractionDisabled>,
     )>,
+    disabled_lists: Query<(), (With<List>, With<InteractionDisabled>)>,
     theme: Res<Theme>,
     mut commands: Commands,
     hover_lock: Res<HoverLock>,
@@ -1264,8 +1375,15 @@ fn selection_change(
         sync_multi_select(&mut commands, list_ref, is_multi, selection);
 
         for item_view_id in children.map_or_default(RelationshipTarget::iter) {
-            let Ok((item_view, hovered, mut bg, mut border_color, was_selected, is_header)) =
-                item_views.get_mut(item_view_id)
+            let Ok((
+                item_view,
+                hovered,
+                mut bg,
+                mut border_color,
+                was_selected,
+                is_header,
+                row_disabled,
+            )) = item_views.get_mut(item_view_id)
             else {
                 continue;
             };
@@ -1275,11 +1393,12 @@ fn selection_change(
 
             let is_selected = selection.is_selected(item_view.item_ref);
             sync_selected(&mut commands, item_view_id, was_selected, is_selected);
-            bg.0 = item_background(
+            bg.0 = row_background(
                 theme.colors(),
                 *style,
                 is_selected,
                 hover_lock.hovered(*hovered),
+                row_disabled || disabled_lists.contains(list_ref),
             );
             border_color.set_all(item_border(theme.colors(), *style, is_selected));
         }
@@ -1471,7 +1590,9 @@ fn theme_items(
         &mut BackgroundColor,
         &mut BorderColor,
         Has<HeaderRow>,
+        Has<InteractionDisabled>,
     )>,
+    disabled_lists: Query<(), (With<List>, With<InteractionDisabled>)>,
     selections: SelectionParam,
     hover_lock: Res<HoverLock>,
 ) {
@@ -1501,6 +1622,7 @@ fn theme_items(
                 mut bg,
                 mut border_color,
                 is_header,
+                row_disabled,
             )) = item_views.get_mut(item_view_id)
             else {
                 continue;
@@ -1510,7 +1632,14 @@ fn theme_items(
             let is_selected = !is_header && selection.is_selected(*item_ref);
             let hovered = !is_header && hover_lock.hovered(*hovered);
 
-            bg.0 = item_background(theme.colors(), *corner_style, is_selected, hovered);
+            let disabled = row_disabled || disabled_lists.contains(list_ref);
+            bg.0 = row_background(
+                theme.colors(),
+                *corner_style,
+                is_selected,
+                hovered,
+                disabled,
+            );
             border_color.set_all(item_border(theme.colors(), *corner_style, is_selected));
 
             let mut wanted = node.clone();
@@ -1523,7 +1652,17 @@ fn theme_items(
 
 fn theme_item_labels(
     item_label: In<Option<Entity>>,
-    mut item_labels: Query<(&mut TextColor, &mut TextFont, Has<HeaderLabel>), With<ItemLabel>>,
+    mut item_labels: Query<
+        (
+            &mut TextColor,
+            &mut TextFont,
+            Has<HeaderLabel>,
+            Option<&ChildOf>,
+        ),
+        With<ItemLabel>,
+    >,
+    rows: Query<(Option<&ItemView>, Option<&VirtualListRow>)>,
+    disabled: Query<(), With<InteractionDisabled>>,
     theme: Res<Theme>,
 ) {
     let it = if let Some(item_label_ref) = item_label.as_ref() {
@@ -1532,7 +1671,18 @@ fn theme_item_labels(
         Either::Right(item_labels.iter_mut())
     };
 
-    for (mut text_color, mut text_font, is_header) in it {
+    for (mut text_color, mut text_font, is_header, child_of) in it {
+        let row = child_of.map(ChildOf::parent);
+        let list = row
+            .and_then(|row| rows.get(row).ok())
+            .and_then(|(view, virtual_row)| {
+                view.map(|view| view.list_ref)
+                    .or_else(|| virtual_row.map(|row| row.list))
+            });
+        let is_disabled = [row, list]
+            .into_iter()
+            .flatten()
+            .any(|entity| disabled.contains(entity));
         let (ink, size) = if is_header {
             (
                 theme.colors().text_secondary,
@@ -1540,7 +1690,11 @@ fn theme_item_labels(
             )
         } else {
             (
-                theme.colors().text_primary,
+                if is_disabled {
+                    theme.colors().text_disabled
+                } else {
+                    theme.colors().text_primary
+                },
                 Theme::font_size(theme.font_size_secondary),
             )
         };
