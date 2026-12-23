@@ -63,6 +63,11 @@ pub(super) fn feedback(spawner: In<StackChildSpawner>, icon: Res<Icon>, mut comm
                         })
                     })
                     --
+                    @variant("Popover: a popup beside its button", bsn! {
+                        ~{PushButton::from_label("Filters")}
+                        on(toggle_popover)
+                    })
+                    --
                     @variant("Callout at the cursor", bsn! {
                         ~{PushButton::from_label("Show a callout at the cursor")}
                         on(|_: On<Activate>, mut commands: Commands, root: Single<Entity, With<UiRoot>>, callouts: Query<Entity, With<Callout>>| {
@@ -85,6 +90,42 @@ pub(super) fn feedback(spawner: In<StackChildSpawner>, icon: Res<Icon>, mut comm
             ]
         },
     );
+}
+
+/// Marks the popover of the overview.
+#[derive(Component)]
+struct DemoPopover;
+
+/// Opens the popover beside the pressed button, or takes it away again.
+fn toggle_popover(
+    pressed: On<Activate>,
+    mut commands: Commands,
+    popovers: Query<Entity, With<DemoPopover>>,
+    root: Single<Entity, With<UiRoot>>,
+) {
+    if let Some(popover) = popovers.iter().next() {
+        commands.entity(popover).despawn();
+        return;
+    }
+    commands
+        .spawn((
+            Popover::new(pressed.entity).with_name("Filters"),
+            DemoPopover,
+            ChildOf(*root),
+            children![
+                Label::regular("Show"),
+                (
+                    Combo,
+                    AccessibleLabel::new("Show"),
+                    Selection::builder()
+                        .one()
+                        .build_with_items(["All lines", "Open lines"].map(Item::new)),
+                ),
+            ],
+        ))
+        .observe(|closed: On<PopoverClosed>, mut commands: Commands| {
+            commands.entity(closed.entity).despawn();
+        });
 }
 
 /// Marks a modal of the overview whose body is still to be filled.

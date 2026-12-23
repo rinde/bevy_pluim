@@ -11,6 +11,7 @@ Read this before changing `src/label.rs`. When the module's behavior changes, up
 - It requires Bevy's `ui::widget::Label`, so it is a `Role::Label` node with its text as value; the hook inserts that marker again so a new `Label` updates the value.
 - Immutable (like `Kbd`, `Pill`, `Toast` and `Badge`): insert a new value to change it.
 - A restyle writes `TextFont`, `TextColor` and `LetterSpacing` only on a difference.
+- A `Label` in a disabled entry (a gallery card's second line) carries the crate-private `DisabledLabel` and uses `text_disabled`.
 
 ## Edge cases
 

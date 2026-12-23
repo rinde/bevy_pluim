@@ -23,7 +23,7 @@ Cross-cutting design: [popups](../design/popups.md), [lists and selection](../de
 - `ComboRefs` (`button()`, `list()`; immutable, built by the widget); `ComboButton` and `ComboList` are public markers.
 - Button colors (highlighted while open, hovered or pressed; resting when disabled; applied in `Last`), open/close side effects, placement, closing and accessibility come from [`popup.rs`](popup.md), as for the other combos.
 - Accessibility: `ComboButton` is a `Role::ComboBox`, label the combo's `AccessibleLabel` ([popup](popup.md); none without one), value the selected texts joined with ", " (empty for none, not the placeholder), `expanded` while open, `controls` the `ComboList`.
-- `sync_accessibility` looks only at a combo that is new, whose button node changed (a reset), or whose selection or a selected item changed or went (`popup.rs`'s `ValueChanges`), or whose `AccessibleLabel` was inserted or removed. An idle frame visits none, open or closed.
+- `sync_accessibility` looks only at a combo that is new, whose button node changed (a reset), whose selection or a selected item changed or went (`popup.rs`'s `ValueChanges`), or whose `AccessibleLabel` was inserted or removed. An idle frame visits none, open or closed.
 
 ## Tests
 

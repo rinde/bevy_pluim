@@ -14,8 +14,9 @@ use super::{MIN_THUMB_LENGTH, ScrollBar, ScrollContents, ThumbData, ThumbFilter,
 use crate::HoverLock;
 use crate::theme::Theme;
 
-/// The vertical scroll bar of a popup list that scrolls itself (a [`Combo`](crate::combo::Combo)'s
-/// or [`FilterCombo`](crate::filter_combo::FilterCombo)'s list capped to the window).
+/// The vertical scroll bar of a popup that scrolls itself: a [`Combo`](crate::combo::Combo)'s
+/// or [`FilterCombo`](crate::filter_combo::FilterCombo)'s list capped to the window, or a
+/// [`Popover`](crate::popover::Popover).
 ///
 /// A child of the list it scrolls, kept at the list's visible top by `place_popup_scroll_bars`.
 #[derive(Component, Clone, Copy, Debug)]
@@ -76,7 +77,9 @@ pub(super) fn place_popup_scroll_bars(
             Visibility::Inherited
         });
         let top = Val::Px(position.0.y);
-        let height = Val::Px(visible);
+        // Inside the borders, or the bar itself overflows a bordered node.
+        let border = computed.border.min_inset.y + computed.border.max_inset.y;
+        let height = Val::Px(border.mul_add(-scale, visible));
         let right = Val::Px(0.0);
         if node.top != top || node.height != height || node.right != right {
             node.top = top;

@@ -105,7 +105,8 @@ least that shows the entity, per axis only where the contents scroll and within
 `FixedNode` (a combo's popup) inside one, since scrolling the area would not
 show it; a `FixedNode` that itself scrolls (a `Combo` or `ColorPaletteCombo` popup
 capped to the window height) has its own `ScrollPosition` moved instead, never the
-area's (`combo_taller_than_window_keyboard_scrolls_the_list.ron`). It reads the
+area's (`combo_taller_than_window_keyboard_scrolls_the_list.ron`; a `Popover` is one too). A
+target that is itself a `FixedNode` scrolls nothing. It reads the
 entity's laid-out position, so it is one layout pass behind like the wheel's
 `ComputedNode`. The wheel is untouched, and so is the `Scrollbar`, which
 follows the `ScrollPosition` it sets

@@ -1,0 +1,21 @@
+// The popover of a row in a scroll area closes when the area scrolls.
+(
+    format_version: 3,
+    name: "scrolling the area around the anchor closes its popover",
+    setup: App(Popover),
+    steps: [
+        Wait(3),
+        MoveTo(Name("row")),
+        Click(Left),
+        Wait(3),
+        Check(Component(target: Name("row popover"), path: "PopoverState", is: Eq(Open))),
+        MoveTo(Screen((950.0, 220.0))),
+        Wheel(x: 0.0, y: -30.0),
+        Wait(2),
+        Check(Component(target: Within(Name("area"), Component("ScrollContents")), path: "ScrollPosition.0.y", is: Eq(30.0))),
+        Wait(3),
+        Check(Component(target: Name("row popover"), path: "PopoverState", is: Eq(Closed))),
+        Check(Resource(path: "Clicks.0", is: Eq(1))),
+    ],
+    expect: [],
+)

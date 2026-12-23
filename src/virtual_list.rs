@@ -18,7 +18,7 @@ use crate::float::UiViewport;
 use crate::focus::{AccessibilitySync, DrawFocusRing, FOCUS_RING_REACH, TabStop, tab_just_pressed};
 use crate::list::{
     CornerStyle, ItemLabel, ItemViewCreator, ItemViewSpawner, SEPARATED_ITEM_PADDING,
-    SEPARATED_LIST_PADDING, SEPARATED_RING_WIDTH, SEPARATED_ROW_GAP, item_background, item_border,
+    SEPARATED_LIST_PADDING, SEPARATED_RING_WIDTH, SEPARATED_ROW_GAP, item_border, row_background,
     sync_selected,
 };
 use crate::select::{Item, SelectionParam};
@@ -573,7 +573,7 @@ fn grow_pools(
         };
         let needed = view.rows_needed(&Rows::new(*virtual_list, headers), count);
         while state.rows.len() < needed {
-            let mut row = commands.spawn((
+            let row = commands.spawn((
                 VirtualListRow { list, shown: None },
                 {
                     let mut node = Node {
@@ -590,14 +590,15 @@ fn grow_pools(
                 BorderColor::all(Color::NONE),
                 ChildOf(list),
             ));
+            let row = row.id();
             if creator.is_none() {
-                let label = row
-                    .commands()
-                    .spawn((Text::default(), ItemLabel, Pickable::IGNORE))
+                // `ChildOf` in the spawn: the label is themed by what its row and list are.
+                let label = commands
+                    .spawn((Text::default(), ItemLabel, Pickable::IGNORE, ChildOf(row)))
                     .id();
-                row.add_child(label).insert(RowLabel(label));
+                commands.entity(row).insert(RowLabel(label));
             }
-            state.rows.push(row.id());
+            state.rows.push(row);
         }
     }
 }
@@ -631,6 +632,7 @@ fn show_rows(
     selections: SelectionParam,
     theme: Res<Theme>,
     mut headers_removed: RemovedComponents<VirtualListHeaders>,
+    disabled: Query<(), With<InteractionDisabled>>,
     mut commands: Commands,
     hover_lock: Res<HoverLock>,
 ) {
@@ -653,6 +655,7 @@ fn show_rows(
             list_node.height = height;
         }
         let selection = selections.get(list);
+        let list_disabled = disabled.contains(list);
 
         let pool = state.rows.len();
         let range = view.rows_in_view(
@@ -710,11 +713,12 @@ fn show_rows(
             let is_selected = item
                 .is_some_and(|item| selection.is_some_and(|selection| selection.is_selected(item)));
             sync_selected(&mut commands, row, was_selected, is_selected);
-            background.set_if_neq(BackgroundColor(item_background(
+            background.set_if_neq(BackgroundColor(row_background(
                 theme.colors(),
                 virtual_list.style(),
                 is_selected,
                 hover_lock.hovered(*hovered),
+                list_disabled,
             )));
             border.set_if_neq(BorderColor::all(item_border(
                 theme.colors(),
