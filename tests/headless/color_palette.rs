@@ -3,10 +3,11 @@
 use crate::helpers::{
     BLUE, GREEN, NodeWrites, RED, assert_views_follow_item_order, background, click, click_row,
     combo_square, combo_value, despawns_the_source_of_a_widget, headless_app,
-    hover_and_toggle_theme, item_views, items_of, node_writes,
+    hover_and_toggle_theme, item_views, items_of, label_of, mislabel, node_writes,
     points_a_live_selection_at_items_that_are_gone, record_node_writes,
-    replaces_a_source_by_an_empty_one, selected_colors, selection_colors, settle, settle_frames,
-    single_entity_with, spawn_palette, spawn_palette_on, swatch_color, three_colors, toggle_theme,
+    replaces_a_source_by_an_empty_one, reset_accessibility_node, selected_colors, selection_colors,
+    settle, settle_frames, single_entity_with, spawn_palette, spawn_palette_on, swatch_color,
+    three_colors, toggle_theme,
 };
 use bevy::a11y::AccessibilityNode;
 use bevy::picking::hover::Hovered;
@@ -503,4 +504,19 @@ fn palette_swatches_follow_the_order_of_their_items() {
     let new_item = app.world_mut().spawn(Item { data: Color::WHITE }).id();
 
     assert_views_follow_item_order(&mut app, palette, new_item);
+}
+
+#[test]
+fn swatch_names_return_after_a_reset_and_idle_frames_do_not_visit_them() {
+    let mut app = headless_app();
+    let (_, swatches, _) = spawn_palette(&mut app, Selection::builder().one());
+    let name = label_of(&app, swatches[0]).unwrap().to_string();
+
+    mislabel(&mut app, swatches[0]);
+    app.update();
+    assert_eq!(label_of(&app, swatches[0]), Some("stale"), "idle visit");
+
+    reset_accessibility_node(&mut app, swatches[0]);
+    app.update();
+    assert_eq!(label_of(&app, swatches[0]), Some(name.as_str()));
 }

@@ -27,7 +27,7 @@ use crate::icon::Icon;
 use crate::list::{
     CornerStyle, HeaderRow, ItemView, ItemViewCreator, ItemViewSpawner, List, OwnsPointer,
 };
-use crate::popup::{self, PopupKind, PopupParts};
+use crate::popup::{self, PopupKind, PopupParts, ValueChanges};
 use crate::push_button::{NoDefaultHover, PushButton, PushButtonLabel, PushButtonRefs};
 use crate::scroll_area::popup_scroll_bar;
 use crate::select::{Item, ItemOf, Selection, SelectionParam, SelectionValue};
@@ -796,6 +796,20 @@ fn keep_active_in_view(
 }
 
 fn sync_accessibility(
+    mut nodes: ParamSet<(
+        Query<&FilterPart, Changed<AccessibilityNode>>,
+        Query<&mut AccessibilityNode>,
+    )>,
+    updated_combos: Query<
+        Entity,
+        Or<(
+            Changed<FilterComboRefs>,
+            Changed<ComboState>,
+            Changed<FilterState>,
+            Changed<FilterCombo>,
+        )>,
+    >,
+    mut changes: ValueChanges<Item<String>>,
     combos: Query<(
         Entity,
         &FilterComboRefs,
@@ -805,9 +819,15 @@ fn sync_accessibility(
     )>,
     selections: SelectionParam,
     items: Query<&Item<String>>,
-    mut nodes: Query<&mut AccessibilityNode>,
 ) {
-    for (combo, refs, &state, filter, config) in &combos {
+    let mut affected = changes.affected(combos.iter().map(|(combo, ..)| combo), &selections);
+    affected.extend(nodes.p0().iter().map(|part| part.0));
+    affected.extend(updated_combos.iter());
+    let mut nodes = nodes.p1();
+    for combo in affected {
+        let Ok((_, refs, &state, filter, config)) = combos.get(combo) else {
+            continue;
+        };
         let open = state == ComboState::Open;
         if let Ok(mut node) = nodes.get_mut(refs.button) {
             let value = selections

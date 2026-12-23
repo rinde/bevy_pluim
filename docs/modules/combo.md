@@ -19,8 +19,10 @@ Cross-cutting design: [popups](../design/popups.md), [lists and selection](../de
 - `ComboRefs` (`button()`, `list()`; immutable, built by the widget); `ComboButton` and `ComboList` are public markers.
 - Button colors (highlighted while open, hovered or pressed; resting when disabled; applied in `Last`), open/close side effects, placement, closing and accessibility come from [`popup.rs`](popup.md), as for the other combos.
 - Accessibility: `ComboButton` is a `Role::ComboBox` without a label, value the selected texts joined with ", " (empty for none, not the placeholder), `expanded` while open, `controls` the `ComboList`.
+- `sync_accessibility` looks only at a combo that is new, whose button node changed (a reset), or whose selection or a selected item changed or went (`popup.rs`'s `ValueChanges`). An idle frame visits none, open or closed.
 
 ## Tests
 
-- `a_combo_shows_its_placeholder_while_nothing_is_selected_and_the_selection_after`, `renaming_the_selected_item_updates_a_combos_button_and_popup_but_not_its_placeholder`, `a_combo_pointed_at_another_selection_follows_it_and_picks_into_it_only`, `a_combo_popup_skips_a_header_for_keys_and_clicks_and_follows_the_theme`, `a_combo_button_*`, `a_theme_change_keeps_an_open_combo_button_highlighted`, `a_disabled_combo_button_is_not_highlighted`.
+- `a_combo_shows_its_placeholder_while_nothing_is_selected_and_the_selection_after`, `renaming_the_selected_item_updates_a_combos_button_and_popup_but_not_its_placeholder`, `a_combo_pointed_at_another_selection_follows_it_and_picks_into_it_only`, `a_combo_popup_skips_a_header_for_keys_and_clicks_and_follows_the_theme`, `a_combo_button_*`, `a_theme_change_keeps_an_open_combo_button_highlighted`, `a_disabled_combo_button_is_not_highlighted`, `combo_values_follow_renames_and_resets_and_idle_frames_do_not_visit_them`.
 - `panel_scroll_closes_combo.ron`, `combo_keeps_list_inside_window.ron`, `combo_header_click_keeps_popup_open.ron`, `combo_drag_out_keeps_popup_open.ron`, `combo_accessible_combo_box.ron`.
+- Workload `combos-idle`.

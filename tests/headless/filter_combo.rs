@@ -1,8 +1,9 @@
 //! `filter_combo` tests.
 
 use crate::helpers::{
-    CreatedViews, click_row, headless_app_with, input_text, item_views, pointer_location, rename,
-    row_text, spawn_row,
+    CreatedViews, accessibility_node_of, click_row, headless_app, headless_app_with, input_text,
+    item_views, items_of, label_of, mislabel, pointer_location, rename, reset_accessibility_node,
+    row_text, select_by_text, spawn_row,
 };
 use bevy::a11y::AccessibilityNode;
 use bevy::ecs::system::RunSystemOnce;
@@ -1201,4 +1202,49 @@ fn a_filter_combo_never_activates_or_picks_a_header_and_hides_it_while_typing() 
     fa.open();
     fa.type_text("a");
     assert_eq!(fa.shown(), ["Amsterdam"], "the header hides while typing");
+}
+
+#[test]
+fn filter_combo_nodes_follow_renames_and_resets_and_idle_frames_do_not_visit_them() {
+    let mut app = headless_app();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let combo = app
+        .world_mut()
+        .spawn((
+            FilterCombo::default(),
+            Selection::builder()
+                .zero_or_one()
+                .build_with_items(["a", "b"].map(Item::new)),
+            ChildOf(root),
+        ))
+        .id();
+    for _ in 0..3 {
+        app.update();
+    }
+    select_by_text(&mut app, combo, "b");
+    let refs = *app.world().get::<FilterComboRefs>(combo).unwrap();
+    let item = items_of(&app, combo)[1];
+
+    mislabel(&mut app, refs.button());
+    app.update();
+    assert_eq!(label_of(&app, refs.button()), Some("stale"), "idle visit");
+
+    for node in [refs.button(), refs.input()] {
+        reset_accessibility_node(&mut app, node);
+        app.update();
+        assert_eq!(
+            accessibility_node_of(&app, node).role(),
+            accesskit::Role::ComboBox
+        );
+    }
+    assert_eq!(
+        accessibility_node_of(&app, refs.button()).value(),
+        Some("b")
+    );
+
+    rename(&mut app, item, "c");
+    assert_eq!(
+        accessibility_node_of(&app, refs.button()).value(),
+        Some("c")
+    );
 }

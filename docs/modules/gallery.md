@@ -30,10 +30,10 @@ Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.m
 
 - The gallery owns only what it spawns (`GalleryOwned`). App children of the gallery are kept: those present before the first build stay before the gallery's own, and a rebuild appends its groups after children added later.
 - `sync_cards` looks only at the widgets `StructureChanges::affected` names.
-- `update_cards` runs every frame and writes a `Node` or `TextFont` only on a difference. A field borrowed from `Mut<Node>` marks it changed, so compare first.
+- `update_cards` visits only a card that is new or whose `Hovered` changed, the cards of a gallery whose items, selection, `GalleryLayout` or `GalleryActs` changed, and every card on a `Theme` change. It writes a `Node` or `TextFont` only on a difference: a field borrowed from `Mut<Node>` marks it changed, so compare first.
 
 ## Tests and benchmarks
 
-- `a_structural_change_to_a_gallery_keeps_the_cards_of_the_items_that_stay`, `a_gallery_keeps_children_of_the_app_through_the_first_build_and_rebuilds`, `a_resting_gallery_marks_no_node_changed`, `a_card_with_layers_*`, `a_grid_gallery_*`, `activating_a_card_of_a_gallery_that_acts_*`, `a_gallery_clears_and_refills_as_its_source_is_replaced_emptied_and_restored`.
+- `a_structural_change_to_a_gallery_keeps_the_cards_of_the_items_that_stay`, `a_gallery_keeps_children_of_the_app_through_the_first_build_and_rebuilds`, `a_resting_gallery_marks_no_node_changed`, `a_gallery_card_is_redrawn_for_its_own_changes_and_idle_frames_do_not_visit_it`, `a_card_with_layers_*`, `a_grid_gallery_*`, `activating_a_card_of_a_gallery_that_acts_*`, `a_gallery_clears_and_refills_as_its_source_is_replaced_emptied_and_restored`.
 - `gallery_touch.ron`. The overview's Gallery page shows each variant.
 - Workloads `gallery-editing`, `galleries-idle`.

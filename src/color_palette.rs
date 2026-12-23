@@ -11,9 +11,10 @@ use bevy::ui::Selected;
 use bevy::ui_widgets::ListBoxMultiSelect;
 use itertools::Either;
 
+use crate::focus::{AccessibilitySync, sync_label};
 use crate::list::{
-    CornerStyle, ItemView, List, ListLayout, NoDefaultItems, ViewOrder, order_item_views,
-    sync_multi_select, sync_selected,
+    CornerStyle, ItemView, List, ListLayout, NoDefaultItems, NoteViews, ViewOrder,
+    order_item_views, sync_multi_select, sync_selected,
 };
 use crate::select::{
     Item, NoData, Selection, SelectionParam, SelectionValue, StructureChanges, items_change,
@@ -41,9 +42,9 @@ impl Plugin for ColorPalettePlugin {
                     .after(items_change),
                 on_selection_change.after(sync_palette_views),
                 sync_item_colors,
-                sync_accessible_names,
             ),
         )
+        .add_systems(PostUpdate, sync_accessible_names.in_set(AccessibilitySync))
         .add_observer(on_insert_selection)
         .add_observer(on_insert_palette)
         .register_type::<Item<Color>>()
@@ -255,24 +256,48 @@ fn sync_item_colors(
 
 /// Keeps the label of each swatch's [`AccessibilityNode`] at the name of its color.
 fn sync_accessible_names(
-    swatches: Query<(Entity, &ItemView)>,
+    mut swatches: ParamSet<(
+        Query<
+            (&ItemView, &mut AccessibilityNode),
+            Or<(Changed<AccessibilityNode>, Changed<ItemView>)>,
+        >,
+        Query<(&ItemView, &mut AccessibilityNode)>,
+    )>,
+    changed_items: Query<&NoteViews, Or<(Changed<Item<Color>>, Changed<ColorName>)>>,
+    mut removed_names: RemovedComponents<ColorName>,
+    views_of_item: Query<&NoteViews>,
     palettes: Query<(), With<ColorPalette>>,
     items: Query<(&Item<Color>, Option<&ColorName>)>,
-    mut nodes: Query<&mut AccessibilityNode>,
 ) {
-    for (entity, view) in &swatches {
-        if !palettes.contains(view.list()) {
-            continue;
+    for (view, mut node) in &mut swatches.p0() {
+        sync_accessible_name(view, &mut node, &palettes, &items);
+    }
+    let unnamed = removed_names
+        .read()
+        .filter_map(|item| views_of_item.get(item).ok());
+    let mut all = swatches.p1();
+    for swatch in changed_items
+        .iter()
+        .chain(unnamed)
+        .flat_map(NoteViews::iter)
+    {
+        if let Ok((view, mut node)) = all.get_mut(swatch) {
+            sync_accessible_name(view, &mut node, &palettes, &items);
         }
-        let (Ok((Item { data }, own)), Ok(mut node)) =
-            (items.get(view.item()), nodes.get_mut(entity))
-        else {
-            continue;
-        };
-        let name = item_color_name(*data, own);
-        if node.label() != Some(&*name) {
-            node.set_label(name);
-        }
+    }
+}
+
+fn sync_accessible_name(
+    view: &ItemView,
+    node: &mut Mut<AccessibilityNode>,
+    palettes: &Query<(), With<ColorPalette>>,
+    items: &Query<(&Item<Color>, Option<&ColorName>)>,
+) {
+    if !palettes.contains(view.list()) {
+        return;
+    }
+    if let Ok((Item { data }, own)) = items.get(view.item()) {
+        sync_label(node, &item_color_name(*data, own));
     }
 }
 

@@ -165,7 +165,9 @@ which doc to open, and each doc links on to the design notes it relies on.
   `Or<(Changed<AccessibilityNode>, Changed<View>, ..)>` (a `ParamSet` holds the unfiltered
   query for the rest); the selection widgets add the owners `StructureChanges::affected` names,
   a `SegmentedControl` also `Added<Selected>`, removed `Selected` and changed `Item<String>`,
-  buttons removed `ToggleState`, the light-dark toggle a changed `ThemePreference`. The `sync_*`
+  buttons removed `ToggleState`, the light-dark toggle a changed `ThemePreference`. `List` rows,
+  `ColorPalette` swatches and the three combos follow it too, finding the nodes of a changed item
+  through the item's `NoteViews` or `popup.rs`'s `ValueChanges`. The `sync_*`
   helpers write only on a difference, so a system never marks its own nodes changed; an idle
   frame writes none.
 - **Nothing that runs every frame walks the whole world.** An app may hand a widget ten

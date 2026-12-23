@@ -1323,3 +1323,16 @@ pub fn assert_views_follow_item_order(app: &mut App, widget: Entity, new_item: E
     assert_eq!(children.first(), Some(&leading));
     assert_eq!(children.last(), Some(&trailing));
 }
+
+/// Changes a label without change detection: only a system that visits an unchanged node undoes it.
+pub fn mislabel(app: &mut App, entity: Entity) {
+    app.world_mut()
+        .get_mut::<AccessibilityNode>(entity)
+        .unwrap()
+        .bypass_change_detection()
+        .set_label("stale");
+}
+
+pub fn label_of(app: &App, entity: Entity) -> Option<&str> {
+    accessibility_node_of(app, entity).label()
+}

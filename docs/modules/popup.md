@@ -15,7 +15,7 @@ Cross-cutting design: [popups](../design/popups.md).
 - **Side:** chosen from the popup's whole height, not the one the last `max_height` left: the laid-out height plus what is scrolled out of sight: for a list, how far its last shown row, borders included, runs past it (not `content_size`, which omits the borders and counts the scroll bar); for a palette, how much the swatches exceed their `ScrollContents`, the whole being at most 250 px. So a popup capped in a small window moves above its button once it fits there, open or reopened.
 - **Lazy popups:** `PopupPhase` (`Placing` / `Sleeping`); a `Placing` popup is skipped and placed by its widget after layout.
 - **Button look:** `button_look` (pure; open, hovered, pressed, disabled), applied by `style_buttons` in `Last`, writing only on a difference. A disabled palette button also has a `text_disabled` border.
-- **Accessibility:** `sync_combo_box` (`Role::ComboBox`, value, `controls`, no label), for `Combo` and `ColorPaletteCombo`.
+- **Accessibility:** `sync_combo_box` (`Role::ComboBox`, value, `controls`, no label), for `Combo` and `ColorPaletteCombo`. The crate-private `ComboPartOf` names the combo of its button, and `ValueChanges` finds the combos (of all three kinds) whose selection or a selected item changed or went.
 
 ## Closing
 

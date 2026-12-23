@@ -8,7 +8,7 @@
 
 use accesskit::Role;
 use bevy::a11y::AccessibilityNode;
-use bevy::ecs::entity::EntityHashMap;
+use bevy::ecs::entity::{EntityHashMap, EntityHashSet};
 use bevy::ecs::lifecycle::HookContext;
 use bevy::ecs::system::SystemParam;
 use bevy::ecs::world::DeferredWorld;
@@ -28,7 +28,7 @@ use crate::HoverLock;
 use crate::float::{Float, UiViewport, WINDOW_MARGIN, fit_vertically, keep_in_window_x};
 use crate::focus::{Unreachable, clear_label, sync_controls, sync_role, sync_value};
 use crate::scroll_area::{PopupScrollBar, TouchPans, step_flings, update_scroll_position};
-use crate::select::{SelectionParam, SelectionValue};
+use crate::select::{Selection, SelectionParam, SelectionValue};
 use crate::theme::Theme;
 
 /// The distance between a palette button and its popup.
@@ -641,6 +641,45 @@ fn move_focus(focus: &mut InputFocus, open: bool, parts: PopupParts) {
         focused == parts.focus || focused == parts.list || Some(focused) == parts.footer
     }) {
         focus.set(parts.button, FocusCause::Navigated);
+    }
+}
+
+/// Names the combo a button belongs to.
+#[derive(Component, Debug, Copy, Clone)]
+pub(crate) struct ComboPartOf(pub(crate) Entity);
+
+/// What can change the value a combo over items of type `T` shows.
+#[derive(SystemParam)]
+pub(crate) struct ValueChanges<'w, 's, T: Component> {
+    selections: Query<'w, 's, Entity, Changed<Selection>>,
+    items: Query<'w, 's, Entity, Changed<T>>,
+    removed_selections: RemovedComponents<'w, 's, Selection>,
+    removed_items: RemovedComponents<'w, 's, T>,
+}
+
+impl<T: Component> ValueChanges<'_, '_, T> {
+    /// The `combos` whose selection, or a selected item, changed.
+    pub(crate) fn affected(
+        &mut self,
+        combos: impl Iterator<Item = Entity>,
+        selections: &SelectionParam,
+    ) -> EntityHashSet {
+        let mut sources: EntityHashSet = self.selections.iter().collect();
+        sources.extend(self.removed_selections.read());
+        let mut items: EntityHashSet = self.items.iter().collect();
+        items.extend(self.removed_items.read());
+        if sources.is_empty() && items.is_empty() {
+            return EntityHashSet::default();
+        }
+        combos
+            .filter(|&combo| {
+                selections.is_changed(combo, |e| sources.contains(&e))
+                    || (!items.is_empty()
+                        && selections.get(combo).is_some_and(|selection| {
+                            selection.iter().any(|item| items.contains(&item))
+                        }))
+            })
+            .collect()
     }
 }
 

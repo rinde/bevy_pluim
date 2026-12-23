@@ -4,10 +4,11 @@ use crate::helpers::{
     CreatedViews, Drawn, NodeWrites, RowButton, RowText, accessible_label,
     assert_views_follow_item_order, background, children_of, click_and_release, click_row,
     click_with, despawns_the_source_of_a_widget, headless_app, hover_and_toggle_theme, item_label,
-    item_views, node_writes, pointer_over_or_out, points_a_live_selection_at_items_that_are_gone,
-    press, press_key_on, record_node_writes, rename, row_text, selected_colors, selected_items,
-    selection_labels, settle, settle_frames, spawn_drawn, spawn_item_source, spawn_palette,
-    spawn_row, toggle_theme, views_of_list,
+    item_views, items_of, label_of, mislabel, node_writes, pointer_over_or_out,
+    points_a_live_selection_at_items_that_are_gone, press, press_key_on, record_node_writes,
+    rename, reset_accessibility_node, row_text, selected_colors, selected_items, selection_labels,
+    settle, settle_frames, spawn_drawn, spawn_item_source, spawn_palette, spawn_row, toggle_theme,
+    views_of_list,
 };
 use bevy::a11y::AccessibilityNode;
 use bevy::ecs::system::RunSystemOnce;
@@ -1725,4 +1726,33 @@ fn a_secondary_or_middle_click_picks_no_custom_row_or_swatch() {
             assert!(selected_colors(&app, palette).is_empty());
         }
     }
+}
+
+#[test]
+fn list_row_labels_follow_the_item_and_note_and_idle_frames_do_not_visit_them() {
+    let mut app = headless_app();
+    let (_, views, selection) = spawn_list(&mut app, Selection::builder().one(), &["a", "b"]);
+    let item = items_of(&app, selection)[1];
+
+    mislabel(&mut app, views[0]);
+    app.update();
+    assert_eq!(label_of(&app, views[0]), Some("stale"), "idle visit");
+
+    reset_accessibility_node(&mut app, views[0]);
+    app.update();
+    assert_eq!(label_of(&app, views[0]), Some("a"));
+
+    rename(&mut app, item, "c");
+    assert_eq!(label_of(&app, views[1]), Some("c"));
+    app.world_mut()
+        .entity_mut(item)
+        .insert(ItemNote::new("open"));
+    app.update();
+    assert_eq!(label_of(&app, views[1]), Some("c open"));
+    app.world_mut().get_mut::<ItemNote>(item).unwrap().text = "closed".into();
+    app.update();
+    assert_eq!(label_of(&app, views[1]), Some("c closed"));
+    app.world_mut().entity_mut(item).remove::<ItemNote>();
+    app.update();
+    assert_eq!(label_of(&app, views[1]), Some("c"));
 }

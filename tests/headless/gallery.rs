@@ -3,9 +3,9 @@
 use crate::helpers::{
     AppOwnedChild, NodeWrites, accessibility_changed_at, accessibility_node_of, activate,
     background, border_top, children_of, despawns_the_source_of_a_widget, five, gallery_groups,
-    headless_app, node_writes, points_a_live_selection_at_items_that_are_gone, record_node_writes,
-    replaces_a_source_by_an_empty_one, reset_accessibility_node, settle, settle_frames,
-    spawn_gallery, toggle_theme,
+    headless_app, items_of, node_writes, points_a_live_selection_at_items_that_are_gone,
+    record_node_writes, replaces_a_source_by_an_empty_one, reset_accessibility_node, settle,
+    settle_frames, spawn_gallery, toggle_theme,
 };
 use bevy::a11y::AccessibilityNode;
 use bevy::ecs::system::RunSystemOnce;
@@ -708,4 +708,34 @@ fn a_gallery_that_loses_its_selection_loses_its_groups() {
     settle_frames(&mut app);
 
     assert_eq!(children_of(&app, gallery).len(), 0);
+}
+
+#[test]
+fn a_gallery_card_is_redrawn_for_its_own_changes_and_idle_frames_do_not_visit_it() {
+    let mut app = headless_app();
+    let gallery = spawn_gallery(&mut app);
+    let item = items_of(&app, gallery)[1];
+    let card = app
+        .world_mut()
+        .query::<(Entity, &GalleryCardView)>()
+        .iter(app.world())
+        .find(|(_, view)| view.item() == item)
+        .unwrap()
+        .0;
+    let label = app.world().get::<GalleryCardRefs>(card).unwrap().label();
+    app.world_mut()
+        .get_mut::<Text>(label)
+        .unwrap()
+        .bypass_change_detection()
+        .0 = "stale".into();
+    app.update();
+    assert_eq!(app.world().get::<Text>(label).unwrap().0, "stale");
+
+    app.world_mut()
+        .get_mut::<Item<GalleryCard>>(item)
+        .unwrap()
+        .data
+        .label = "Tram".into();
+    app.update();
+    assert_eq!(app.world().get::<Text>(label).unwrap().0, "Tram");
 }

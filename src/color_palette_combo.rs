@@ -19,7 +19,10 @@ use crate::float::Float;
 use crate::focus::{AccessibilitySync, FOCUS_RING_REACH};
 use crate::icon_button::ToggleState;
 use crate::list::{ItemView, ListLayout};
-use crate::popup::{self, PALETTE_MAX_HEIGHT, PopupKind, PopupParts, PopupPhase, PopupPlacement};
+use crate::popup::{
+    self, ComboPartOf, PALETTE_MAX_HEIGHT, PopupKind, PopupParts, PopupPhase, PopupPlacement,
+    ValueChanges,
+};
 use crate::push_button::{NoDefaultHover, PushButton};
 use crate::scroll_area::ScrollArea;
 use crate::select::{Item, Selection, SelectionParam, SelectionValue};
@@ -141,6 +144,7 @@ fn on_insert_combo(
         button_id = parent
             .spawn((
                 ColorPaletteComboButton,
+                ComboPartOf(combo),
                 Name::new("ColorPaletteComboButton"),
                 ColorPushButton::new(Color::Srgba(Srgba::NONE)),
                 NoDefaultHover,
@@ -553,15 +557,34 @@ fn show_color(
 
 /// Keeps the button of each combo a combo box. Run after Bevy's button sync.
 fn sync_accessibility(
+    mut nodes: ParamSet<(
+        Query<&ComboPartOf, Changed<AccessibilityNode>>,
+        Query<&mut AccessibilityNode>,
+    )>,
+    updated_combos: Query<
+        Entity,
+        Or<(Changed<ColorPaletteComboRefs>, Changed<ColorPaletteDefault>)>,
+    >,
+    mut removed_defaults: RemovedComponents<ColorPaletteDefault>,
+    mut changes: ValueChanges<Item<Color>>,
+    mut name_changes: ValueChanges<ColorName>,
     combos: Query<
         (Entity, &ColorPaletteComboRefs, Option<&ColorPaletteDefault>),
         With<ColorPaletteCombo>,
     >,
     selections: SelectionParam,
     items: Query<(&Item<Color>, Option<&ColorName>)>,
-    mut nodes: Query<&mut AccessibilityNode>,
 ) {
-    for (combo, refs, default) in &combos {
+    let mut affected = changes.affected(combos.iter().map(|(combo, ..)| combo), &selections);
+    affected.extend(name_changes.affected(combos.iter().map(|(combo, ..)| combo), &selections));
+    affected.extend(nodes.p0().iter().map(|part| part.0));
+    affected.extend(updated_combos.iter());
+    affected.extend(removed_defaults.read());
+    let mut nodes = nodes.p1();
+    for combo in affected {
+        let Ok((_, refs, default)) = combos.get(combo) else {
+            continue;
+        };
         let Ok(mut node) = nodes.get_mut(refs.button) else {
             continue;
         };

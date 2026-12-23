@@ -79,6 +79,8 @@ and a Bevy `trace`/Tracy build for per-system time.
 | `indicators-removed` | 500 `SegmentedControl`s | one `SegmentIndicator` despawned per frame, made again by `spawn` (#677) |
 | `segmented-controls-selection-changing` | 500 `SegmentedControl`s | one control's selection re-inserted per frame, the others unrelated (#709) |
 | `palette-combos-idle` | 50 | closed `ColorPaletteCombo`s over the 242 Tailwind colors, nothing changing (#680) |
+| `combos-idle`, `filter-combos-idle` | 500 closed combos of 3 items | idle `Combo`s or `FilterCombo`s (#909) |
+| `palettes-idle` | 10 | `ColorPalette`s over the 242 Tailwind colors, nothing changing (#909) |
 | `theme-editors-idle` | 1 | `ThemeEditor`s with every popup closed, nothing changing (#680) |
 | `galleries-idle` | 500 `Gallery`s of 3 cards | idle frames of independent galleries (#661) |
 | `filter-chips-editing`, `toolbar-editing`, `gallery-editing` | 200 items | one widget; every frame an item is removed or inserted in the middle (#690) |

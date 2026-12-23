@@ -1,10 +1,11 @@
 //! `combo` tests.
 
 use crate::helpers::{
-    accessibility_changed_at, activate, background, click, controls, expanded, headless_app,
-    headless_app_with, hover, item_views, pointer_location, pointer_over_or_out, press,
-    press_key_on, rename, row_text, select_by_text, selected_items, selection_labels,
-    set_render_target, settle_frames, spawn_combo, toggle_theme, views_of_list, wheel_app,
+    accessibility_changed_at, accessibility_node_of, activate, background, click, controls,
+    expanded, headless_app, headless_app_with, hover, item_views, items_of, label_of, mislabel,
+    pointer_location, pointer_over_or_out, press, press_key_on, rename, reset_accessibility_node,
+    row_text, select_by_text, selected_items, selection_labels, set_render_target, settle_frames,
+    spawn_combo, toggle_theme, views_of_list, wheel_app,
 };
 use bevy::a11y::AccessibilityNode;
 use bevy::input_focus::InputFocus;
@@ -726,4 +727,31 @@ fn a_disabled_combo_button_is_not_highlighted() {
             "{kind:?}"
         );
     }
+}
+
+#[test]
+fn combo_values_follow_renames_and_resets_and_idle_frames_do_not_visit_them() {
+    let mut app = headless_app();
+    let (combo, button) = spawn_combo(&mut app);
+    select_by_text(&mut app, combo, "b");
+    let item = items_of(&app, combo)[1];
+
+    mislabel(&mut app, button);
+    app.update();
+    assert_eq!(label_of(&app, button), Some("stale"), "idle visit");
+
+    reset_accessibility_node(&mut app, button);
+    app.update();
+    let node = accessibility_node_of(&app, button);
+    assert_eq!(node.role(), accesskit::Role::ComboBox);
+    assert_eq!(node.value(), Some("b"));
+    assert_eq!(node.label(), None);
+
+    rename(&mut app, item, "c");
+    assert_eq!(accessibility_node_of(&app, button).value(), Some("c"));
+
+    app.world_mut().despawn(item);
+    app.update();
+    app.update();
+    assert_eq!(accessibility_node_of(&app, button).value(), Some(""));
 }

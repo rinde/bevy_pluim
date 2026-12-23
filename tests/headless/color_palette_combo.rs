@@ -1,10 +1,11 @@
 //! `color_palette_combo` tests.
 
 use crate::helpers::{
-    BLUE, GREEN, RED, accessibility_changed_at, click, click_row, combo_square, combo_value,
-    controls, expanded, headless_app, item_views, items_of, label, no_entity_with,
-    pointer_location, selected_colors, selection_colors, settle_frames, single_entity_with,
-    three_colors, typed_source,
+    BLUE, GREEN, RED, accessibility_changed_at, accessibility_node_of, click, click_row,
+    combo_square, combo_value, controls, expanded, headless_app, item_views, items_of, label,
+    label_of, mislabel, no_entity_with, pointer_location, reset_accessibility_node,
+    selected_colors, selection_colors, settle_frames, single_entity_with, three_colors,
+    typed_source,
 };
 use bevy::a11y::AccessibilityNode;
 use bevy::ecs::system::RunSystemOnce;
@@ -1283,4 +1284,38 @@ fn a_dormant_palette_woken_over_an_empty_source_has_no_swatches_until_its_first_
     app.world_mut().entity_mut(combo).insert(ItemsRef(a));
     settle_frames(&mut app);
     assert_eq!(item_views(&app, palette).len(), 2, "back to a");
+}
+
+#[test]
+fn a_palette_combo_value_returns_after_a_reset_and_follows_an_edited_color() {
+    let mut app = headless_app();
+    app.world_mut().spawn((Window::default(), PrimaryWindow));
+    let (combo, button) = spawn_palette_combo(&mut app);
+    let item = items_of(&app, combo)[1];
+    app.world_mut()
+        .run_system_once(move |mut selections: SelectionParam| {
+            selections.update_selection(combo, |s| s.set_selection([item]));
+        })
+        .unwrap();
+    app.update();
+    app.update();
+    let value = |app: &App| {
+        accessibility_node_of(app, button)
+            .value()
+            .map(str::to_string)
+    };
+    let black = value(&app);
+
+    mislabel(&mut app, button);
+    app.update();
+    assert_eq!(label_of(&app, button), Some("stale"), "idle visit");
+
+    reset_accessibility_node(&mut app, button);
+    app.update();
+    assert_eq!(value(&app), black);
+    assert_eq!(label_of(&app, button), None);
+
+    app.world_mut().get_mut::<Item<Color>>(item).unwrap().data = Color::WHITE;
+    app.update();
+    assert_ne!(value(&app), black);
 }
