@@ -16,4 +16,4 @@ Cross-cutting design: [pointer, touch and buttons](../design/pointer-and-buttons
 
 ## Tests
 
-- `tests/headless.rs` (`*color_push_button*`), `tests/ron/color_push_button_*.ron`.
+- `tests/headless/color_push_button.rs` (`*color_push_button*`), `tests/ron/color_push_button_*.ron`.

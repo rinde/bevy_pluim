@@ -24,4 +24,4 @@ Used by `PushButton`, `IconButton`, `Link` and `ColorPushButton`. Each keeps its
 
 ## Tests
 
-- `a_pressed_toggle_that_is_on_looks_pressed_on_both_buttons` in `tests/headless.rs`.
+- `a_pressed_toggle_that_is_on_looks_pressed_on_both_buttons` in `tests/headless/icon_button.rs`.

@@ -36,4 +36,4 @@ Cross-cutting design: [pointer, touch and buttons](../design/pointer-and-buttons
 
 ## Tests
 
-- `two_inserts_of_*_in_one_command_batch_*` in `tests/headless.rs`, `icon_button_accessible_toggle.ron`.
+- `two_inserts_of_*_in_one_command_batch_*` in `tests/headless/`, `icon_button_accessible_toggle.ron`.

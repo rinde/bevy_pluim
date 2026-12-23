@@ -1,0 +1,1479 @@
+//! `scroll_area` tests.
+
+use crate::helpers::{headless_app, hover, pointer_location, tick, wheel_app};
+use bevy::MinimalPlugins;
+use bevy::asset::AssetPlugin;
+use bevy::camera::ClearColor;
+use bevy::ecs::event::PropagateEntityTrigger;
+use bevy::input::InputPlugin;
+use bevy::picking::DefaultPickingPlugins;
+use bevy::picking::backend::HitData;
+use bevy::picking::events::{Pointer, PointerClick, PointerDrag, PointerPress, PointerRelease};
+use bevy::picking::pointer::{PointerButton, PointerId};
+use bevy::prelude::*;
+use bevy::ui::{ComputedNode, FixedNode, Pressed, UiGlobalTransform};
+use bevy::ui_widgets::{Activate, ControlOrientation, ScrollIntoView, Scrollbar, ScrollbarThumb};
+use bevy::window::WindowPlugin;
+use bevy_pluim::UiRoot;
+use bevy_pluim::WidgetsPlugin;
+use bevy_pluim::combo::{Combo, ComboState};
+use bevy_pluim::icon_button::{IconButton, IconButtonSize};
+use bevy_pluim::numeric_stepper::{NumericStepper, Value};
+use bevy_pluim::push_button::PushButton;
+use bevy_pluim::scroll_area::{ClearOfCorners, ScrollArea, ScrollBar, ScrollContents};
+use bevy_pluim::select::{Item, Selection};
+use bevy_pluim::slider::Slider;
+use bevy_pluim::theme::{Theme, ThemeMode};
+
+#[test]
+fn a_scroll_area_scene_has_its_contents_as_a_scene_and_both_scroll_bars() {
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    app.add_plugins(WindowPlugin {
+        primary_window: None,
+        ..default()
+    });
+    app.add_plugins(InputPlugin);
+    app.add_plugins(DefaultPickingPlugins);
+    app.add_plugins((AssetPlugin::default(), bevy::scene::ScenePlugin));
+    app.init_resource::<ClearColor>();
+    app.add_plugins(WidgetsPlugin);
+    app.finish();
+    app.cleanup();
+    app.world_mut().spawn(Camera2d);
+    app.world_mut()
+        .spawn_scene(bsn! {
+            Node
+            Children [
+                @ScrollArea::scene(
+                    || {
+                        bsn_list! {
+                            Node
+                            --
+                            Node
+                            --
+                            Node
+                        }
+                    },
+                    true,
+                    true,
+                )
+            ]
+        })
+        .unwrap();
+    for _ in 0..4 {
+        app.update();
+    }
+    let world = app.world_mut();
+    let (area, node) = world
+        .query_filtered::<(Entity, &Node), With<ScrollArea>>()
+        .single(world)
+        .unwrap();
+    assert_eq!(node.display, Display::Grid);
+    assert!(world.get::<ChildOf>(area).is_some());
+    let contents = world
+        .query_filtered::<&Children, With<ScrollContents>>()
+        .single(world)
+        .unwrap();
+    assert_eq!(contents.len(), 3);
+    assert_eq!(world.query::<&ScrollBar>().iter(world).count(), 2);
+    assert_eq!(ui_root_count_world(world), 1);
+}
+
+fn scene_app() -> App {
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins);
+    app.add_plugins(WindowPlugin {
+        primary_window: None,
+        ..default()
+    });
+    app.add_plugins(InputPlugin);
+    app.add_plugins(DefaultPickingPlugins);
+    app.add_plugins((AssetPlugin::default(), bevy::scene::ScenePlugin));
+    app.init_resource::<ClearColor>();
+    app.init_resource::<Assets<Image>>();
+    app.add_plugins(WidgetsPlugin);
+    app.finish();
+    app.cleanup();
+    app.world_mut().spawn(Camera2d);
+    app
+}
+
+fn scroll_areas_of(world: &mut World) -> Vec<(Entity, Vec<Entity>, Vec<Entity>)> {
+    let areas: Vec<Entity> = world
+        .query_filtered::<Entity, With<ScrollArea>>()
+        .iter(world)
+        .collect();
+    areas
+        .into_iter()
+        .map(|area| {
+            let contents = world
+                .query_filtered::<(Entity, &ChildOf), With<ScrollContents>>()
+                .iter(world)
+                .find(|(_, parent)| parent.parent() == area)
+                .map(|(entity, _)| entity)
+                .unwrap();
+            let children = world
+                .get::<Children>(contents)
+                .map_or_default(|children| children.iter().collect());
+            let targets = world
+                .query::<(&ChildOf, &Scrollbar)>()
+                .iter(world)
+                .filter(|(parent, _)| parent.parent() == area)
+                .map(|(_, bar)| bar.target)
+                .collect();
+            (contents, children, targets)
+        })
+        .collect()
+}
+
+fn assert_two_distinct_areas(world: &mut World, children: usize) {
+    let areas = scroll_areas_of(world);
+    assert_eq!(areas.len(), 2);
+    let (first, second) = (&areas[0], &areas[1]);
+    assert_ne!(first.0, second.0);
+    for (contents, kids, targets) in &areas {
+        assert_eq!(kids.len(), children);
+        assert_eq!(targets.len(), 2);
+        assert!(targets.iter().all(|target| target == contents));
+    }
+    assert!(first.1.iter().all(|kid| !second.1.contains(kid)));
+}
+
+#[test]
+fn a_scroll_area_scene_gives_every_build_its_own_fresh_contents() {
+    let mut app = scene_app();
+    let area = || {
+        ScrollArea::scene(
+            || {
+                bsn_list! {
+                    Node
+                    --
+                    Node
+                    --
+                    Node
+                }
+            },
+            true,
+            true,
+        )
+    };
+    app.world_mut()
+        .spawn_scene(bsn! { Node Children [ @area() -- @area() ] })
+        .unwrap();
+    for _ in 0..4 {
+        app.update();
+    }
+    assert_two_distinct_areas(app.world_mut(), 3);
+}
+
+#[test]
+fn a_cached_scroll_area_scene_builds_fresh_contents_each_time_it_is_spawned() {
+    let mut app = scene_app();
+    let server = app.world().get_resource::<AssetServer>().unwrap().clone();
+    let mut patch = bevy::scene::ScenePatch::load(
+        &server,
+        bsn! {
+            Node
+            Children [
+                @ScrollArea::scene(
+                    || bsn_list! { Node -- Node },
+                    true,
+                    true,
+                )
+            ]
+        },
+    );
+    patch
+        .resolve(
+            &server,
+            app.world()
+                .get_resource::<Assets<bevy::scene::ScenePatch>>()
+                .unwrap(),
+        )
+        .unwrap();
+    patch.spawn(app.world_mut()).unwrap();
+    patch.spawn(app.world_mut()).unwrap();
+    for _ in 0..4 {
+        app.update();
+    }
+    assert_two_distinct_areas(app.world_mut(), 2);
+}
+
+#[test]
+fn a_scroll_area_factory_with_a_captured_handle_builds_asset_scenes_again_and_again() {
+    let mut app = scene_app();
+    let icon = app
+        .world_mut()
+        .get_resource_mut::<Assets<Image>>()
+        .unwrap()
+        .add(Image::default());
+    let area = move || {
+        let icon = icon.clone();
+        ScrollArea::scene(
+            move || {
+                bsn_list! {
+                    IconButton { icon: {icon.clone()}, name: "Close", size: IconButtonSize::Regular }
+                }
+            },
+            true,
+            true,
+        )
+    };
+    app.world_mut()
+        .spawn_scene(bsn! { Node Children [ @area() -- @area() ] })
+        .unwrap();
+    for _ in 0..6 {
+        app.update();
+    }
+    let world = app.world_mut();
+    assert_two_distinct_areas(world, 1);
+    let names: Vec<String> = world
+        .query::<&IconButton>()
+        .iter(world)
+        .map(|button| button.name.clone())
+        .collect();
+    assert_eq!(names, ["Close", "Close"]);
+}
+
+fn ui_root_count_world(world: &mut World) -> usize {
+    world
+        .query_filtered::<(), With<UiRoot>>()
+        .iter(world)
+        .count()
+}
+
+fn two_axis_scroll_area(app: &mut App) -> (Entity, Entity) {
+    app.world_mut().spawn((
+        Node::default(),
+        ScrollArea::bundle(|_: &mut ChildSpawner| {}, true, true),
+    ));
+    app.update();
+    app.update();
+    let bar = |app: &mut App, orientation| {
+        let world = app.world_mut();
+        world
+            .query_filtered::<(Entity, &Scrollbar), With<ScrollBar>>()
+            .iter(world)
+            .find(|(_, scrollbar)| scrollbar.orientation == orientation)
+            .map(|(entity, _)| entity)
+            .unwrap()
+    };
+    let vertical = bar(app, ControlOrientation::Vertical);
+    (vertical, bar(app, ControlOrientation::Horizontal))
+}
+
+fn thumbs_of(app: &mut App, bar: Entity) -> usize {
+    let world = app.world_mut();
+    world
+        .get::<Children>(bar)
+        .map_or_default(|children| children.iter().collect::<Vec<_>>())
+        .into_iter()
+        .filter(|child| world.get::<ScrollbarThumb>(*child).is_some())
+        .count()
+}
+
+fn cell(app: &App, bar: Entity) -> (GridPlacement, GridPlacement) {
+    let node = app.world().get::<Node>(bar).unwrap();
+    (node.grid_row, node.grid_column)
+}
+
+#[test]
+fn scroll_bars_sit_in_the_grid_cell_of_their_headless_orientation_with_one_thumb_each() {
+    let mut app = headless_app();
+    let (vertical, horizontal) = two_axis_scroll_area(&mut app);
+    assert_eq!(
+        cell(&app, vertical),
+        (GridPlacement::start(1), GridPlacement::start(2))
+    );
+    assert_eq!(
+        cell(&app, horizontal),
+        (GridPlacement::start(2), GridPlacement::start(1))
+    );
+    assert_eq!(thumbs_of(&mut app, vertical), 1);
+    assert_eq!(thumbs_of(&mut app, horizontal), 1);
+}
+
+#[test]
+fn reinserting_the_scroll_bar_marker_keeps_exactly_one_thumb() {
+    let mut app = headless_app();
+    let (vertical, _) = two_axis_scroll_area(&mut app);
+
+    app.world_mut().entity_mut(vertical).insert(ScrollBar);
+    app.update();
+    app.update();
+    assert_eq!(thumbs_of(&mut app, vertical), 1);
+
+    app.world_mut()
+        .entity_mut(vertical)
+        .insert(ScrollBar)
+        .insert(ScrollBar);
+    app.update();
+    app.update();
+    assert_eq!(thumbs_of(&mut app, vertical), 1);
+    assert_eq!(app.world().get::<Children>(vertical).unwrap().len(), 1);
+}
+
+#[test]
+fn a_bar_without_a_thumb_gets_exactly_one_when_the_marker_is_inserted_twice_at_once() {
+    let mut app = headless_app();
+    let target = app.world_mut().spawn(Node::default()).id();
+    let bar = app
+        .world_mut()
+        .spawn(Scrollbar::new(target, ControlOrientation::Horizontal, 0.0))
+        .id();
+    app.world_mut()
+        .entity_mut(bar)
+        .insert(ScrollBar)
+        .insert(ScrollBar);
+    app.update();
+    app.update();
+    assert_eq!(thumbs_of(&mut app, bar), 1);
+    assert_eq!(
+        cell(&app, bar),
+        (GridPlacement::start(2), GridPlacement::start(1))
+    );
+}
+
+#[test]
+fn changing_the_headless_orientation_moves_and_resizes_the_bar_and_keeps_its_thumb() {
+    let mut app = headless_app();
+    let (vertical, _) = two_axis_scroll_area(&mut app);
+    let thickness = app
+        .world()
+        .get_resource::<Theme>()
+        .unwrap()
+        .scroll_bar_width;
+    assert_eq!(app.world().get::<Node>(vertical).unwrap().width, thickness);
+
+    app.world_mut()
+        .get_mut::<Scrollbar>(vertical)
+        .unwrap()
+        .orientation = ControlOrientation::Horizontal;
+    app.update();
+    app.update();
+
+    let node = app.world().get::<Node>(vertical).unwrap();
+    assert_eq!(node.height, thickness);
+    assert_eq!(node.width, Val::Auto);
+    assert_eq!(
+        cell(&app, vertical),
+        (GridPlacement::start(2), GridPlacement::start(1))
+    );
+    assert_eq!(thumbs_of(&mut app, vertical), 1);
+}
+
+#[test]
+fn a_scroll_area_gives_its_bottom_margin_back_when_it_stops_being_clear_of_corners() {
+    let mut app = headless_app();
+    let radius = app.world().get_resource::<Theme>().unwrap().panel_radius;
+    let area = app
+        .world_mut()
+        .spawn((
+            Node::default(),
+            ScrollArea::bundle(|_: &mut ChildSpawner| {}, true, false),
+            ClearOfCorners,
+        ))
+        .id();
+    app.update();
+    app.update();
+    let margin = |app: &App| app.world().get::<Node>(area).unwrap().margin.bottom;
+    assert_eq!(margin(&app), radius);
+
+    app.world_mut().entity_mut(area).remove::<ClearOfCorners>();
+    assert_eq!(margin(&app), Val::ZERO);
+    app.update();
+    assert_eq!(margin(&app), Val::ZERO);
+}
+
+fn scrolling_contents(
+    app: &mut App,
+    parent: Option<Entity>,
+    overflow: Overflow,
+    scroll: Vec2,
+    scale: f32,
+) -> Entity {
+    let mut area = app.world_mut().spawn((
+        Node {
+            overflow,
+            ..default()
+        },
+        ScrollContents,
+        ScrollPosition(scroll),
+        ComputedNode {
+            size: Vec2::splat(100.0 * scale),
+            content_size: Vec2::splat(400.0 * scale),
+            inverse_scale_factor: 1.0 / scale,
+            ..default()
+        },
+        UiGlobalTransform::from_translation(Vec2::splat(50.0 * scale)),
+    ));
+    if let Some(parent) = parent {
+        area.insert(ChildOf(parent));
+    }
+    area.id()
+}
+
+fn target_at(app: &mut App, parent: Option<Entity>, visible: Vec2, scale: f32) -> Entity {
+    let mut target = app.world_mut().spawn((
+        Node::default(),
+        ComputedNode {
+            size: Vec2::splat(20.0 * scale),
+            inverse_scale_factor: 1.0 / scale,
+            ..default()
+        },
+        UiGlobalTransform::from_translation((visible + Vec2::splat(10.0)) * scale),
+    ));
+    if let Some(parent) = parent {
+        target.insert(ChildOf(parent));
+    }
+    target.id()
+}
+
+fn scroll_to(app: &mut App, entity: Entity) {
+    app.world_mut().trigger(ScrollIntoView { entity });
+    tick(app);
+}
+
+fn scroll_of(app: &App, area: Entity) -> Vec2 {
+    app.world().get::<ScrollPosition>(area).unwrap().0
+}
+
+const SCROLL_BOTH: Overflow = Overflow::scroll();
+const SCROLL_X: Overflow = Overflow {
+    x: OverflowAxis::Scroll,
+    y: OverflowAxis::Visible,
+};
+
+#[test]
+fn a_horizontal_area_scrolls_a_target_sideways_and_leaves_the_vertical_axis_alone() {
+    let mut app = headless_app();
+    let area = scrolling_contents(&mut app, None, SCROLL_X, Vec2::ZERO, 1.0);
+    let target = target_at(&mut app, Some(area), Vec2::new(150.0, 150.0), 1.0);
+    scroll_to(&mut app, target);
+    assert_eq!(scroll_of(&app, area), Vec2::new(73.0, 0.0));
+}
+
+#[test]
+fn a_vertical_area_leaves_the_horizontal_axis_alone() {
+    let mut app = headless_app();
+    let area = scrolling_contents(&mut app, None, Overflow::scroll_y(), Vec2::ZERO, 1.0);
+    let target = target_at(&mut app, Some(area), Vec2::new(150.0, 150.0), 1.0);
+    scroll_to(&mut app, target);
+    assert_eq!(scroll_of(&app, area), Vec2::new(0.0, 73.0));
+}
+
+#[test]
+fn a_two_way_area_scrolls_both_axes_to_show_a_target_with_its_ring() {
+    let mut app = headless_app();
+    let area = scrolling_contents(&mut app, None, SCROLL_BOTH, Vec2::ZERO, 1.0);
+    let target = target_at(&mut app, Some(area), Vec2::new(150.0, 150.0), 1.0);
+    scroll_to(&mut app, target);
+    assert_eq!(scroll_of(&app, area), Vec2::new(73.0, 73.0));
+}
+
+#[test]
+fn a_target_scrolled_in_from_before_the_start_clamps_to_zero_not_below() {
+    let mut app = headless_app();
+    let area = scrolling_contents(&mut app, None, SCROLL_BOTH, Vec2::splat(200.0), 1.0);
+    let target = target_at(&mut app, Some(area), Vec2::splat(-199.0), 1.0);
+    scroll_to(&mut app, target);
+    assert_eq!(scroll_of(&app, area), Vec2::ZERO);
+}
+
+#[test]
+fn a_target_before_the_view_scrolls_back_to_show_its_ring() {
+    let mut app = headless_app();
+    let area = scrolling_contents(&mut app, None, SCROLL_BOTH, Vec2::splat(200.0), 1.0);
+    let target = target_at(&mut app, Some(area), Vec2::splat(-150.0), 1.0);
+    scroll_to(&mut app, target);
+    assert_eq!(scroll_of(&app, area), Vec2::splat(47.0));
+}
+
+#[test]
+fn a_target_already_in_view_does_not_move_the_area() {
+    let mut app = headless_app();
+    let area = scrolling_contents(&mut app, None, SCROLL_BOTH, Vec2::splat(30.0), 1.0);
+    let target = target_at(&mut app, Some(area), Vec2::splat(40.0), 1.0);
+    scroll_to(&mut app, target);
+    assert_eq!(scroll_of(&app, area), Vec2::splat(30.0));
+}
+
+#[test]
+fn a_horizontal_area_scrolls_the_same_logical_distance_at_scale_factor_two() {
+    let mut app = headless_app();
+    let area = scrolling_contents(&mut app, None, SCROLL_X, Vec2::ZERO, 2.0);
+    let target = target_at(&mut app, Some(area), Vec2::new(150.0, 150.0), 2.0);
+    scroll_to(&mut app, target);
+    assert_eq!(scroll_of(&app, area), Vec2::new(73.0, 0.0));
+    let back = target_at(&mut app, Some(area), Vec2::new(-72.0, 0.0), 2.0);
+    scroll_to(&mut app, back);
+    assert_eq!(scroll_of(&app, area), Vec2::ZERO);
+}
+
+#[test]
+fn a_target_outside_any_scroll_area_is_left_alone_without_a_panic() {
+    let mut app = headless_app();
+    let loose = target_at(&mut app, None, Vec2::splat(500.0), 1.0);
+    scroll_to(&mut app, loose);
+    let parent = app
+        .world_mut()
+        .spawn((
+            Node {
+                overflow: SCROLL_BOTH,
+                ..default()
+            },
+            ScrollPosition(Vec2::splat(7.0)),
+        ))
+        .id();
+    let child = target_at(&mut app, Some(parent), Vec2::splat(500.0), 1.0);
+    scroll_to(&mut app, child);
+    assert_eq!(scroll_of(&app, parent), Vec2::splat(7.0));
+}
+
+#[test]
+fn only_the_innermost_scroll_area_takes_a_scroll_into_view() {
+    let mut app = headless_app();
+    let outer = scrolling_contents(&mut app, None, SCROLL_BOTH, Vec2::ZERO, 1.0);
+    let inner = scrolling_contents(&mut app, Some(outer), SCROLL_BOTH, Vec2::ZERO, 1.0);
+    let target = target_at(&mut app, Some(inner), Vec2::new(150.0, 150.0), 1.0);
+    scroll_to(&mut app, target);
+    assert_eq!(scroll_of(&app, inner), Vec2::splat(73.0));
+    assert_eq!(scroll_of(&app, outer), Vec2::ZERO);
+}
+
+#[test]
+fn a_scroll_into_view_that_propagates_stops_at_the_innermost_scroll_area() {
+    // `World::trigger` runs the observers of the first hop only, so it cannot tell whether the
+    // observer stops the event. Trigger it with propagation switched on, so it climbs from
+    // the target's area to the outer one unless `scroll_into_view` stops it.
+    let mut app = headless_app();
+    let outer = scrolling_contents(&mut app, None, SCROLL_BOTH, Vec2::ZERO, 1.0);
+    let inner = scrolling_contents(&mut app, Some(outer), SCROLL_BOTH, Vec2::ZERO, 1.0);
+    // The inner area lies 300 px down and right in the outer one, outside its 100 px view, so
+    // an outer area that took the event would scroll to show it.
+    app.world_mut()
+        .entity_mut(inner)
+        .insert(UiGlobalTransform::from_translation(Vec2::splat(350.0)));
+    let target = target_at(&mut app, Some(inner), Vec2::splat(450.0), 1.0);
+    let mut trigger = PropagateEntityTrigger::<false, ScrollIntoView, &ChildOf>::default();
+    trigger.propagate = true;
+    app.world_mut()
+        .trigger_with(ScrollIntoView { entity: target }, trigger);
+    tick(&mut app);
+    assert_eq!(scroll_of(&app, inner), Vec2::splat(73.0));
+    assert_eq!(scroll_of(&app, outer), Vec2::ZERO);
+}
+
+#[test]
+fn a_target_at_the_end_of_the_contents_stops_at_the_last_scroll_position_at_any_scale() {
+    // The target ends at 400, the contents' end; with its ring it would want 303, but 300 is the
+    // most the 400 px contents scroll in a 100 px view. Physical sizes double at scale 2.
+    for scale in [1.0, 2.0] {
+        let mut app = headless_app();
+        let area = scrolling_contents(&mut app, None, SCROLL_BOTH, Vec2::ZERO, scale);
+        let target = target_at(&mut app, Some(area), Vec2::splat(380.0), scale);
+        scroll_to(&mut app, target);
+        assert_eq!(scroll_of(&app, area), Vec2::splat(300.0), "scale {scale}");
+    }
+}
+
+fn lay_out_scroll_contents(app: &mut App, size: Vec2, content_size: Vec2) {
+    let contents = {
+        let world = app.world_mut();
+        world
+            .query_filtered::<Entity, With<ScrollContents>>()
+            .single(world)
+            .unwrap()
+    };
+    app.world_mut().entity_mut(contents).insert(ComputedNode {
+        size,
+        content_size,
+        inverse_scale_factor: 1.0,
+        ..default()
+    });
+}
+
+fn bar_visibility(app: &App, bar: Entity) -> Visibility {
+    *app.world().get::<Visibility>(bar).unwrap()
+}
+
+#[test]
+fn changing_the_headless_orientation_shows_or_hides_the_bar_by_its_new_axis() {
+    let mut app = headless_app();
+    let (vertical, horizontal) = two_axis_scroll_area(&mut app);
+    lay_out_scroll_contents(&mut app, Vec2::new(100.0, 100.0), Vec2::new(100.0, 300.0));
+    app.update();
+    app.update();
+    assert_eq!(bar_visibility(&app, vertical), Visibility::Inherited);
+    assert_eq!(bar_visibility(&app, horizontal), Visibility::Hidden);
+
+    app.world_mut()
+        .get_mut::<Scrollbar>(vertical)
+        .unwrap()
+        .orientation = ControlOrientation::Horizontal;
+    app.world_mut()
+        .get_mut::<Scrollbar>(horizontal)
+        .unwrap()
+        .orientation = ControlOrientation::Vertical;
+    app.update();
+    app.update();
+
+    assert_eq!(
+        bar_visibility(&app, vertical),
+        Visibility::Hidden,
+        "now horizontal, and the contents fit across"
+    );
+    assert_eq!(
+        bar_visibility(&app, horizontal),
+        Visibility::Inherited,
+        "now vertical, and the contents overflow down"
+    );
+}
+
+#[derive(Component)]
+struct AppBarChild;
+
+#[test]
+fn an_app_owned_child_of_a_scroll_bar_survives_theming_and_reinserting_the_marker() {
+    let mut app = headless_app();
+    let (vertical, _) = two_axis_scroll_area(&mut app);
+    let node = Node {
+        width: px(7),
+        ..default()
+    };
+    let child = app
+        .world_mut()
+        .spawn((
+            AppBarChild,
+            node.clone(),
+            BackgroundColor(Color::WHITE),
+            ChildOf(vertical),
+        ))
+        .id();
+    app.update();
+
+    let unchanged = |app: &App| {
+        let world = app.world();
+        assert!(
+            world
+                .get::<Children>(vertical)
+                .unwrap()
+                .iter()
+                .any(|c| c == child),
+            "the child is still under the bar"
+        );
+        assert_eq!(world.get::<Node>(child).unwrap(), &node);
+        assert_eq!(world.get::<BackgroundColor>(child).unwrap().0, Color::WHITE);
+        assert!(
+            world
+                .get::<ChildOf>(child)
+                .is_some_and(|c| c.parent() == vertical)
+        );
+    };
+
+    let mode = app.world().get_resource::<Theme>().unwrap().mode();
+    let other = if mode == ThemeMode::Light {
+        ThemeMode::Dark
+    } else {
+        ThemeMode::Light
+    };
+    app.world_mut()
+        .get_resource_mut::<Theme>()
+        .unwrap()
+        .set_mode(other);
+    app.update();
+    app.update();
+    unchanged(&app);
+    assert_eq!(thumbs_of(&mut app, vertical), 1);
+
+    app.world_mut().entity_mut(vertical).insert(ScrollBar);
+    app.update();
+    app.update();
+    unchanged(&app);
+    assert_eq!(thumbs_of(&mut app, vertical), 1);
+    assert_eq!(app.world().get::<Children>(vertical).unwrap().len(), 2);
+}
+
+fn wheel(app: &mut App, unit: bevy::input::mouse::MouseScrollUnit, x: f32, y: f32) {
+    app.world_mut()
+        .write_message(bevy::input::mouse::MouseWheel {
+            unit,
+            x,
+            y,
+            window: Entity::PLACEHOLDER,
+            phase: bevy::input::touch::TouchPhase::Moved,
+        });
+}
+
+#[test]
+fn many_wheel_messages_in_one_frame_are_applied_and_clamped_one_after_another() {
+    use bevy::input::mouse::MouseScrollUnit::Pixel;
+    // The area scrolls 300 px at most. Down 250, down 250 (clamped to 300), up 100: 200. A sum
+    // (400 down) would give 300, so the order and the clamp in between show.
+    let mut app = wheel_app();
+    let area = scrolling_contents(&mut app, None, Overflow::scroll_y(), Vec2::ZERO, 1.0);
+    hover(&mut app, &[(PointerId::Mouse, area)]);
+    wheel(&mut app, Pixel, 0.0, -250.0);
+    wheel(&mut app, Pixel, 0.0, -250.0);
+    wheel(&mut app, Pixel, 0.0, 100.0);
+    app.update();
+    assert_eq!(scroll_of(&app, area), Vec2::new(0.0, 200.0));
+}
+
+#[test]
+fn a_wheel_line_is_21_pixels_and_control_swaps_the_axes() {
+    use bevy::input::mouse::MouseScrollUnit::Line;
+    let mut app = wheel_app();
+    let area = scrolling_contents(&mut app, None, SCROLL_BOTH, Vec2::ZERO, 1.0);
+    hover(&mut app, &[(PointerId::Mouse, area)]);
+    wheel(&mut app, Line, 0.0, -2.0);
+    app.update();
+    assert_eq!(scroll_of(&app, area), Vec2::new(0.0, 42.0));
+    app.world_mut()
+        .get_resource_mut::<ButtonInput<KeyCode>>()
+        .unwrap()
+        .press(KeyCode::ControlLeft);
+    wheel(&mut app, Line, 0.0, -1.0);
+    app.update();
+    assert_eq!(scroll_of(&app, area), Vec2::new(21.0, 42.0));
+}
+
+#[test]
+fn an_area_that_scrolls_sideways_alone_takes_a_vertical_turn_for_a_horizontal_one() {
+    use bevy::input::mouse::MouseScrollUnit::Pixel;
+    let mut app = wheel_app();
+    let area = scrolling_contents(&mut app, None, SCROLL_X, Vec2::ZERO, 1.0);
+    hover(&mut app, &[(PointerId::Mouse, area)]);
+    wheel(&mut app, Pixel, 0.0, -30.0);
+    wheel(&mut app, Pixel, 0.0, -30.0);
+    app.update();
+    assert_eq!(scroll_of(&app, area), Vec2::new(60.0, 0.0));
+}
+
+#[test]
+fn only_the_innermost_hovered_scroll_area_takes_the_wheel_also_at_its_limit() {
+    use bevy::input::mouse::MouseScrollUnit::Pixel;
+    let mut app = wheel_app();
+    let outer = scrolling_contents(&mut app, None, SCROLL_BOTH, Vec2::ZERO, 1.0);
+    let inner = scrolling_contents(&mut app, Some(outer), SCROLL_BOTH, Vec2::ZERO, 1.0);
+    let leaf = target_at(&mut app, Some(inner), Vec2::ZERO, 1.0);
+    hover(
+        &mut app,
+        &[
+            (PointerId::Mouse, leaf),
+            (PointerId::Mouse, inner),
+            (PointerId::Mouse, outer),
+        ],
+    );
+    wheel(&mut app, Pixel, 0.0, -200.0);
+    wheel(&mut app, Pixel, 0.0, -200.0);
+    app.update();
+    assert_eq!(scroll_of(&app, inner), Vec2::new(0.0, 300.0));
+    assert_eq!(scroll_of(&app, outer), Vec2::ZERO);
+}
+
+#[derive(Resource, Default)]
+struct ScrollChanges(usize);
+
+fn count_scroll_changes(
+    changed: Query<(), Changed<ScrollPosition>>,
+    mut count: ResMut<ScrollChanges>,
+) {
+    count.0 += changed.iter().count();
+}
+
+fn scroll_changes_in(app: &mut App, wheels: &[(f32, f32)]) -> usize {
+    use bevy::input::mouse::MouseScrollUnit::Pixel;
+    app.update();
+    app.world_mut()
+        .get_resource_mut::<ScrollChanges>()
+        .unwrap()
+        .0 = 0;
+    for &(x, y) in wheels {
+        wheel(app, Pixel, x, y);
+    }
+    app.update();
+    app.world().get_resource::<ScrollChanges>().unwrap().0
+}
+
+#[test]
+fn a_wheel_that_cannot_move_a_scroll_area_does_not_mark_its_position_changed() {
+    let mut app = wheel_app();
+    app.init_resource::<ScrollChanges>();
+    app.add_systems(Last, count_scroll_changes);
+    let area = scrolling_contents(&mut app, None, SCROLL_BOTH, Vec2::ZERO, 1.0);
+    hover(&mut app, &[(PointerId::Mouse, area)]);
+    assert_eq!(scroll_changes_in(&mut app, &[(30.0, 30.0)]), 0);
+    assert_eq!(scroll_changes_in(&mut app, &[(0.0, 0.0)]), 0);
+    assert_eq!(
+        scroll_changes_in(&mut app, &[(0.0, -50.0), (0.0, -50.0)]),
+        1
+    );
+    assert_eq!(scroll_of(&app, area), Vec2::new(0.0, 100.0));
+    assert_eq!(scroll_changes_in(&mut app, &[(0.0, -1000.0)]), 1);
+    assert_eq!(scroll_changes_in(&mut app, &[(0.0, -1000.0)]), 0);
+    assert_eq!(scroll_of(&app, area), Vec2::new(0.0, 300.0));
+}
+
+#[test]
+fn a_wheel_at_the_limit_leaves_an_open_combo_in_the_scroll_area_open() {
+    let mut app = wheel_app();
+    let area = scrolling_contents(&mut app, None, Overflow::scroll_y(), Vec2::ZERO, 1.0);
+    let combo = app
+        .world_mut()
+        .spawn((
+            Combo,
+            Selection::builder()
+                .zero_or_one()
+                .build_with_items(["a", "b"].map(|s| Item::new(s.to_string()))),
+            ChildOf(area),
+        ))
+        .id();
+    app.update();
+    app.update();
+    hover(&mut app, &[(PointerId::Mouse, area)]);
+    app.world_mut().entity_mut(combo).insert(ComboState::Open);
+    app.update();
+    app.update();
+    wheel(
+        &mut app,
+        bevy::input::mouse::MouseScrollUnit::Pixel,
+        0.0,
+        40.0,
+    );
+    app.update();
+    assert_eq!(
+        app.world().get::<ComboState>(combo),
+        Some(&ComboState::Open)
+    );
+    wheel(
+        &mut app,
+        bevy::input::mouse::MouseScrollUnit::Pixel,
+        0.0,
+        -40.0,
+    );
+    app.update();
+    app.update();
+    assert_eq!(
+        app.world().get::<ComboState>(combo),
+        Some(&ComboState::Closed)
+    );
+}
+
+#[test]
+fn a_fixed_node_stops_the_search_for_a_scroll_area_above_it() {
+    use bevy::input::mouse::MouseScrollUnit::Pixel;
+    let mut app = wheel_app();
+    let area = scrolling_contents(&mut app, None, Overflow::scroll_y(), Vec2::ZERO, 1.0);
+    let popup = app
+        .world_mut()
+        .spawn((Node::default(), FixedNode, ChildOf(area)))
+        .id();
+    let item = target_at(&mut app, Some(popup), Vec2::ZERO, 1.0);
+    hover(&mut app, &[(PointerId::Mouse, item)]);
+    wheel(&mut app, Pixel, 0.0, -50.0);
+    app.update();
+    assert_eq!(scroll_of(&app, area), Vec2::ZERO);
+}
+
+#[test]
+fn an_area_two_pointers_are_on_scrolls_once_for_each_pointer_and_message() {
+    use bevy::input::mouse::MouseScrollUnit::Pixel;
+    let mut app = wheel_app();
+    let area = scrolling_contents(&mut app, None, Overflow::scroll_y(), Vec2::ZERO, 1.0);
+    hover(
+        &mut app,
+        &[(PointerId::Mouse, area), (PointerId::Touch(0), area)],
+    );
+    wheel(&mut app, Pixel, 0.0, -10.0);
+    wheel(&mut app, Pixel, 0.0, -10.0);
+    app.update();
+    assert_eq!(scroll_of(&app, area), Vec2::new(0.0, 40.0));
+}
+
+fn touch_gesture(app: &mut App, target: Entity, moves: &[Vec2]) {
+    let pointer = || Pointer::new(PointerId::Touch(1), pointer_location());
+    let hit = || HitData::new(Entity::PLACEHOLDER, 0.0, None, None);
+    app.world_mut().trigger(PointerPress {
+        entity: target,
+        pointer: pointer(),
+        count: 1,
+        button: PointerButton::Primary,
+        hit: hit(),
+    });
+    app.update();
+    let mut last = Vec2::ZERO;
+    for &distance in moves {
+        app.world_mut().trigger(PointerDrag {
+            entity: target,
+            pointer: pointer(),
+            button: PointerButton::Primary,
+            distance,
+            delta: distance - last,
+        });
+        last = distance;
+        app.update();
+    }
+    app.world_mut().trigger(PointerClick {
+        entity: target,
+        pointer: pointer(),
+        count: 1,
+        button: PointerButton::Primary,
+        hit: hit(),
+        duration: std::time::Duration::ZERO,
+    });
+    app.world_mut().trigger(PointerRelease {
+        entity: target,
+        pointer: pointer(),
+        button: PointerButton::Primary,
+        hit: hit(),
+    });
+    app.update();
+}
+
+#[expect(clippy::cast_sign_loss, reason = "a settle time is not negative")]
+fn fling_gesture(app: &mut App, target: Entity, moves: &[Vec2], frames_per_move: u32, settle: f32) {
+    let frame = std::time::Duration::from_secs_f64(1.0 / 60.0 / f64::from(frames_per_move));
+    app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(frame));
+    let pointer = || Pointer::new(PointerId::Touch(1), pointer_location());
+    let hit = || HitData::new(Entity::PLACEHOLDER, 0.0, None, None);
+    let wait = |app: &mut App| {
+        for _ in 0..frames_per_move {
+            app.update();
+        }
+    };
+    app.world_mut().trigger(PointerPress {
+        entity: target,
+        pointer: pointer(),
+        count: 1,
+        button: PointerButton::Primary,
+        hit: hit(),
+    });
+    wait(app);
+    let mut last = Vec2::ZERO;
+    for &distance in moves {
+        app.world_mut().trigger(PointerDrag {
+            entity: target,
+            pointer: pointer(),
+            button: PointerButton::Primary,
+            distance,
+            delta: distance - last,
+        });
+        last = distance;
+        wait(app);
+    }
+    app.world_mut().trigger(PointerClick {
+        entity: target,
+        pointer: pointer(),
+        count: 1,
+        button: PointerButton::Primary,
+        hit: hit(),
+        duration: std::time::Duration::ZERO,
+    });
+    app.world_mut().trigger(PointerRelease {
+        entity: target,
+        pointer: pointer(),
+        button: PointerButton::Primary,
+        hit: hit(),
+    });
+    app.update();
+    for _ in 0..(settle * 60.0 * frames_per_move as f32) as u32 {
+        app.update();
+    }
+}
+
+fn steady_moves(count: u16, step: Vec2) -> Vec<Vec2> {
+    (1..=count).map(|n| step * f32::from(n)).collect()
+}
+
+fn fling_app() -> (App, Entity, Entity) {
+    let mut app = wheel_app();
+    // A manual clock before any update, so no wall-clock time leaks into `Time`.
+    app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+        std::time::Duration::from_secs_f64(1.0 / 60.0),
+    ));
+    let area = scrolling_contents(&mut app, None, Overflow::scroll_y(), Vec2::ZERO, 1.0);
+    let target = target_at(&mut app, Some(area), Vec2::ZERO, 1.0);
+    app.update();
+    app.update();
+    (app, area, target)
+}
+
+/// One finger press that lands on all of `under`, in that order, then a 20 px drag up.
+fn press_and_pan(app: &mut App, under: &[Entity]) {
+    let under: Vec<_> = under
+        .iter()
+        .map(|&entity| (entity, Entity::PLACEHOLDER, 0.0))
+        .collect();
+    press_hits_and_pan(app, &under);
+}
+
+/// [`press_and_pan`] with the camera and depth of each node's hit.
+fn press_hits_and_pan(app: &mut App, under: &[(Entity, Entity, f32)]) {
+    let pointer = || Pointer::new(PointerId::Touch(1), pointer_location());
+    for &(entity, camera, depth) in under {
+        app.world_mut().trigger(PointerPress {
+            entity,
+            pointer: pointer(),
+            count: 1,
+            button: PointerButton::Primary,
+            hit: HitData::new(camera, depth, None, None),
+        });
+    }
+    app.update();
+    let distance = Vec2::new(0.0, -20.0);
+    for &(entity, ..) in under {
+        app.world_mut().trigger(PointerDrag {
+            entity,
+            pointer: pointer(),
+            button: PointerButton::Primary,
+            distance,
+            delta: distance,
+        });
+    }
+    app.update();
+}
+
+#[test]
+fn a_press_pans_the_same_area_whatever_order_it_reaches_the_nodes_under_the_finger() {
+    for reversed in [false, true] {
+        let (mut app, area, row) = fling_app();
+        let beside = target_at(&mut app, None, Vec2::ZERO, 1.0);
+        app.update();
+        let mut under = [row, beside];
+        if reversed {
+            under.reverse();
+        }
+        press_and_pan(&mut app, &under);
+        assert_eq!(
+            scroll_of(&app, area),
+            Vec2::new(0.0, 20.0),
+            "reversed: {reversed}"
+        );
+    }
+}
+
+#[test]
+fn a_press_pans_the_innermost_of_nested_areas_under_the_finger() {
+    for reversed in [false, true] {
+        let (mut app, outer, beside) = fling_app();
+        let inner =
+            scrolling_contents(&mut app, Some(outer), Overflow::scroll_y(), Vec2::ZERO, 1.0);
+        let row = target_at(&mut app, Some(inner), Vec2::ZERO, 1.0);
+        app.update();
+        let mut under = [row, beside];
+        if reversed {
+            under.reverse();
+        }
+        press_and_pan(&mut app, &under);
+        assert_eq!(
+            scroll_of(&app, inner),
+            Vec2::new(0.0, 20.0),
+            "reversed: {reversed}"
+        );
+        assert_eq!(scroll_of(&app, outer), Vec2::ZERO, "reversed: {reversed}");
+    }
+}
+
+/// A scroll area beside any other, and a node inside it.
+fn unrelated_area(app: &mut App) -> (Entity, Entity) {
+    let area = scrolling_contents(app, None, Overflow::scroll_y(), Vec2::ZERO, 1.0);
+    let row = target_at(app, Some(area), Vec2::ZERO, 1.0);
+    app.update();
+    (area, row)
+}
+
+#[test]
+fn a_press_pans_the_front_most_of_unrelated_areas_under_the_finger() {
+    for reversed in [false, true] {
+        let (mut app, behind, behind_row) = fling_app();
+        let (front, front_row) = unrelated_area(&mut app);
+        let mut under = [
+            (front_row, Entity::PLACEHOLDER, 0.0),
+            (behind_row, Entity::PLACEHOLDER, 0.000_01),
+        ];
+        if reversed {
+            under.reverse();
+        }
+        press_hits_and_pan(&mut app, &under);
+        assert_eq!(
+            scroll_of(&app, front),
+            Vec2::new(0.0, 20.0),
+            "reversed: {reversed}"
+        );
+        assert_eq!(scroll_of(&app, behind), Vec2::ZERO, "reversed: {reversed}");
+    }
+}
+
+#[test]
+fn a_hit_on_a_higher_camera_is_in_front_whatever_its_depth() {
+    for reversed in [false, true] {
+        let (mut app, behind, behind_row) = fling_app();
+        let (front, front_row) = unrelated_area(&mut app);
+        let low = app.world_mut().spawn(Camera::default()).id();
+        let high = app
+            .world_mut()
+            .spawn(Camera {
+                order: 1,
+                ..default()
+            })
+            .id();
+        let mut under = [(front_row, high, 0.000_01), (behind_row, low, 0.0)];
+        if reversed {
+            under.reverse();
+        }
+        press_hits_and_pan(&mut app, &under);
+        assert_eq!(
+            scroll_of(&app, front),
+            Vec2::new(0.0, 20.0),
+            "reversed: {reversed}"
+        );
+        assert_eq!(scroll_of(&app, behind), Vec2::ZERO, "reversed: {reversed}");
+    }
+}
+
+#[test]
+fn nesting_and_depth_pick_the_same_area_in_every_order_of_three() {
+    for order in [
+        [0, 1, 2],
+        [0, 2, 1],
+        [1, 0, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+    ] {
+        let (mut app, outer, outer_row) = fling_app();
+        let inner =
+            scrolling_contents(&mut app, Some(outer), Overflow::scroll_y(), Vec2::ZERO, 1.0);
+        let inner_row = target_at(&mut app, Some(inner), Vec2::ZERO, 1.0);
+        let (_, unrelated_row) = unrelated_area(&mut app);
+        let hits = [
+            (outer_row, Entity::PLACEHOLDER, 0.0),
+            (unrelated_row, Entity::PLACEHOLDER, 0.000_01),
+            (inner_row, Entity::PLACEHOLDER, 0.000_02),
+        ];
+        press_hits_and_pan(&mut app, &order.map(|i| hits[i]));
+        assert_eq!(
+            scroll_of(&app, inner),
+            Vec2::new(0.0, 20.0),
+            "order: {order:?}"
+        );
+    }
+}
+
+#[test]
+fn a_press_on_a_scroll_bar_pans_nothing_and_the_next_press_starts_over() {
+    for reversed in [false, true] {
+        let (mut app, area, row) = fling_app();
+        let bar = app.world_mut().spawn((ScrollBar, ChildOf(area))).id();
+        app.update();
+        let mut under = [row, bar];
+        if reversed {
+            under.reverse();
+        }
+        press_and_pan(&mut app, &under);
+        assert_eq!(scroll_of(&app, area), Vec2::ZERO, "reversed: {reversed}");
+
+        press_and_pan(&mut app, &[row]);
+        assert_eq!(scroll_of(&app, area), Vec2::new(0.0, 20.0));
+
+        let beside = target_at(&mut app, None, Vec2::ZERO, 1.0);
+        press_and_pan(&mut app, &[beside]);
+        assert_eq!(scroll_of(&app, area), Vec2::new(0.0, 20.0));
+    }
+}
+
+#[test]
+fn a_finger_on_a_slider_or_a_numeric_stepper_pans_no_scroll_area() {
+    let (mut app, area, _) = fling_app();
+    let slider = app
+        .world_mut()
+        .spawn((Slider::new(0.0, 0.0, 1.0).unwrap(), ChildOf(area)))
+        .id();
+    let stepper = app
+        .world_mut()
+        .spawn((
+            NumericStepper::default(),
+            Value::new_f32(0.0, 0.0, 1.0, 0.1).unwrap(),
+            ChildOf(area),
+        ))
+        .id();
+    app.update();
+
+    for control in [slider, stepper] {
+        press_and_pan(&mut app, &[control]);
+        assert_eq!(scroll_of(&app, area), Vec2::ZERO);
+    }
+}
+
+#[test]
+fn a_fast_pan_flings_on_after_the_finger_lifts_and_stops_inside_the_area() {
+    let (mut app, area, target) = fling_app();
+    fling_gesture(
+        &mut app,
+        target,
+        &steady_moves(5, Vec2::new(0.0, -5.0)),
+        1,
+        0.0,
+    );
+    let lifted = scroll_of(&app, area).y;
+    assert!(lifted >= 25.0, "{lifted}");
+    fling_gesture_settle(&mut app, 4.0);
+    let rested = scroll_of(&app, area).y;
+    assert!(rested > lifted + 100.0 && rested < 300.0, "{rested}");
+    fling_gesture_settle(&mut app, 1.0);
+    assert_eq!(scroll_of(&app, area).y, rested);
+}
+
+#[expect(clippy::cast_sign_loss, reason = "a settle time is not negative")]
+fn fling_gesture_settle(app: &mut App, seconds: f32) {
+    for _ in 0..(seconds * 60.0) as u32 {
+        app.update();
+    }
+}
+
+#[test]
+fn a_fling_into_the_end_of_the_area_stops_at_the_end_without_overshoot() {
+    let (mut app, area, target) = fling_app();
+    fling_gesture(
+        &mut app,
+        target,
+        &steady_moves(4, Vec2::new(0.0, -20.0)),
+        1,
+        3.0,
+    );
+    assert_eq!(scroll_of(&app, area), Vec2::new(0.0, 300.0));
+}
+
+#[test]
+fn a_slow_pan_does_not_fling() {
+    let (mut app, area, target) = fling_app();
+    fling_gesture(
+        &mut app,
+        target,
+        &steady_moves(12, Vec2::new(0.0, -1.0)),
+        1,
+        2.0,
+    );
+    assert_eq!(scroll_of(&app, area), Vec2::new(0.0, 12.0));
+}
+
+#[test]
+fn a_pan_that_rests_before_the_finger_lifts_does_not_fling() {
+    let (mut app, area, target) = fling_app();
+    let mut moves = steady_moves(5, Vec2::new(0.0, -10.0));
+    moves.extend([Vec2::new(0.0, -50.0); 8]);
+    fling_gesture(&mut app, target, &moves, 1, 2.0);
+    assert_eq!(scroll_of(&app, area), Vec2::new(0.0, 50.0));
+}
+
+#[test]
+fn a_fling_travels_as_far_in_frames_of_a_quarter_the_length() {
+    let moves = steady_moves(6, Vec2::new(0.0, -6.0));
+    let (mut app, area, target) = fling_app();
+    fling_gesture(&mut app, target, &moves, 1, 4.0);
+    let at_sixty = scroll_of(&app, area).y;
+    let (mut app, area, target) = fling_app();
+    fling_gesture(&mut app, target, &moves, 4, 4.0);
+    let at_two_forty = scroll_of(&app, area).y;
+    assert!(at_sixty > 100.0, "{at_sixty}");
+    assert!(
+        (at_sixty - at_two_forty).abs() < 1.0,
+        "{at_sixty} against {at_two_forty}"
+    );
+}
+
+#[test]
+fn a_sideways_only_area_flings_on_a_vertical_pan() {
+    let mut app = wheel_app();
+    let area = scrolling_contents(&mut app, None, SCROLL_X, Vec2::ZERO, 1.0);
+    let target = target_at(&mut app, Some(area), Vec2::ZERO, 1.0);
+    app.update();
+    fling_gesture(
+        &mut app,
+        target,
+        &steady_moves(5, Vec2::new(0.0, -5.0)),
+        1,
+        4.0,
+    );
+    let scrolled = scroll_of(&app, area);
+    assert!(scrolled.x > 100.0 && scrolled.y == 0.0, "{scrolled}");
+}
+
+#[test]
+fn a_new_touch_stops_a_fling_and_taps_nothing() {
+    let (mut app, area, _) = fling_app();
+    app.init_resource::<PanActivations>();
+    let button = app
+        .world_mut()
+        .spawn((PushButton::from_label("tap me"), ChildOf(area)))
+        .observe(|_: On<Activate>, mut count: ResMut<PanActivations>| count.0 += 1)
+        .id();
+    app.update();
+    app.update();
+    fling_gesture(
+        &mut app,
+        button,
+        &steady_moves(5, Vec2::new(0.0, -5.0)),
+        1,
+        0.2,
+    );
+    let running = scroll_of(&app, area).y;
+    assert!(running > 25.0 && running < 150.0, "{running}");
+    touch_gesture(&mut app, button, &[]);
+    let caught = scroll_of(&app, area).y;
+    fling_gesture_settle(&mut app, 3.0);
+    assert_eq!(scroll_of(&app, area).y, caught, "the fling stopped");
+    assert_eq!(
+        app.world().get_resource::<PanActivations>().unwrap().0,
+        0,
+        "no tap"
+    );
+    touch_gesture(&mut app, button, &[]);
+    assert_eq!(app.world().get_resource::<PanActivations>().unwrap().0, 1);
+}
+
+#[test]
+fn a_wheel_turn_stops_a_fling() {
+    use bevy::input::mouse::MouseScrollUnit::Pixel;
+    let (mut app, area, target) = fling_app();
+    hover(&mut app, &[(PointerId::Mouse, area)]);
+    fling_gesture(
+        &mut app,
+        target,
+        &steady_moves(5, Vec2::new(0.0, -5.0)),
+        1,
+        0.2,
+    );
+    wheel(&mut app, Pixel, 0.0, -10.0);
+    app.update();
+    let after_wheel = scroll_of(&app, area).y;
+    fling_gesture_settle(&mut app, 3.0);
+    assert_eq!(scroll_of(&app, area).y, after_wheel);
+}
+
+#[test]
+fn a_fling_that_moves_closes_a_combo_in_the_area_and_one_at_its_limit_marks_nothing_changed() {
+    let (mut app, area, target) = fling_app();
+    app.init_resource::<ScrollChanges>();
+    app.add_systems(Last, count_scroll_changes);
+    let combo = app
+        .world_mut()
+        .spawn((
+            Combo,
+            Selection::builder()
+                .zero_or_one()
+                .build_with_items(["a", "b"].map(|s| Item::new(s.to_string()))),
+            ChildOf(area),
+        ))
+        .id();
+    app.update();
+    app.update();
+    app.world_mut().get_mut::<ScrollPosition>(area).unwrap().0 = Vec2::new(0.0, 300.0);
+    app.update();
+    app.world_mut().entity_mut(combo).insert(ComboState::Open);
+    app.update();
+    app.update();
+    app.world_mut()
+        .get_resource_mut::<ScrollChanges>()
+        .unwrap()
+        .0 = 0;
+    fling_gesture(
+        &mut app,
+        target,
+        &steady_moves(5, Vec2::new(0.0, -5.0)),
+        1,
+        1.0,
+    );
+    assert_eq!(app.world().get_resource::<ScrollChanges>().unwrap().0, 0);
+    assert_eq!(
+        app.world().get::<ComboState>(combo),
+        Some(&ComboState::Open)
+    );
+    app.world_mut().get_mut::<ScrollPosition>(area).unwrap().0 = Vec2::new(0.0, 150.0);
+    app.update();
+    app.world_mut().entity_mut(combo).insert(ComboState::Open);
+    app.update();
+    app.update();
+    fling_gesture(
+        &mut app,
+        target,
+        &steady_moves(5, Vec2::new(0.0, 5.0)),
+        1,
+        0.3,
+    );
+    assert!(scroll_of(&app, area).y < 150.0);
+    assert_eq!(
+        app.world().get::<ComboState>(combo),
+        Some(&ComboState::Closed)
+    );
+}
+
+#[derive(Resource, Default)]
+struct PanActivations(usize);
+
+#[test]
+fn a_finger_that_moves_past_the_threshold_pans_and_activates_nothing_and_one_that_does_not_taps() {
+    let mut app = wheel_app();
+    app.init_resource::<PanActivations>();
+    app.init_resource::<ScrollChanges>();
+    app.add_systems(Last, count_scroll_changes);
+    let area = scrolling_contents(&mut app, None, Overflow::scroll_y(), Vec2::ZERO, 1.0);
+    let button = app
+        .world_mut()
+        .spawn((PushButton::from_label("tap me"), ChildOf(area)))
+        .observe(|_: On<Activate>, mut count: ResMut<PanActivations>| count.0 += 1)
+        .id();
+    app.update();
+    app.update();
+
+    touch_gesture(&mut app, button, &[Vec2::new(0.0, -2.0)]);
+    assert_eq!(
+        app.world().get_resource::<PanActivations>().unwrap().0,
+        1,
+        "a tap"
+    );
+    assert_eq!(scroll_of(&app, area), Vec2::ZERO);
+
+    app.world_mut()
+        .get_resource_mut::<ScrollChanges>()
+        .unwrap()
+        .0 = 0;
+    // The finger rests before it lifts, so the content does not run on; frames are a
+    // sixtieth of a second, so eight of them rest longer than the velocity window.
+    app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+        std::time::Duration::from_secs_f64(1.0 / 60.0),
+    ));
+    let mut moves = vec![Vec2::new(0.0, -10.0)];
+    moves.extend([Vec2::new(0.0, -50.0); 8]);
+    touch_gesture(&mut app, button, &moves);
+    assert_eq!(
+        app.world().get_resource::<PanActivations>().unwrap().0,
+        1,
+        "a pan"
+    );
+    assert_eq!(scroll_of(&app, area), Vec2::new(0.0, 50.0));
+    assert!(!app.world().entity(button).contains::<Pressed>());
+
+    touch_gesture(&mut app, button, &[]);
+    assert_eq!(
+        app.world().get_resource::<PanActivations>().unwrap().0,
+        2,
+        "a tap again"
+    );
+
+    touch_gesture(&mut app, button, &[Vec2::new(0.0, 100.0)]);
+    assert_eq!(scroll_of(&app, area), Vec2::ZERO);
+    app.world_mut()
+        .get_resource_mut::<ScrollChanges>()
+        .unwrap()
+        .0 = 0;
+    touch_gesture(&mut app, button, &[Vec2::new(0.0, 30.0)]);
+    assert_eq!(app.world().get_resource::<ScrollChanges>().unwrap().0, 0);
+    assert_eq!(
+        app.world().get_resource::<PanActivations>().unwrap().0,
+        2,
+        "a pan"
+    );
+}

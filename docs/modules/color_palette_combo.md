@@ -15,7 +15,7 @@ Cross-cutting design: [popups](../design/popups.md), [lists and selection](../de
 - A swatch click closes a popup of one. A press in the popup released outside leaves it open.
 - State and parts: `ColorPaletteComboState` (alias of `combo::ComboState`, reflected as `ComboState`), `ColorPaletteComboRefs` (`button()`, `popup()`, `palette()`; immutable, built by the widget), markers `ColorPaletteComboButton` and `ColorPaletteComboFloat` (the popup, named `<combo name> popup`).
 - Button colors, placement, open/close side effects and ways of closing come from [`popup.rs`](popup.md). A disabled button keeps the `text_disabled` border of a `ColorPushButton`.
-- Accessibility: `Role::ComboBox` without a label, value the color names of the selected items that have an `Item<Color>`, joined with ", " in selection order (empty for none or a pending selection), `controls` the palette.
+- Accessibility: `Role::ComboBox` without a label, value the names (the item's `ColorName`, else `tailwind::color_name`, see [`color_palette.rs`](color_palette.md)) of the selected items that have an `Item<Color>`, joined with ", " in selection order (empty for none or a pending selection), `controls` the palette.
 
 ## Edge cases
 
@@ -24,5 +24,5 @@ Cross-cutting design: [popups](../design/popups.md), [lists and selection](../de
 
 ## Tests
 
-- `a_closed_color_palette_combo_builds_no_swatches_until_it_opens`, `despawning_color_palette_combos_open_or_dormant_leaves_no_swatches_behind`, `editing_an_item_color_in_place_updates_its_swatch_highlight_combo_preview_and_name`.
-- `color_palette_combo_scroll_closes.ron`, `color_palette_combo_drag_out_keeps_popup_open.ron`.
+- `a_closed_color_palette_combo_builds_no_swatches_until_it_opens`, `despawning_color_palette_combos_open_or_dormant_leaves_no_swatches_behind`, `editing_an_item_color_in_place_updates_its_swatch_highlight_combo_preview_and_name`, `a_swatch_and_the_combo_button_use_the_name_of_an_item_and_follow_its_changes`.
+- `color_palette_combo_scroll_closes.ron`, `color_palette_combo_drag_out_keeps_popup_open.ron`, `color_palette_named_swatch.ron`.

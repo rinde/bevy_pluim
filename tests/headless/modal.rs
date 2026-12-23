@@ -1,0 +1,210 @@
+//! `modal` tests.
+
+use crate::helpers::{headless_app, settle};
+use bevy::a11y::AccessibilityNode;
+use bevy::input_focus::InputFocus;
+use bevy::prelude::*;
+use bevy_pluim::color_palette_combo::ColorPaletteCombo;
+use bevy_pluim::combo::{Combo, ComboState};
+use bevy_pluim::label::Label;
+use bevy_pluim::modal::{Modal, ModalClosed, ModalRefs, ModalState};
+use bevy_pluim::panel::{Panel, PanelRefs};
+use bevy_pluim::push_button::PushButton;
+use bevy_pluim::select::{Item, Selection};
+
+fn focus_of(app: &App) -> Option<Entity> {
+    app.world().get_resource::<InputFocus>().unwrap().get()
+}
+
+#[derive(Resource, Default)]
+struct ModalsClosed(u32);
+
+#[test]
+fn despawning_an_open_modal_gives_the_focus_back_and_reports_nothing() {
+    let mut app = headless_app();
+    app.init_resource::<ModalsClosed>();
+    app.add_observer(|_: On<ModalClosed>, mut closed: ResMut<ModalsClosed>| closed.0 += 1);
+    let root = app.world_mut().spawn(Node::default()).id();
+    let opener = app
+        .world_mut()
+        .spawn((PushButton::from_label("Open"), ChildOf(root)))
+        .id();
+    settle(&mut app);
+    app.world_mut()
+        .get_resource_mut::<InputFocus>()
+        .unwrap()
+        .set(opener, bevy::input_focus::FocusCause::Navigated);
+
+    let modal = app
+        .world_mut()
+        .spawn((Modal::new(Panel::new("Trains")), ChildOf(root)))
+        .id();
+    settle(&mut app);
+    let panel = app.world().get::<ModalRefs>(modal).unwrap().panel();
+    assert_eq!(focus_of(&app), Some(panel));
+
+    app.world_mut().entity_mut(modal).despawn();
+    settle(&mut app);
+
+    assert_eq!(focus_of(&app), Some(opener));
+    assert_eq!(app.world().get_resource::<ModalsClosed>().unwrap().0, 0);
+}
+
+#[test]
+fn a_modal_stacks_above_the_open_ones_and_takes_the_focus_back_from_outside() {
+    let mut app = headless_app();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let first = app
+        .world_mut()
+        .spawn((Modal::new(Panel::new("First")), ChildOf(root)))
+        .id();
+    settle(&mut app);
+    let second = app
+        .world_mut()
+        .spawn((Modal::new(Panel::new("Second")), ChildOf(root)))
+        .id();
+    settle(&mut app);
+    let z = |app: &App, modal| app.world().get::<GlobalZIndex>(modal).unwrap().0;
+    assert!(z(&app, second) > z(&app, first));
+    let first_panel = app.world().get::<ModalRefs>(first).unwrap().panel();
+    let second_panel = app.world().get::<ModalRefs>(second).unwrap().panel();
+
+    app.world_mut()
+        .get_resource_mut::<InputFocus>()
+        .unwrap()
+        .clear();
+    settle(&mut app);
+    assert_eq!(focus_of(&app), Some(second_panel));
+
+    app.world_mut()
+        .entity_mut(second)
+        .insert(ModalState::Closed);
+    settle(&mut app);
+    assert_eq!(focus_of(&app), Some(first_panel));
+}
+
+#[test]
+fn inserting_a_modal_again_updates_its_panel_and_keeps_the_contents() {
+    let mut app = headless_app();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let modal = app
+        .world_mut()
+        .spawn((Modal::new(Panel::new("Trains")), ChildOf(root)))
+        .id();
+    settle(&mut app);
+    let refs = *app.world().get::<ModalRefs>(modal).unwrap();
+    let parts = *app.world().get::<PanelRefs>(refs.panel()).unwrap();
+    let content = app
+        .world_mut()
+        .spawn((Label::regular("Line"), ChildOf(parts.body())))
+        .id();
+
+    app.world_mut()
+        .entity_mut(modal)
+        .insert(Modal::new(Panel::new("Stops")));
+    settle(&mut app);
+
+    assert_eq!(*app.world().get::<ModalRefs>(modal).unwrap(), refs);
+    assert_eq!(app.world().get::<Text>(parts.title()).unwrap().0, "Stops");
+    assert_eq!(
+        app.world().get::<ChildOf>(content).map(ChildOf::parent),
+        Some(parts.body())
+    );
+}
+
+#[test]
+fn a_modals_panel_is_a_modal_dialog_labeled_by_its_title() {
+    let mut app = headless_app();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let modal = app
+        .world_mut()
+        .spawn((Modal::new(Panel::new("Trains")), ChildOf(root)))
+        .id();
+    settle(&mut app);
+    let panel = app.world().get::<ModalRefs>(modal).unwrap().panel();
+    let parts = app.world().get::<PanelRefs>(panel).unwrap();
+    let node = app.world().get::<AccessibilityNode>(panel).unwrap();
+
+    assert_eq!(node.role(), accesskit::Role::Dialog);
+    assert!(node.is_modal());
+    assert_eq!(
+        node.labelled_by(),
+        [accesskit::NodeId(parts.title().to_bits())]
+    );
+}
+
+#[test]
+fn opening_a_modal_closes_a_popup_left_open_behind_it() {
+    let mut app = headless_app();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let combo = app
+        .world_mut()
+        .spawn((
+            Combo,
+            Selection::builder()
+                .zero_or_one()
+                .build_with_items(["One", "Two"].map(Item::new)),
+            ChildOf(root),
+        ))
+        .id();
+    settle(&mut app);
+    app.world_mut().entity_mut(combo).insert(ComboState::Open);
+    settle(&mut app);
+
+    app.world_mut()
+        .spawn((Modal::new(Panel::new("Trains")), ChildOf(root)));
+    settle(&mut app);
+
+    assert_eq!(
+        app.world().get::<ComboState>(combo),
+        Some(&ComboState::Closed)
+    );
+}
+
+#[test]
+fn closing_a_modal_closes_the_popups_inside_it() {
+    let mut app = headless_app();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let modal = app
+        .world_mut()
+        .spawn((Modal::new(Panel::new("Trains")), ChildOf(root)))
+        .id();
+    settle(&mut app);
+    let panel = app.world().get::<ModalRefs>(modal).unwrap().panel();
+    let body = app.world().get::<PanelRefs>(panel).unwrap().body();
+    let combo = app
+        .world_mut()
+        .spawn((
+            Combo,
+            Selection::builder()
+                .zero_or_one()
+                .build_with_items(["One", "Two"].map(Item::new)),
+            ChildOf(body),
+        ))
+        .id();
+    let palette = app
+        .world_mut()
+        .spawn((
+            ColorPaletteCombo,
+            Selection::builder()
+                .one()
+                .build_with_items([Item { data: Color::BLACK }]),
+            ChildOf(body),
+        ))
+        .id();
+    settle(&mut app);
+    for entity in [combo, palette] {
+        app.world_mut().entity_mut(entity).insert(ComboState::Open);
+    }
+    settle(&mut app);
+
+    app.world_mut().entity_mut(modal).insert(ModalState::Closed);
+    settle(&mut app);
+
+    for entity in [combo, palette] {
+        assert_eq!(
+            app.world().get::<ComboState>(entity),
+            Some(&ComboState::Closed)
+        );
+    }
+}

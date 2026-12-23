@@ -2,9 +2,15 @@
 
 `ScrollArea`: scrolling contents with themed scroll bars, the wheel handler and scroll-into-view.
 
-Read this before changing `src/scroll_area.rs`. When the module's behavior changes, update this file in the same PR.
+Read this before changing `src/scroll_area.rs` or the files under `src/scroll_area/`. When the module's behavior changes, update this file in the same PR.
 
 Cross-cutting design: [scrolling](../design/scrolling.md).
+
+## Files
+
+- `scroll_area.rs`: the widget: the plugin, `ScrollArea`, its bars and thumbs, scroll-into-view, the wheel and theming.
+- `scroll_area/pan.rs`: a finger's pan (`TouchPans`, `OwnsTouchDrag`) and fling (`Fling`, `step_flings`).
+- `scroll_area/popup_bar.rs`: `PopupScrollBar`, the bar of a popup list that scrolls itself.
 
 ## Building
 
@@ -57,5 +63,5 @@ An area clips to a rectangle. One at the bottom of a rounded `Card` needs the op
 - Scenes: `a_scroll_area_scene_gives_every_build_its_own_fresh_contents`, `a_cached_scroll_area_scene_builds_fresh_contents_each_time_it_is_spawned`, `a_scroll_area_factory_with_a_captured_handle_builds_asset_scenes_again_and_again`.
 - Bars and wheel: `changing_the_headless_orientation_shows_or_hides_the_bar_by_its_new_axis`, `an_app_owned_child_of_a_scroll_bar_survives_theming_and_reinserting_the_marker`, `a_wheel_that_cannot_move_a_scroll_area_does_not_mark_its_position_changed`, `a_wheel_at_the_limit_leaves_an_open_combo_in_the_scroll_area_open`; `scroll_area_thumb_colors.ron`, `scroll_area_wheel_vertical_turn_scrolls_horizontal_area.ron`, `scroll_area_wheel_nested_horizontal_in_vertical.ron`, `scroll_area_in_card_stays_clear_of_rounded_corners.ron`, `scroll_area_accessible_scroll_view.ron`, `combo_popup_scroll_bar.ron`.
 - Touch: `a_press_pans_the_front_most_of_unrelated_areas_under_the_finger`, `a_hit_on_a_higher_camera_is_in_front_whatever_its_depth`, `nesting_and_depth_pick_the_same_area_in_every_order_of_three`, `what_is_known_of_a_finger_goes_with_its_pointer`, `a_finger_on_a_slider_or_a_numeric_stepper_pans_no_scroll_area`, `a_finger_that_moves_past_the_threshold_pans_and_activates_nothing_and_one_that_does_not_taps`; `scroll_area_touch_thumb_drag.ron`, `_tap_pages.ron`, `_looks.ron`, `scroll_area_touch_pan_*.ron`, `list_touch_pan_picks_nothing.ron`, `virtual_list_touch_pan_rows_follow.ron`, `combo_touch_pan_capped_popup.ron`, `combo_touch_popup_scroll_bar.ron`, `panel_touch_pan_body.ron`.
-- Fling: `a_fling_travels_as_far_in_frames_of_a_quarter_the_length`, `a_fling_into_the_end_of_the_area_stops_at_the_end_without_overshoot`, `a_slow_pan_does_not_fling`, `a_pan_that_rests_before_the_finger_lifts_does_not_fling`, `a_sideways_only_area_flings_on_a_vertical_pan`, `a_new_touch_stops_a_fling_and_taps_nothing`, `a_wheel_turn_stops_a_fling`, `a_fling_that_moves_closes_a_combo_in_the_area_and_one_at_its_limit_marks_nothing_changed`, unit tests in `src/scroll_area.rs`; `scroll_area_touch_fling.ron`, `_slow_drag_does_not_fling.ron`, `_fling_stops_at_the_limit.ron`, `_fling_stopped_by_touch_and_wheel.ron`.
+- Fling: `a_fling_travels_as_far_in_frames_of_a_quarter_the_length`, `a_fling_into_the_end_of_the_area_stops_at_the_end_without_overshoot`, `a_slow_pan_does_not_fling`, `a_pan_that_rests_before_the_finger_lifts_does_not_fling`, `a_sideways_only_area_flings_on_a_vertical_pan`, `a_new_touch_stops_a_fling_and_taps_nothing`, `a_wheel_turn_stops_a_fling`, `a_fling_that_moves_closes_a_combo_in_the_area_and_one_at_its_limit_marks_nothing_changed`, unit tests in `src/scroll_area/pan.rs`; `scroll_area_touch_fling.ron`, `_slow_drag_does_not_fling.ron`, `_fling_stops_at_the_limit.ron`, `_fling_stopped_by_touch_and_wheel.ron`.
 - Workloads `scroll-flings-idle`, `scroll-flings-active` ([benchmarks](../benchmarks.md#fling-801)), `wheel-deep`, `wheel-deep-idle`.
