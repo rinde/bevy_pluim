@@ -188,14 +188,7 @@ fn apply_window_theme(
     }
 }
 
-/// A switch between light, the system's setting and dark, with an icon and a label on each.
-///
-/// Spawn it and nothing else: it sets the [`ThemePreference`], which sets the [`Theme`]'s mode.
-#[derive(Component, Debug, Copy, Clone, Default, Reflect)]
-#[reflect(Component)]
-#[component(on_add = Self::on_add)]
-#[require(
-    Name::new("LightDarkToggle"),
+fn own_node() -> Node {
     Node {
         display: Display::Flex,
         flex_direction: FlexDirection::Row,
@@ -204,7 +197,18 @@ fn apply_window_theme(
         padding: UiRect::all(Val::Px(TRACK_PADDING)),
         column_gap: Val::Px(OPTION_GAP),
         ..default()
-    },
+    }
+}
+
+/// A switch between light, the system's setting and dark, with an icon and a label on each.
+///
+/// Spawn it and nothing else: it sets the [`ThemePreference`], which sets the [`Theme`]'s mode.
+#[derive(Component, Debug, Copy, Clone, Default, Reflect)]
+#[reflect(Component)]
+#[component(on_add = Self::on_add)]
+#[require(
+    Name::new("LightDarkToggle"),
+    Node = own_node(),
     BackgroundColor::default(),
     AccessibilityNode = AccessibilityNode::from(accesskit::Node::new(Role::RadioGroup)),
     RovingGroup = RovingGroup::marked_radio(),
@@ -251,6 +255,14 @@ struct OptionLabel;
 
 impl LightDarkToggle {
     fn on_add(mut world: DeferredWorld, context: HookContext) {
+        fill_unset_node!(
+            world,
+            context.entity,
+            own_node(),
+            padding,
+            column_gap,
+            align_items
+        );
         if world.get_resource::<ThemePreference>().is_none() {
             world.commands().insert_resource(ThemePreference::default());
         }

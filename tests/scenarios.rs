@@ -45,11 +45,13 @@ use bevy_pluim::color_palette_combo::{
 use bevy_pluim::combo::{Combo, ComboButton, ComboRefs, ComboState};
 use bevy_pluim::filter_chips::{Chip, ChipView, FilterChips};
 use bevy_pluim::filter_combo::{FilterCombo, FilterComboRefs};
+use bevy_pluim::float::Float;
 use bevy_pluim::gallery::{Gallery, GalleryCard};
 use bevy_pluim::icon_button::{IconButton, IconButtonSize};
 use bevy_pluim::kbd::Kbd;
 use bevy_pluim::label::Label;
 use bevy_pluim::light_dark_toggle::{LightDarkToggle, ThemePreference};
+use bevy_pluim::link::Link;
 use bevy_pluim::list::{ItemHeader, ItemViewCreator, ItemViewSpawner, List, ListLayout};
 use bevy_pluim::numeric_stepper::{NumericStepper, Value};
 use bevy_pluim::panel::{Panel, PanelRefs};
@@ -5792,5 +5794,228 @@ fn widgets_stack_their_parts_when_the_app_brings_a_node() {
     for (name, button) in [("Combo", button), ("FilterCombo", filter_button)] {
         let width = laid_out(&app, button).width();
         assert!((width - 420.0).abs() < 0.5, "{name} button is {width} wide");
+    }
+}
+
+/// The size and offset of `widget` and every node under it, popups aside, relative to its center.
+fn layout_of(app: &App, widget: Entity) -> Vec<(Vec2, Vec2)> {
+    let origin = laid_out(app, widget).center();
+    let mut found = Vec::new();
+    let mut open = vec![widget];
+    while let Some(entity) = open.pop() {
+        if app.world().get::<ComputedNode>(entity).is_some() {
+            let rect = laid_out(app, entity);
+            found.push((rect.size(), rect.center() - origin));
+        }
+        if let Some(children) = app.world().get::<Children>(entity) {
+            // A popup is placed against the window, not the widget.
+            open.extend(
+                children
+                    .iter()
+                    .filter(|child| app.world().get::<Float>(*child).is_none()),
+            );
+        }
+    }
+    found
+}
+
+/// Spawns one widget of each kind in a wrapper of its own, with `node` as its `Node` or with none,
+/// and returns each with its wrapper and horizontal margin.
+fn widgets_with_and_without_a_node(
+    app: &mut App,
+    with_node: bool,
+) -> Vec<(&'static str, Entity, Entity)> {
+    let root = spawn_camera_and_root(app.world_mut());
+    let world = app.world_mut();
+    let names = ["Delft", "Leiden", "Haarlem"];
+    let strings = || {
+        Selection::builder()
+            .one()
+            .build_with_items(names.map(Item::new))
+    };
+    let chips = Selection::builder().one().build_with_items(
+        ["Intercity", "Sprinter", "Night train", "Freight"].map(|label| Item {
+            data: Chip::new(label),
+        }),
+    );
+    let cards =
+        Selection::builder()
+            .one()
+            .build_with_items(
+                [("Tram", "Rail"), ("Ferry", "Water")].map(|(label, group)| Item {
+                    data: GalleryCard::new(Handle::default(), label, group),
+                }),
+            );
+    let tools = Selection::builder()
+        .one()
+        .build_with_items(["Draw", "Erase"].map(|label| Item {
+            data: Tool::new(Handle::default(), label),
+        }));
+    let mut spawned = Vec::new();
+    let mut spawn = |world: &mut World, name: &'static str, width: f32, bundle: Box<dyn Spawn>| {
+        // The wrapper leaves the widget the same room whatever its margin is.
+        let margin = if with_node {
+            8.0
+        } else if name == "Link" {
+            4.0
+        } else {
+            0.0
+        };
+        let wrapper = world
+            .spawn((
+                Node {
+                    width: px(2.0f32.mul_add(margin, width)),
+                    flex_shrink: 0.0,
+                    align_items: AlignItems::FlexStart,
+                    ..default()
+                },
+                ChildOf(root),
+            ))
+            .id();
+        let node = with_node.then(|| Node {
+            margin: UiRect::all(px(8.0)),
+            // The default width of a theme editor is the app's to keep or replace.
+            width: if name == "ThemeEditor" {
+                px(width)
+            } else {
+                Val::Auto
+            },
+            ..default()
+        });
+        let widget = bundle.spawn(world, wrapper, node);
+        spawned.push((name, wrapper, widget));
+    };
+    spawn(
+        world,
+        "SegmentedControl",
+        300.0,
+        boxed((SegmentedControl, strings())),
+    );
+    spawn(world, "TabBar", 300.0, boxed((TabBar, strings())));
+    spawn(world, "LightDarkToggle", 300.0, boxed(LightDarkToggle));
+    spawn(world, "FilterChips", 200.0, boxed((FilterChips, chips)));
+    spawn(
+        world,
+        "Toolbar",
+        300.0,
+        boxed((Toolbar::new(ToolbarStyle::Filled), tools)),
+    );
+    spawn(world, "Gallery", 100.0, boxed((Gallery, cards)));
+    spawn(world, "Link", 200.0, boxed(Link::new("Timetable")));
+    spawn(world, "Pill", 200.0, boxed(Pill::new("Idle")));
+    spawn(world, "Kbd", 200.0, boxed(Kbd::new("R")));
+    spawn(world, "Callout", 200.0, boxed(Callout::new("Hi")));
+    spawn(world, "TextField", 200.0, boxed(TextField::new("Delft")));
+    spawn(
+        world,
+        "VirtualList",
+        200.0,
+        boxed((
+            VirtualList::new(RowHeight::new(28.0).unwrap()),
+            Selection::builder()
+                .one()
+                .build_with_items(names.map(Item::new)),
+        )),
+    );
+    spawn(world, "ThemeEditor", 440.0, boxed(ThemeEditor));
+    spawn(world, "ToastStack", 200.0, boxed(ToastStack));
+    let stack = spawned.last().unwrap().2;
+    for _ in 0..2 {
+        app.world_mut().spawn((
+            Node {
+                width: px(50.0),
+                height: px(20.0),
+                ..default()
+            },
+            ChildOf(stack),
+        ));
+    }
+    for _ in 0..8 {
+        app.update();
+    }
+    spawned
+}
+
+/// A bundle that can be spawned with or without a `Node` next to it.
+trait Spawn {
+    fn spawn(self: Box<Self>, world: &mut World, parent: Entity, node: Option<Node>) -> Entity;
+}
+
+struct Boxed<B>(B);
+
+impl<B: Bundle> Spawn for Boxed<B> {
+    fn spawn(self: Box<Self>, world: &mut World, parent: Entity, node: Option<Node>) -> Entity {
+        match node {
+            Some(node) => world.spawn((self.0, node, ChildOf(parent))).id(),
+            None => world.spawn((self.0, ChildOf(parent))).id(),
+        }
+    }
+}
+
+fn boxed<B: Bundle>(bundle: B) -> Box<dyn Spawn> {
+    Box::new(Boxed(bundle))
+}
+
+#[test]
+fn widgets_keep_their_padding_and_gaps_when_the_app_brings_a_node() {
+    let mut bare_app = widgets_app();
+    let bare = widgets_with_and_without_a_node(&mut bare_app, false);
+    let mut noded_app = widgets_app();
+    let noded = widgets_with_and_without_a_node(&mut noded_app, true);
+
+    let mut differences = Vec::new();
+    for ((name, _, plain), (_, wrapper, widget)) in bare.into_iter().zip(noded) {
+        let (expected, actual) = (layout_of(&bare_app, plain), layout_of(&noded_app, widget));
+        let same = expected.len() == actual.len()
+            && expected
+                .iter()
+                .zip(&actual)
+                .all(|(a, b)| a.0.abs_diff_eq(b.0, 0.5) && a.1.abs_diff_eq(b.1, 0.5));
+        if !same {
+            differences.push(format!("{name}: {expected:?}\n  with a Node: {actual:?}"));
+        }
+        let margin = noded_app.world().get::<Node>(widget).unwrap().margin;
+        assert_eq!(margin, UiRect::all(px(8.0)), "{name}");
+        // A callout and a toast stack place themselves.
+        if name != "Callout" && name != "ToastStack" {
+            let outer = laid_out(&noded_app, wrapper).min;
+            let inner = laid_out(&noded_app, widget).min;
+            assert!(
+                inner.abs_diff_eq(outer + Vec2::splat(8.0), 0.5),
+                "{name}: {inner:?} in {outer:?}"
+            );
+        }
+    }
+    assert!(differences.is_empty(), "{}", differences.join("\n"));
+}
+
+#[test]
+fn a_widget_keeps_the_padding_and_gaps_the_app_chose() {
+    let mut app = widgets_app();
+    let root = spawn_camera_and_root(app.world_mut());
+    let chosen = || Node {
+        padding: UiRect::all(px(30.0)),
+        column_gap: px(7.0),
+        ..default()
+    };
+    let control = app
+        .world_mut()
+        .spawn((SegmentedControl, chosen(), ChildOf(root)))
+        .id();
+    let pill = app
+        .world_mut()
+        .spawn((Pill::new("Idle"), chosen(), ChildOf(root)))
+        .id();
+    app.update();
+    // Replacing an immutable widget leaves the Node alone.
+    app.world_mut()
+        .entity_mut(pill)
+        .insert(Pill::new("Running"));
+    app.update();
+
+    for entity in [control, pill] {
+        let node = app.world().get::<Node>(entity).unwrap();
+        assert_eq!(node.padding, UiRect::all(px(30.0)));
+        assert_eq!(node.column_gap, px(7.0));
     }
 }

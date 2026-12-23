@@ -252,7 +252,9 @@ which doc to open, and each doc links on to the design notes it relies on.
 - **A `Node` field a widget cannot do without is not left to `#[require(…)]`
   alone**, which is skipped when the app brings a `Node`: a hook or theme
   system sets it too, and only such fields, leaving the rest (a default width,
-  say) to the app (`stack_in_column` in `lib.rs`, `theme_cards`).
+  say) to the app (`stack_in_column` in `lib.rs`, `theme_cards`). Padding, gaps and the
+  like are filled in only where the app left the field at its default, from `on_add`
+  (`fill_unset_node!` in `lib.rs`), so a value the app chose at spawn is kept.
 - **Public widget components, their state and `Theme` derive `Reflect`**, with
   `#[reflect(Component)]` (`#[reflect(Resource)]` for `Theme`), so the type
   registry knows them by name (Bevy's `reflect_auto_register`). A field that

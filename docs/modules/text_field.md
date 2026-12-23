@@ -15,6 +15,7 @@ Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.m
 - Insert a new `TextField` to set text (no change event), placeholder, name or widths.
 - The focus ring is on the box, after a click too (`RingOn` / `RingTarget`).
 - Accessibility: `Role::TextInput` with the text as value and `name` as label.
+- It owns these fields of its `Node`, also when the app brings the `Node`: `border` and `overflow`. A value the app gave one at spawn is kept; every other field is the app's. `min_width` and `max_width` come from the component (see [Widths](#widths)).
 
 ## Widths
 

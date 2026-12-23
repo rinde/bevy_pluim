@@ -3,6 +3,8 @@
 use accesskit::Role;
 use bevy::a11y::AccessibilityNode;
 use bevy::ecs::entity::EntityHashSet;
+use bevy::ecs::lifecycle::HookContext;
+use bevy::ecs::world::DeferredWorld;
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::ui_widgets::{Activate, Button};
@@ -75,6 +77,14 @@ pub enum ToolbarLabels {
     Hidden,
 }
 
+fn own_node() -> Node {
+    Node {
+        align_items: AlignItems::Center,
+        column_gap: Val::Px(BUTTON_GAP),
+        ..default()
+    }
+}
+
 /// A row of icon buttons over a [`Selection`](crate::select::Selection) of [`Item<Tool>`]s.
 ///
 /// Put it on an entity with a selection of [`Tool`] items, or a
@@ -82,14 +92,11 @@ pub enum ToolbarLabels {
 /// [`Tool::group`]s are separated by a [`Divider`].
 #[derive(Component, Debug, Copy, Clone, Default, Reflect)]
 #[reflect(Component)]
+#[component(on_add = Self::on_add)]
 #[require(
     Name::new("Toolbar"),
     ToolbarLabels,
-    Node {
-        align_items: AlignItems::Center,
-        column_gap: Val::Px(BUTTON_GAP),
-        ..default()
-    },
+    Node = own_node(),
     RovingGroup = RovingGroup::toolbar(),
     AccessibilityNode = AccessibilityNode::from(accesskit::Node::new(Role::Toolbar)),
 )]
@@ -99,6 +106,10 @@ pub struct Toolbar {
 }
 
 impl Toolbar {
+    fn on_add(mut world: DeferredWorld, context: HookContext) {
+        fill_unset_node!(world, context.entity, own_node(), align_items, column_gap);
+    }
+
     /// A toolbar whose active button looks like `style`.
     #[must_use]
     pub const fn new(style: ToolbarStyle) -> Self {

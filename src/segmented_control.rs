@@ -71,6 +71,18 @@ impl Plugin for SegmentedControlPlugin {
     }
 }
 
+fn own_node() -> Node {
+    Node {
+        display: Display::Flex,
+        flex_direction: FlexDirection::Row,
+        align_items: AlignItems::Center,
+        align_self: AlignSelf::FlexStart,
+        padding: UiRect::all(Val::Px(TRACK_PADDING)),
+        column_gap: Val::Px(SEGMENT_GAP),
+        ..default()
+    }
+}
+
 /// A track of segments that picks one item.
 ///
 /// Give it a [`Selection`] of [`SelectionValue::One`]
@@ -95,18 +107,10 @@ impl Plugin for SegmentedControlPlugin {
 /// A segment shows its item's text, and an [`ItemIcon`] before it when the item has one.
 #[derive(Component, Debug, Copy, Clone, Default, Reflect)]
 #[reflect(Component)]
-#[component(on_insert = Self::on_insert)]
+#[component(on_insert = Self::on_insert, on_add = Self::on_add)]
 #[require(
     Name::new("SegmentedControl"),
-    Node {
-        display: Display::Flex,
-        flex_direction: FlexDirection::Row,
-        align_items: AlignItems::Center,
-        align_self: AlignSelf::FlexStart,
-        padding: UiRect::all(Val::Px(TRACK_PADDING)),
-        column_gap: Val::Px(SEGMENT_GAP),
-        ..default()
-    },
+    Node = own_node(),
     BackgroundColor::default(),
     SegmentLabels,
     RovingGroup = RovingGroup::radio(),
@@ -115,6 +119,17 @@ impl Plugin for SegmentedControlPlugin {
 pub struct SegmentedControl;
 
 impl SegmentedControl {
+    fn on_add(mut world: DeferredWorld, context: HookContext) {
+        fill_unset_node!(
+            world,
+            context.entity,
+            own_node(),
+            padding,
+            column_gap,
+            align_items
+        );
+    }
+
     fn on_insert(mut world: DeferredWorld, context: HookContext) {
         world
             .commands()

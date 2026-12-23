@@ -87,6 +87,14 @@ impl CalloutSpan {
 #[reflect(Component)]
 pub struct CalloutAt(pub Vec2);
 
+fn own_node() -> Node {
+    Node {
+        padding: UiRect::axes(Val::Px(8.0), Val::Px(4.0)),
+        overflow: Overflow::clip_y(),
+        ..default()
+    }
+}
+
 /// A short text with a solid themed background, pinned to a point (see [`CalloutAt`]) and drawn
 /// above every other UI node.
 ///
@@ -107,16 +115,12 @@ pub struct CalloutAt(pub Vec2);
 /// ```
 #[derive(Component, Clone, Debug, PartialEq, Reflect)]
 #[reflect(Component)]
-#[component(immutable, on_insert=Self::on_insert)]
+#[component(immutable, on_insert=Self::on_insert, on_add = Self::on_add)]
 #[require(
     Name::new("Callout"),
     Float,
     GlobalZIndex(i32::MAX),
-    Node {
-        padding: UiRect::axes(Val::Px(8.0), Val::Px(4.0)),
-        overflow: Overflow::clip_y(),
-        ..default()
-    },
+    Node = own_node(),
     BackgroundColor,
     BorderColor,
     Text,
@@ -136,6 +140,10 @@ pub struct Callout {
 }
 
 impl Callout {
+    fn on_add(mut world: DeferredWorld, context: HookContext) {
+        fill_unset_node!(world, context.entity, own_node(), padding, overflow);
+    }
+
     /// A callout showing `text` in the primary tone.
     pub fn new(text: impl Into<String>) -> Self {
         Self::from_spans([CalloutSpan::new(text, CalloutTone::Primary)])

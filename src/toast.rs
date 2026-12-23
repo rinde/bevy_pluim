@@ -129,11 +129,7 @@ impl Toast {
     }
 }
 
-/// The column the [`Toast`]s of a window are stacked in.
-#[derive(Component, Copy, Clone, Debug, Default, Reflect)]
-#[reflect(Component)]
-#[require(
-    Name::new("ToastStack"),
+fn stack_node() -> Node {
     Node {
         position_type: PositionType::Absolute,
         left: px(0),
@@ -142,11 +138,36 @@ impl Toast {
         align_items: AlignItems::Center,
         row_gap: px(GAP),
         ..default()
-    },
+    }
+}
+
+/// The column the [`Toast`]s of a window are stacked in.
+#[derive(Component, Copy, Clone, Debug, Default, Reflect)]
+#[reflect(Component)]
+#[component(on_add = Self::on_add)]
+#[require(
+    Name::new("ToastStack"),
+    Node = stack_node(),
     GlobalZIndex(1100),
     Pickable::IGNORE,
 )]
 pub struct ToastStack;
+
+impl ToastStack {
+    fn on_add(mut world: DeferredWorld, context: HookContext) {
+        fill_unset_node!(
+            world,
+            context.entity,
+            stack_node(),
+            position_type,
+            left,
+            right,
+            flex_direction,
+            align_items,
+            row_gap
+        );
+    }
+}
 
 #[derive(Component, Clone, Debug, Default, Reflect)]
 #[reflect(Component)]

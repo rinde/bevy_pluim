@@ -93,6 +93,14 @@ pub const DEFAULT_MIN_WIDTH_PX: f32 = 160.0;
 /// The default [`TextField::max_width`], as `Val::Px` (logical pixels).
 pub const DEFAULT_MAX_WIDTH_PX: f32 = 320.0;
 
+fn own_node() -> Node {
+    Node {
+        border: UiRect::all(Val::Px(1.0)),
+        overflow: Overflow::clip(),
+        ..default()
+    }
+}
+
 /// A single-line text input.
 ///
 /// [`TextFieldChange`] fires whenever its text changes and [`TextFieldCommit`] when it gives up
@@ -119,11 +127,7 @@ pub const DEFAULT_MAX_WIDTH_PX: f32 = 320.0;
 #[component(immutable, on_add = Self::on_add, on_insert = Self::on_insert)]
 #[require(
     Name::new("TextField"),
-    Node {
-        border: UiRect::all(Val::Px(1.0)),
-        overflow: Overflow::clip(),
-        ..default()
-    },
+    Node = own_node(),
     BorderColor,
     BackgroundColor,
     RingTarget,
@@ -274,6 +278,7 @@ impl TextField {
     }
 
     fn on_add(mut world: DeferredWorld, context: HookContext) {
+        fill_unset_node!(world, context.entity, own_node(), border, overflow);
         let field = context.entity;
         let mut commands = world.commands();
         let input = commands

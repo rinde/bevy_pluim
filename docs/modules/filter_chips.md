@@ -16,6 +16,7 @@ Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.m
 - `InteractionDisabled` goes on the widget: it is passed on to every chip, also one added later, so no click, tap or key picks and there is no tab stop. An entry can also be disabled by itself, and stays so ([disabled widgets](../design/keyboard-focus.md#disabled-widgets)).
 - Touch: a tap picks, a finger that slides off picks nothing, no hover look stays, and the roving stop follows the tapped item.
 - Accessibility: the row is a `Role::RadioGroup`, each chip a `Role::RadioButton` labeled with label and count (`Waiting 3`), toggled while active.
+- It owns these fields of its `Node`, also when the app brings the `Node`: `flex_wrap`, `align_content`, `column_gap` and `row_gap`. A value the app gave one at spawn is kept; every other field is the app's.
 
 ## Edge cases
 

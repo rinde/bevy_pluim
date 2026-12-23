@@ -41,6 +41,16 @@ fn theme_or_rows_changed(
 
 const MAX_CONTENT_HEIGHT: f32 = 520.0;
 
+fn own_node() -> Node {
+    Node {
+        width: Val::Px(440.0),
+        flex_direction: FlexDirection::Column,
+        row_gap: Val::Px(10.0),
+        padding: UiRect::all(Val::Px(12.0)),
+        ..default()
+    }
+}
+
 /// A card that edits the [`Theme`]: see the [module](self).
 #[derive(Component, Debug, Default, Clone, Copy, Reflect)]
 #[reflect(Component)]
@@ -48,18 +58,13 @@ const MAX_CONTENT_HEIGHT: f32 = 520.0;
 #[require(
     Card = Card,
     Name::new("ThemeEditor"),
-    Node {
-        width: Val::Px(440.0),
-        flex_direction: FlexDirection::Column,
-        row_gap: Val::Px(10.0),
-        padding: UiRect::all(Val::Px(12.0)),
-        ..default()
-    },
+    Node = own_node(),
 )]
 pub struct ThemeEditor;
 
 impl ThemeEditor {
     fn on_add(mut world: DeferredWorld, context: HookContext) {
+        fill_unset_node!(world, context.entity, own_node(), padding, row_gap);
         let editor = context.entity;
         stack_in_column(&mut world, editor);
         let snapshot = world.get_resource::<Theme>().cloned().unwrap_or_default();

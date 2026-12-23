@@ -76,6 +76,18 @@ impl Plugin for TabBarPlugin {
     }
 }
 
+fn own_node() -> Node {
+    Node {
+        display: Display::Flex,
+        flex_direction: FlexDirection::Row,
+        align_items: AlignItems::Center,
+        align_self: AlignSelf::FlexStart,
+        padding: UiRect::all(Val::Px(BAR_PADDING)),
+        column_gap: Val::Px(TAB_GAP),
+        ..default()
+    }
+}
+
 /// A row of tabs that picks one item.
 ///
 /// Give it a [`Selection`] of [`SelectionValue::One`](crate::select::SelectionValue::One)
@@ -98,24 +110,27 @@ impl Plugin for TabBarPlugin {
 /// The bar is a [`TabList`] and each tab a [`Tab`]; the [`Selection`] decides the selected tab.
 #[derive(Component, Debug, Copy, Clone, Default, Reflect)]
 #[reflect(Component)]
-#[component(on_insert = Self::on_insert)]
+#[component(on_insert = Self::on_insert, on_add = Self::on_add)]
 #[require(
     Name::new("TabBar"),
-    Node {
-        display: Display::Flex,
-        flex_direction: FlexDirection::Row,
-        align_items: AlignItems::Center,
-        align_self: AlignSelf::FlexStart,
-        padding: UiRect::all(Val::Px(BAR_PADDING)),
-        column_gap: Val::Px(TAB_GAP),
-        ..default()
-    },
+    Node = own_node(),
     BackgroundColor::default(),
     TabList::default(),
 )]
 pub struct TabBar;
 
 impl TabBar {
+    fn on_add(mut world: DeferredWorld, context: HookContext) {
+        fill_unset_node!(
+            world,
+            context.entity,
+            own_node(),
+            padding,
+            column_gap,
+            align_items
+        );
+    }
+
     fn on_insert(mut world: DeferredWorld, context: HookContext) {
         world
             .commands()

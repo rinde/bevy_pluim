@@ -2,6 +2,20 @@
 //!
 //! Add [`WidgetsPlugin`] to an app and spawn exactly one root [`Node`] for the app's UI.
 
+/// Gives the `Node` of a widget its own value of each listed field that the app left at its default.
+///
+/// Call from `on_add`: `#[require(..)]` is skipped when the app brings its own `Node`.
+macro_rules! fill_unset_node {
+    ($world:expr, $entity:expr, $own:expr, $($field:ident),+ $(,)?) => {
+        if let Some(mut node) = $world.get_mut::<bevy::ui::Node>($entity) {
+            let (unset, own) = (bevy::ui::Node::default(), $own);
+            $(if PartialEq::eq(&node.$field, &unset.$field) {
+                node.$field = own.$field;
+            })+
+        }
+    };
+}
+
 pub mod badge;
 pub mod breadcrumbs;
 mod button;
