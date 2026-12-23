@@ -364,6 +364,13 @@ fn a_focused_stepper_button_keeps_the_arrow_keys_from_directional_navigation() {
             Step::tap(KeyCode::ArrowDown),
             Step::check(Check::shows("9")),
             focused(increase_button()),
+            Step::tap(KeyCode::End),
+            Step::tap(KeyCode::End),
+            focused(increase_button()),
+            Step::tap(KeyCode::Home),
+            Step::tap(KeyCode::Home),
+            Step::tap(KeyCode::PageDown),
+            focused(increase_button()),
         ]);
     let report = scenario.run_in(&mut directional_navigation_app());
     assert!(report.passed(), "{:#?}", report.failures());

@@ -1900,3 +1900,117 @@ fn disabling_a_scrubbed_stepper_shows_hover_under_the_mouse() {
         .hovered_item;
     assert_eq!(background(&app), hovered);
 }
+
+#[derive(Resource, Default)]
+struct KeyChanges(Vec<String>);
+
+/// Presses `key` with a stepper button focused; returns the value and the changes it sent.
+fn press_on_button(app: &mut App, window: Entity, button: Entity, key: KeyCode) -> Vec<String> {
+    app.world_mut()
+        .insert_resource(InputFocus::from_entity(button));
+    app.world_mut().insert_resource(KeyChanges::default());
+    press_text_key(app, window, key, bevy::input::keyboard::Key::Home);
+    app.world_mut().remove_resource::<KeyChanges>().unwrap().0
+}
+
+fn stepper_with(value: Value) -> (App, Entity, Entity, Entity) {
+    let (mut app, window, _, _) = scrub_stepper_app(0);
+    app.add_observer(
+        |change: On<bevy_pluim::numeric_stepper::ValueChange>, seen: Option<ResMut<KeyChanges>>| {
+            if let Some(mut seen) = seen {
+                seen.0.push(change.value.to_string());
+            }
+        },
+    );
+    let (stepper, decrease, _) = spawn_stepper_of(&mut app, value);
+    (app, window, stepper, decrease)
+}
+
+/// Presses each key in turn: the label then, and the one change sent if the value moved.
+fn assert_keys(value: Value, presses: &[(KeyCode, &str, bool)]) {
+    let (mut app, window, stepper, button) = stepper_with(value);
+    for &(key, shown, moves) in presses {
+        let sent = press_on_button(&mut app, window, button, key);
+        assert_eq!(stepper_label(&app, stepper), shown, "{key:?}");
+        let expected: &[&str] = if moves { &[shown] } else { &[] };
+        assert_eq!(sent, expected, "{key:?}");
+    }
+}
+
+#[test]
+fn home_end_and_page_keys_move_an_integer_stepper_within_its_bounds() {
+    use KeyCode::{End, Home, PageDown, PageUp};
+
+    assert_keys(
+        Value::new_u8(7, 3, 250, 2).unwrap(),
+        &[
+            (PageUp, "27", true),
+            (PageDown, "7", true),
+            (PageDown, "3", true),
+            (PageDown, "3", false),
+            (Home, "3", false),
+            (End, "250", true),
+            (End, "250", false),
+            (PageUp, "250", false),
+            (PageDown, "230", true),
+            (PageUp, "250", true),
+            (Home, "3", true),
+        ],
+    );
+}
+
+#[test]
+fn home_end_and_page_keys_move_a_float_stepper_that_is_off_its_steps() {
+    use KeyCode::{End, Home, PageDown, PageUp};
+
+    // 2.2 is between the steps of 0.5: a page keeps the offset.
+    assert_keys(
+        Value::new_f32(2.2, 0.0, 12.0, 0.5).unwrap(),
+        &[
+            (PageUp, "7.2", true),
+            (PageUp, "12.0", true),
+            (PageUp, "12.0", false),
+            (End, "12.0", false),
+            (PageDown, "7.0", true),
+            (PageDown, "2.0", true),
+            (PageDown, "0.0", true),
+            (PageDown, "0.0", false),
+            (Home, "0.0", false),
+            (End, "12.0", true),
+            (Home, "0.0", true),
+        ],
+    );
+}
+
+#[test]
+fn a_disabled_stepper_ignores_home_end_and_the_page_keys() {
+    let (mut app, window, stepper, button) = stepper_with(Value::new_u8(50, 0, 100, 1).unwrap());
+    disable(&mut app, stepper);
+    for key in [
+        KeyCode::Home,
+        KeyCode::End,
+        KeyCode::PageUp,
+        KeyCode::PageDown,
+    ] {
+        let sent = press_on_button(&mut app, window, button, key);
+        assert!(sent.is_empty(), "{key:?}");
+        assert_eq!(stepper_label(&app, stepper), "50", "{key:?}");
+    }
+}
+
+#[test]
+fn home_end_and_the_page_keys_in_the_number_editor_leave_the_value() {
+    let (mut app, window, stepper, button) = stepper_with(Value::new_u8(50, 0, 100, 1).unwrap());
+    press_on_button(&mut app, window, button, KeyCode::F2);
+    assert!(scrub_editor_input(&app, stepper).is_some());
+    for key in [
+        KeyCode::Home,
+        KeyCode::End,
+        KeyCode::PageUp,
+        KeyCode::PageDown,
+    ] {
+        press_text_key(&mut app, window, key, bevy::input::keyboard::Key::Home);
+        assert!(scrub_editor_input(&app, stepper).is_some(), "{key:?}");
+        assert_eq!(stepper_value(&app, stepper), 50, "{key:?}");
+    }
+}

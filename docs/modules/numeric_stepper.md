@@ -1,6 +1,6 @@
 # `numeric_stepper.rs`
 
-`NumericStepper` and its validated `Value`: - / + buttons, arrow keys, drag to scrub, click or F2 to type.
+`NumericStepper` and its validated `Value`: - / + buttons, arrow, Home, End and Page keys, drag to scrub, click or F2 to type.
 
 Read this before changing `src/numeric_stepper.rs` or the files under `src/numeric_stepper/`. When the module's behavior changes, update this file in the same PR.
 
@@ -19,7 +19,7 @@ Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.m
 - `Value::new_u8` / `new_u16` / `new_u32` / `new_f32` return `Result<Value, ValueError>`. Rejected: minimum above maximum, zero integer step, non-finite float value or bound, float step not finite and positive. Bounds are never swapped, a step never replaced; a valid initial value is clamped. Equal bounds and a step larger than the range are valid.
 - `Value::F32` holds a `FloatValue`; it and `UIntValue<T>` have private fields with `value()` / `min()` / `max()` / `step()` and a validated `new`. `Value` is mutable but exposes no mutable fields. To change a float's bounds build a new `FloatValue`.
 - Integers step with checked arithmetic. A float steps and scrubs through [`StepRange`](step_range.md): a value on a step reaches a bound exactly, a typed one keeps its offset, and a step that would cross a bound or not move the value does nothing. `can_increment` / `can_decrement` agree.
-- `ValueChange` is triggered by a step, scrub or typed number that moves the value, never by spawning or by the app setting `Value`.
+- `ValueChange` is triggered by a step, key, scrub or typed number that moves the value, never by spawning or by the app setting `Value`.
 - Insert a prepared `Value` in a scene with `~{value}`.
 
 ## Behavior
@@ -28,7 +28,8 @@ Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.m
 - `format` (`fn(&Value) -> String`, default `Display`) renders the value in a label at least `label_min_width` wide (`DEFAULT_LABEL_MIN_WIDTH_PX`, 54 px, shared with `Slider`), so the buttons do not move.
 - Fields are read when the component is inserted.
 - A button that cannot step gets `InteractionDisabled`. Only the buttons are tab stops.
-- Arrow keys (up / right increase) bubble from a focused button to the stepper, which consumes them, also at a limit.
+- Keys bubble from a focused button to the stepper: arrows move one step (up / right increase), Page Up / Page Down ten steps, stopping at the bound, and Home / End go to the minimum / maximum. The stepper consumes them, also at a limit.
+- A float ten steps from a value off the steps keeps its offset. A page or Home / End reaches a bound an arrow would not cross.
 - `ValueRef` (immutable relationship; `ValueReferrers` is its target) lets steppers mirror a shared `Value`. `on_change` visits only the referrers of a changed `Value` and writes only differences.
 
 ## Which value, and retargeting
@@ -55,11 +56,11 @@ Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.m
 - A click or tap on the value, or F2 on a focused button (not a repeat; Enter is that button's `Activate`), opens a `TextField` `ScrubEditor` named "Value", empty with the value as placeholder, in place of the label.
 - Enter, or a press or tap elsewhere, sets the leading number of the text (`parse_number`; `set_number` clamps and rounds integers, no snapping; no number changes nothing). Escape leaves the value.
 - Closing with the focus unclaimed returns it to the part that had it (`ScrubEditor::restore_focus`).
-- While the editor is open, arrow keys and scrubbing leave the stepper alone. It is closed in `Last`, after the focus-loss commit.
+- While the editor is open, the keys above and scrubbing leave the stepper alone. It is closed in `Last`, after the focus-loss commit.
 
 ## Disabled
 
-The app puts `InteractionDisabled` on the stepper, not on its buttons. Then: buttons disabled and no tab stops; `Activate`, arrows (still consumed), F2, scrub and click do nothing; an open editor closes and drops its text; a scrub ends; label and fill use `text_disabled`; default cursor; the spin button node is disabled. The app may still set the `Value`. It is per stepper, so other steppers on a shared `Value` still step.
+The app puts `InteractionDisabled` on the stepper, not on its buttons. Then: buttons disabled and no tab stops; `Activate`, arrows, Home, End and Page keys (still consumed), F2, scrub and click do nothing; an open editor closes and drops its text; a scrub ends; label and fill use `text_disabled`; default cursor; the spin button node is disabled. The app may still set the `Value`. It is per stepper, so other steppers on a shared `Value` still step.
 
 ## Cursors
 
@@ -71,7 +72,7 @@ The stepper node is one `Role::SpinButton` with numeric value, minimum, maximum 
 
 ## Tests and benchmarks
 
-- Values and steps: unit tests of `fraction`, `set_fraction`, `set_number`, `parse_number`; `a_primary_drag_scrubs_but_a_right_button_drag_does_not`, `scrubbing_a_mirror_stepper_changes_the_shared_value`, `the_scrub_fill_follows_the_value`, `a_numeric_stepper_shows_a_resize_cursor_and_a_text_cursor_on_its_value`.
+- Values and steps: unit tests of `fraction`, `set_fraction`, `set_number`, `parse_number`; `a_primary_drag_scrubs_but_a_right_button_drag_does_not`, `scrubbing_a_mirror_stepper_changes_the_shared_value`, `home_end_and_page_keys_move_an_integer_stepper_within_its_bounds`, `home_end_and_page_keys_move_a_float_stepper_that_is_off_its_steps`, `the_scrub_fill_follows_the_value`, `a_numeric_stepper_shows_a_resize_cursor_and_a_text_cursor_on_its_value`.
 - Sharing and reinsertion: `an_external_value_change_updates_only_the_steppers_that_show_that_value`, `a_stepper_with_its_own_value_and_a_value_ref_changes_only_its_own_value`, `a_value_or_value_ref_inserted_later_leaves_the_stepper_on_its_own_value`, `a_stepper_whose_target_was_despawned_moves_to_the_next_value`, `a_value_ref_replaced_on_a_built_stepper_moves_every_input_and_the_display`, `replacing_a_value_ref_drops_an_open_number_editor`, `a_stepper_with_a_value_ref_to_a_missing_entity_logs_an_error_and_is_not_built`, `inserting_a_numeric_stepper_keeps_app_children_at_first_and_every_later_insert`, `two_inserts_of_a_numeric_stepper_in_one_command_batch_build_one_set_of_parts_and_the_last_wins`, `reinserting_a_numeric_stepper_while_its_number_editor_is_open_keeps_app_children_and_leaves_no_stale_editor`.
 - Scenarios `numeric_stepper_drag_scrubs.ron`, `_type_number.ron`, `_keyboard_editor.ron`, `_touch_scrub.ron`, `_touch_tap.ron`, `_touch_second_finger.ron`, `_touch_releases_hover_lock.ron`, `_touch_editor.ron`, `_scrub_lift_restores_hover.ron`; `disabling_a_scrubbed_stepper_shows_hover_under_the_mouse`.
 - Workloads `steppers-*`.
