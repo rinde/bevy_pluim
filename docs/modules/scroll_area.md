@@ -10,7 +10,7 @@ Cross-cutting design: [scrolling](../design/scrolling.md).
 
 - `scroll_area.rs`: the widget: the plugin, `ScrollArea`, its bars and thumbs, scroll-into-view, the wheel and theming.
 - `scroll_area/pan.rs`: a finger's pan (`TouchPans`, `OwnsTouchDrag`) and fling (`Fling`, `step_flings`).
-- `scroll_area/popup_bar.rs`: `PopupScrollBar`, the bar of a popup list that scrolls itself.
+- `scroll_area/popup_bar.rs`: `PopupScrollBar`, the bar of a popup that scrolls itself.
 
 ## Building
 
@@ -41,7 +41,7 @@ An area clips to a rectangle. One at the bottom of a rounded `Card` needs the op
 
 ## Popup scroll bar
 
-`PopupScrollBar { list }` is the bar of a list that scrolls itself (a capped combo popup). It is a child of the list above its rows (`ZIndex(1)`, so a press does not pick the row behind). `place_popup_scroll_bars` keeps it at the visible top and right edge, hidden while the rows fit. A press or release on it counts as inside the popup.
+`PopupScrollBar { list }` is the bar of a popup that scrolls itself (a capped combo list, a `Popover`). It is a child of it, inside its borders, above its rows (`ZIndex(1)`, so a press does not pick the row behind). `place_popup_scroll_bars` keeps it at the visible top and right edge, hidden while the rows fit. A press or release on it counts as inside the popup.
 
 ## Touch
 

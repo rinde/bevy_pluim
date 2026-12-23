@@ -1,0 +1,412 @@
+//! `popover` tests.
+
+use crate::helpers::{
+    controls, expanded, headless_app, label, pointer_location, press_key_on, settle,
+};
+use bevy::a11y::AccessibilityNode;
+use bevy::input_focus::{FocusCause, InputFocus};
+use bevy::picking::pointer::{PointerAction, PointerButton, PointerId, PointerInput};
+use bevy::prelude::*;
+use bevy::window::PrimaryWindow;
+use bevy_pluim::popover::{Popover, PopoverClosed, PopoverState};
+use bevy_pluim::push_button::PushButton;
+
+#[derive(Resource, Default)]
+struct Closes(u32);
+
+struct Screen {
+    app: App,
+    root: Entity,
+    /// Holds the anchor.
+    row: Entity,
+    anchor: Entity,
+    popover: Entity,
+}
+
+fn screen() -> Screen {
+    let mut app = headless_app();
+    app.world_mut().spawn((Window::default(), PrimaryWindow));
+    app.init_resource::<Closes>();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let row = app.world_mut().spawn((Node::default(), ChildOf(root))).id();
+    let anchor = app
+        .world_mut()
+        .spawn((PushButton::from_label("Open"), ChildOf(row)))
+        .id();
+    settle(&mut app);
+    focus(&mut app, anchor);
+    let popover = spawn_popover(&mut app, root, Popover::new(anchor).with_name("Filters"));
+    Screen {
+        app,
+        root,
+        row,
+        anchor,
+        popover,
+    }
+}
+
+fn spawn_popover(app: &mut App, parent: Entity, popover: Popover) -> Entity {
+    let popover = app
+        .world_mut()
+        .spawn((popover, ChildOf(parent)))
+        .observe(|_: On<PopoverClosed>, mut closes: ResMut<Closes>| closes.0 += 1)
+        .id();
+    settle(app);
+    popover
+}
+
+fn focus(app: &mut App, entity: Entity) {
+    app.world_mut()
+        .get_resource_mut::<InputFocus>()
+        .unwrap()
+        .set(entity, FocusCause::Navigated);
+    settle(app);
+}
+
+fn focus_of(app: &App) -> Option<Entity> {
+    app.world().get_resource::<InputFocus>().unwrap().get()
+}
+
+fn state(app: &App, popover: Entity) -> PopoverState {
+    *app.world().get::<PopoverState>(popover).unwrap()
+}
+
+fn closes(app: &App) -> u32 {
+    app.world().get_resource::<Closes>().unwrap().0
+}
+
+fn visibility(app: &App, popover: Entity) -> Visibility {
+    *app.world().get::<Visibility>(popover).unwrap()
+}
+
+#[test]
+fn a_new_popover_is_open_visible_and_focused_and_stays_so() {
+    let Screen {
+        mut app, popover, ..
+    } = screen();
+    settle(&mut app);
+    assert_eq!(state(&app, popover), PopoverState::Open);
+    assert_eq!(visibility(&app, popover), Visibility::Visible);
+    assert_eq!(focus_of(&app), Some(popover));
+    assert_eq!(closes(&app), 0);
+}
+
+#[test]
+fn closing_a_popover_from_the_app_returns_the_focus_and_reports_nothing() {
+    let Screen {
+        mut app,
+        anchor,
+        popover,
+        ..
+    } = screen();
+    app.world_mut()
+        .entity_mut(popover)
+        .insert(PopoverState::Closed);
+    settle(&mut app);
+    assert_eq!(visibility(&app, popover), Visibility::Hidden);
+    assert_eq!(focus_of(&app), Some(anchor));
+    assert_eq!(closes(&app), 0);
+}
+
+#[test]
+fn escape_closes_a_popover_from_its_contents_and_returns_the_focus() {
+    let Screen {
+        mut app,
+        anchor,
+        popover,
+        ..
+    } = screen();
+    let inside = app
+        .world_mut()
+        .spawn((PushButton::from_label("Apply"), ChildOf(popover)))
+        .id();
+    settle(&mut app);
+    focus(&mut app, inside);
+    assert_eq!(state(&app, popover), PopoverState::Open);
+
+    press_key_on(&mut app, KeyCode::Escape);
+    settle(&mut app);
+
+    assert_eq!(state(&app, popover), PopoverState::Closed);
+    assert_eq!(focus_of(&app), Some(anchor));
+    assert_eq!(closes(&app), 1);
+}
+
+#[test]
+fn the_focus_leaving_a_popover_closes_it_and_stays_where_it_went() {
+    let Screen {
+        mut app,
+        root,
+        popover,
+        ..
+    } = screen();
+    let other = app
+        .world_mut()
+        .spawn((PushButton::from_label("Other"), ChildOf(root)))
+        .id();
+    settle(&mut app);
+
+    focus(&mut app, other);
+
+    assert_eq!(state(&app, popover), PopoverState::Closed);
+    assert_eq!(focus_of(&app), Some(other));
+    assert_eq!(closes(&app), 1);
+}
+
+#[test]
+fn the_focus_going_back_to_the_anchor_closes_the_popover() {
+    let Screen {
+        mut app,
+        anchor,
+        popover,
+        ..
+    } = screen();
+    focus(&mut app, anchor);
+    assert_eq!(state(&app, popover), PopoverState::Closed);
+    assert_eq!(focus_of(&app), Some(anchor));
+    assert_eq!(closes(&app), 1);
+}
+
+#[test]
+fn scrolling_an_area_around_the_anchor_closes_the_popover() {
+    let Screen {
+        mut app,
+        row,
+        popover,
+        ..
+    } = screen();
+    assert_eq!(
+        state(&app, popover),
+        PopoverState::Open,
+        "new nodes scroll nothing"
+    );
+
+    app.world_mut().get_mut::<ScrollPosition>(row).unwrap().y = 10.0;
+    settle(&mut app);
+
+    assert_eq!(state(&app, popover), PopoverState::Closed);
+    assert_eq!(closes(&app), 1);
+}
+
+#[test]
+fn hiding_the_anchor_or_the_popovers_surroundings_closes_it() {
+    for case in ["display", "visibility", "surroundings"] {
+        let Screen {
+            mut app,
+            root,
+            row,
+            anchor,
+            popover,
+            ..
+        } = screen();
+        match case {
+            "display" => app.world_mut().get_mut::<Node>(row).unwrap().display = Display::None,
+            "visibility" => {
+                app.world_mut().entity_mut(row).insert(Visibility::Hidden);
+            }
+            _ => {
+                let page = app.world_mut().spawn((Node::default(), ChildOf(root))).id();
+                app.world_mut().entity_mut(popover).insert(ChildOf(page));
+                settle(&mut app);
+                app.world_mut().get_mut::<Node>(page).unwrap().display = Display::None;
+            }
+        }
+        settle(&mut app);
+
+        assert_eq!(state(&app, popover), PopoverState::Closed, "{case}");
+        assert_eq!(visibility(&app, popover), Visibility::Hidden, "{case}");
+        // A hidden anchor cannot take the focus back.
+        let back = (case == "surroundings").then_some(anchor);
+        assert_eq!(focus_of(&app), back, "{case}");
+        assert_eq!(closes(&app), 1, "{case}");
+    }
+}
+
+#[test]
+fn a_popover_opened_on_a_hidden_anchor_closes_again() {
+    let Screen {
+        mut app,
+        row,
+        popover,
+        ..
+    } = screen();
+    app.world_mut()
+        .entity_mut(popover)
+        .insert(PopoverState::Closed);
+    app.world_mut().get_mut::<Node>(row).unwrap().display = Display::None;
+    settle(&mut app);
+
+    app.world_mut()
+        .entity_mut(popover)
+        .insert(PopoverState::Open);
+    settle(&mut app);
+
+    assert_eq!(state(&app, popover), PopoverState::Closed);
+}
+
+#[test]
+fn despawning_the_anchor_closes_the_popover() {
+    let Screen {
+        mut app,
+        anchor,
+        popover,
+        ..
+    } = screen();
+    app.world_mut().entity_mut(anchor).despawn();
+    settle(&mut app);
+
+    assert_eq!(state(&app, popover), PopoverState::Closed);
+    assert_eq!(focus_of(&app), None);
+    assert_eq!(closes(&app), 1);
+}
+
+#[test]
+fn an_anchor_says_whether_its_popover_is_open_and_which_it_controls() {
+    let Screen {
+        mut app,
+        anchor,
+        popover,
+        ..
+    } = screen();
+    assert_eq!(expanded(&app, anchor), Some(true));
+    assert_eq!(controls(&app, anchor), [popover.to_bits()]);
+    let node = app.world().get::<AccessibilityNode>(popover).unwrap();
+    assert_eq!(node.role(), accesskit::Role::Dialog);
+    assert_eq!(label(&app, popover), Some("Filters"));
+
+    app.world_mut()
+        .entity_mut(popover)
+        .insert(PopoverState::Closed);
+    settle(&mut app);
+    assert_eq!(expanded(&app, anchor), Some(false));
+    assert_eq!(controls(&app, anchor), [popover.to_bits()]);
+
+    app.world_mut().entity_mut(popover).despawn();
+    settle(&mut app);
+    assert_eq!(expanded(&app, anchor), None);
+    assert!(controls(&app, anchor).is_empty());
+}
+
+#[test]
+fn an_anchor_of_two_popovers_speaks_of_the_open_one() {
+    let Screen {
+        mut app,
+        root,
+        anchor,
+        popover,
+        ..
+    } = screen();
+    app.world_mut()
+        .entity_mut(popover)
+        .insert(PopoverState::Closed);
+    settle(&mut app);
+    let second = spawn_popover(&mut app, root, Popover::new(anchor));
+    assert_eq!(expanded(&app, anchor), Some(true));
+    assert_eq!(controls(&app, anchor), [second.to_bits()]);
+}
+
+#[test]
+fn inserting_a_popover_again_moves_it_to_the_new_anchor_and_renames_it() {
+    let Screen {
+        mut app,
+        root,
+        anchor,
+        popover,
+        ..
+    } = screen();
+    let other = app
+        .world_mut()
+        .spawn((PushButton::from_label("Other"), ChildOf(root)))
+        .id();
+    settle(&mut app);
+    let parts = app.world().get::<Children>(popover).unwrap().len();
+
+    app.world_mut()
+        .entity_mut(popover)
+        .insert(Popover::new(other));
+    settle(&mut app);
+
+    assert_eq!(state(&app, popover), PopoverState::Open);
+    assert_eq!(expanded(&app, anchor), None);
+    assert_eq!(expanded(&app, other), Some(true));
+    assert_eq!(label(&app, popover), None);
+    assert_eq!(app.world().get::<Children>(popover).unwrap().len(), parts);
+}
+
+#[test]
+fn despawning_an_open_popover_returns_the_focus_and_reports_nothing() {
+    let Screen {
+        mut app,
+        anchor,
+        popover,
+        ..
+    } = screen();
+    app.world_mut().entity_mut(popover).despawn();
+    settle(&mut app);
+    assert_eq!(focus_of(&app), Some(anchor));
+    assert_eq!(closes(&app), 0);
+}
+
+#[test]
+fn escape_closes_a_popover_opened_from_a_popover_first() {
+    let Screen {
+        mut app, popover, ..
+    } = screen();
+    let more = app
+        .world_mut()
+        .spawn((PushButton::from_label("More"), ChildOf(popover)))
+        .id();
+    settle(&mut app);
+    focus(&mut app, more);
+    let inner = spawn_popover(&mut app, popover, Popover::new(more));
+    assert_eq!(state(&app, popover), PopoverState::Open);
+    let z = |app: &App, popover| app.world().get::<GlobalZIndex>(popover).unwrap().0;
+    assert!(
+        z(&app, inner) > z(&app, popover),
+        "the inner one draws on top"
+    );
+
+    press_key_on(&mut app, KeyCode::Escape);
+    settle(&mut app);
+
+    assert_eq!(state(&app, inner), PopoverState::Closed);
+    assert_eq!(state(&app, popover), PopoverState::Open);
+    assert_eq!(focus_of(&app), Some(more));
+
+    press_key_on(&mut app, KeyCode::Escape);
+    settle(&mut app);
+    assert_eq!(state(&app, popover), PopoverState::Closed);
+}
+
+#[test]
+fn the_release_that_opens_a_popover_from_another_control_does_not_close_it() {
+    let Screen {
+        mut app, popover, ..
+    } = screen();
+    app.world_mut()
+        .entity_mut(popover)
+        .insert(PopoverState::Closed);
+    settle(&mut app);
+    let pointer = |app: &mut App, action| {
+        app.world_mut().write_message(PointerInput::new(
+            PointerId::Mouse,
+            pointer_location(),
+            action,
+        ));
+    };
+
+    pointer(&mut app, PointerAction::Press(PointerButton::Primary));
+    app.update();
+    app.world_mut()
+        .entity_mut(popover)
+        .insert(PopoverState::Open);
+    pointer(&mut app, PointerAction::Release(PointerButton::Primary));
+    settle(&mut app);
+    assert_eq!(state(&app, popover), PopoverState::Open);
+
+    pointer(&mut app, PointerAction::Press(PointerButton::Primary));
+    app.update();
+    pointer(&mut app, PointerAction::Release(PointerButton::Primary));
+    settle(&mut app);
+    assert_eq!(state(&app, popover), PopoverState::Closed);
+}

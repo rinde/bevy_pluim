@@ -1,5 +1,5 @@
-//! The controller of the combo popups: the open state, placement, button look, the ways a popup
-//! closes and what opening and closing does.
+//! The controller of the combo popups and the popover: the open state, placement, button look,
+//! the ways a popup closes and what opening and closing does.
 
 #![expect(
     clippy::redundant_pub_crate,
@@ -11,6 +11,7 @@ use bevy::a11y::AccessibilityNode;
 use bevy::camera::visibility::VisibilitySystems;
 use bevy::ecs::entity::{EntityHashMap, EntityHashSet};
 use bevy::ecs::lifecycle::HookContext;
+use bevy::ecs::query::QueryData;
 use bevy::ecs::system::SystemParam;
 use bevy::ecs::world::DeferredWorld;
 use bevy::input::keyboard::KeyboardInput;
@@ -37,6 +38,7 @@ use crate::focus::{
     sync_controls, sync_role, sync_value,
 };
 use crate::list;
+use crate::popover::{self, PopoverState};
 use crate::scroll_area::{PopupScrollBar, TouchPans, step_flings, update_scroll_position};
 use crate::select::{Selection, SelectionParam, SelectionValue};
 use crate::theme::Theme;
@@ -44,10 +46,13 @@ use crate::theme::Theme;
 /// The distance between a palette button and its popup.
 const PALETTE_GAP: f32 = 3.0;
 
+/// The distance between a popover and its anchor.
+const POPOVER_GAP: f32 = 4.0;
+
 /// The height a palette popup grows to with its content.
 pub(crate) const PALETTE_MAX_HEIGHT: f32 = 250.0;
 
-/// Registers the systems shared by the combos.
+/// Registers the systems shared by the combos and the popover.
 #[derive(Debug, Copy, Clone)]
 pub(crate) struct PopupPlugin;
 
@@ -79,7 +84,7 @@ impl Plugin for PopupPlugin {
             // the placing, which could else show a popup closed here.
             .add_systems(
                 PostUpdate,
-                close_hidden_combos
+                close_hidden_popups
                     .after(collect_hidden_changes)
                     .after(place_opened_popups)
                     .before(InputFocusSystems::FocusChangeEvents),
@@ -138,9 +143,12 @@ pub(crate) enum PopupKind {
     List,
     Filter,
     Palette,
+    Popover,
 }
 
-/// The parts of a combo the controller works on, on the combo itself.
+/// The parts of a combo or popover the controller works on, on the widget itself.
+///
+/// A popover's `button` is its anchor, and its `popup`, `focus` and `list` are the popover.
 #[derive(Component, Debug, Copy, Clone)]
 pub(crate) struct PopupParts {
     pub(crate) kind: PopupKind,
@@ -162,7 +170,87 @@ impl PopupParts {
     }
 }
 
-/// What a popup that builds its contents lazily still has to do, on the combo itself.
+/// A combo or popover as the controller sees it.
+#[derive(QueryData)]
+pub(crate) struct Popup {
+    entity: Entity,
+    parts: &'static PopupParts,
+    combo: Option<Ref<'static, ComboState>>,
+    popover: Option<Ref<'static, PopoverState>>,
+}
+
+impl PopupItem<'_, '_> {
+    fn is_open(&self) -> bool {
+        self.combo.as_deref() == Some(&ComboState::Open)
+            || self.popover.as_deref() == Some(&PopoverState::Open)
+    }
+
+    /// Closes it for the user, which a popover tells the app about.
+    fn close(&self, commands: &mut Commands) {
+        if self.parts.kind == PopupKind::Popover {
+            commands.run_system_cached_with(popover::dismiss, self.entity);
+        } else {
+            commands.entity(self.entity).insert(ComboState::Closed);
+        }
+    }
+}
+
+/// On an open popover or modal: where the focus goes when it closes.
+#[derive(Component, Clone, Copy, Debug)]
+#[component(immutable, on_remove = Self::on_remove)]
+pub(crate) struct FocusReturn(pub(crate) Option<Entity>);
+
+impl FocusReturn {
+    fn on_remove(mut world: DeferredWorld, context: HookContext) {
+        let owner = context.entity;
+        let Some(&Self(to)) = world.get::<Self>(owner) else {
+            return;
+        };
+        let Some(focused) = world.get_resource::<InputFocus>().map(InputFocus::get) else {
+            return;
+        };
+        // Focus the app has moved elsewhere stays there.
+        let mut current = focused;
+        while let Some(entity) = current
+            && entity != owner
+        {
+            current = world.get::<ChildOf>(entity).map(ChildOf::parent);
+        }
+        if focused.is_some() && current.is_none() {
+            return;
+        }
+        let to = to.filter(|&entity| world.get_entity(entity).is_ok() && is_shown(&world, entity));
+        if let Some(mut focus) = world.get_resource_mut::<InputFocus>() {
+            match to {
+                Some(entity) => focus.set(entity, FocusCause::Navigated),
+                None => focus.clear(),
+            }
+        }
+    }
+}
+
+/// [`is_hidden`] negated, for a hook.
+fn is_shown(world: &DeferredWorld, entity: Entity) -> bool {
+    if world
+        .get::<InheritedVisibility>(entity)
+        .is_some_and(|visibility| !visibility.get())
+    {
+        return false;
+    }
+    let mut current = Some(entity);
+    while let Some(entity) = current {
+        if world
+            .get::<Node>(entity)
+            .is_some_and(|node| node.display == Display::None)
+        {
+            return false;
+        }
+        current = world.get::<ChildOf>(entity).map(ChildOf::parent);
+    }
+    true
+}
+
+/// What a popup that has just opened or closed still has to do, on the widget itself.
 #[derive(Component, Debug, Copy, Clone, PartialEq, Eq)]
 pub(crate) enum PopupPhase {
     /// Open and hidden until layout has sized it.
@@ -184,19 +272,27 @@ pub(crate) fn toggle_on_activate(
     }
 }
 
-/// Closes `combo` on a key pressed on its focus target, see [`key_closes`].
+/// Closes `owner` on a key pressed on its focus target, see [`key_closes`].
 pub(crate) fn close_on_key(
-    combo: Entity,
-) -> impl Fn(On<FocusedInput<KeyboardInput>>, Query<&ComboState>, SelectionParam, Commands) {
-    move |mut input, states, selections, mut commands| {
-        if states.get(combo) == Ok(&ComboState::Open)
-            && key_closes(&input.event().input, selections.get(combo))
-        {
-            // An Escape that closed the popup must not also close a modal around it.
-            if input.event().input.key_code == KeyCode::Escape {
-                input.propagate(false);
-            }
-            commands.entity(combo).insert(ComboState::Closed);
+    owner: Entity,
+) -> impl Fn(On<FocusedInput<KeyboardInput>>, Query<Popup>, SelectionParam, Commands) {
+    move |mut input, popups, selections, mut commands| {
+        let Ok(popup) = popups.get(owner) else {
+            return;
+        };
+        if !popup.is_open() || !key_closes(&input.event().input, selections.get(owner)) {
+            return;
+        }
+        let key = &input.event().input;
+        let escape = key.key_code == KeyCode::Escape;
+        // A held Escape that closed an inner popup must not go on to close the popover.
+        let held = popup.parts.kind == PopupKind::Popover && key.repeat;
+        // An Escape that closed the popup must not also close a modal around it.
+        if escape {
+            input.propagate(false);
+        }
+        if !held {
+            popup.close(&mut commands);
         }
     }
 }
@@ -216,35 +312,54 @@ fn key_closes(input: &KeyboardInput, selection: Option<&SelectionValue>) -> bool
     }
 }
 
-/// Closes `combo` when the focus leaves its focus target for something outside the popup.
+/// Closes `owner` when the focus leaves its focus target, or a popover, for something outside
+/// the popup.
 ///
 /// A click inside the popup or a press on the button keeps it open and returns the focus; focus
-/// nobody took otherwise goes back to the button, unless the combo is hidden. A resting pointer
-/// does not keep it open when the focus moves elsewhere.
+/// nobody took otherwise goes back to the button (a popover: to where it was), unless the widget is
+/// hidden. A resting pointer does not keep it open when the focus moves elsewhere.
 pub(crate) fn close_on_focus_lost(
-    combo: Entity,
+    owner: Entity,
 ) -> impl Fn(
     On<FocusLost>,
-    Query<(&ComboState, &PopupParts)>,
+    Query<Popup>,
     PopupPointers,
     Query<(Option<&Node>, Option<&InheritedVisibility>)>,
     Res<InputFocusVisible>,
     ResMut<InputFocus>,
     Commands,
 ) {
-    move |lost, combos, pointers, shown, focus_visible, mut focus, mut commands| {
-        let Ok((&state, &parts)) = combos.get(combo) else {
+    move |lost, popups, pointers, shown, focus_visible, mut focus, mut commands| {
+        let Ok(popup) = popups.get(owner) else {
             return;
         };
-        // The event bubbles: only the target itself losing the focus counts.
-        let target = lost.event().entity;
-        if target != parts.focus && Some(target) != parts.footer {
+        let parts = *popup.parts;
+        let popover = parts.kind == PopupKind::Popover;
+        let holds = |entity| {
+            if popover {
+                pointers.inside(entity, parts.popup)
+            } else {
+                entity == parts.focus || Some(entity) == parts.footer
+            }
+        };
+        // The event bubbles: for a combo only the target itself losing the focus counts.
+        if !popover && !holds(lost.event().entity) {
             return;
         }
-        let open = state == ComboState::Open;
-        if is_hidden(combo, &shown, &pointers.parents) {
+        let open = popup.is_open();
+        // A popover that is opening is hidden itself, so what is around it counts.
+        let hidden = if popover {
+            is_hidden(parts.button, &shown, &pointers.parents)
+                || pointers
+                    .parents
+                    .get(owner)
+                    .is_ok_and(|parent| is_hidden(parent.parent(), &shown, &pointers.parents))
+        } else {
+            is_hidden(owner, &shown, &pointers.parents)
+        };
+        if hidden {
             if open {
-                commands.entity(combo).insert(ComboState::Closed);
+                popup.close(&mut commands);
             }
             return;
         }
@@ -259,14 +374,11 @@ pub(crate) fn close_on_focus_lost(
             }
             // Keep this above the hover check: a pointer resting on the popup must not hold it open.
             if focus.get() == Some(parts.button) {
-                commands.entity(combo).insert(ComboState::Closed);
+                popup.close(&mut commands);
                 return;
             }
             // Moving between the popup's own controls is not leaving it.
-            if focus
-                .get()
-                .is_some_and(|new| new == parts.focus || Some(new) == parts.footer)
-            {
+            if focus.get().is_some_and(holds) {
                 return;
             }
             // A click in the popup clears the focus or hands it to what holds or is in the popup.
@@ -286,11 +398,11 @@ pub(crate) fn close_on_focus_lost(
                 return;
             }
         }
-        if focus.get().is_none() {
+        if !popover && focus.get().is_none() {
             focus.set(parts.button, FocusCause::Navigated);
         }
         if open {
-            commands.entity(combo).insert(ComboState::Closed);
+            popup.close(&mut commands);
         }
     }
 }
@@ -492,70 +604,105 @@ const fn closes_on_outside_release(open: bool, touched_button: bool, touched_pop
     open && !touched_button && !touched_popup
 }
 
-/// Closes each open combo on a primary press and release outside its button and popup.
+/// Closes each open popup on a primary press and release outside its button and popup.
 fn close_on_outside_click(
     mut inputs: MessageReader<PointerInput>,
     mut presses: Local<Presses>,
     pointers: PopupPointers,
-    combos: Query<(Entity, &ComboState, &PopupParts)>,
+    popups: Query<Popup>,
     mut commands: Commands,
 ) {
     for release in primary_releases(&mut inputs, &pointers, &mut presses) {
         if pointers.panned(release.pointer) {
             continue;
         }
-        for (combo, &state, parts) in &combos {
-            if closes_on_outside_release(
-                state == ComboState::Open,
-                pointers.touched(&release, parts.button),
-                pointers.touched(&release, parts.popup)
-                    || pointers.touched_scroll_bar(&release, parts.list),
-            ) {
-                commands.entity(combo).insert(ComboState::Closed);
+        for popup in &popups {
+            let parts = popup.parts;
+            // A popover just opened was opened by this release, on whatever control did it.
+            let just_opened = popup
+                .popover
+                .as_ref()
+                .is_some_and(DetectChanges::is_changed);
+            if !just_opened
+                && closes_on_outside_release(
+                    popup.is_open(),
+                    pointers.touched(&release, parts.button),
+                    pointers.touched(&release, parts.popup)
+                        || pointers.touched_scroll_bar(&release, parts.list),
+                )
+            {
+                popup.close(&mut commands);
             }
         }
     }
 }
 
-/// Closes the combos under a scroll area that scrolled.
+/// Closes the popups whose button is under a scroll area that scrolled.
 fn close_on_ancestor_scroll(
-    combos: Query<(Entity, &ComboState), With<PopupParts>>,
+    popups: Query<Popup>,
     parents: Query<&ChildOf>,
-    scrolled: Query<(), Changed<ScrollPosition>>,
+    scrolled: Query<Ref<ScrollPosition>>,
     mut commands: Commands,
 ) {
-    for (combo, &state) in &combos {
-        if state == ComboState::Open
-            && parents
-                .iter_ancestors(combo)
-                .any(|ancestor| scrolled.contains(ancestor))
-        {
-            commands.entity(combo).insert(ComboState::Closed);
+    // A new node's position counts as changed, and is no scroll.
+    let moved = |entity| {
+        scrolled
+            .get(entity)
+            .is_ok_and(|position| position.is_changed() && !position.is_added())
+    };
+    for popup in &popups {
+        if popup.is_open() && parents.iter_ancestors(popup.parts.button).any(moved) {
+            popup.close(&mut commands);
         }
     }
 }
 
-/// Closes the open combos that were just hidden, leaving their hidden buttons without the focus.
-fn close_hidden_combos(
+/// Closes the open popups that were just hidden, leaving their hidden buttons without the focus,
+/// and the popovers whose anchor is gone.
+fn close_hidden_popups(
     dirty: Res<HiddenDirty>,
-    combos: Query<(&ComboState, &PopupParts)>,
+    combos: Query<Popup, With<ComboState>>,
+    popovers: Query<(Popup, Option<&ChildOf>), With<PopoverState>>,
+    nodes: Query<(), With<Node>>,
     shown: Query<(Option<&Node>, Option<&InheritedVisibility>)>,
     parents: Query<&ChildOf>,
     mut focus: ResMut<InputFocus>,
     mut commands: Commands,
 ) {
-    for combo in dirty.iter() {
-        let Ok((&ComboState::Open, &parts)) = combos.get(combo) else {
+    let hidden = |entity| is_hidden(entity, &shown, &parents);
+    for entity in dirty.iter() {
+        let Ok(combo) = combos.get(entity) else {
             continue;
         };
-        if !is_hidden(combo, &shown, &parents) {
+        if !combo.is_open() || !hidden(entity) {
             continue;
         }
-        if focus.get().is_some_and(|focused| parts.holds(focused)) {
+        if focus
+            .get()
+            .is_some_and(|focused| combo.parts.holds(focused))
+        {
             focus.clear();
         }
-        commands.entity(combo).insert(ComboState::Closed);
-        commands.run_system_cached_with(hide_at_once, parts.popup);
+        combo.close(&mut commands);
+        commands.run_system_cached_with(hide_at_once, combo.parts.popup);
+    }
+    for (popover, parent) in &popovers {
+        if !popover.is_open() {
+            continue;
+        }
+        let anchor = popover.parts.button;
+        let around = parent.map(ChildOf::parent);
+        // Opening counts too: an anchor already hidden then is in no later change.
+        let changed = popover
+            .popover
+            .as_ref()
+            .is_some_and(DetectChanges::is_changed)
+            || dirty.contains(anchor)
+            || around.is_some_and(|around| dirty.contains(around));
+        if !nodes.contains(anchor) || (changed && (hidden(anchor) || around.is_some_and(hidden))) {
+            popover.close(&mut commands);
+            commands.run_system_cached_with(hide_at_once, popover.parts.popup);
+        }
     }
 }
 
@@ -600,10 +747,11 @@ type RowData = (
 impl PopupPlacement<'_, '_> {
     pub(crate) fn place(&mut self, parts: PopupParts) {
         let palette = parts.kind == PopupKind::Palette;
-        let out_of_sight = if palette {
-            self.swatches_scrolled_away(parts.list)
-        } else {
-            self.scrolled_away(parts.list)
+        let popover = parts.kind == PopupKind::Popover;
+        let out_of_sight = match parts.kind {
+            PopupKind::Palette => self.swatches_scrolled_away(parts.list),
+            PopupKind::Popover => self.contents_scrolled_away(parts.popup),
+            PopupKind::List | PopupKind::Filter => self.scrolled_away(parts.list),
         };
         let (Ok((button_computed, button_transform)), Ok((mut node, popup_computed))) = (
             self.buttons.get(parts.button),
@@ -623,11 +771,12 @@ impl PopupPlacement<'_, '_> {
         if palette {
             full_height = full_height.min(PALETTE_MAX_HEIGHT);
         }
-        // A palette popup is centered under its button, a list popup is aligned to its left.
-        let (width, gap) = if parts.kind == PopupKind::Palette {
-            (popup_size.x, PALETTE_GAP)
-        } else {
-            (button_size.x, 0.0)
+        // A palette popup and a popover are centered on their button, a list popup is aligned to its
+        // left.
+        let (width, gap) = match parts.kind {
+            PopupKind::Palette => (popup_size.x, PALETTE_GAP),
+            PopupKind::Popover => (popup_size.x, POPOVER_GAP),
+            PopupKind::List | PopupKind::Filter => (button_size.x, 0.0),
         };
         let left = Val::Px(keep_in_window_x(
             button_center.x - width / 2.0,
@@ -660,17 +809,24 @@ impl PopupPlacement<'_, '_> {
         } else {
             OverflowAxis::Scroll
         };
+        let max_width = if popover {
+            Val::Px(2.0f32.mul_add(-WINDOW_MARGIN, target.x).max(0.0))
+        } else {
+            node.max_width
+        };
         // Compare first: a write through `Mut` marks the `Node` changed.
         if node.left != left
             || node.top != top
             || node.max_height != max_height
             || node.min_width != min_width
+            || node.max_width != max_width
             || node.overflow.y != overflow_y
         {
             node.left = left;
             node.top = top;
             node.max_height = max_height;
             node.min_width = min_width;
+            node.max_width = max_width;
             node.overflow.y = overflow_y;
         }
     }
@@ -743,31 +899,49 @@ impl PopupPlacement<'_, '_> {
     /// The logical height by which a list's rows overflow it.
     // Not `content_size`: it omits the borders, and the list's scroll bar adds to it.
     fn scrolled_away(&self, list: Entity) -> f32 {
-        let (Ok((list_computed, list_transform)), Ok(children)) =
-            (self.buttons.get(list), self.children.get(list))
-        else {
+        let Ok(children) = self.children.get(list) else {
             return 0.0;
         };
-        let Some((_, row, row_transform)) = children
+        let lowest = children
             .iter()
             .rev()
-            .filter_map(|child| self.rows.get(child).ok())
-            .find(|(node, ..)| {
-                node.display != Display::None && node.position_type != PositionType::Absolute
-            })
-        else {
+            .find_map(|child| self.row_bottom(child));
+        lowest.map_or(0.0, |bottom| self.overflow_below(list, bottom))
+    }
+
+    /// The same for a popover, whose contents the app lays out as it likes.
+    fn contents_scrolled_away(&self, popover: Entity) -> f32 {
+        let Ok(children) = self.children.get(popover) else {
             return 0.0;
         };
-        let rows_bottom = row.size().y.mul_add(0.5, row_transform.translation.y);
-        let list_top = list_computed
-            .size()
-            .y
-            .mul_add(-0.5, list_transform.translation.y);
-        let height = rows_bottom - list_top
-            + list_computed.scroll_position.y
-            + list_computed.padding.max_inset.y
-            + list_computed.border.max_inset.y;
-        (height - list_computed.size().y).max(0.0) * list_computed.inverse_scale_factor()
+        let lowest = children
+            .iter()
+            .filter_map(|child| self.row_bottom(child))
+            .reduce(f32::max);
+        lowest.map_or(0.0, |bottom| self.overflow_below(popover, bottom))
+    }
+
+    /// The physical bottom of a child that takes part in the layout.
+    fn row_bottom(&self, child: Entity) -> Option<f32> {
+        self.rows
+            .get(child)
+            .ok()
+            .filter(|(node, ..)| {
+                node.display != Display::None && node.position_type != PositionType::Absolute
+            })
+            .map(|(_, row, transform)| row.size().y.mul_add(0.5, transform.translation.y))
+    }
+
+    fn overflow_below(&self, node: Entity, rows_bottom: f32) -> f32 {
+        let Ok((computed, transform)) = self.buttons.get(node) else {
+            return 0.0;
+        };
+        let top = computed.size().y.mul_add(-0.5, transform.translation.y);
+        let height = rows_bottom - top
+            + computed.scroll_position.y
+            + computed.padding.max_inset.y
+            + computed.border.max_inset.y;
+        (height - computed.size().y).max(0.0) * computed.inverse_scale_factor()
     }
 }
 
@@ -779,13 +953,10 @@ pub(crate) struct RevealedRows<'w, 's> {
 }
 
 /// Keeps the open popups at their buttons as those move.
-fn follow_open_popups(
-    combos: Query<(&ComboState, &PopupParts, Option<&PopupPhase>)>,
-    mut placement: PopupPlacement,
-) {
-    for (&state, &parts, phase) in &combos {
-        if state == ComboState::Open && phase != Some(&PopupPhase::Placing) {
-            placement.place(parts);
+fn follow_open_popups(popups: Query<(Popup, Option<&PopupPhase>)>, mut placement: PopupPlacement) {
+    for (popup, phase) in &popups {
+        if popup.is_open() && phase != Some(&PopupPhase::Placing) {
+            placement.place(*popup.parts);
         }
     }
 }

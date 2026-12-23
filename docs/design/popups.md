@@ -1,6 +1,6 @@
 # Popups
 
-How combo popups take focus, open and close, and where popups are placed.
+How combo popups and popovers take focus, open and close, and where popups are placed.
 
 When the behavior described here changes, update this file in the same PR.
 
@@ -72,15 +72,34 @@ its own if wanted.
 `Combo`, `FilterCombo` and `ColorPaletteCombo` share one policy. When the `ScrollPosition` of
 an ancestor of the combo changes, the popup closes (`popup.rs`'s `close_on_ancestor_scroll`, run after
 the wheel and fling systems). Scrolling inside the popup does not: the popup is a descendant.
-On anything else that moves the button, such as a window resize, the popup stays open and is
+A node's `ScrollPosition` on the frame it is added is no scroll. On anything else that moves the button, such as a window resize, the popup stays open and is
 placed again under the button before the next layout (`popup.rs`'s `follow_open_popups`). Scenarios: `panel_scroll_closes_combo.ron`,
 `filter_combo_scroll_closes.ron` and `color_palette_combo_scroll_closes.ron`.
+
+## A `Popover` shares the combos' controller
+
+A [`Popover`](../modules/popover.md) is a popup whose contents and opening belong to the app. It
+puts the same crate-private `PopupParts` as a combo on itself (its `button` is the anchor; its
+`popup`, `focus` and `list` are the popover), so placement, the outside press, ancestor scroll,
+hiding, Escape and focus loss are the systems above, reading `ComboState` or `PopoverState`.
+Where it differs:
+
+- "Its own" focus is the popover and everything in it, not one list, so a combo, a text field or
+  another popover inside does not close it. It relies on those being descendants: a combo popup
+  is one, and a popover opened from a popover must be spawned as one.
+- Closing returns the focus to where it was, not to the anchor, as a `Modal` does (the two share
+  `FocusReturn`), and a focus that moved elsewhere stays there.
+- It also closes when its anchor is despawned.
+- A release in the frame it opened is not an outside press, since the control that opens it
+  need not be the anchor.
+- A combo popup inside has the higher `GlobalZIndex` (1000 over 950): Bevy draws a nested node
+  of the same global z under the popup around it.
 
 ## Hiding a combo closes its popup
 
 A popup is a `FixedNode`, which lays out against the viewport and so ignores the
 `Display::None` of its parents, and its `Visibility::Visible` overrides a hidden ancestor.
-So `popup.rs`'s `close_hidden_combos` closes an open combo that is hidden itself or through
+So `popup.rs`'s `close_hidden_popups` closes an open combo that is hidden itself or through
 any ancestor (a `Stack` page, a closed `Modal`, any panel), taking its candidates from
 `HiddenDirty` instead of looking at every combo. The focus is cleared if it was in the popup,
 since the button it would return to is hidden too; inside a `Modal` that is still open it

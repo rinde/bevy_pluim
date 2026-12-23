@@ -39,6 +39,7 @@ mod numeric_stepper;
 mod panel;
 mod pill;
 mod plugin;
+mod popover;
 mod push_button;
 mod reveal;
 mod scene;
