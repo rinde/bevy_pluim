@@ -1,13 +1,13 @@
 # `glyph_images.rs`
 
-Crate-private per-app cache of the images the library draws (check, chevron, minus, plus, sun, computer, moon, spinner ring).
+Crate-private per-app cache of the images the library draws (check, chevron, minus, plus, sun, computer, moon, spinner ring, toast icons).
 
 Read this before changing `src/glyph_images.rs`. When the module's behavior changes, update this file in the same PR.
 
 ## Behavior
 
-- `GlyphImages`, a per-app resource (added by `WidgetsPlugin`), caches one `Handle<Image>` per `GlyphKey` (`Check`, `Chevron`, `Minus`, `Plus`, `Sun`, `Computer`, `Moon`, `Spinner`), so many widgets share eight images.
-- `Combo`, `FilterCombo`, a `NumericStepper` with default icons, `LightDarkToggle` and `Spinner` get theirs from `shared(world, key, generate)`.
+- `GlyphImages`, a per-app resource (added by `WidgetsPlugin`), caches one `Handle<Image>` per `GlyphKey` (`Check`, `Chevron`, `Minus`, `Plus`, `Sun`, `Computer`, `Moon`, `Spinner`, `ToastInfo`, `ToastWarning`, `ToastProblem`), so many widgets share eleven images.
+- `Combo`, `FilterCombo`, a `NumericStepper` with default icons, `LightDarkToggle`, `Spinner` and a toned `Toast` get theirs from `shared(world, key, generate)`.
 - The cache holds strong handles. A custom stepper icon is never touched.
 
 ## Edge cases

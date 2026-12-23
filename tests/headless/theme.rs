@@ -45,7 +45,7 @@ use bevy_pluim::spinner::Spinner;
 use bevy_pluim::text_field::{TextField, TextFieldError};
 use bevy_pluim::theme::{DEFAULT_DARK_THEME_COLORS, DEFAULT_LIGHT_THEME_COLORS, Theme, ThemeMode};
 use bevy_pluim::theme_editor::ThemeEditor;
-use bevy_pluim::toast::Toast;
+use bevy_pluim::toast::{Toast, ToastTone};
 use bevy_pluim::toolbar::{Tool, Toolbar, ToolbarStyle};
 use bevy_pluim::tooltip::TooltipPopup;
 use bevy_pluim::virtual_list::{RowHeight, VirtualList};
@@ -256,6 +256,10 @@ fn spawn_text_widgets(app: &mut App) {
     world.spawn((PushButton::from_label("Go"), ChildOf(root)));
     world.spawn((Link::new("link"), ChildOf(root)));
     world.spawn((Toast::new("Saved"), ChildOf(root)));
+    world.spawn((
+        Toast::new("Failed").with_tone(ToastTone::Problem),
+        ChildOf(root),
+    ));
     world.spawn((Label::regular("Label"), ChildOf(root)));
     world.spawn((Pill::new("running"), ChildOf(root)));
     world.spawn((SettingRow::new("Theme", "Light or dark"), ChildOf(root)));

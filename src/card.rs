@@ -8,6 +8,7 @@ use bevy::prelude::*;
 use itertools::Either;
 
 use crate::theme::Theme;
+use crate::toast::Toast;
 
 /// Registers the systems and observers of [`Card`].
 #[derive(Copy, Clone, Debug)]
@@ -52,6 +53,7 @@ fn theme_cards(
             &mut BackgroundColor,
             &mut BorderColor,
             &mut BoxShadow,
+            Has<Toast>,
         ),
         With<Card>,
     >,
@@ -62,13 +64,16 @@ fn theme_cards(
         Either::Right(cards.into_iter())
     };
 
-    for (mut node, mut background_color, mut border_color, mut box_shadow) in iter {
+    for (mut node, mut background_color, mut border_color, mut box_shadow, is_toast) in iter {
         let mut wanted = node.clone();
         wanted.border = UiRect::all(theme.border_thickness);
         wanted.border_radius = BorderRadius::all(theme.panel_radius);
         node.set_if_neq(wanted);
         background_color.0 = theme.colors().background_primary;
-        border_color.set_all(theme.colors().border);
+        // A toast's tone colors its border; writing it here too would race that.
+        if !is_toast {
+            border_color.set_all(theme.colors().border);
+        }
         *box_shadow = theme.large_shadow().into();
     }
 }
