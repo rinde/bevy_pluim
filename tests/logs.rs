@@ -252,7 +252,7 @@ fn a_stepper_with_a_value_ref_to_a_missing_entity_logs_an_error_and_is_not_built
     ] {
         for ref_first in [false, true] {
             let mut stepper = Entity::PLACEHOLDER;
-            let errors = logged(&mut app, Level::ERROR, |app| {
+            let mut errors = logged(&mut app, Level::ERROR, |app| {
                 let world = app.world_mut();
                 stepper = if ref_first {
                     world
@@ -266,6 +266,8 @@ fn a_stepper_with_a_value_ref_to_a_missing_entity_logs_an_error_and_is_not_built
                 update_many(app);
             });
             assert!(app.world().entity(stepper).get::<Children>().is_none());
+            // The earlier pass's stepper is a root too.
+            errors.retain(|e| !e.starts_with("Only one root node"));
             assert_eq!(errors.len(), 1, "one error should be logged: {errors:#?}");
             // Bevy removes a despawned target's `ValueRef` before the build only when it comes first.
             let expected = if ref_first && target != Entity::PLACEHOLDER {
@@ -323,4 +325,94 @@ fn a_theme_number_that_is_not_in_pixels_is_warned_about_once() {
         .panel_radius = Val::Px(12.0);
     let again = logged(&mut app, Level::WARN, update_many);
     assert!(again.is_empty(), "{again:?}");
+}
+
+fn ui_root_errors(app: &mut App, run: impl FnOnce(&mut App)) -> Vec<String> {
+    let mut errors = logged(app, Level::ERROR, run);
+    errors.retain(|e| e.starts_with("Only one root node"));
+    errors
+}
+
+#[test]
+fn an_app_without_ui_at_startup_logs_nothing_then_or_when_its_root_appears() {
+    let _alone = alone();
+    let mut app = widgets_app();
+    let errors = logged(&mut app, Level::ERROR, |app| {
+        update_many(app);
+        spawn_camera_and_root(app.world_mut());
+        update_many(app);
+    });
+    assert!(errors.is_empty(), "{errors:#?}");
+}
+
+#[test]
+fn two_ui_roots_at_startup_are_reported_once() {
+    let _alone = alone();
+    let mut app = widgets_app();
+    let errors = ui_root_errors(&mut app, |app| {
+        spawn_camera_and_root(app.world_mut());
+        app.world_mut().spawn(Node::default());
+        update_many(app);
+    });
+    assert_eq!(errors.len(), 1, "{errors:#?}");
+}
+
+#[test]
+fn a_second_ui_root_that_appears_later_is_reported_once() {
+    let _alone = alone();
+    let mut app = widgets_app();
+    spawn_camera_and_root(app.world_mut());
+    let errors = ui_root_errors(&mut app, update_many);
+    assert!(errors.is_empty(), "{errors:#?}");
+
+    let errors = ui_root_errors(&mut app, |app| {
+        app.world_mut().spawn(Node::default());
+        update_many(app);
+    });
+    assert_eq!(errors.len(), 1, "{errors:#?}");
+}
+
+#[test]
+fn a_node_attached_in_the_frame_it_was_spawned_is_not_reported_as_a_root() {
+    let _alone = alone();
+    let mut app = widgets_app();
+    let root = spawn_camera_and_root(app.world_mut());
+    app.update();
+    let errors = ui_root_errors(&mut app, |app| {
+        #[derive(Component)]
+        struct Loose;
+        app.add_systems(
+            PreUpdate,
+            |mut commands: Commands, mut done: Local<bool>| {
+                if !std::mem::replace(&mut *done, true) {
+                    commands.spawn((Node::default(), Loose));
+                }
+            },
+        );
+        app.add_systems(
+            PostUpdate,
+            move |mut commands: Commands, loose: Query<Entity, (With<Loose>, Without<ChildOf>)>| {
+                for node in &loose {
+                    commands.entity(node).insert(ChildOf(root));
+                }
+            },
+        );
+        update_many(app);
+    });
+    assert!(errors.is_empty(), "{errors:#?}");
+}
+
+#[test]
+fn a_root_node_aimed_at_another_camera_is_not_reported() {
+    let _alone = alone();
+    let mut app = widgets_app();
+    spawn_camera_and_root(app.world_mut());
+    let errors = ui_root_errors(&mut app, |app| {
+        update_many(app);
+        let camera = app.world_mut().spawn(Camera2d).id();
+        app.world_mut()
+            .spawn((Node::default(), UiTargetCamera(camera)));
+        update_many(app);
+    });
+    assert!(errors.is_empty(), "{errors:#?}");
 }
