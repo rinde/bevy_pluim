@@ -5701,18 +5701,6 @@ struct SizedCombo {
 
 impl SizedCombo {
     fn open<const N: usize>(left: f32, width: f32, options: [&'static str; N]) -> Self {
-        let mut scene = Self::closed(left, width, options);
-        let combo = scene.combo;
-        scene
-            .app
-            .world_mut()
-            .entity_mut(combo)
-            .insert(ComboState::Open);
-        scene.settle();
-        scene
-    }
-
-    fn closed<const N: usize>(left: f32, width: f32, options: [&'static str; N]) -> Self {
         let mut app = widgets_app();
         let root = spawn_camera_and_root(app.world_mut());
         let world = app.world_mut();
