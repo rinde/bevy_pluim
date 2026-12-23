@@ -33,11 +33,13 @@ jobs:
             echo "Not rerunning, these jobs ran and failed: $started"
             exit 0
           fi
-          # Rerunning an old run would cancel the newer one of the same branch.
-          latest=$(gh api --method GET "repos/$GH_REPO/actions/workflows/$WORKFLOW_ID/runs" \
-            -f branch="$BRANCH" -f event="$EVENT" -F per_page=1 --jq '.workflow_runs[0].id')
-          if [ "$latest" != "$RUN_ID" ]; then
-            echo "Not rerunning, run $latest is newer"
-            exit 0
+          # Rerunning an old run would cancel the newer one; pushes to `main` never cancel each other.
+          if [ "$EVENT" != push ]; then
+            latest=$(gh api --method GET "repos/$GH_REPO/actions/workflows/$WORKFLOW_ID/runs" \
+              -f branch="$BRANCH" -f event="$EVENT" -F per_page=1 --jq '.workflow_runs[0].id')
+            if [ "$latest" != "$RUN_ID" ]; then
+              echo "Not rerunning, run $latest is newer"
+              exit 0
+            fi
           fi
           gh run rerun "$RUN_ID" --failed

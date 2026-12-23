@@ -11,9 +11,10 @@ env:
   # Full debuginfo in Bevy-linked test binaries fills the runner's disk.
   CARGO_PROFILE_DEV_DEBUG: line-tables-only
 
-# A new push to a branch makes the run already in flight for it pointless.
+# A new push to a pull request makes the run in flight pointless. A push to `main` gets a group of
+# its own: only its run plays every seed, and even without canceling, a group keeps one waiting run.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 jobs:
