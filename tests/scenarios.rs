@@ -5266,6 +5266,17 @@ fn widgets_stack_their_parts_when_the_app_brings_a_node() {
         .spawn((Panel::new("Trains"), wide(), ChildOf(root)))
         .id();
     let editor = world.spawn((ThemeEditor, wide(), ChildOf(root))).id();
+    let padded = world
+        .spawn((
+            ThemeEditor,
+            Node {
+                padding: UiRect::all(px(30.0)),
+                row_gap: px(3.0),
+                ..default()
+            },
+            ChildOf(root),
+        ))
+        .id();
     let combo = world.spawn((Combo, wide(), cities(), ChildOf(root))).id();
     let filter = world
         .spawn((FilterCombo::default(), wide(), cities(), ChildOf(root)))
@@ -5320,16 +5331,9 @@ fn widgets_stack_their_parts_when_the_app_brings_a_node() {
     assert_above(&app, "Panel", refs.header(), refs.scroll_area());
     let refs = *app.world().get::<ThemeEditorRefs>(editor).unwrap();
     assert_above(&app, "ThemeEditor", refs.mode_label(), refs.scroll_area());
-    let (card, label, rows) = (
-        laid_out(&app, editor),
-        laid_out(&app, refs.mode_label()),
-        laid_out(&app, refs.scroll_area()),
-    );
-    assert!(
-        label.min.y - card.min.y >= 12.0,
-        "padding: {label:?} {card:?}"
-    );
-    assert!(rows.min.y - label.max.y >= 9.5, "gap: {label:?} {rows:?}");
+    let node = app.world().get::<Node>(padded).unwrap();
+    assert_eq!(node.padding, UiRect::all(px(30.0)));
+    assert_eq!(node.row_gap, px(3.0));
     let button = app.world().get::<ComboRefs>(combo).unwrap().button();
     let filter_button = app.world().get::<FilterComboRefs>(filter).unwrap().button();
     assert_above(&app, "Combo", button, child(&app, combo, 1));

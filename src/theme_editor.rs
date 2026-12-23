@@ -41,10 +41,6 @@ fn theme_or_rows_changed(
 
 const MAX_CONTENT_HEIGHT: f32 = 520.0;
 
-const PADDING: UiRect = UiRect::all(Val::Px(12.0));
-
-const ROW_GAP: Val = Val::Px(10.0);
-
 /// A card that edits the [`Theme`]: see the [module](self).
 #[derive(Component, Debug, Default, Clone, Copy, Reflect)]
 #[reflect(Component)]
@@ -55,8 +51,8 @@ const ROW_GAP: Val = Val::Px(10.0);
     Node {
         width: Val::Px(440.0),
         flex_direction: FlexDirection::Column,
-        row_gap: ROW_GAP,
-        padding: PADDING,
+        row_gap: Val::Px(10.0),
+        padding: UiRect::all(Val::Px(12.0)),
         ..default()
     },
 )]
@@ -66,10 +62,6 @@ impl ThemeEditor {
     fn on_add(mut world: DeferredWorld, context: HookContext) {
         let editor = context.entity;
         stack_in_column(&mut world, editor);
-        if let Some(mut node) = world.get_mut::<Node>(editor) {
-            node.row_gap = ROW_GAP;
-            node.padding = PADDING;
-        }
         let snapshot = world.get_resource::<Theme>().cloned().unwrap_or_default();
         let mut commands = world.commands();
         let colors = commands
