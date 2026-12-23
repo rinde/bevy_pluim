@@ -33,6 +33,9 @@ use crate::theme::Theme;
 /// The distance between a palette button and its popup.
 const PALETTE_GAP: f32 = 3.0;
 
+/// The height a palette popup grows to with its content.
+pub(crate) const PALETTE_MAX_HEIGHT: f32 = 250.0;
+
 /// Registers the systems shared by the combos.
 #[derive(Debug, Copy, Clone)]
 pub(crate) struct PopupPlugin;
@@ -115,6 +118,8 @@ pub(crate) struct PopupParts {
     pub(crate) focus: Entity,
     /// The options, whose scroll bar counts as part of the popup.
     pub(crate) list: Entity,
+    /// A second control in the popup that takes the focus.
+    pub(crate) footer: Option<Entity>,
 }
 
 /// What a popup that builds its contents lazily still has to do, on the combo itself.
@@ -182,7 +187,8 @@ pub(crate) fn close_on_focus_lost(
             return;
         };
         // The event bubbles: only the target itself losing the focus counts.
-        if lost.event().entity != parts.focus {
+        let target = lost.event().entity;
+        if target != parts.focus && Some(target) != parts.footer {
             return;
         }
         let open = state == ComboState::Open;
@@ -196,6 +202,13 @@ pub(crate) fn close_on_focus_lost(
                 if parts.kind == PopupKind::Filter {
                     commands.entity(combo).insert(ComboState::Closed);
                 }
+                return;
+            }
+            // Moving between the popup's own controls is not leaving it.
+            if focus
+                .get()
+                .is_some_and(|new| new == parts.focus || Some(new) == parts.footer)
+            {
                 return;
             }
             if pointers.over(None, parts.popup) {
@@ -459,6 +472,7 @@ pub(crate) struct PopupPlacement<'w, 's> {
     buttons: Query<'w, 's, (&'static ComputedNode, &'static UiGlobalTransform)>,
     rows: Query<'w, 's, RowData, Without<Float>>,
     children: Query<'w, 's, &'static Children>,
+    parents: Query<'w, 's, &'static ChildOf>,
 }
 
 type RowData = (
@@ -469,7 +483,12 @@ type RowData = (
 
 impl PopupPlacement<'_, '_> {
     pub(crate) fn place(&mut self, parts: PopupParts) {
-        let in_list = self.scrolled_away(parts.list);
+        let palette = parts.kind == PopupKind::Palette;
+        let out_of_sight = if palette {
+            self.swatches_scrolled_away(parts.list)
+        } else {
+            self.scrolled_away(parts.list)
+        };
         let (Ok((button_computed, button_transform)), Ok((mut node, popup_computed))) = (
             self.buttons.get(parts.button),
             self.popups.get_mut(parts.popup),
@@ -484,11 +503,10 @@ impl PopupPlacement<'_, '_> {
         let button_center = button_transform.translation * scale;
         let popup_size = popup_computed.size() * popup_computed.inverse_scale_factor();
         // The laid-out height is capped by the last placement, so it is not the one to fit.
-        let full_height = if let Val::Px(height) = node.height {
-            height
-        } else {
-            popup_size.y + in_list
-        };
+        let mut full_height = popup_size.y + out_of_sight;
+        if palette {
+            full_height = full_height.min(PALETTE_MAX_HEIGHT);
+        }
         // A palette popup is centered under its button, a list popup is aligned to its left.
         let (width, gap) = if parts.kind == PopupKind::Palette {
             (popup_size.x, PALETTE_GAP)
@@ -509,7 +527,11 @@ impl PopupPlacement<'_, '_> {
             target.y,
         );
         let top = Val::Px(fit.top);
-        let max_height = Val::Px(fit.max_height);
+        let max_height = Val::Px(if parts.kind == PopupKind::Palette {
+            fit.max_height.min(PALETTE_MAX_HEIGHT)
+        } else {
+            fit.max_height
+        });
         // The filter popup is as wide as its button at least and scrolls in its list.
         let filter = parts.kind == PopupKind::Filter;
         let min_width = if filter {
@@ -535,6 +557,21 @@ impl PopupPlacement<'_, '_> {
             node.min_width = min_width;
             node.overflow.y = overflow_y;
         }
+    }
+
+    /// The logical height by which a palette overflows the scroll contents around it.
+    fn swatches_scrolled_away(&self, palette: Entity) -> f32 {
+        let (Ok((swatches, _)), Ok(Ok((contents, _)))) = (
+            self.buttons.get(palette),
+            self.parents
+                .get(palette)
+                .map(|parent| self.buttons.get(parent.parent())),
+        ) else {
+            return 0.0;
+        };
+        let height =
+            swatches.size().y + contents.padding.min_inset.y + contents.padding.max_inset.y;
+        (height - contents.size().y).max(0.0) * contents.inverse_scale_factor()
     }
 
     /// The logical height by which a list's rows overflow it.
@@ -598,10 +635,9 @@ fn show_popup(commands: &mut Commands, open: bool, parts: PopupParts) {
 fn move_focus(focus: &mut InputFocus, open: bool, parts: PopupParts) {
     if open {
         focus.set(parts.focus, FocusCause::Navigated);
-    } else if focus
-        .get()
-        .is_some_and(|focused| focused == parts.focus || focused == parts.list)
-    {
+    } else if focus.get().is_some_and(|focused| {
+        focused == parts.focus || focused == parts.list || Some(focused) == parts.footer
+    }) {
         focus.set(parts.button, FocusCause::Navigated);
     }
 }

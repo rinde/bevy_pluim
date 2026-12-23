@@ -294,6 +294,12 @@ pub fn single_entity_with<T: Component>(app: &mut App) -> Entity {
     query.single(world).unwrap()
 }
 
+pub fn no_entity_with<T: Component>(app: &mut App) -> bool {
+    let world = app.world_mut();
+    let mut query = world.query_filtered::<Entity, With<T>>();
+    query.iter(world).next().is_none()
+}
+
 pub fn item_views(app: &App, list: Entity) -> Vec<Entity> {
     app.world()
         .entity(list)

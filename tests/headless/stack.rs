@@ -1,8 +1,8 @@
 //! `stack` tests.
 
 use crate::helpers::{
-    PanelA, PanelB, app_with_stack_child, headless_app, item_entities_of, node_display,
-    single_entity_with, spawn_panel_a, spawn_panel_b, ui_root_count,
+    PanelA, PanelB, app_with_stack_child, headless_app, item_entities_of, no_entity_with,
+    node_display, single_entity_with, spawn_panel_a, spawn_panel_b, ui_root_count,
 };
 use bevy::MinimalPlugins;
 use bevy::asset::AssetPlugin;
@@ -400,12 +400,6 @@ fn a_tab_stop_in_a_hidden_stack_panel_or_hidden_popup_is_not_reached_by_tab() {
     app.update();
     assert_eq!(index(&app, in_panel), 0);
     assert_eq!(index(&app, in_popup), 0);
-}
-
-fn no_entity_with<T: Component>(app: &mut App) -> bool {
-    let world = app.world_mut();
-    let mut query = world.query_filtered::<Entity, With<T>>();
-    query.iter(world).next().is_none()
 }
 
 #[test]

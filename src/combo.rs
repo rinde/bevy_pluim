@@ -189,6 +189,7 @@ impl Combo {
             popup: list_id,
             focus: list_id,
             list: list_id,
+            footer: None,
         };
         world.commands().entity(combo_id).insert((
             ComboState::Closed,

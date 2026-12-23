@@ -283,6 +283,8 @@ struct MouseEvent {
     entity: Entity,
     kind: MouseKind,
     pointer: PointerId,
+    /// The camera and depth of the hit a press came from.
+    press_hit: Option<(Entity, f32)>,
 }
 
 impl MouseEvent {
@@ -302,6 +304,10 @@ impl MouseEvent {
 
 trait ToMouseEvent {
     fn to_mouse_kind(&self) -> MouseKind;
+
+    fn press_hit(&self) -> Option<(Entity, f32)> {
+        None
+    }
 }
 
 impl ToMouseEvent for PointerOver {
@@ -313,6 +319,10 @@ impl ToMouseEvent for PointerOver {
 impl ToMouseEvent for PointerPress {
     fn to_mouse_kind(&self) -> MouseKind {
         MouseKind::Pressed(self.button)
+    }
+
+    fn press_hit(&self) -> Option<(Entity, f32)> {
+        Some((self.hit.camera, self.hit.depth))
     }
 }
 
@@ -382,6 +392,7 @@ fn observer_transformer<E>(
             entity: original,
             kind,
             pointer,
+            press_hit: trigger.event().press_hit(),
         });
     }
 }
@@ -402,6 +413,7 @@ fn end_press(
             entity,
             kind: MouseKind::Cancel(CancelCause::Widget),
             pointer,
+            press_hit: None,
         });
         if entity == last {
             break;
@@ -430,6 +442,7 @@ mod tests {
             entity: Entity::PLACEHOLDER,
             kind,
             pointer,
+            press_hit: None,
         }
     }
 

@@ -5,8 +5,11 @@
     reason = "the parent module re-exports these to the rest of the crate"
 )]
 
+use std::cmp::Reverse;
 use std::collections::{HashMap, VecDeque};
 
+use bevy::camera::Camera;
+use bevy::math::FloatOrd;
 use bevy::picking::pointer::{PointerButton, PointerId};
 use bevy::prelude::*;
 use bevy::ui::FixedNode;
@@ -16,7 +19,8 @@ use crate::{DRAG_THRESHOLD, MouseEvent, MouseKind, end_press};
 
 /// Where each finger's last press began and whether it became a pan.
 ///
-/// Entries outlive the lift: the click arrives a frame after the last drag.
+/// Entries outlive the lift, as the click arrives a frame after the last drag, and go with their
+/// pointer entity.
 #[derive(Resource, Debug, Default)]
 pub(crate) struct TouchPans {
     pans: HashMap<PointerId, Pan>,
@@ -40,7 +44,7 @@ impl TouchPans {
 enum PanTarget {
     #[default]
     Nothing,
-    /// The innermost scroll area above any node the finger went down on.
+    /// The front-most scroll area under the finger, or the innermost one nested in it.
     Area(Entity),
     /// The finger went down on a slider, a stepper or a scroll bar, which keeps the drag.
     OwnDrag,
@@ -48,8 +52,8 @@ enum PanTarget {
 
 #[derive(Debug, Default)]
 struct Pan {
-    /// The nodes under the finger when it went down that `target` scrolls.
-    started_on: Vec<Entity>,
+    /// The nodes under the finger when it went down that some scroll area scrolls.
+    under: Vec<UnderFinger>,
     target: PanTarget,
     /// The press may still reach further nodes; one press sends each its own event.
     pressing: bool,
@@ -64,39 +68,67 @@ struct Pan {
     samples: VecDeque<(f32, Vec2)>,
 }
 
+/// How far behind the front a hit is: by camera order, then depth. Less is further in front.
+type HitRank = (Reverse<isize>, FloatOrd);
+
+/// A node the finger went down on, with the scroll area above it.
+#[derive(Debug)]
+struct UnderFinger {
+    node: Entity,
+    area: Entity,
+    rank: HitRank,
+}
+
 impl Pan {
     /// Takes in one node of the press. The nodes arrive in no particular order.
     fn add(
         &mut self,
-        entity: Entity,
+        node: Entity,
         found: PanTarget,
+        rank: HitRank,
         hierarchy: &Query<(Option<&ChildOf>, Has<FixedNode>)>,
     ) {
-        let inside = |mut node: Entity, outer: Entity| {
-            while let Ok((Some(parent), _)) = hierarchy.get(node) {
-                node = parent.parent();
-                if node == outer {
-                    return true;
+        match found {
+            PanTarget::Nothing => {}
+            PanTarget::OwnDrag => self.target = found,
+            PanTarget::Area(area) => {
+                self.under.push(UnderFinger { node, area, rank });
+                if self.target != PanTarget::OwnDrag {
+                    self.target = target_area(&self.under, hierarchy);
                 }
-            }
-            false
-        };
-        match (self.target, found) {
-            (PanTarget::OwnDrag, _) | (_, PanTarget::Nothing) => {}
-            (_, PanTarget::OwnDrag) => {
-                self.target = found;
-                self.started_on.clear();
-            }
-            (PanTarget::Area(old), PanTarget::Area(new)) if old == new => {
-                self.started_on.push(entity);
-            }
-            (PanTarget::Area(old), PanTarget::Area(new)) if !inside(new, old) => {}
-            (_, PanTarget::Area(_)) => {
-                self.target = found;
-                self.started_on = vec![entity];
             }
         }
     }
+}
+
+/// The area of the front-most node, or the front-most of those nested in it, and so on inwards.
+fn target_area(
+    under: &[UnderFinger],
+    hierarchy: &Query<(Option<&ChildOf>, Has<FixedNode>)>,
+) -> PanTarget {
+    let inside = |mut node: Entity, outer: Entity| {
+        while let Some(parent) = parent_in(hierarchy, node) {
+            node = parent;
+            if node == outer {
+                return true;
+            }
+        }
+        false
+    };
+    let front_most = |outer: Option<Entity>| {
+        under
+            .iter()
+            .filter(|hit| outer.is_none_or(|outer| inside(hit.area, outer)))
+            .min_by_key(|hit| hit.rank)
+            .map(|hit| hit.area)
+    };
+    let Some(mut target) = front_most(None) else {
+        return PanTarget::Nothing;
+    };
+    while let Some(inner) = front_most(Some(target)) {
+        target = inner;
+    }
+    PanTarget::Area(target)
 }
 
 /// Ends the gathering of last frame's presses, so the next press starts over.
@@ -106,9 +138,20 @@ pub(super) fn close_presses(mut pans: ResMut<TouchPans>) {
     }
 }
 
-/// Scrolls the innermost scroll area under a finger as the finger drags, once it has moved
-/// past [`DRAG_THRESHOLD`], and ends the press the drag began on so the lift neither activates
-/// nor picks it.
+/// Drops what is known of a finger with its pointer, as each touch gets an id of its own.
+pub(super) fn forget_pointer(
+    removed: On<Remove<PointerId>>,
+    pointers: Query<&PointerId>,
+    mut pans: ResMut<TouchPans>,
+) {
+    if let Ok(pointer) = pointers.get(removed.entity) {
+        pans.pans.remove(pointer);
+    }
+}
+
+/// Scrolls the front-most scroll area under a finger, or the innermost one nested in it, as the
+/// finger drags, once it has moved past [`DRAG_THRESHOLD`], and ends the press the drag began on
+/// so the lift neither activates nor picks it.
 ///
 /// A finger that goes down on an [`OwnsTouchDrag`] node keeps its own drag and does not pan.
 pub(super) fn pan_with_finger(
@@ -118,6 +161,7 @@ pub(super) fn pan_with_finger(
     own_drag: Query<(), With<OwnsTouchDrag>>,
     mut scrolled: Query<(&mut ScrollPosition, &ComputedNode, &Node)>,
     flinging: Query<(), With<Fling>>,
+    cameras: Query<&Camera>,
     time: Res<Time>,
     mut commands: Commands,
 ) {
@@ -148,7 +192,14 @@ pub(super) fn pan_with_finger(
                 };
             }
             pan.caught |= caught;
-            pan.add(event.entity, found, &hierarchy);
+            let (camera, depth) = event.press_hit.unwrap_or((Entity::PLACEHOLDER, 0.0));
+            let order = cameras.get(camera).map_or(0, |camera| camera.order);
+            pan.add(
+                event.entity,
+                found,
+                (Reverse(order), FloatOrd(depth)),
+                &hierarchy,
+            );
         }
         MouseKind::Drag {
             button: PointerButton::Primary,
@@ -166,8 +217,8 @@ pub(super) fn pan_with_finger(
                     return;
                 }
                 pan.panning = true;
-                for &started_on in &pan.started_on {
-                    end_press(&mut commands, event.pointer, started_on, target, |child| {
+                for hit in pan.under.iter().filter(|hit| hit.area == target) {
+                    end_press(&mut commands, event.pointer, hit.node, target, |child| {
                         parent_in(&hierarchy, child)
                     });
                 }
@@ -410,6 +461,27 @@ mod tests {
             .iter()
             .map(|&(t, y)| (t, Vec2::new(0.0, y)))
             .collect()
+    }
+
+    #[test]
+    fn what_is_known_of_a_finger_goes_with_its_pointer() {
+        let mut app = App::new();
+        app.init_resource::<TouchPans>()
+            .init_resource::<bevy::picking::pointer::PointerMap>()
+            .add_observer(forget_pointer);
+        let finger = app.world_mut().spawn(PointerId::Touch(1)).id();
+        for pointer in [PointerId::Touch(1), PointerId::Touch(2)] {
+            app.world_mut()
+                .get_resource_mut::<TouchPans>()
+                .unwrap()
+                .pans
+                .insert(pointer, Pan::default());
+        }
+
+        app.world_mut().despawn(finger);
+
+        let pans = &app.world().get_resource::<TouchPans>().unwrap().pans;
+        assert_eq!(pans.keys().collect::<Vec<_>>(), [&PointerId::Touch(2)]);
     }
 
     #[test]

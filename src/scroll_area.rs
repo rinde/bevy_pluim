@@ -29,7 +29,7 @@ use crate::theme::{Theme, ThemeColors};
 use crate::{MouseEvent, MouseKind};
 
 pub(crate) use pan::{Fling, OwnsTouchDrag, TouchPans, step_flings};
-use pan::{close_presses, end_caught_presses, pan_with_finger};
+use pan::{close_presses, end_caught_presses, forget_pointer, pan_with_finger};
 pub(crate) use popup_bar::{PopupScrollBar, popup_scroll_bar};
 use popup_bar::{place_popup_scroll_bars, theme_new_popup_scroll_bars, theme_popup_scroll_bars};
 
@@ -42,6 +42,7 @@ impl Plugin for ScrollAreaPlugin {
         app.init_resource::<TouchPans>()
             .add_observer(scroll_into_view)
             .add_observer(pan_with_finger)
+            .add_observer(forget_pointer)
             .add_systems(First, close_presses)
             .add_systems(Update, update_scroll_position)
             .add_systems(Update, step_flings.run_if(any_with_component::<Fling>))

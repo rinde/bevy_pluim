@@ -119,7 +119,7 @@ which doc to open, and each doc links on to the design notes it relies on.
 - [`gallery.rs`](docs/modules/gallery.md): `Gallery`: picture cards, grouped or in a flat grid, that pick one item or act, with layered tinted pictures and a second line.
 - [`toolbar.rs`](docs/modules/toolbar.md): `Toolbar`: a row of tool buttons over `Item<Tool>`, filled or underlined.
 - [`color_palette.rs`](docs/modules/color_palette.md): `ColorPalette`: a grid of color swatches over a selection of `Item<Color>`.
-- [`color_palette_combo.rs`](docs/modules/color_palette_combo.md): `ColorPaletteCombo`: a `ColorPalette` in a combo-style popup.
+- [`color_palette_combo.rs`](docs/modules/color_palette_combo.md): `ColorPaletteCombo`: a `ColorPalette` in a combo-style popup, with an optional labeled default entry.
 
 **Containers and display**
 

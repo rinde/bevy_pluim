@@ -3,8 +3,9 @@
 use crate::helpers::{
     BLUE, GREEN, RED, accessibility_changed_at, accessibility_node_of, click, click_row,
     combo_square, combo_value, controls, expanded, headless_app, item_views, items_of, label,
-    label_of, mislabel, pointer_location, reset_accessibility_node, selected_colors,
-    selection_colors, settle_frames, single_entity_with, three_colors, typed_source,
+    label_of, mislabel, no_entity_with, pointer_location, reset_accessibility_node,
+    selected_colors, selection_colors, settle_frames, single_entity_with, three_colors,
+    typed_source,
 };
 use bevy::a11y::AccessibilityNode;
 use bevy::ecs::system::RunSystemOnce;
@@ -14,16 +15,19 @@ use bevy::picking::events::{Pointer, PointerClick};
 use bevy::picking::pointer::{PointerButton, PointerId};
 use bevy::prelude::*;
 use bevy::ui::{ComputedNode, FixedNode, Selected, UiGlobalTransform};
+use bevy::ui_widgets::Activate;
 use bevy::window::{PrimaryWindow, Window};
 use bevy_pluim::UiRoot;
 use bevy_pluim::color_palette::{ColorName, ColorPalette};
 use bevy_pluim::color_palette_combo::{
     ColorPaletteCombo, ColorPaletteComboButton, ColorPaletteComboFloat, ColorPaletteComboRefs,
-    ColorPaletteComboState as PaletteComboState,
+    ColorPaletteComboState as PaletteComboState, ColorPaletteDefault, ColorPaletteDefaultButton,
 };
 use bevy_pluim::color_push_button::ColorPushButton;
 use bevy_pluim::float::Float;
+use bevy_pluim::icon_button::ToggleState;
 use bevy_pluim::list::ItemView;
+use bevy_pluim::push_button::PushButton;
 use bevy_pluim::select::{
     Item, ItemOf, ItemValues, ItemsRef, Selection, SelectionParam, SelectionValue,
 };
@@ -252,6 +256,124 @@ fn two_color_selection() -> impl Bundle {
     Selection::builder()
         .zero_or_one()
         .build_with_items([Color::WHITE, Color::BLACK].map(|data| Item { data }))
+}
+
+fn palette_value(app: &App, button: Entity) -> Option<String> {
+    let node = app.world().get::<AccessibilityNode>(button)?;
+    node.value().map(str::to_string)
+}
+
+#[test]
+fn a_palette_default_entry_shows_only_for_a_selection_that_may_be_empty() {
+    let mut app = headless_app();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let items = || [Color::WHITE, Color::BLACK].map(|data| Item { data });
+    let builders = [
+        (Selection::builder().zero_or_one(), Display::Flex),
+        (Selection::builder().zero_or_more(), Display::Flex),
+        (Selection::builder().one(), Display::None),
+        (Selection::builder().one_or_more(), Display::None),
+    ];
+    for (builder, display) in builders {
+        let combo = app
+            .world_mut()
+            .spawn((
+                ColorPaletteCombo,
+                ColorPaletteDefault::default(),
+                builder.build_with_items(items()),
+                ChildOf(root),
+            ))
+            .id();
+        app.update();
+        app.update();
+        let entry = single_entity_with::<ColorPaletteDefaultButton>(&mut app);
+        assert_eq!(app.world().get::<Node>(entry).unwrap().display, display);
+        app.world_mut().entity_mut(combo).despawn();
+        app.update();
+        assert!(no_entity_with::<ColorPaletteDefaultButton>(&mut app));
+    }
+}
+
+#[test]
+fn a_palette_default_entry_is_on_while_nothing_is_selected_and_names_the_combo() {
+    let mut app = headless_app();
+    let (combo, button) = spawn_palette_combo(&mut app);
+    assert!(no_entity_with::<ColorPaletteDefaultButton>(&mut app));
+    app.world_mut()
+        .entity_mut(combo)
+        .insert(ColorPaletteDefault::default());
+    app.update();
+    app.update();
+    let entry = single_entity_with::<ColorPaletteDefaultButton>(&mut app);
+    let on = |app: &App| app.world().get::<ToggleState>(entry).unwrap().0;
+    assert!(on(&app));
+    assert_eq!(palette_value(&app, button).as_deref(), Some("Default"));
+
+    // Picking it again leaves it on.
+    app.world_mut().trigger(Activate { entity: entry });
+    app.update();
+    app.update();
+    assert!(on(&app));
+
+    app.world_mut()
+        .entity_mut(combo)
+        .insert(ColorPaletteDefault {
+            label: "No color".to_string(),
+        });
+    app.update();
+    app.update();
+    assert_eq!(
+        single_entity_with::<ColorPaletteDefaultButton>(&mut app),
+        entry
+    );
+    assert_eq!(
+        app.world().get::<PushButton>(entry),
+        Some(&PushButton::from_label("No color"))
+    );
+    assert_eq!(palette_value(&app, button).as_deref(), Some("No color"));
+
+    app.world_mut()
+        .entity_mut(combo)
+        .remove::<ColorPaletteDefault>();
+    app.update();
+    app.update();
+    assert!(no_entity_with::<ColorPaletteDefaultButton>(&mut app));
+    assert!(palette_value(&app, button).is_none_or(|value| value.is_empty()));
+}
+
+#[test]
+fn a_palette_default_entry_clears_a_selection_of_many_and_leaves_the_popup_open() {
+    let mut app = headless_app();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let combo = app
+        .world_mut()
+        .spawn((
+            ColorPaletteCombo,
+            ColorPaletteDefault::default(),
+            Selection::builder()
+                .zero_or_more()
+                .build_with_items([Color::WHITE, Color::BLACK].map(|data| Item { data })),
+            ChildOf(root),
+        ))
+        .id();
+    app.update();
+    app.update();
+    let all = app.world().get::<ItemValues>(combo).unwrap().iter();
+    let selected = SelectionValue::ZeroOrMore(all.collect()).into_component();
+    app.world_mut()
+        .entity_mut(combo)
+        .insert(selected)
+        .insert(PaletteComboState::Open);
+    app.update();
+    app.update();
+    let entry = single_entity_with::<ColorPaletteDefaultButton>(&mut app);
+    assert!(!app.world().get::<ToggleState>(entry).unwrap().0);
+
+    app.world_mut().trigger(Activate { entity: entry });
+    app.update();
+    app.update();
+    assert!(app.world().get::<ToggleState>(entry).unwrap().0);
+    assert_eq!(palette_combo_state(&app, combo), PaletteComboState::Open);
 }
 
 fn entities_named(app: &mut App, entity_name: &str) -> Vec<Entity> {
