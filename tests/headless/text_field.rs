@@ -439,3 +439,19 @@ fn a_text_field_error_stays_through_a_new_text_field_and_despawns_with_the_field
     update_thrice(&mut app);
     assert!(app.world().get_entity(message).is_err());
 }
+
+#[test]
+fn a_text_field_without_an_error_leaves_the_invalid_mark_of_the_app() {
+    let (mut app, _, _, input) = text_field_app("alpha");
+    let mut node = app.world_mut().get_mut::<AccessibilityNode>(input).unwrap();
+    node.set_invalid(Invalid::Spelling);
+    node.set_description("Check the spelling");
+    update_thrice(&mut app);
+    assert_eq!(
+        invalid_and_description(&app, input),
+        (
+            Some(Invalid::Spelling),
+            Some("Check the spelling".to_owned())
+        )
+    );
+}

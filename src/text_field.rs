@@ -486,7 +486,8 @@ fn keep_error_room(
             continue;
         };
         let height = message.size().y * message.inverse_scale_factor();
-        if height <= 0.0 {
+        // Not laid out yet; a laid-out empty message has a width but no height.
+        if message.size().x <= 0.0 {
             continue;
         }
         let room = Val::Px(height + ERROR_OFFSET_PX - 1.0);
@@ -832,7 +833,10 @@ fn sync_accessibility(
             Some(name) => sync_label(&mut node, name),
             None => clear_label(&mut node),
         }
-        sync_invalid(&mut node, error.as_ref().map(|error| error.0.as_str()));
+        // Without an error of ours, an `invalid` on the input is the app's.
+        if error.is_some() || removed.contains(&input.field) {
+            sync_invalid(&mut node, error.as_ref().map(|error| error.0.as_str()));
+        }
     }
 }
 

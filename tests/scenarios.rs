@@ -4746,6 +4746,13 @@ fn a_long_text_field_error_wraps_within_the_field_and_has_room_below_it() {
         ));
     let wrapped = shown(&mut app);
     assert!(wrapped > 2.0 * one_line, "{wrapped} against {one_line}");
+
+    app.world_mut()
+        .entity_mut(field)
+        .insert(TextFieldError::new(""));
+    settle(&mut app);
+    let margin = app.world().get::<Node>(field).unwrap().margin.bottom;
+    assert_eq!(margin, px(4), "the room of the long message stayed");
 }
 
 #[test]

@@ -119,8 +119,8 @@ pub(crate) fn sync_value(node: &mut Mut<AccessibilityNode>, value: &str) {
     }
 }
 
-/// Marks `node` invalid with `error` as its description, or clears a mark made here; writes only
-/// on a difference.
+/// Marks `node` invalid with `error` as its description, or with `None` clears both, whoever set
+/// them; writes only on a difference.
 pub(crate) fn sync_invalid(node: &mut Mut<AccessibilityNode>, error: Option<&str>) {
     if let Some(error) = error {
         if node.invalid() != Some(Invalid::True) {
