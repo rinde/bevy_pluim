@@ -2,9 +2,17 @@
 
 `NumericStepper` and its validated `Value`: - / + buttons, arrow keys, drag to scrub, click or F2 to type.
 
-Read this before changing `src/numeric_stepper.rs`. When the module's behavior changes, update this file in the same PR.
+Read this before changing `src/numeric_stepper.rs` or the files under `src/numeric_stepper/`. When the module's behavior changes, update this file in the same PR.
 
 Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.md), [pointer, touch and buttons](../design/pointer-and-buttons.md).
+
+## Files
+
+- `numeric_stepper.rs`: the widget: the plugin, the component and its parts, `ValueRef` / `ValueReferrers`, disabling, theming, the buttons, the keys and keeping the display in step with the value.
+- `numeric_stepper/value.rs`: `Value`, `FloatValue`, `UIntValue<T>`, `UInt`, `ValueError` and `ValueChange`, re-exported from `numeric_stepper`.
+- `numeric_stepper/parse.rs`: `parse_number`.
+- `numeric_stepper/scrub.rs`: the pointer handler (a drag scrubs, a click opens the editor), the scrub state and its end.
+- `numeric_stepper/editor.rs`: the number editor: opening, commit, focus loss and closing.
 
 ## Values
 

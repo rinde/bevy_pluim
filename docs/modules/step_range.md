@@ -19,4 +19,4 @@ Read this before changing `src/step_range.rs`. When the module's behavior change
 
 ## Tests
 
-- Unit tests in the module; the four step sizes that reach both bounds are in `numeric_stepper.rs`.
+- Unit tests in the module; the four step sizes that reach both bounds are in `numeric_stepper/value.rs`.
