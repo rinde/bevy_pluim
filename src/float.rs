@@ -4,7 +4,7 @@ use bevy::ecs::lifecycle::HookContext;
 use bevy::ecs::system::SystemParam;
 use bevy::ecs::world::DeferredWorld;
 use bevy::prelude::*;
-use bevy::ui::{ComputedUiRenderTargetInfo, FixedNode};
+use bevy::ui::{ComputedUiRenderTargetInfo, ComputedUiTargetCamera, FixedNode};
 use bevy::window::PrimaryWindow;
 use itertools::Either;
 
@@ -77,9 +77,37 @@ pub(crate) fn target_size(target: Option<(UVec2, f32)>, window: Option<Vec2>) ->
 pub(crate) struct UiViewport<'w, 's> {
     targets: Query<'w, 's, &'static ComputedUiRenderTargetInfo>,
     windows: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
+    cameras: Query<'w, 's, &'static ComputedUiTargetCamera>,
+    camera: Query<'w, 's, &'static Camera>,
 }
 
 impl UiViewport<'_, '_> {
+    /// `position`, a pointer's in logical pixels of its render target, in the UI coordinates of
+    /// `node`; unchanged where its camera is unknown.
+    pub(crate) fn ui_point(&self, node: Entity, position: Vec2) -> Vec2 {
+        let camera = self
+            .cameras
+            .get(node)
+            .ok()
+            .and_then(ComputedUiTargetCamera::get)
+            .and_then(|camera| self.camera.get(camera).ok());
+        let scale = self
+            .targets
+            .get(node)
+            .ok()
+            .map(ComputedUiRenderTargetInfo::scale_factor);
+        let (Some(camera), Some(scale)) = (camera, scale.filter(|&scale| scale > 0.0)) else {
+            return position;
+        };
+        let (Some(target_scale), Some(viewport)) = (
+            camera.target_scaling_factor(),
+            camera.physical_viewport_rect(),
+        ) else {
+            return position;
+        };
+        (position * target_scale - viewport.min.as_vec2()) / scale
+    }
+
     pub(crate) fn size_of(&self, node: Entity) -> Option<Vec2> {
         let target = self
             .targets

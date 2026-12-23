@@ -28,7 +28,7 @@ the numbers of a theme slot, build the scenario in Rust and print
 is `setup: App(Buttons)`: a variant of `WidgetsSetup`, the one
 `#[reflect(AppSetup)]` enum of the tests (`Buttons`, `Combos`, `Lists`,
 `ScrollAreas`, `BreadCrumbs`, `Tabs`, `ColorPalette`, `NamedSwatches`, `NumericStepper`, `Slider`, `Checkboxes`, `Switches`, `SegmentedControls`, `LightDarkToggle`, `FilterChips`,
-`Panel`, `CollapsibleCard`, `SettingRows`, `Badge`, `LineBadges`, `Spinners`, `Gallery`, `Toolbar`, `Tooltip`, `ProgressBar`, `Callout`, `Themed`, `IconButtons`, `TextFields`, `VirtualList`, `SeparatedVirtualList`, `GroupedVirtualList`, `ComboRows`, `FilterComboRows`, `ComboInGroup`, `FilterCombos`, `ThemeEditor`, `Reveal`, `Modal`, `Popover`, `Menu`), which spawns a `Camera2d`, the one root `Node` and a screen, each
+`Panel`, `CollapsibleCard`, `SettingRows`, `Badge`, `LineBadges`, `Spinners`, `Gallery`, `Toolbar`, `Tooltip`, `ProgressBar`, `Callout`, `Themed`, `IconButtons`, `TextFields`, `VirtualList`, `SeparatedVirtualList`, `GroupedVirtualList`, `ComboRows`, `FilterComboRows`, `ComboInGroup`, `FilterCombos`, `ThemeEditor`, `Reveal`, `Modal`, `Popover`, `Menu`, `ContextMenu`), which spawns a `Camera2d`, the one root `Node` and a screen, each
 with a "Change theme" button.
 - **A screen is a fixture of its own.** It starts from the example of the
   widget it is named after, then adds names, widgets and sizes for testing
@@ -169,6 +169,14 @@ menu `NAME menu`; `Clicks` counts `PopoverClosed`. `more menu` has `Rename` (ico
 `Duplicate`, `Archive` (disabled) and, in a new group, `Delete` (danger); `tall menu` has 30
 entries, so it scrolls. A label reads `Nothing chosen`, then `Chose LABEL`. The scenario tester
 refuses to click a disabled target, so the scenarios hit `Archive` by position.
+
+### The `ContextMenu` screen
+
+`context area` (200 by 120 px, with the tooltip `Area tip`), `context list` (five countries, pick
+zero or one), `context tabs` (`First`, `Second`) and `context virtual list` (100 rows in
+`context scroll area`) all open the one menu
+`context menu` (`Rename`, `Delete`) in `context popover`. A label reads `Nothing chosen`, then
+`Chose ENTRY on ITEM`, or `on the area`.
 
 ### The `CollapsibleCard` screen
 

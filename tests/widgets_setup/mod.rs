@@ -30,6 +30,7 @@ use bevy_pluim::color_palette_combo::{ColorPaletteCombo, ColorPaletteDefault};
 use bevy_pluim::color_push_button::ColorPushButton;
 use bevy_pluim::combo::Combo;
 use bevy_pluim::confirm_dialog::{ConfirmAnswered, ConfirmDialog, ConfirmDialogRefs};
+use bevy_pluim::context_menu::{ContextMenu, ContextTarget};
 use bevy_pluim::filter_chips::{Chip, FilterChips};
 use bevy_pluim::filter_combo::FilterCombo;
 use bevy_pluim::gallery::{Gallery, GalleryCard};
@@ -120,6 +121,7 @@ pub enum WidgetsSetup {
     Modal,
     Popover,
     Menu,
+    ContextMenu,
     NamedSwatches,
     ConfirmDialog,
 }
@@ -148,6 +150,7 @@ impl AppSetup for WidgetsSetup {
             Self::ConfirmDialog => confirm_dialog(world),
             Self::Popover => popover(world),
             Self::Menu => menu(world),
+            Self::ContextMenu => context_menu(world),
             Self::ControlPanel => control_panel(world),
             Self::CollapsibleCard => collapsible_card(world),
             Self::SettingRows => setting_rows(world),
@@ -1931,6 +1934,110 @@ fn popover_anchor(
 /// Says on screen which entry of a menu was chosen.
 #[derive(Component)]
 struct Chosen;
+
+fn context_menu(world: &mut World) {
+    let root = row_root(world);
+    world.spawn((Label::regular("Nothing chosen"), Chosen, ChildOf(root)));
+    let area = world
+        .spawn((
+            Name::new("context area"),
+            Node {
+                width: px(200),
+                height: px(120),
+                ..default()
+            },
+            Tooltip::new("Area tip"),
+            ChildOf(root),
+        ))
+        .id();
+    world.spawn((Label::regular("Plain area"), ChildOf(area)));
+    let popover = world
+        .spawn((
+            Popover::new(area).with_name("Actions"),
+            PopoverState::Closed,
+            Name::new("context popover"),
+            ChildOf(root),
+        ))
+        .id();
+    let menu = world
+        .spawn((
+            Menu,
+            Name::new("context menu"),
+            Selection::builder()
+                .zero_or_one()
+                .build_with_items(["Rename", "Delete"].map(|label| Item {
+                    data: MenuEntry::new(label),
+                })),
+            ChildOf(popover),
+        ))
+        .observe(say_chosen_on_target)
+        .id();
+    world.entity_mut(area).insert(ContextMenu::new(menu));
+    world.spawn((
+        Name::new("context list"),
+        List,
+        ContextMenu::new(menu),
+        Selection::builder()
+            .zero_or_one()
+            .build_with_items(countries()),
+        ChildOf(root),
+    ));
+    world.spawn((
+        Name::new("context tabs"),
+        TabBar,
+        ContextMenu::new(menu),
+        Selection::builder()
+            .one()
+            .build_with_items(["First", "Second"].map(|s| Item::new(s.to_string()))),
+        ChildOf(root),
+    ));
+    let rows = (1..=100).map(|row| Item::new(format!("Row {row}")));
+    world.entity_mut(root).with_children(|root| {
+        root.spawn((
+            Name::new("context scroll area"),
+            Node {
+                width: px(200),
+                height: px(200),
+                ..default()
+            },
+            ScrollArea::bundle(
+                move |parent: &mut ChildSpawner| {
+                    parent.spawn((
+                        Name::new("context virtual list"),
+                        VirtualList::new(row_height(28.0)),
+                        ContextMenu::new(menu),
+                        Selection::builder().zero_or_one().build_with_items(rows),
+                    ));
+                },
+                true,
+                false,
+            ),
+        ));
+        spawn_theme_button(root);
+    });
+}
+
+/// Names the chosen entry and the item of the row the menu was opened on.
+fn say_chosen_on_target(
+    chosen: On<MenuActivated>,
+    targets: Query<&ContextTarget>,
+    entries: Query<&Item<MenuEntry>>,
+    items: Query<&Item<String>>,
+    labels: Query<Entity, With<Chosen>>,
+    mut commands: Commands,
+) {
+    let (Ok(target), Ok(entry)) = (targets.get(chosen.entity), entries.get(chosen.item)) else {
+        return;
+    };
+    let on = target
+        .item()
+        .and_then(|item| items.get(item).ok())
+        .map_or("the area", |item| item.data.as_str());
+    for label in &labels {
+        let text = format!("Chose {} on {on}", entry.data.label);
+        commands.entity(label).insert(Label::regular(text));
+    }
+}
 
 fn menu(world: &mut World) {
     world.init_resource::<Clicks>();

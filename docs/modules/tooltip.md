@@ -44,6 +44,8 @@ Cross-cutting design: [popups](../design/popups.md).
 - A short tap shows nothing and activates as usual.
 - A node with the crate-private `NoLongPress` starts no `TouchPress`: a [`NumericStepper`](numeric_stepper.md)'s - and + repeat while held instead. Their tooltip still shows on hover, and an ancestor's does not stand in.
 
+A press at or inside a [`ContextMenu`](context_menu.md) node starts no long press: the menu opens instead. Opening a context menu also hides the tooltips at that node until it is hovered or focused anew.
+
 ## Edge cases
 
 - Only nodes marked `TooltipActive` (hovered, touched or keyboard-focused) are visited, so a hover counts from the next frame.

@@ -9,6 +9,7 @@ use bevy::ecs::world::DeferredWorld;
 use bevy::input::keyboard::KeyboardInput;
 use bevy::input_focus::tab_navigation::TabIndex;
 use bevy::input_focus::{FocusedInput, InputFocus, InputFocusSystems};
+use bevy::picking::events::PointerClick;
 use bevy::picking::hover::Hovered;
 use bevy::platform::collections::HashSet;
 use bevy::prelude::*;
@@ -20,6 +21,7 @@ use crate::button::restyle_on;
 use crate::disabled::restyle_owner_on;
 use crate::focus::{AccessibilitySync, HiddenDirty, collect_hidden_changes, is_hidden, sync_label};
 use crate::indicator::{self, Indicator};
+use crate::scroll_area::TouchPans;
 use crate::segmented_control::segment_colors;
 use crate::select::{
     ChangedItems, Item, NoData, Selection, SelectionParam, StructureChanges, items_change,
@@ -74,6 +76,7 @@ impl Plugin for TabBarPlugin {
         .add_observer(on_insert_selection)
         .add_observer(on_insert_bar)
         .add_observer(on_value_change)
+        .add_observer(keep_panned_clicks_from_tab_list)
         .add_observer(keep_navigation_keys)
         .register_type::<TabBar>()
         .register_type::<TabBarTab>();
@@ -205,6 +208,18 @@ impl TabBarTab {
 #[derive(Component, Debug, Copy, Clone, Reflect)]
 #[reflect(Component)]
 struct TabBarTabLabel;
+
+/// Stops the click that follows a finger's pan or long press at the tab: the tab list observes
+/// `PointerClick` itself and would select the tab the finger lifts on.
+fn keep_panned_clicks_from_tab_list(
+    mut click: On<PointerClick>,
+    tabs: Query<(), With<TabBarTab>>,
+    pans: Res<TouchPans>,
+) {
+    if tabs.contains(click.entity) && pans.panned(click.pointer.id) {
+        click.propagate(false);
+    }
+}
 
 /// Keeps left, right, Home and End on a focused tab from reaching directional navigation.
 ///
