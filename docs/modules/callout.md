@@ -20,8 +20,9 @@ Cross-cutting design: [popups](../design/popups.md).
 
 - `place_callouts` runs every frame over callouts only and writes `left`, `top`, `max_width` and `max_height` only when they differ.
 - It uses `float.rs`'s `fit_at_point`: `offset` (16, 16 px by default) below and right of the point, flipped left at the right edge, then `keep_in_window_x` and `fit_vertically` with the point as a zero-height button. So it goes above when below runs off, and is capped and clipped (`overflow.y`) when it fits neither side.
+- The height it fits is that of the whole text (`TextLayoutInfo`, plus padding and border), not the laid-out one a previous `max_height` capped, so a callout moves to the other side once it fits there.
 - The result is `WINDOW_MARGIN` (10 px) inside the window on all sides; a point outside the window counts as the nearest edge point. The window is the node's UI target (`UiViewport`).
 
 ## Tests
 
-- Unit tests `a_popup_at_a_point_*` in `float.rs`, scenario `callout_follows_its_point_and_stays_inside_the_window.ron` (`Callout` screen).
+- Unit tests `a_popup_at_a_point_*` in `float.rs`, scenario `callout_follows_its_point_and_stays_inside_the_window.ron` (`Callout` screen), `a_capped_callout_moves_above_once_it_fits_there` in `tests/scenarios.rs`.
