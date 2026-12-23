@@ -22,6 +22,7 @@ Read this before changing `src/theme_editor.rs`. When the module's behavior chan
 ## Tests
 
 - `every_number_of_the_theme_has_a_row_in_the_theme_editor` walks `Theme` by reflection and fails for a `Val`, `f32`, `UiRect` or `ShadowStyle` field without a row.
-- `a_theme_number_above_its_range_still_has_a_row_with_the_range_widened_to_it`, `a_theme_number_that_is_nan_still_has_a_row_at_its_minimum_and_a_warning_names_it`, `a_theme_number_that_is_not_in_pixels_shows_0_and_is_warned_about_once`.
+- `a_theme_number_above_its_range_still_has_a_row_with_the_range_widened_to_it`, `a_theme_number_that_is_nan_still_has_a_row_at_its_minimum`, `a_theme_number_that_is_not_in_pixels_shows_0`.
+- Warnings, in `tests/logs.rs`: `a_theme_number_that_is_nan_is_warned_about_once_by_name`, `a_theme_number_that_is_not_in_pixels_is_warned_about_once`.
 - The `ThemeEditor` screen: `theme_editor_rows_are_stacked.ron`, `_picks_a_color.ron`, `_repicking_the_selected_color_keeps_it_shown.ron`, `_repicks_a_color_after_a_mode_switch.ron`, `_steps_a_number.ron`.
 - Workload `theme-editors-idle`.
