@@ -18,6 +18,7 @@ The sliding highlight behind the selected item of a track, shared by `SegmentedC
 - `UiTransform` translation and scale ease to zero and one, and are written only on change. When the goal moves, they are recomputed so what is seen stays put.
 - A scenario reads the drawn position from `UiGlobalTransform`, or the drawn left from `UiTransform.translation.x.0`, never `Node.left` alone. The scale slightly stretches the corner radius mid-slide.
 - Hiding resets the `UiTransform`.
+- [`Switch`](switch.md) slides its thumb with the same rate and snap distance.
 
 ## Edge cases
 

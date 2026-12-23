@@ -27,7 +27,7 @@ the numbers of a theme slot, build the scenario in Rust and print
 
 is `setup: App(Buttons)`: a variant of `WidgetsSetup`, the one
 `#[reflect(AppSetup)]` enum of the tests (`Buttons`, `Combos`, `Lists`,
-`ScrollAreas`, `BreadCrumbs`, `Tabs`, `ColorPalette`, `NamedSwatches`, `NumericStepper`, `Slider`, `Checkboxes`, `SegmentedControls`, `LightDarkToggle`, `FilterChips`,
+`ScrollAreas`, `BreadCrumbs`, `Tabs`, `ColorPalette`, `NamedSwatches`, `NumericStepper`, `Slider`, `Checkboxes`, `Switches`, `SegmentedControls`, `LightDarkToggle`, `FilterChips`,
 `Panel`, `CollapsibleCard`, `SettingRows`, `Badge`, `LineBadges`, `Gallery`, `Toolbar`, `Tooltip`, `ProgressBar`, `Callout`, `Themed`, `IconButtons`, `TextFields`, `VirtualList`, `SeparatedVirtualList`, `GroupedVirtualList`, `ComboRows`, `FilterComboRows`, `ComboInGroup`, `FilterCombos`, `ThemeEditor`, `Reveal`, `Modal`, `Popover`, `Menu`), which spawns a `Camera2d`, the one root `Node` and a screen, each
 with a "Change theme" button.
 - **A screen is a fixture of its own.** It starts from the example of the
@@ -247,6 +247,15 @@ A column of `signals checkbox` ("Show signals", off; the `CheckboxChanges` resou
 `CheckboxChanges.clicks_around` counts) and a `checkbox scroll area` of `layer 1 checkbox` to `layer 12 checkbox`. The parts of
 one are `Within(Name(..), Name("CheckboxBox"))` (and `CheckboxMark`, `CheckboxLabel`); the box's
 fill is `accent` when on and `card_surface` when off.
+
+### The `Switches` screen
+
+A column of `signals switch` ("Show signals", off; the `SwitchChanges` resource keeps the
+`last` value of its `ValueChange<bool>`s and their `count`), `stations switch` (on),
+`disabled switch` (on, `InteractionDisabled`), "Change theme", `tooltip switch` (off, with a
+`Tooltip`) and a `switch scroll area` of `layer 1 switch` to `layer 12 switch`. The parts of one
+are `Within(Name(..), Name("SwitchTrack"))` (and `SwitchThumb`); the track's fill is `accent`
+when on and `card_surface` when off.
 
 ### The `TextFields` screen
 
