@@ -110,6 +110,7 @@ which doc to open, and each doc links on to the design notes it relies on.
 - [`link.rs`](docs/modules/link.md): `Link`: clickable text, a button with `Role::Link`.
 - [`color_push_button.rs`](docs/modules/color_push_button.md): `ColorPushButton`: a button showing a color square.
 - [`checkbox.rs`](docs/modules/checkbox.md): `Checkbox`: a box with a label, on or off, over Bevy's headless checkbox.
+- [`switch.rs`](docs/modules/switch.md): `Switch`: a track with a sliding thumb for an on/off setting, over Bevy's headless checkbox.
 - [`numeric_stepper.rs`](docs/modules/numeric_stepper.md): `NumericStepper` and its validated `Value`: - / + buttons, arrow keys, drag to scrub, click or F2 to type.
 - [`slider.rs`](docs/modules/slider.md): `Slider`: a themed horizontal range control over Bevy's headless slider.
 - [`text_field.rs`](docs/modules/text_field.md): `TextField`: a single-line text input with change and commit events.

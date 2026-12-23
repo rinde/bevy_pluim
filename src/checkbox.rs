@@ -3,6 +3,7 @@
 use bevy::a11y::AccessibilityNode;
 use bevy::asset::RenderAssetUsages;
 use bevy::ecs::lifecycle::HookContext;
+use bevy::ecs::system::SystemParam;
 use bevy::ecs::world::DeferredWorld;
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
@@ -24,7 +25,7 @@ pub struct CheckboxPlugin;
 
 impl Plugin for CheckboxPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(on_value_change)
+        app.add_observer(on_value_change::<Checkbox>)
             .add_systems(
                 Update,
                 (
@@ -313,8 +314,8 @@ fn theme_checkboxes(
     }
 }
 
-type CheckboxChange = (
-    With<Checkbox>,
+type ToggleChange<W> = (
+    With<W>,
     Or<(
         Changed<Hovered>,
         Added<Checked>,
@@ -323,38 +324,49 @@ type CheckboxChange = (
     )>,
 );
 
-fn restyle_checkboxes(
-    changed: Query<Entity, CheckboxChange>,
-    checkboxes: Query<(), With<Checkbox>>,
-    mut unchecked: RemovedComponents<Checked>,
-    mut released: RemovedComponents<Pressed>,
-    mut enabled: RemovedComponents<InteractionDisabled>,
-    mut stale: Local<Vec<Entity>>,
-    mut commands: Commands,
-) {
-    stale.clear();
-    stale.extend(changed.iter());
-    stale.extend(
-        unchecked
-            .read()
-            .chain(released.read())
-            .chain(enabled.read())
-            .filter(|entity| checkboxes.contains(*entity)),
-    );
-    stale.sort_unstable();
-    stale.dedup();
-    for &entity in &*stale {
+/// The `W`s over Bevy's headless checkbox whose look is out of date.
+#[derive(SystemParam)]
+pub(crate) struct StaleToggles<'w, 's, W: Component> {
+    changed: Query<'w, 's, Entity, ToggleChange<W>>,
+    widgets: Query<'w, 's, (), With<W>>,
+    unchecked: RemovedComponents<'w, 's, Checked>,
+    released: RemovedComponents<'w, 's, Pressed>,
+    enabled: RemovedComponents<'w, 's, InteractionDisabled>,
+    stale: Local<'s, Vec<Entity>>,
+}
+
+impl<W: Component> StaleToggles<'_, '_, W> {
+    /// Each one once.
+    pub(crate) fn read(&mut self) -> &[Entity] {
+        self.stale.clear();
+        self.stale.extend(self.changed.iter());
+        self.stale.extend(
+            self.unchecked
+                .read()
+                .chain(self.released.read())
+                .chain(self.enabled.read())
+                .filter(|entity| self.widgets.contains(*entity)),
+        );
+        self.stale.sort_unstable();
+        self.stale.dedup();
+        &self.stale
+    }
+}
+
+fn restyle_checkboxes(mut stale: StaleToggles<Checkbox>, mut commands: Commands) {
+    for &entity in stale.read() {
         commands.run_system_cached_with(theme_checkboxes, Some(entity));
     }
 }
 
-fn on_value_change(
+/// Inserts or removes [`Checked`] on a `W` as its [`ValueChange`] says.
+pub(crate) fn on_value_change<W: Component>(
     change: On<ValueChange<bool>>,
-    checkboxes: Query<(), With<Checkbox>>,
+    widgets: Query<(), With<W>>,
     mut commands: Commands,
 ) {
     let source = change.event().source;
-    if !checkboxes.contains(source) {
+    if !widgets.contains(source) {
         return;
     }
     if change.event().value {

@@ -8,6 +8,7 @@
     )
 )]
 use super::*;
+use bevy::ui::Checked;
 
 #[derive(Component, Default, Clone)]
 pub(super) struct Lines(usize);
@@ -208,6 +209,7 @@ pub(super) enum Control {
     #[default]
     Appearance,
     TextSize,
+    Warnings,
     Reset,
 }
 
@@ -222,13 +224,15 @@ pub(super) fn setting_rows(spawner: In<StackChildSpawner>, mut commands: Command
                 --
                 ~{groups()}
                 Children [
-                    @variant("Rows with a segmented control, a stepper and a button", bsn! {
+                    @variant("Rows with a segmented control, a stepper, a switch and a button", bsn! {
                         SettingRows
                         Node { width: px(420.0) }
                         Children [
                             ~{SettingRow::new("Appearance", "Light or dark")} Control::Appearance
                             --
                             ~{SettingRow::new("Text size", "In points")} Control::TextSize
+                            --
+                            ~{SettingRow::new("Warnings", "Of signals out of order")} Control::Warnings
                             --
                             ~{SettingRow::new("Reset", "Back to the defaults")} Control::Reset
                         ]
@@ -262,6 +266,9 @@ pub(super) fn fill_setting_rows(
                     Value::new_u8(12, 8, 20, 1)?,
                     ChildOf(slot),
                 ));
+            }
+            Control::Warnings => {
+                commands.spawn((Switch::new("Show warnings"), Checked, ChildOf(slot)));
             }
             Control::Reset => {
                 commands.spawn((PushButton::from_label("Reset"), ChildOf(slot)));

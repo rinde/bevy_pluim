@@ -65,6 +65,7 @@ use bevy_pluim::select::{Item, Selection};
 use bevy_pluim::setting_row::{SettingRow, SettingRowRefs, SettingRows};
 use bevy_pluim::slider::Slider;
 use bevy_pluim::stack::{Stack, StackChildSpawner, StackItem};
+use bevy_pluim::switch::Switch;
 use bevy_pluim::tab_bar::TabBar;
 use bevy_pluim::tailwind::COLORS;
 use bevy_pluim::text_field::TextField;
