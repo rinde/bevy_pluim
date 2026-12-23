@@ -57,6 +57,7 @@ use bevy_pluim::numeric_stepper::{NumericStepper, Value};
 use bevy_pluim::panel::{Panel, PanelRefs};
 use bevy_pluim::pill::Pill;
 use bevy_pluim::popover::{Popover, PopoverState};
+use bevy_pluim::progress_bar::ProgressBar;
 use bevy_pluim::push_button::PushButton;
 use bevy_pluim::scroll_area::{ScrollArea, ScrollContents};
 use bevy_pluim::segmented_control::SegmentedControl;
@@ -1634,6 +1635,7 @@ fn every_widgets_setup_screen_builds_and_shows_its_theme_button() {
         WidgetsSetup::NumericStepper,
         WidgetsSetup::Slider,
         WidgetsSetup::Checkboxes,
+        WidgetsSetup::Switches,
         WidgetsSetup::SegmentedControls,
         WidgetsSetup::LightDarkToggle,
         WidgetsSetup::FilterChips,
@@ -1647,6 +1649,7 @@ fn every_widgets_setup_screen_builds_and_shows_its_theme_button() {
         WidgetsSetup::Toolbar,
         WidgetsSetup::Tooltip,
         WidgetsSetup::Toast,
+        WidgetsSetup::ProgressBar,
         WidgetsSetup::Callout,
         WidgetsSetup::TextFields,
         WidgetsSetup::ButtonNames,
@@ -4205,6 +4208,94 @@ fn a_segmented_control_slides_its_indicator_to_a_newly_selected_segment() {
 }
 
 #[test]
+fn a_switch_thumb_slides_by_transform_and_leaves_its_node_alone() {
+    use bevy::ui::Checked;
+    use bevy_pluim::switch::{Switch, SwitchRefs};
+
+    let mut app = widgets_app();
+    let world = app.world_mut();
+    let root = spawn_camera_and_root(world);
+    let switch = world
+        .spawn((Switch::new("Show signals"), ChildOf(root)))
+        .id();
+    let on = world
+        .spawn((Switch::new("Show stations"), Checked, ChildOf(root)))
+        .id();
+    for _ in 0..3 {
+        app.update();
+    }
+    let thumb_of = |app: &App, switch| app.world().get::<SwitchRefs>(switch).unwrap().thumb();
+    let (thumb, on_thumb) = (thumb_of(&app, switch), thumb_of(&app, on));
+    let x = |app: &App, thumb| {
+        let at = app.world().get::<UiTransform>(thumb).unwrap().translation.x;
+        match at {
+            Val::Px(px) => Some(px),
+            _ => None,
+        }
+        .unwrap()
+    };
+    // Spawned on, it shows on without a slide.
+    let goal = x(&app, on_thumb);
+    assert!(goal > 0.0);
+    let node = app.world().get::<Node>(thumb).unwrap().clone();
+
+    app.world_mut().entity_mut(switch).insert(Checked);
+    app.update();
+    let midway = x(&app, thumb);
+    assert!(midway > 0.0 && midway < goal, "{midway}");
+    for _ in 0..60 {
+        app.update();
+    }
+    assert!((x(&app, thumb) - goal).abs() < f32::EPSILON);
+    assert_eq!(app.world().get::<Node>(thumb), Some(&node));
+}
+
+/// Spawned from inside the schedule, after the switches' own systems and before the first layout.
+#[test]
+fn a_switch_that_is_new_and_on_does_not_slide_in() {
+    use bevy::ui::{Checked, UiSystems};
+    use bevy_pluim::switch::{Switch, SwitchRefs};
+
+    #[derive(Resource)]
+    struct Spawn(Entity);
+
+    for checked_later in [false, true] {
+        let mut app = widgets_app();
+        let root = spawn_camera_and_root(app.world_mut());
+        app.add_systems(
+            PostUpdate,
+            (move |spawn: Option<Res<Spawn>>, mut commands: Commands| {
+                let Some(spawn) = spawn else {
+                    return;
+                };
+                let mut switch = commands.entity(spawn.0);
+                if checked_later {
+                    switch.insert((Switch::new("p"), ChildOf(root)));
+                    switch.insert(Checked);
+                } else {
+                    switch.insert((Switch::new("p"), Checked, ChildOf(root)));
+                }
+                commands.remove_resource::<Spawn>();
+            })
+            .before(UiSystems::Prepare),
+        );
+        app.update();
+        let switch = app.world_mut().spawn_empty().id();
+        app.insert_resource(Spawn(switch));
+        for frame in 0..4 {
+            app.update();
+            let thumb = app.world().get::<SwitchRefs>(switch).unwrap().thumb();
+            let at = app.world().get::<UiTransform>(thumb).unwrap().translation;
+            assert_eq!(
+                at.x,
+                Val::Px(16.0),
+                "checked later: {checked_later}, {frame}"
+            );
+        }
+    }
+}
+
+#[test]
 fn a_sliding_indicator_moves_by_transform_and_leaves_its_node_alone() {
     use bevy_pluim::segmented_control::{SegmentIndicator, SegmentedControl};
     use bevy_pluim::select::{Item, Selection, SelectionParam};
@@ -4562,6 +4653,36 @@ fn a_text_field_from_a_scene_keeps_its_default_widths() {
         assert_eq!(component.max_width, px(DEFAULT_MAX_WIDTH_PX));
         assert_width(logical_width(&app, field), width);
     }
+}
+
+#[test]
+fn a_text_field_from_a_scene_takes_limits() {
+    let mut app = App::new();
+    app.add_plugins(bevy_stagecraft::HeadlessPlugins::default());
+    app.init_resource::<ClearColor>();
+    app.add_plugins((bevy::scene::ScenePlugin, bevy_pluim::WidgetsPlugin));
+    app.finish();
+    app.cleanup();
+    let mut field = app.world_mut().spawn_empty();
+    field
+        .apply_scene(bsn! {
+            TextField {
+                max_characters: {Some(6)},
+                filter: {Some::<fn(char) -> bool>(|c| c.is_ascii_digit())},
+            }
+        })
+        .unwrap();
+    let field = field.id();
+    settle(&mut app);
+
+    let input = app.world().get::<TextFieldRefs>(field).unwrap().input();
+    let editable = app.world().get::<bevy::text::EditableText>(input).unwrap();
+    assert_eq!(editable.max_characters, Some(6));
+    assert!(
+        app.world()
+            .get::<bevy::text::EditableTextFilter>(input)
+            .is_some()
+    );
 }
 
 #[test]
@@ -5247,7 +5368,7 @@ fn the_overview_scroll_area_page_has_rows_and_visible_scroll_bars() {
 
 /// Gallery groups with no touch scenario because they are not interactive, or
 /// are built only from widgets whose own groups have one.
-const GROUPS_WITHOUT_TOUCH: [(&str, &str); 9] = [
+const GROUPS_WITHOUT_TOUCH: [(&str, &str); 10] = [
     (
         "ThemeEditor",
         "a card of steppers, sliders, combos and fields, each covered by its own group",
@@ -5266,6 +5387,7 @@ const GROUPS_WITHOUT_TOUCH: [(&str, &str); 9] = [
         "display only: text on a colored circle or pill",
     ),
     ("Toast", "display only: a timed message"),
+    ("ProgressBar", "display only: how far a task is"),
     ("Callout", "display only: a text pinned to a point"),
     ("Theme", "colors and fonts, no input"),
     ("Accessibility", "the accessibility tree, not input"),
@@ -6278,6 +6400,12 @@ fn widgets_with_and_without_a_node(
     spawn(world, "Link", 200.0, boxed(Link::new("Timetable")));
     spawn(world, "Pill", 200.0, boxed(Pill::new("Idle")));
     spawn(world, "Kbd", 200.0, boxed(Kbd::new("R")));
+    spawn(
+        world,
+        "ProgressBar",
+        300.0,
+        boxed(ProgressBar::new("Loading")),
+    );
     spawn(world, "Callout", 200.0, boxed(Callout::new("Hi")));
     spawn(world, "TextField", 200.0, boxed(TextField::new("Delft")));
     spawn(

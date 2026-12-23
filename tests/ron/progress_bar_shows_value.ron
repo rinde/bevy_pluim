@@ -1,0 +1,22 @@
+(
+    format_version: 3,
+    name: "a progress bar fills as far as its value and moves a piece while the length is unknown",
+    setup: App(ProgressBar),
+    steps: [
+        Wait(2),
+        Check(Visible(Name("loading bar"))),
+        MoveTo(Role(role: Button, label: "Half")),
+        Click(Left),
+        Wait(2),
+        Check(Visible(Within(Name("loading bar"), Name("ProgressFill")))),
+        MoveTo(Role(role: Button, label: "Unknown")),
+        Click(Left),
+        Wait(30),
+        Check(Visible(Within(Name("loading bar"), Name("ProgressFill")))),
+        MoveTo(Role(role: Button, label: "Change theme")),
+        Click(Left),
+        Wait(2),
+        Check(Visible(Name("loading bar"))),
+    ],
+    expect: [],
+)

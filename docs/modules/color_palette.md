@@ -17,6 +17,7 @@ Cross-cutting design: [lists and selection](../design/lists-and-selection.md).
 - Editing an item's color in place (`sync_item_colors`, change-driven) rewrites the square, highlight and hover state of only those swatches, and the name follows.
 - `theme_items` writes a swatch's `Node`s only when they differ, so a new item leaves the other swatches' layout alone.
 - Look when disabled (see [disabled](disabled.md#look)): a disabled swatch, and every swatch of a disabled palette, draws its color at 40% opacity and has no hover or pressed look; the ring of a selected one stays solid.
+- A swatch the user picks or lets go triggers [`SelectionPicked`](../design/lists-and-selection.md#the-users-picks).
 
 ## Edge cases
 

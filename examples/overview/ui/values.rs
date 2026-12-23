@@ -78,6 +78,28 @@ pub(super) fn values(spawner: In<StackChildSpawner>, mut commands: Commands) {
                         ]
                     })
                     --
+                    @variant("Switch: off and on", bsn! {
+                        ~{row()}
+                        Children [
+                            ~{Switch::new("Show signals")}
+                            --
+                            ~{Switch::new("Show stations")}
+                            Checked
+                        ]
+                    })
+                    --
+                    @variant("Switch: disabled", bsn! {
+                        ~{row()}
+                        Children [
+                            ~{Switch::new("Locked off")}
+                            InteractionDisabled
+                            --
+                            ~{Switch::new("Locked on")}
+                            Checked
+                            InteractionDisabled
+                        ]
+                    })
+                    --
                     @variant("Stepper: default", bsn! {
                         NumericStepper
                         ~{default_value}
@@ -211,6 +233,15 @@ pub(super) fn text_fields(
                             placeholder: {Some("Filter by name or type".to_string())},
                             name: {Some("Filter".to_string())},
                             icon: {Some(HandleTemplate::Handle(search))},
+                        }
+                    })
+                    --
+                    @variant("Digits only, at most 6", bsn! {
+                        TextField {
+                            placeholder: {Some("Code".to_string())},
+                            name: {Some("Code".to_string())},
+                            max_characters: {Some(6)},
+                            filter: {Some::<fn(char) -> bool>(|c| c.is_ascii_digit())},
                         }
                     })
                     --

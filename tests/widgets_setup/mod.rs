@@ -46,6 +46,7 @@ use bevy_pluim::modal::{Modal, ModalClosed, ModalRefs, ModalState};
 use bevy_pluim::numeric_stepper::{NumericStepper, Value, ValueError, ValueRef};
 use bevy_pluim::panel::{Panel, PanelClosed, PanelRefs};
 use bevy_pluim::popover::{Popover, PopoverClosed, PopoverState};
+use bevy_pluim::progress_bar::{Progress, ProgressBar};
 use bevy_pluim::push_button::{ButtonSize, NoDefaultHover, PushButton};
 use bevy_pluim::reveal::{RevealControl, RevealGroup};
 use bevy_pluim::scroll_area::{ClearOfCorners, ScrollArea, ScrollContents};
@@ -56,6 +57,7 @@ use bevy_pluim::select::{
 use bevy_pluim::setting_row::{SettingRow, SettingRowRefs, SettingRows};
 use bevy_pluim::slider::Slider;
 use bevy_pluim::stack::{Stack, StackChildSpawner, StackItem};
+use bevy_pluim::switch::Switch;
 use bevy_pluim::tab_bar::TabBar;
 use bevy_pluim::tailwind::COLORS;
 use bevy_pluim::text_field::{TextField, TextFieldChange, TextFieldCommit};
@@ -83,6 +85,7 @@ pub enum WidgetsSetup {
     NumericStepper,
     Slider,
     Checkboxes,
+    Switches,
     SegmentedControls,
     LightDarkToggle,
     FilterChips,
@@ -97,6 +100,7 @@ pub enum WidgetsSetup {
     Toolbar,
     Tooltip,
     Toast,
+    ProgressBar,
     Callout,
     TextFields,
     ButtonNames,
@@ -132,6 +136,7 @@ impl AppSetup for WidgetsSetup {
             Self::NumericStepper => numeric_stepper(world),
             Self::Slider => slider(world),
             Self::Checkboxes => checkboxes(world),
+            Self::Switches => switches(world),
             Self::SegmentedControls => segmented_controls(world),
             Self::LightDarkToggle => light_dark_toggle(world),
             Self::FilterChips => filter_chips(world),
@@ -150,6 +155,7 @@ impl AppSetup for WidgetsSetup {
             Self::Toolbar => toolbar(world),
             Self::Tooltip => tooltip(world),
             Self::Toast => toast(world),
+            Self::ProgressBar => progress_bar(world),
             Self::Callout => callout(world),
             Self::TextFields => text_fields(world),
             Self::ButtonNames => button_names(world),
@@ -1472,6 +1478,67 @@ fn checkboxes(world: &mut World) {
     });
 }
 
+/// The `ValueChange<bool>`s of the `Switches` screen: the last value and how many.
+#[derive(Resource, Debug, Default, Reflect)]
+#[reflect(Resource)]
+pub struct SwitchChanges {
+    pub last: bool,
+    pub count: u32,
+}
+
+fn switches(world: &mut World) {
+    world.init_resource::<SwitchChanges>();
+    let root = spawn_camera_and_root(world);
+    world.entity_mut(root).with_children(|root| {
+        root.spawn((Switch::new("Show signals"), Name::new("signals switch")))
+            .observe(
+                |change: On<ValueChange<bool>>, mut changes: ResMut<SwitchChanges>| {
+                    changes.last = change.value;
+                    changes.count += 1;
+                },
+            );
+        root.spawn((
+            Switch::new("Show stations"),
+            Checked,
+            Name::new("stations switch"),
+        ));
+        root.spawn((
+            Switch::new("Locked"),
+            Checked,
+            InteractionDisabled,
+            Name::new("disabled switch"),
+        ));
+        spawn_theme_button(root);
+        root.spawn((
+            Switch::new("Show tracks"),
+            Tooltip::new("The tracks under the trains"),
+            Name::new("tooltip switch"),
+        ));
+        root.spawn(sized_scroll_area(
+            "switch scroll area",
+            ScrollArea::bundle(
+                |parent: &mut ChildSpawner| {
+                    let column = Node {
+                        flex_direction: FlexDirection::Column,
+                        flex_shrink: 0.0,
+                        ..default()
+                    };
+                    parent.spawn(column).with_children(|column| {
+                        for n in 1..=12 {
+                            column.spawn((
+                                Switch::new(format!("Layer {n}")),
+                                Name::new(format!("layer {n} switch")),
+                            ));
+                        }
+                    });
+                },
+                true,
+                false,
+            ),
+        ));
+    });
+}
+
 fn segmented_controls(world: &mut World) {
     let root = row_root(world);
     let shared = world
@@ -2357,6 +2424,25 @@ fn toast(world: &mut World) {
             .observe(raise("Saved"));
         root.spawn(PushButton::from_label("Delete"))
             .observe(raise("Deleted 3 pieces"));
+        spawn_theme_button(root);
+    });
+}
+
+fn progress_bar(world: &mut World) {
+    let root = row_root(world);
+    let show = |progress: Progress| {
+        move |_: On<Activate>, mut bars: Query<&mut Progress>| {
+            for mut bar in &mut bars {
+                *bar = progress;
+            }
+        }
+    };
+    world.entity_mut(root).with_children(|root| {
+        root.spawn((ProgressBar::new("Loading map"), Name::new("loading bar")));
+        root.spawn(PushButton::from_label("Half"))
+            .observe(show(Progress::Done(0.5)));
+        root.spawn(PushButton::from_label("Unknown"))
+            .observe(show(Progress::Unknown));
         spawn_theme_button(root);
     });
 }

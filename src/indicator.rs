@@ -13,8 +13,9 @@ use std::collections::HashMap;
 use crate::theme::Theme;
 
 /// How fast an indicator catches up with the selected item, per second.
-const INDICATOR_RATE: f32 = 18.0;
-const INDICATOR_SNAP: f32 = 0.5;
+pub(crate) const INDICATOR_RATE: f32 = 18.0;
+/// The distance in pixels under which a slide is done.
+pub(crate) const INDICATOR_SNAP: f32 = 0.5;
 /// Ignore item box moves below this, or float noise dirties layout again.
 const GOAL_EPSILON: f32 = 0.01;
 

@@ -44,9 +44,9 @@ fn selection_change(
     bread_crumb_views: Query<&BreadCrumb>,
     mut commands: Commands,
 ) {
-    let create_observer = |selection_ref: Entity, new_length: usize| {
+    let create_observer = |trail: Entity, item: Entity, new_length: usize| {
         move |_: On<Activate>, mut selections: SelectionParam| {
-            selections.update_selection(selection_ref, |s| s.trim_to_length(new_length));
+            selections.pick(trail, Some(item), |s| s.trim_to_length(new_length));
         }
     };
     // Rebuild a trail once per run: two passes would both see the old children and spawn it twice.
@@ -112,7 +112,7 @@ fn selection_change(
                         parent
                             .spawn((*bc, link))
                             .insert_if(InteractionDisabled, || current)
-                            .observe(create_observer(bread_crumbs_ref, position + 1));
+                            .observe(create_observer(bread_crumbs_ref, bc.0, position + 1));
                     });
                 } else {
                     let separator = Label::regular(" > ");
@@ -124,7 +124,7 @@ fn selection_change(
                                 sub_parent
                                     .spawn(link)
                                     .insert_if(InteractionDisabled, || current)
-                                    .observe(create_observer(bread_crumbs_ref, position + 1));
+                                    .observe(create_observer(bread_crumbs_ref, bc.0, position + 1));
                             });
                     });
                 }

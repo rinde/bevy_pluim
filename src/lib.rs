@@ -54,6 +54,7 @@ pub mod pill;
 pub mod popover;
 pub(crate) mod popup;
 mod primary_press;
+pub mod progress_bar;
 pub mod push_button;
 pub mod reveal;
 pub mod scroll_area;
@@ -63,6 +64,7 @@ pub mod setting_row;
 pub mod slider;
 pub mod stack;
 pub(crate) mod step_range;
+pub mod switch;
 pub mod tab_bar;
 pub mod tailwind;
 pub mod text_field;
@@ -122,6 +124,7 @@ use crate::pill::PillPlugin;
 use crate::popover::PopoverPlugin;
 use crate::popup::PopupPlugin;
 use crate::primary_press::PrimaryPressPlugin;
+use crate::progress_bar::ProgressBarPlugin;
 use crate::push_button::PushButtonPlugin;
 use crate::reveal::RevealPlugin;
 use crate::scroll_area::{ScrollAreaPlugin, TouchPans};
@@ -130,6 +133,7 @@ use crate::select::ItemsPlugin;
 use crate::setting_row::SettingRowPlugin;
 use crate::slider::SliderPlugin;
 use crate::stack::StackPlugin;
+use crate::switch::SwitchPlugin;
 use crate::tab_bar::TabBarPlugin;
 use crate::text_field::TextFieldPlugin;
 use crate::theme::{Theme, ThemePlugin};
@@ -177,11 +181,13 @@ impl Plugin for WidgetsPlugin {
             .add_plugins(LabelPlugin)
             .add_plugins(CardPlugin)
             .add_plugins(CheckboxPlugin)
+            .add_plugins(SwitchPlugin)
             .add_plugins(DividerPlugin)
             .add_plugins(IconPlugin)
             .add_plugins(IconButtonPlugin)
             .add_plugins(KbdPlugin)
             .add_plugins(PillPlugin)
+            .add_plugins(ProgressBarPlugin)
             .add_plugins(LineBadgePlugin)
             .add_plugins(BadgePlugin)
             .add_plugins(FilterChipsPlugin)

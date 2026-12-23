@@ -13,6 +13,7 @@ Cross-cutting design: [pointer, touch and buttons](../design/pointer-and-buttons
 - `Checkbox` is immutable. Inserting it again replaces the label and keeps `Checked` and the parts.
 - Colors come from one function of checked, disabled, pressed and hovered (`look`): the row takes the hover and pressed fills of a button, a checked box `accent` with an `accent_text` mark and a `selection_ring` border, an unchecked one `card_surface` with a `text_tertiary` border, a disabled one `text_disabled`.
 - One tab stop with the focus ring around box and label. `InteractionDisabled` stops pointer and keys and takes it out of the Tab order.
+- `StaleToggles` and `on_value_change` are shared with [`Switch`](switch.md).
 - `CheckboxRefs` (`frame()`, `mark()`, `label()`) names the parts.
 - Accessibility: `Role::CheckBox` and the toggled and disabled states are Bevy's; the label is synced here.
 

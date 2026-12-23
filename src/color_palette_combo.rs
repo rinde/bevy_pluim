@@ -24,7 +24,9 @@ use crate::popup::{
 };
 use crate::push_button::{NoDefaultHover, PushButton};
 use crate::scroll_area::ScrollArea;
-use crate::select::{ChangedItems, ChangedRows, Item, Selection, SelectionParam, SelectionValue};
+use crate::select::{
+    ChangedItems, ChangedRows, Item, PickedFor, Selection, SelectionParam, SelectionValue,
+};
 use crate::theme::Theme;
 use crate::{MouseEvent, MouseKind};
 
@@ -174,6 +176,7 @@ fn on_insert_combo(
                             },
                             ColorPalette,
                             PaletteDormant,
+                            PickedFor(combo),
                             list_layout.unwrap_or(ListLayout::VerticalGrid { columns: 6 }),
                         ));
                         if let Some(selection_ref) = selection_ref {
@@ -297,7 +300,7 @@ fn pick_default(
         let Some(multiple) = selections.get(combo).map(SelectionValue::allow_multiple) else {
             return;
         };
-        selections.update_selection(combo, SelectionValue::clear);
+        selections.pick(combo, None, SelectionValue::clear);
         if !multiple && states.get(combo) == Ok(&ComboState::Open) {
             commands.entity(combo).insert(ComboState::Closed);
         }

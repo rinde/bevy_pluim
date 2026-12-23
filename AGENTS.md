@@ -110,6 +110,7 @@ which doc to open, and each doc links on to the design notes it relies on.
 - [`link.rs`](docs/modules/link.md): `Link`: clickable text, a button with `Role::Link`.
 - [`color_push_button.rs`](docs/modules/color_push_button.md): `ColorPushButton`: a button showing a color square.
 - [`checkbox.rs`](docs/modules/checkbox.md): `Checkbox`: a box with a label, on or off, over Bevy's headless checkbox.
+- [`switch.rs`](docs/modules/switch.md): `Switch`: a track with a sliding thumb for an on/off setting, over Bevy's headless checkbox.
 - [`numeric_stepper.rs`](docs/modules/numeric_stepper.md): `NumericStepper` and its validated `Value`: - / + buttons, arrow keys, drag to scrub, click or F2 to type.
 - [`slider.rs`](docs/modules/slider.md): `Slider`: a themed horizontal range control over Bevy's headless slider.
 - [`text_field.rs`](docs/modules/text_field.md): `TextField`: a single-line text input with change and commit events.
@@ -138,6 +139,7 @@ which doc to open, and each doc links on to the design notes it relies on.
 - [`label.rs`](docs/modules/label.md): `Label`: themed text in the styles of the type scale.
 - [`kbd.rs`](docs/modules/kbd.md): `Kbd`: a display-only key cap.
 - [`pill.rs`](docs/modules/pill.md): `Pill`: a small uppercase status tag.
+- [`progress_bar.rs`](docs/modules/progress_bar.md): `ProgressBar`: a track with a fill for how far a task is, or a moving piece while the length is unknown.
 - [`line_badge.rs`](docs/modules/line_badge.md): `LineBadge`: short text on a circle (up to 2 characters) or pill in an app-given color, white or near-black text by contrast.
 - [`badge.rs`](docs/modules/badge.md): `Badge`: a count or warning pill in the corner of a button.
 - [`icon.rs`](docs/modules/icon.md): `Icon`: an app-provided image tinted with a theme role.

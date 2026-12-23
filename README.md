@@ -61,14 +61,42 @@ Buttons: `PushButton`, `IconButton`, `ColorPushButton`, `Link`.
 Selection: `List`, `VirtualList` (thousands of rows), `Combo`, `ColorPalette`,
 `ColorPaletteCombo`, `SegmentedControl`, `TabBar`, `FilterChips`, `Gallery`,
 `Toolbar`, `Menu`, `BreadCrumbs`, `Stack`.
-Inputs: `Checkbox`, `Slider`, `NumericStepper`, `TextField`, `LightDarkToggle`.
+Inputs: `Checkbox`, `Switch`, `Slider`, `NumericStepper`, `TextField`, `LightDarkToggle`.
 Layout: `Card`, `Panel`, `Modal`, `ConfirmDialog`, `Popover`, `ScrollArea`, `SettingRow`, `Divider`.
-Display: `Label`, `Icon`, `Kbd`, `Badge`, `LineBadge`, `Pill`, `Tooltip`, `Toast`.
+Display: `Label`, `Icon`, `Kbd`, `Badge`, `LineBadge`, `Pill`, `ProgressBar`, `Tooltip`, `Toast`.
 
 Colors, fonts and radii come from the `Theme` resource; switch modes with
 `Theme::set_mode` or a `LightDarkToggle`. The theme also sets Bevy's
 `ClearColor` to its background; an app with a background of its own sets
 `Theme::drives_clear_color` to `false`.
+
+## Reacting to a pick
+
+Selection widgets trigger `SelectionPicked` when the user picks something, not when the app
+changes the selection:
+
+```rust
+use bevy::prelude::*;
+use bevy_pluim::segmented_control::SegmentedControl;
+use bevy_pluim::select::{Item, Selection, SelectionPicked};
+
+fn setup(mut commands: Commands) {
+    commands.spawn(Camera2d);
+    commands.spawn(Node::default()).with_children(|root| {
+        root.spawn((
+            SegmentedControl,
+            Selection::builder()
+                .one()
+                .build_with_items(["Auto", "Manual"].map(Item::new)),
+        ))
+        .observe(|picked: On<SelectionPicked>, items: Query<&Item<String>>| {
+            if let Some(item) = picked.item.and_then(|item| items.get(item).ok()) {
+                info!("picked {}", item.data);
+            }
+        });
+    });
+}
+```
 
 ## Examples
 

@@ -801,7 +801,9 @@ fn pick_on_click(
     if let Ok(mut state) = states.get_mut(row.list) {
         state.active = Some(index);
     }
-    selections.update_selection(row.list, |selection| selection.toggle_selected(item));
+    selections.pick(row.list, Some(item), |selection| {
+        selection.toggle_selected(item)
+    });
 }
 
 /// Moves the active row with the navigation keys and selects its item on Enter or Space.
@@ -871,7 +873,9 @@ fn navigate(
         let Some(item) = current.and_then(|index| items.get(index).copied()) else {
             return;
         };
-        selections.update_selection(list, |selection| selection.toggle_selected(item));
+        selections.pick(list, Some(item), |selection| {
+            selection.toggle_selected(item)
+        });
         return;
     }
 

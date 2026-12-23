@@ -16,6 +16,7 @@ Cross-cutting design: [lists and selection](../design/lists-and-selection.md), [
 - It owns these fields of its `Node`, also when the app brings the `Node`: `width`, which is 100% where the app left `Val::Auto` (its rows are placed absolutely and give it none). A value the app gave one at spawn is kept; every other field is the app's.
 - Row names: a default row has its `Item<String>`'s text as its label, updated in the same frame as a hand-over or a text edit, and none when it shows no item or one without a string. The active row (`ActiveDescendant`) is read by that name. An `ItemViewCreator` names its own rows, on `ItemViewSpawner::view` (its `AccessibilityNode`, keeping the node, or an `AccessibleLabel`); both are removed when the row is handed on, before the creator runs again. `sync_accessibility` visits the pooled rows only and writes only on a difference.
 - Look when disabled (see [disabled](disabled.md#look)): Rows of a disabled list look like those of a disabled [`List`](list.md). Disabling a single row is not supported.
+- A click or Enter / Space pick triggers [`SelectionPicked`](../design/lists-and-selection.md#the-users-picks).
 
 ## Selection and keyboard
 

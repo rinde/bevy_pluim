@@ -50,6 +50,7 @@ use bevy_pluim::numeric_stepper::{NumericStepper, UIntValue, Value, ValueRef, Va
 use bevy_pluim::panel::Panel;
 use bevy_pluim::pill::{Pill, PillTone};
 use bevy_pluim::popover::{Popover, PopoverState};
+use bevy_pluim::progress_bar::{Progress, ProgressBar, ProgressBarRefs};
 use bevy_pluim::push_button::{ButtonSize, IconPlacement, PushButton};
 use bevy_pluim::reveal::{RevealControl, RevealGroup};
 use bevy_pluim::scroll_area::{ClearOfCorners, ScrollArea, ScrollBar, ScrollContents};
@@ -59,6 +60,7 @@ use bevy_pluim::segmented_control::{
 use bevy_pluim::setting_row::{SettingRow, SettingRows};
 use bevy_pluim::slider::{Slider, SliderRefs};
 use bevy_pluim::stack::{Stack, StackItem};
+use bevy_pluim::switch::{Switch, SwitchRefs};
 use bevy_pluim::tab_bar::{TabBar, TabBarTab};
 use bevy_pluim::text_field::{TextField, TextFieldRefs};
 use bevy_pluim::theme::{Theme, ThemeColors};
@@ -141,6 +143,8 @@ fn the_widget_components_are_in_the_type_registry() {
         assert_component::<SliderRefs>(registry);
         assert_component::<Checkbox>(registry);
         assert_component::<CheckboxRefs>(registry);
+        assert_component::<Switch>(registry);
+        assert_component::<SwitchRefs>(registry);
         assert_component::<ValueRef>(registry);
         assert_component::<ValueReferrers>(registry);
         assert_component::<ScrollArea>(registry);
@@ -153,6 +157,9 @@ fn the_widget_components_are_in_the_type_registry() {
         assert_component::<RevealGroup>(registry);
         assert_component::<RevealControl>(registry);
         assert_component::<Divider>(registry);
+        assert_component::<ProgressBar>(registry);
+        assert_component::<Progress>(registry);
+        assert_component::<ProgressBarRefs>(registry);
         assert_component::<Icon>(registry);
         assert_component::<SegmentedControl>(registry);
         assert_component::<LightDarkToggle>(registry);

@@ -20,7 +20,7 @@ pub use crate::popup::ComboState;
 use crate::popup::{self, ComboNames, ComboPartOf, PopupKind, PopupParts, ValueChanges};
 use crate::push_button::{NoDefaultHover, PushButton, PushButtonLabel, PushButtonRefs};
 use crate::scroll_area::popup_scroll_bar;
-use crate::select::{ChangedItems, Item, Selection, SelectionParam, SelectionValue};
+use crate::select::{ChangedItems, Item, PickedFor, Selection, SelectionParam, SelectionValue};
 use crate::stack_in_column;
 
 /// Registers the systems and observers of [`Combo`].
@@ -174,6 +174,7 @@ impl Combo {
                         Pickable::default(),
                         Visibility::Hidden,
                         ComboList,
+                        PickedFor(context.entity),
                         ListDormant,
                     ))
                     .id();

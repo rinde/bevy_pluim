@@ -20,6 +20,7 @@ Cross-cutting design: [popups](../design/popups.md), [keyboard focus and navigat
 - Opening resets the query and focuses the search input. Closing moves the focus to the button only if it was on the input or list.
 - A tap on the button opens with the focus in the search input; a tap on an option picks.
 - A rename of a selected item updates the button text.
+- A pick in the popup triggers [`SelectionPicked`](../design/lists-and-selection.md#the-users-picks) on the combo.
 
 ## Keyboard
 

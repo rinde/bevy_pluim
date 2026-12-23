@@ -27,8 +27,8 @@ the numbers of a theme slot, build the scenario in Rust and print
 
 is `setup: App(Buttons)`: a variant of `WidgetsSetup`, the one
 `#[reflect(AppSetup)]` enum of the tests (`Buttons`, `Combos`, `Lists`,
-`ScrollAreas`, `BreadCrumbs`, `Tabs`, `ColorPalette`, `NamedSwatches`, `NumericStepper`, `Slider`, `Checkboxes`, `SegmentedControls`, `LightDarkToggle`, `FilterChips`,
-`Panel`, `CollapsibleCard`, `SettingRows`, `Badge`, `LineBadges`, `Gallery`, `Toolbar`, `Tooltip`, `Callout`, `Themed`, `IconButtons`, `TextFields`, `VirtualList`, `SeparatedVirtualList`, `GroupedVirtualList`, `ComboRows`, `FilterComboRows`, `ComboInGroup`, `FilterCombos`, `ThemeEditor`, `Reveal`, `Modal`, `Popover`, `Menu`), which spawns a `Camera2d`, the one root `Node` and a screen, each
+`ScrollAreas`, `BreadCrumbs`, `Tabs`, `ColorPalette`, `NamedSwatches`, `NumericStepper`, `Slider`, `Checkboxes`, `Switches`, `SegmentedControls`, `LightDarkToggle`, `FilterChips`,
+`Panel`, `CollapsibleCard`, `SettingRows`, `Badge`, `LineBadges`, `Gallery`, `Toolbar`, `Tooltip`, `ProgressBar`, `Callout`, `Themed`, `IconButtons`, `TextFields`, `VirtualList`, `SeparatedVirtualList`, `GroupedVirtualList`, `ComboRows`, `FilterComboRows`, `ComboInGroup`, `FilterCombos`, `ThemeEditor`, `Reveal`, `Modal`, `Popover`, `Menu`), which spawns a `Camera2d`, the one root `Node` and a screen, each
 with a "Change theme" button.
 - **A screen is a fixture of its own.** It starts from the example of the
   widget it is named after, then adds names, widgets and sizes for testing
@@ -252,6 +252,15 @@ A column of `signals checkbox` ("Show signals", off; the `CheckboxChanges` resou
 one are `Within(Name(..), Name("CheckboxBox"))` (and `CheckboxMark`, `CheckboxLabel`); the box's
 fill is `accent` when on and `card_surface` when off.
 
+### The `Switches` screen
+
+A column of `signals switch` ("Show signals", off; the `SwitchChanges` resource keeps the
+`last` value of its `ValueChange<bool>`s and their `count`), `stations switch` (on),
+`disabled switch` (on, `InteractionDisabled`), "Change theme", `tooltip switch` (off, with a
+`Tooltip`) and a `switch scroll area` of `layer 1 switch` to `layer 12 switch`. The parts of one
+are `Within(Name(..), Name("SwitchTrack"))` (and `SwitchThumb`); the track's fill is `accent`
+when on and `card_surface` when off.
+
 ### The `TextFields` screen
 
 `name field` ("Alpha", named "Name"), `seed field`
@@ -266,6 +275,10 @@ the placeholder shows with `Visible(Within(Name("seed field"), Text("Seed")))`. 
 a click on the border (at `Screen((20.5, 32.0))`, the left border of `name field`),
 Tab and the screen reader node, a disabled field and the text following `RemSize`. The `text_field_touch_*.ron`
 files repeat the border focus and the commit on a tap elsewhere with `TouchTap`.
+
+### The `ProgressBar` screen
+
+A `loading bar` ("Loading map") at 0, "Half" (sets it to 0.5), "Unknown" (makes the length unknown) and "Change theme" (`progress_bar_shows_value.ron`).
 
 ### The `Toast` screen
 
