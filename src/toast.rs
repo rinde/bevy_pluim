@@ -143,6 +143,7 @@ impl ToastRefs {
 ///
 /// Spawn it as a child of the UI root: it moves into that parent's [`ToastStack`], and a toast
 /// with the same text and tone restarts the one showing. Without a parent it is logged and despawned.
+/// The message and icon are its children, see [`ToastRefs`].
 ///
 /// Insert a new `Toast` on a live entity to change it. The component is immutable, so it cannot
 /// be queried mutably:
