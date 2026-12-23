@@ -33,6 +33,7 @@ use bevy_pluim::confirm_dialog::{ConfirmAnswered, ConfirmDialog, ConfirmDialogRe
 use bevy_pluim::filter_chips::{Chip, FilterChips};
 use bevy_pluim::filter_combo::FilterCombo;
 use bevy_pluim::gallery::{Gallery, GalleryCard};
+use bevy_pluim::icon::IconColor;
 use bevy_pluim::icon_button::{IconButton, IconButtonSize, ToggleState, Tone};
 use bevy_pluim::label::Label;
 use bevy_pluim::light_dark_toggle::LightDarkToggle;
@@ -56,6 +57,7 @@ use bevy_pluim::select::{
 };
 use bevy_pluim::setting_row::{SettingRow, SettingRowRefs, SettingRows};
 use bevy_pluim::slider::Slider;
+use bevy_pluim::spinner::Spinner;
 use bevy_pluim::stack::{Stack, StackChildSpawner, StackItem};
 use bevy_pluim::switch::Switch;
 use bevy_pluim::tab_bar::TabBar;
@@ -95,6 +97,7 @@ pub enum WidgetsSetup {
     SettingRows,
     Badge,
     LineBadges,
+    Spinners,
     IconButtons,
     Gallery,
     Toolbar,
@@ -150,6 +153,7 @@ impl AppSetup for WidgetsSetup {
             Self::SettingRows => setting_rows(world),
             Self::Badge => badge(world),
             Self::LineBadges => line_badges(world),
+            Self::Spinners => spinners(world),
             Self::IconButtons => icon_buttons(world),
             Self::Gallery => gallery(world),
             Self::Toolbar => toolbar(world),
@@ -2306,6 +2310,20 @@ fn badge(world: &mut World) {
                 }
             },
         );
+        spawn_theme_button(root);
+    });
+}
+
+fn spinners(world: &mut World) {
+    let root = row_root(world);
+    world.entity_mut(root).with_children(|root| {
+        root.spawn((Spinner::new("Loading"), Name::new("spinner")));
+        root.spawn((
+            Spinner::new("Saving")
+                .with_size(32.0)
+                .with_color(IconColor::AccentSubtleText),
+            Name::new("large spinner"),
+        ));
         spawn_theme_button(root);
     });
 }

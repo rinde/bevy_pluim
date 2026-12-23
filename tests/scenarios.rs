@@ -1644,6 +1644,7 @@ fn every_widgets_setup_screen_builds_and_shows_its_theme_button() {
         WidgetsSetup::SettingRows,
         WidgetsSetup::Badge,
         WidgetsSetup::LineBadges,
+        WidgetsSetup::Spinners,
         WidgetsSetup::IconButtons,
         WidgetsSetup::Gallery,
         WidgetsSetup::Toolbar,
@@ -5368,7 +5369,7 @@ fn the_overview_scroll_area_page_has_rows_and_visible_scroll_bars() {
 
 /// Gallery groups with no touch scenario because they are not interactive, or
 /// are built only from widgets whose own groups have one.
-const GROUPS_WITHOUT_TOUCH: [(&str, &str); 10] = [
+const GROUPS_WITHOUT_TOUCH: [(&str, &str); 11] = [
     (
         "ThemeEditor",
         "a card of steppers, sliders, combos and fields, each covered by its own group",
@@ -5389,6 +5390,7 @@ const GROUPS_WITHOUT_TOUCH: [(&str, &str); 10] = [
     ("Toast", "display only: a timed message"),
     ("ProgressBar", "display only: how far a task is"),
     ("Callout", "display only: a text pinned to a point"),
+    ("Spinner", "display only: a turning ring"),
     ("Theme", "colors and fonts, no input"),
     ("Accessibility", "the accessibility tree, not input"),
 ];
