@@ -1,6 +1,8 @@
 //! `scroll_area` tests.
 
-use crate::helpers::{headless_app, hover, lay_out, pointer_location, real_input, tick, wheel_app};
+use crate::helpers::{
+    headless_app, hover, lay_out, pointer_location, real_input, settle_frames, tick, wheel_app,
+};
 use bevy::MinimalPlugins;
 use bevy::asset::AssetPlugin;
 use bevy::camera::ClearColor;
@@ -15,7 +17,7 @@ use bevy::ui::{ComputedNode, FixedNode, Pressed, UiGlobalTransform};
 use bevy::ui_widgets::{
     Activate, ControlOrientation, ScrollIntoView, Scrollbar, ScrollbarDragState, ScrollbarThumb,
 };
-use bevy::window::WindowPlugin;
+use bevy::window::{PrimaryWindow, Window, WindowPlugin};
 use bevy_pluim::UiRoot;
 use bevy_pluim::WidgetsPlugin;
 use bevy_pluim::combo::{Combo, ComboState};
@@ -26,6 +28,7 @@ use bevy_pluim::scroll_area::{ClearOfCorners, ScrollArea, ScrollBar, ScrollConte
 use bevy_pluim::select::{Item, Selection};
 use bevy_pluim::slider::Slider;
 use bevy_pluim::theme::{Theme, ThemeMode};
+use bevy_pluim::virtual_list::{RowHeight, VirtualList, VirtualListRow};
 
 #[test]
 fn a_scroll_area_scene_has_its_contents_as_a_scene_and_both_scroll_bars() {
@@ -1726,4 +1729,96 @@ fn only_a_primary_press_or_a_finger_drives_a_scroll_bar() {
         press_and_move(&mut app, thumb, PointerButton::Primary, pointer);
         assert!(scroll_of(&app, contents).y > paged, "thumb, {pointer:?}");
     }
+}
+
+/// Ten thousand rows of 28 px.
+const LONG_LIST_LENGTH: f32 = 280_000.0;
+
+fn thumb_size(app: &App, bar: Entity) -> Vec2 {
+    let thumb = app.world().get::<Children>(bar).unwrap()[0];
+    app.world().get::<ComputedNode>(thumb).unwrap().size()
+}
+
+#[test]
+fn a_scroll_thumb_over_ten_thousand_rows_is_long_enough_to_grab() {
+    let mut app = headless_app();
+    let (vertical, horizontal) = two_axis_scroll_area(&mut app);
+    lay_out_scroll_contents(&mut app, Vec2::splat(400.0), Vec2::splat(LONG_LIST_LENGTH));
+    for (track, expected) in [(400.0, 24.0), (16.0, 16.0)] {
+        lay_out(&mut app, vertical, Vec2::new(10.0, track), Vec2::ZERO);
+        lay_out(&mut app, horizontal, Vec2::new(track, 10.0), Vec2::ZERO);
+        app.update();
+        assert_eq!(thumb_size(&app, vertical), Vec2::new(10.0, expected));
+        assert_eq!(thumb_size(&app, horizontal), Vec2::new(expected, 10.0));
+    }
+}
+
+#[test]
+fn dragging_the_thumb_of_a_long_virtual_list_over_its_track_shows_the_last_row() {
+    let mut app = wheel_app();
+    app.world_mut().spawn((Window::default(), PrimaryWindow));
+    let root = app.world_mut().spawn(Node::default()).id();
+    app.world_mut().spawn((
+        Node::default(),
+        ScrollArea::bundle(
+            |contents: &mut ChildSpawner| {
+                contents.spawn((
+                    VirtualList::new(RowHeight::new(28.0).unwrap()),
+                    Selection::builder()
+                        .zero_or_one()
+                        .build_with_items((0..10_000).map(|i| Item::new(i.to_string()))),
+                ));
+            },
+            true,
+            false,
+        ),
+        ChildOf(root),
+    ));
+    app.update();
+    let (bar, contents) = app
+        .world_mut()
+        .query::<(Entity, &Scrollbar)>()
+        .iter(app.world())
+        .map(|(entity, bar)| (entity, bar.target))
+        .next()
+        .unwrap();
+    let list = app.world().get::<Children>(contents).unwrap()[0];
+    let thumb = app.world().get::<Children>(bar).unwrap()[0];
+    // The contents pad the list by 3 px on each side.
+    let view = Vec2::new(100.0, 400.0);
+    let list_size = Vec2::new(94.0, LONG_LIST_LENGTH);
+    lay_out(&mut app, bar, Vec2::new(10.0, view.y), Vec2::ZERO);
+    lay_out(&mut app, contents, view, list_size + Vec2::splat(6.0));
+    lay_out(&mut app, list, list_size, list_size);
+    app.world_mut()
+        .entity_mut(list)
+        .insert(UiGlobalTransform::from_translation(Vec2::new(
+            0.0,
+            (list_size.y - view.y).mul_add(0.5, 3.0),
+        )));
+    settle_frames(&mut app);
+
+    let start = Vec2::ZERO;
+    let end = Vec2::new(0.0, view.y);
+    let mouse = PointerId::Mouse;
+    let primary = PointerButton::Primary;
+    real_input(&mut app, mouse, thumb, start, PointerAction::Press(primary));
+    real_input(
+        &mut app,
+        mouse,
+        thumb,
+        end,
+        PointerAction::Move { delta: end },
+    );
+    real_input(&mut app, mouse, thumb, end, PointerAction::Release(primary));
+    settle_frames(&mut app);
+
+    assert_eq!(scroll_of(&app, contents).y, LONG_LIST_LENGTH + 6.0 - view.y);
+    let last_shown = app
+        .world_mut()
+        .query::<&VirtualListRow>()
+        .iter(app.world())
+        .filter_map(|row| row.shown.map(|shown| shown.index))
+        .max();
+    assert_eq!(last_shown, Some(9_999));
 }
