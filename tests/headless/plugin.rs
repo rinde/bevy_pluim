@@ -1,12 +1,14 @@
 //! `plugin` tests.
 
-use crate::helpers::{headless_app, spawn_toolbar, three_chips, ui_root_count};
+use crate::helpers::{headless_app, press_key_on, spawn_toolbar, three_chips, ui_root_count};
 use bevy::MinimalPlugins;
 use bevy::camera::ClearColor;
 use bevy::input::InputPlugin;
+use bevy::input_focus::tab_navigation::{TabGroup, TabIndex};
+use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::picking::DefaultPickingPlugins;
 use bevy::prelude::*;
-use bevy::window::WindowPlugin;
+use bevy::window::{PrimaryWindow, WindowPlugin};
 use bevy_pluim::UiRoot;
 use bevy_pluim::WidgetsPlugin;
 use bevy_pluim::filter_chips::FilterChips;
@@ -42,6 +44,103 @@ fn a_node_parented_after_its_node_was_added_is_not_a_ui_root() {
         .iter(app.world())
         .count();
     assert_eq!(roots, 1);
+}
+
+#[derive(Debug, Copy, Clone)]
+enum Attach {
+    AddChild,
+    InsertChildOf,
+}
+
+fn tab_stop(app: &mut App, parent: Entity) -> Entity {
+    app.world_mut()
+        .spawn((Node::default(), TabIndex(0), ChildOf(parent)))
+        .id()
+}
+
+#[test]
+fn tab_and_shift_tab_visit_every_control_of_a_group_attached_after_it_was_spawned() {
+    for attach in [Attach::AddChild, Attach::InsertChildOf] {
+        let mut app = headless_app();
+        app.world_mut().spawn((Window::default(), PrimaryWindow));
+        let root = app.world_mut().spawn(Node::default()).id();
+        let a = tab_stop(&mut app, root);
+        let group = app.world_mut().spawn(Node::default()).id();
+        let b1 = tab_stop(&mut app, group);
+        let b2 = tab_stop(&mut app, group);
+        match attach {
+            Attach::AddChild => {
+                app.world_mut().entity_mut(root).add_child(group);
+            }
+            Attach::InsertChildOf => {
+                app.world_mut().entity_mut(group).insert(ChildOf(root));
+            }
+        }
+        let c = tab_stop(&mut app, root);
+        app.update();
+        app.world_mut()
+            .get_resource_mut::<InputFocus>()
+            .unwrap()
+            .set(a, FocusCause::Navigated);
+        app.update();
+
+        let visit = |app: &mut App| {
+            let mut visited = Vec::new();
+            for _ in 0..8 {
+                press_key_on(app, KeyCode::Tab);
+                visited.push(
+                    app.world()
+                        .get_resource::<InputFocus>()
+                        .unwrap()
+                        .get()
+                        .unwrap(),
+                );
+            }
+            visited
+        };
+        assert_eq!(visit(&mut app), [b1, b2, c, a, b1, b2, c, a], "{attach:?}");
+        press_key_on(&mut app, KeyCode::ShiftLeft);
+        assert_eq!(visit(&mut app), [c, b2, b1, a, c, b2, b1, a], "{attach:?}");
+    }
+}
+
+#[test]
+fn a_parented_node_loses_the_name_and_tab_group_that_came_with_ui_root() {
+    let mut app = headless_app();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let child = app.world_mut().spawn(Node::default()).id();
+
+    app.world_mut().entity_mut(root).add_child(child);
+
+    let child = app.world().entity(child);
+    assert!(!child.contains::<Name>());
+    assert!(!child.contains::<TabGroup>());
+    assert!(app.world().entity(root).contains::<TabGroup>());
+}
+
+#[test]
+fn a_parented_node_keeps_the_name_and_tab_group_of_the_app() {
+    let mut app = headless_app();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let spawned_with = app
+        .world_mut()
+        .spawn((Node::default(), Name::new("menu"), TabGroup::new(0)))
+        .id();
+    let inserted_later = app.world_mut().spawn(Node::default()).id();
+    app.world_mut()
+        .entity_mut(inserted_later)
+        .insert((Name::new("dialog"), TabGroup::new(3)));
+
+    app.world_mut()
+        .entity_mut(root)
+        .add_children(&[spawned_with, inserted_later]);
+
+    for (node, name, order) in [(spawned_with, "menu", 0), (inserted_later, "dialog", 3)] {
+        let node = app.world().entity(node);
+        assert!(!node.contains::<UiRoot>());
+        assert_eq!(node.get::<Name>().unwrap().as_str(), name);
+        assert_eq!(node.get::<TabGroup>().unwrap().order, order);
+    }
 }
 
 #[test]

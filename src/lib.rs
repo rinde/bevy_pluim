@@ -214,17 +214,49 @@ impl Plugin for WidgetsPlugin {
 
 fn add_ui_root(
     t: On<Add<Node>>,
-    app_root: Query<(), (Without<ChildOf>, Without<UiTargetCamera>)>,
+    app_root: Query<
+        (Has<Name>, Has<TabGroup>, Has<UiRoot>),
+        (Without<ChildOf>, Without<UiTargetCamera>),
+    >,
     mut commands: Commands,
 ) {
     let entity = t.event().event_target();
-    if app_root.contains(entity) {
-        commands.entity(entity).insert(UiRoot);
-    }
+    let Ok((name, tab_group, false)) = app_root.get(entity) else {
+        return;
+    };
+    commands
+        .entity(entity)
+        .insert((UiRoot, AppOwned { name, tab_group }));
 }
 
-fn drop_ui_root_when_parented(t: On<Insert<ChildOf>>, mut commands: Commands) {
-    commands.entity(t.event().event_target()).remove::<UiRoot>();
+/// What a node had of its own before it became a [`UiRoot`].
+#[derive(Component)]
+struct AppOwned {
+    name: bool,
+    tab_group: bool,
+}
+
+fn drop_ui_root_when_parented(
+    t: On<Insert<ChildOf>>,
+    roots: Query<(Option<&AppOwned>, Option<&Name>, Option<&TabGroup>), With<UiRoot>>,
+    mut commands: Commands,
+) {
+    let entity = t.event().event_target();
+    let Ok((own, name, tab_group)) = roots.get(entity) else {
+        return;
+    };
+    let mut node = commands.entity(entity);
+    node.remove::<(UiRoot, AppOwned)>();
+    // The values are checked too: the app may have replaced either one since.
+    if !own.is_some_and(|own| own.name) && name.is_some_and(|name| name.as_str() == "UiRoot") {
+        node.remove::<Name>();
+    }
+    if !own.is_some_and(|own| own.tab_group)
+        && tab_group.is_some_and(|group| group.order == 0 && !group.modal)
+    {
+        // A tab group nested in the root's would make Tab skip controls.
+        node.remove::<TabGroup>();
+    }
 }
 
 fn setup(roots: Query<(), With<UiRoot>>) {
@@ -240,7 +272,8 @@ fn setup(roots: Query<(), With<UiRoot>>) {
 /// Marks the one node without a parent that all other UI hangs off.
 ///
 /// Added to a parentless [`Node`] without a [`UiTargetCamera`]; insert the camera in the same
-/// bundle. Removed when the node gets a [`ChildOf`]. An error is logged at startup unless
+/// bundle. Removed when the node gets a [`ChildOf`], with the [`Name`] and [`TabGroup`] it
+/// brought; the app's own stay. An error is logged at startup unless
 /// exactly one root exists.
 #[derive(Component, Debug, Copy, Clone)]
 #[require(Name::new("UiRoot"), TabGroup::new(0))]
