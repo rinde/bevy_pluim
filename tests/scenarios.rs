@@ -4366,7 +4366,7 @@ fn a_light_dark_toggle_does_not_take_the_focus_from_another_widget() {
 mod overview;
 
 #[test]
-fn every_page_of_the_overview_is_centerd_in_the_same_area_and_fits_the_window() {
+fn every_page_of_the_overview_is_centered_in_the_same_area_and_fits_the_window() {
     let mut app = App::new();
     app.add_plugins(bevy_stagecraft::HeadlessPlugins::default());
     app.init_resource::<ClearColor>();
@@ -4499,7 +4499,7 @@ fn every_page_of_the_overview_is_centerd_in_the_same_area_and_fits_the_window() 
         if row.width() < page_rect.width() {
             assert!(
                 (row.center().x - page_rect.center().x).abs() <= 1.0,
-                "{tab}: the row of variants is not centerd in the page"
+                "{tab}: the row of variants is not centered in the page"
             );
         }
         let variants: Vec<Rect> = world
@@ -4525,7 +4525,7 @@ fn every_page_of_the_overview_is_centerd_in_the_same_area_and_fits_the_window() 
         for (_, left, right) in &lines {
             assert!(
                 ((left + right) / 2.0 - row.center().x).abs() <= 1.0,
-                "{tab}: a line of variants ({left}..{right}) is not centerd in the row {}..{}",
+                "{tab}: a line of variants ({left}..{right}) is not centered in the row {}..{}",
                 row.min.x,
                 row.max.x
             );

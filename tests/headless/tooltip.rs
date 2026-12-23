@@ -179,7 +179,7 @@ fn a_tooltip_popup_keeps_six_pixels_from_the_left_and_right_window_edges() {
     let (mut app, _) = placement_app((800, 600), Vec2::new(400.0, 100.0), Vec2::new(20.0, 20.0));
     assert!(
         (placed_popup(&mut app, popup).0 - 350.0).abs() < 0.01,
-        "a node away from the edges has its popup centerd"
+        "a node away from the edges has its popup centered"
     );
 }
 
