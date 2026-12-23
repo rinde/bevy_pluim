@@ -80,7 +80,8 @@ arrows inside.
 ## Disabled widgets
 
 `InteractionDisabled` goes on the widget the app spawned. A `NumericStepper` and a `TextField`
-pass it on to their parts. So do the widgets with a `RovingGroup` (`disabled.rs`), to every
+pass it on to their parts. `Combo`, `FilterCombo` and `ColorPaletteCombo` pass it on to their
+button and close an open popup ([popup](../modules/popup.md)). So do the widgets with a `RovingGroup` (`disabled.rs`), to every
 item button, also one spawned later: Bevy's `Button` then ignores clicks and keys, the group
 has no tab stop, and the focus leaves it. A button the app disabled itself, before or while
 the widget is disabled, stays disabled when the widget is enabled. A `TabBar` passes nothing
