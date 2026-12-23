@@ -266,3 +266,19 @@ fn a_widget_is_found_by_its_short_type_path() {
         assert_eq!(found.type_id(), TypeId::of::<PushButton>());
     });
 }
+
+#[test]
+fn a_stepper_value_keeps_its_type_path_under_the_numeric_stepper_module() {
+    with_registry(|registry| {
+        for name in [
+            "Value",
+            "FloatValue",
+            "UIntValue<u8>",
+            "ValueRef",
+            "ValueReferrers",
+        ] {
+            let path = format!("bevy_pluim::numeric_stepper::{name}");
+            assert!(registry.get_with_type_path(&path).is_some(), "{path}");
+        }
+    });
+}
