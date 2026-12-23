@@ -19,7 +19,6 @@ use bevy::picking::DefaultPickingPlugins;
 use bevy::picking::backend::HitData;
 use bevy::picking::events::{
     Pointer, PointerClick, PointerDrag, PointerOut, PointerOver, PointerPress, PointerRelease,
-    pointer_events,
 };
 use bevy::picking::hover::Hovered;
 use bevy::picking::pointer::{Location, PointerButton, PointerId};
@@ -1027,7 +1026,7 @@ pub fn wheel_app() -> App {
             PreUpdate,
             write_fake_hover
                 .after(bevy::picking::hover::generate_hovermap)
-                .before(pointer_events),
+                .before(bevy::picking::hover::update_interactions),
         );
     });
     app.update();
@@ -1350,4 +1349,31 @@ pub fn mislabel(app: &mut App, entity: Entity) {
 
 pub fn label_of(app: &App, entity: Entity) -> Option<&str> {
     accessibility_node_of(app, entity).label()
+}
+
+/// Sends `action` of `pointer` over `target` through picking; needs [`wheel_app`].
+pub fn real_input(
+    app: &mut App,
+    pointer: PointerId,
+    target: Entity,
+    at: Vec2,
+    action: bevy::picking::pointer::PointerAction,
+) {
+    hover(app, &[(pointer, target)]);
+    let mut location = pointer_location();
+    location.position = at;
+    app.world_mut()
+        .write_message(bevy::picking::pointer::PointerInput::new(
+            pointer, location, action,
+        ));
+    app.update();
+}
+
+/// Lays out `entity` by hand, centered on the origin: the headless app has no layout.
+pub fn lay_out(app: &mut App, entity: Entity, size: Vec2, content: Vec2) {
+    let mut computed = ComputedNode::DEFAULT;
+    computed.size = size;
+    computed.content_size = content;
+    computed.inverse_scale_factor = 1.0;
+    app.world_mut().entity_mut(entity).insert(computed);
 }

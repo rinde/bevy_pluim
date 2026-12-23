@@ -177,8 +177,8 @@ fn key_closes(input: &KeyboardInput, selection: Option<&SelectionValue>) -> bool
 
 /// Closes `combo` when the focus leaves its focus target for something outside the popup.
 ///
-/// A click inside the popup keeps it open and returns the focus; focus nobody took goes back to
-/// the button.
+/// A click inside the popup or a press on the button keeps it open and returns the focus; focus
+/// nobody took otherwise goes back to the button.
 pub(crate) fn close_on_focus_lost(
     combo: Entity,
 ) -> impl Fn(On<FocusLost>, Query<(&ComboState, &PopupParts)>, PopupPointers, ResMut<InputFocus>, Commands)
@@ -196,6 +196,10 @@ pub(crate) fn close_on_focus_lost(
         if open {
             // The release on the button toggles the popup; closing here would reopen it.
             if pointers.pressed_over(parts.button) {
+                // A release elsewhere leaves it open, where Escape still has to reach it.
+                if focus.get().is_none_or(|new| new == parts.button) {
+                    focus.set(parts.focus, FocusCause::Navigated);
+                }
                 return;
             }
             // Keep this above the hover check: a pointer resting on the popup must not hold it open.

@@ -5,7 +5,7 @@ use bevy::platform::collections::HashSet;
 use bevy::prelude::*;
 use bevy::text::{DEFAULT_REM_SIZE_PX, LineBreak, TextLayout};
 
-use crate::select::{ChangedItems, Item};
+use crate::select::{ChangedItems, ChangedRows, Item};
 use crate::theme::Theme;
 use crate::toolbar::{Tool, ToolbarButton};
 
@@ -54,7 +54,7 @@ pub enum BadgeTone {
 /// ```
 #[derive(Component, Clone, Debug, Default, PartialEq, Eq, Reflect)]
 #[reflect(Component)]
-#[component(immutable)]
+#[component(immutable, summary_tick)]
 pub struct Badge {
     /// The text of the badge, usually a count. Empty shows no badge.
     pub text: String,
@@ -120,7 +120,7 @@ struct BadgeLabel;
 /// none.
 fn mirror_item_badges(
     changed_items: ChangedItems<Tool>,
-    changed_badges: Query<Entity, (With<Item<Tool>>, Changed<Badge>)>,
+    changed_badges: ChangedRows<Badge, With<Item<Tool>>>,
     new_buttons: Query<Entity, Changed<ToolbarButton>>,
     mut removed: RemovedComponents<Badge>,
     buttons: Query<(Entity, &ToolbarButton, Option<&Badge>)>,
@@ -133,7 +133,7 @@ fn mirror_item_badges(
         changed_items
             .iter()
             .map(|(item, _)| item)
-            .chain(&changed_badges)
+            .chain(changed_badges.iter())
             .chain(removed.read()),
     );
     let new_buttons: Vec<Entity> = new_buttons.iter().collect();

@@ -2,14 +2,14 @@
 
 use crate::helpers::{
     Activations, background, click_with, headless_app_with, pointer_location, press_with,
-    spawn_push_button,
+    real_input, spawn_push_button, wheel_app,
 };
 use bevy::picking::backend::HitData;
 use bevy::picking::events::{Pointer, PointerRelease, PointerState};
-use bevy::picking::pointer::{Location, PointerButton, PointerId};
+use bevy::picking::pointer::{Location, PointerAction, PointerButton, PointerId};
 use bevy::prelude::*;
 use bevy::ui::{InteractionDisabled, Pressed};
-use bevy::ui_widgets::{Activate, Button, UiWidgetsPlugins};
+use bevy::ui_widgets::{Activate, ActivateOnPress, Button, UiWidgetsPlugins};
 use bevy_pluim::theme::DEFAULT_LIGHT_THEME_COLORS;
 
 const OTHERS: [PointerButton; 2] = [PointerButton::Secondary, PointerButton::Middle];
@@ -146,4 +146,37 @@ fn a_secondary_press_on_a_disabled_button_leaves_a_later_pressed_alone() {
         .insert(Pressed);
     app.update();
     assert!(app.world().entity(own).contains::<Pressed>());
+}
+
+#[test]
+fn only_a_primary_press_or_a_finger_activates_a_button_that_activates_on_press() {
+    let mut app = wheel_app();
+    app.init_resource::<Activations>();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let button = app
+        .world_mut()
+        .spawn((Node::default(), Button, ActivateOnPress, ChildOf(root)))
+        .observe(|_: On<Activate>, mut activations: ResMut<Activations>| activations.0 += 1)
+        .id();
+    app.update();
+    let send = |app: &mut App, pointer, action| {
+        real_input(app, pointer, button, Vec2::ZERO, action);
+    };
+    for other in OTHERS {
+        send(&mut app, PointerId::Mouse, PointerAction::Press(other));
+        assert!(!app.world().entity(button).contains::<Pressed>());
+        // A primary press while another button is held activates nothing either.
+        let primary = PointerButton::Primary;
+        send(&mut app, PointerId::Mouse, PointerAction::Press(primary));
+        send(&mut app, PointerId::Mouse, PointerAction::Release(primary));
+        send(&mut app, PointerId::Mouse, PointerAction::Release(other));
+        assert!(app.world().entity(button).contains::<ActivateOnPress>());
+    }
+    assert_eq!(activations(&app), 0);
+    for (count, pointer) in [(1, PointerId::Mouse), (2, PointerId::Touch(1))] {
+        let primary = PointerButton::Primary;
+        send(&mut app, pointer, PointerAction::Press(primary));
+        send(&mut app, pointer, PointerAction::Release(primary));
+        assert_eq!(activations(&app), count);
+    }
 }

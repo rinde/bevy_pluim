@@ -1,6 +1,6 @@
 //! `scroll_area` tests.
 
-use crate::helpers::{headless_app, hover, pointer_location, tick, wheel_app};
+use crate::helpers::{headless_app, hover, lay_out, pointer_location, real_input, tick, wheel_app};
 use bevy::MinimalPlugins;
 use bevy::asset::AssetPlugin;
 use bevy::camera::ClearColor;
@@ -9,10 +9,12 @@ use bevy::input::InputPlugin;
 use bevy::picking::DefaultPickingPlugins;
 use bevy::picking::backend::HitData;
 use bevy::picking::events::{Pointer, PointerClick, PointerDrag, PointerPress, PointerRelease};
-use bevy::picking::pointer::{PointerButton, PointerId};
+use bevy::picking::pointer::{PointerAction, PointerButton, PointerId};
 use bevy::prelude::*;
 use bevy::ui::{ComputedNode, FixedNode, Pressed, UiGlobalTransform};
-use bevy::ui_widgets::{Activate, ControlOrientation, ScrollIntoView, Scrollbar, ScrollbarThumb};
+use bevy::ui_widgets::{
+    Activate, ControlOrientation, ScrollIntoView, Scrollbar, ScrollbarDragState, ScrollbarThumb,
+};
 use bevy::window::WindowPlugin;
 use bevy_pluim::UiRoot;
 use bevy_pluim::WidgetsPlugin;
@@ -1662,4 +1664,66 @@ fn a_finger_that_moves_past_the_threshold_pans_and_activates_nothing_and_one_tha
         2,
         "a pan"
     );
+}
+
+/// A laid out area with its vertical bar, the bar's thumb and its contents.
+fn pointed_bar() -> (App, Entity, Entity, Entity) {
+    let mut app = wheel_app();
+    let root = app.world_mut().spawn(Node::default()).id();
+    app.world_mut().spawn((
+        Node::default(),
+        ScrollArea::bundle(|_: &mut ChildSpawner| {}, true, false),
+        ChildOf(root),
+    ));
+    app.update();
+    let (bar, contents) = app
+        .world_mut()
+        .query::<(Entity, &Scrollbar)>()
+        .iter(app.world())
+        .find(|(_, bar)| bar.orientation == ControlOrientation::Vertical)
+        .map(|(entity, bar)| (entity, bar.target))
+        .unwrap();
+    let thumb = app.world().get::<Children>(bar).unwrap()[0];
+    lay_out(&mut app, bar, Vec2::new(10.0, 100.0), Vec2::ZERO);
+    lay_out(
+        &mut app,
+        contents,
+        Vec2::new(100.0, 100.0),
+        Vec2::new(100.0, 400.0),
+    );
+    (app, bar, thumb, contents)
+}
+
+fn press_and_move(app: &mut App, target: Entity, button: PointerButton, pointer: PointerId) {
+    let start = Vec2::new(0.0, 40.0);
+    let end = start + Vec2::new(0.0, 10.0);
+    real_input(app, pointer, target, start, PointerAction::Press(button));
+    let delta = end - start;
+    real_input(app, pointer, target, end, PointerAction::Move { delta });
+    real_input(app, pointer, target, end, PointerAction::Release(button));
+}
+
+#[test]
+fn only_a_primary_press_or_a_finger_drives_a_scroll_bar() {
+    for button in [PointerButton::Secondary, PointerButton::Middle] {
+        let (mut app, bar, thumb, contents) = pointed_bar();
+        press_and_move(&mut app, bar, button, PointerId::Mouse);
+        assert_eq!(scroll_of(&app, contents), Vec2::ZERO, "track, {button:?}");
+        press_and_move(&mut app, thumb, button, PointerId::Mouse);
+        assert_eq!(scroll_of(&app, contents), Vec2::ZERO, "thumb, {button:?}");
+        assert!(
+            !app.world()
+                .get::<ScrollbarDragState>(thumb)
+                .unwrap()
+                .dragging
+        );
+    }
+    for pointer in [PointerId::Mouse, PointerId::Touch(1)] {
+        let (mut app, bar, thumb, contents) = pointed_bar();
+        press_and_move(&mut app, bar, PointerButton::Primary, pointer);
+        let paged = scroll_of(&app, contents).y;
+        assert!(paged > 0.0, "track, {pointer:?}");
+        press_and_move(&mut app, thumb, PointerButton::Primary, pointer);
+        assert!(scroll_of(&app, contents).y > paged, "thumb, {pointer:?}");
+    }
 }

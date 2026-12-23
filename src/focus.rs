@@ -9,13 +9,16 @@ use bevy::ecs::entity::EntityHashSet;
 use bevy::ecs::system::SystemParam;
 use bevy::input::keyboard::KeyboardInput;
 use bevy::input_focus::tab_navigation::TabIndex;
-use bevy::input_focus::{FocusCause, FocusedInput, InputFocus, InputFocusVisible};
+use bevy::input_focus::{
+    FocusCause, FocusedInput, InputFocus, InputFocusSystems, InputFocusVisible,
+};
 use bevy::prelude::*;
 use bevy::ui::{InteractionDisabled, Selected, UiSystems};
 use bevy::ui_widgets::{Activate, ActiveDescendant, ListItem, ScrollIntoView, Tab};
 
 use crate::select::SelectionParam;
 use crate::theme::Theme;
+use crate::virtual_list::VirtualList;
 
 /// Width of the focus ring, in logical pixels.
 pub(crate) const FOCUS_RING_WIDTH: f32 = 2.0;
@@ -34,6 +37,14 @@ impl Plugin for FocusPlugin {
     fn build(&self, app: &mut App) {
         app.add_observer(navigate_roving_group)
             .add_systems(PostUpdate, draw_focus_ring.in_set(DrawFocusRing))
+            // After the focus events, which give a list its active row.
+            .add_systems(
+                PostUpdate,
+                scroll_to_tabbed_focus
+                    .run_if(tab_just_pressed)
+                    .after(InputFocusSystems::FocusChangeEvents)
+                    .after(UiSystems::PostLayout),
+            )
             .init_resource::<HiddenDirty>()
             .add_systems(
                 PostUpdate,
@@ -482,6 +493,45 @@ struct FocusRingOutline;
 #[derive(Component, Debug, Copy, Clone)]
 struct OutlineUnderRing(Outline);
 
+/// The entity that shows the focus ring of the focused `entity`.
+fn ringed_by(
+    entity: Entity,
+    ring_on: &Query<&RingOn>,
+    active: &Query<&ActiveDescendant>,
+) -> Option<Entity> {
+    if let Ok(RingOn(target)) = ring_on.get(entity) {
+        return Some(*target);
+    }
+    match active.get(entity) {
+        Ok(ActiveDescendant(row)) => *row,
+        Err(_) => Some(entity),
+    }
+}
+
+/// Whether Tab went down this frame.
+pub(crate) fn tab_just_pressed(keys: Option<Res<ButtonInput<KeyCode>>>) -> bool {
+    keys.is_some_and(|keys| keys.just_pressed(KeyCode::Tab))
+}
+
+/// Scrolls what Tab gave the focus to into view; a [`VirtualList`] scrolls to its own row.
+fn scroll_to_tabbed_focus(
+    focus: Res<InputFocus>,
+    virtual_lists: Query<(), With<VirtualList>>,
+    ring_on: Query<&RingOn>,
+    active: Query<&ActiveDescendant>,
+    mut commands: Commands,
+) {
+    let Some(focused) = focus
+        .get()
+        .filter(|entity| !virtual_lists.contains(*entity))
+    else {
+        return;
+    };
+    if let Some(entity) = ringed_by(focused, &ring_on, &active) {
+        commands.trigger(ScrollIntoView { entity });
+    }
+}
+
 /// Draws the focus ring as an [`Outline`] on the focused entity, or on its [`ActiveDescendant`]
 /// row for a list. An existing [`Outline`] is kept aside while the ring shows.
 fn draw_focus_ring(
@@ -503,16 +553,10 @@ fn draw_focus_ring(
     mut commands: Commands,
 ) {
     let ringed = focus.get().and_then(|entity| {
-        if let Ok(RingOn(target)) = ring_on.get(entity) {
-            return Some(*target);
-        }
-        if !visible.0 {
+        if !visible.0 && !ring_on.contains(entity) {
             return None;
         }
-        match active.get(entity) {
-            Ok(ActiveDescendant(row)) => *row,
-            Err(_) => Some(entity),
-        }
+        ringed_by(entity, &ring_on, &active)
     });
     // Touch only the previous and the current entity: candidates include every list row.
     if let Some(previous) = *ringed_before

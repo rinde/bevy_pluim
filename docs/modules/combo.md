@@ -24,5 +24,5 @@ Cross-cutting design: [popups](../design/popups.md), [lists and selection](../de
 ## Tests
 
 - `a_combo_shows_its_placeholder_while_nothing_is_selected_and_the_selection_after`, `renaming_the_selected_item_updates_a_combos_button_and_popup_but_not_its_placeholder`, `a_combo_pointed_at_another_selection_follows_it_and_picks_into_it_only`, `a_combo_popup_skips_a_header_for_keys_and_clicks_and_follows_the_theme`, `a_combo_button_*`, `a_theme_change_keeps_an_open_combo_button_highlighted`, `a_disabled_combo_button_is_not_highlighted`, `combo_values_follow_renames_and_resets_and_idle_frames_do_not_visit_them`.
-- `panel_scroll_closes_combo.ron`, `combo_keeps_list_inside_window.ron`, `combo_header_click_keeps_popup_open.ron`, `combo_drag_out_keeps_popup_open.ron`, `combo_accessible_combo_box.ron`.
+- `panel_scroll_closes_combo.ron`, `combo_keeps_list_inside_window.ron`, `combo_header_click_keeps_popup_open.ron`, `combo_drag_out_keeps_popup_open.ron`, `combo_keyboard_press_slid_off_keeps_escape.ron`, `combo_accessible_combo_box.ron`.
 - Workload `combos-idle`.

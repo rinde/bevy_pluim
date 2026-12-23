@@ -270,11 +270,12 @@ pub(crate) fn look(
             bar: None,
         },
         Tone::Danger | Tone::Neutral => {
-            let icon = if on && !pressed {
-                IconColor::AccentSubtleText
-            } else if on {
+            // The pressed fill is too dark for the colored and secondary inks.
+            let icon = if pressed {
                 IconColor::TextPrimary
-            } else if tone == Tone::Danger && (hovered || pressed) {
+            } else if on {
+                IconColor::AccentSubtleText
+            } else if tone == Tone::Danger && hovered {
                 IconColor::DangerHoverText
             } else if size == IconButtonSize::Small && !hovered {
                 IconColor::TextSecondary

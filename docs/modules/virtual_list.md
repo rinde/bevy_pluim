@@ -17,7 +17,7 @@ Cross-cutting design: [lists and selection](../design/lists-and-selection.md), [
 ## Selection and keyboard
 
 - Selection is as for a `List`; only a primary click or tap toggles, and other buttons bubble on for an app's context menu.
-- It is not a `ListBox` (that would see only pooled rows) but one tab stop with its own observer: arrows move the active row, wrapping; Page Up / Down move by a view of rows, stopping at the ends (first Page Down goes to the first item); Home / End; Enter / Space toggle it (`toggle_selected`, so a `One` keeps its item). Moving scrolls the row into view. These keys do not propagate.
+- It is not a `ListBox` (that would see only pooled rows) but one tab stop with its own observer: arrows move the active row, wrapping; Page Up / Down move by a view of rows, stopping at the ends (first Page Down goes to the first item); Home / End; Enter / Space toggle it (`toggle_selected`, so a `One` keeps its item). Moving scrolls the row into view, as does Tab to the list for the active row, pooled or not. These keys do not propagate.
 - `ActiveDescendant` names the active row while it is pooled. Focus loss clears the active row.
 - `show_rows` and `activate_on_focus` run before `DrawFocusRing`, so the ring is right the same frame. `activate_on_focus` reads `InputFocus` rather than observing `FocusGained`, which comes after layout.
 
@@ -41,5 +41,5 @@ Cross-cutting design: [lists and selection](../design/lists-and-selection.md), [
 ## Tests and benchmarks
 
 - `invalid_virtual_list_row_heights_are_rejected_and_the_minimum_keeps_the_pool_bounded`, `separated_virtual_list_rejects_a_row_height_at_or_below_its_chrome`, `only_a_primary_click_or_touch_picks_a_virtual_list_row`, `enter_or_space_on_a_selected_virtual_list_row_deselects_it_as_far_as_the_selection_allows`, `a_virtual_list_is_cleared_when_the_source_behind_its_selection_is_despawned`, `lookups_do_not_walk_the_rows`.
-- `virtual_list_keyboard_pages.ron`, `virtual_list_separated_ring_follows_selection.ron`, `virtual_list_separated_keyboard_pages.ron` (`SeparatedVirtualList`), `virtual_list_headers_scrolls_and_picks.ron` (`GroupedVirtualList`).
+- `virtual_list_keyboard_pages.ron`, `virtual_list_tab_scrolls_to_the_selected_row.ron`, `virtual_list_separated_ring_follows_selection.ron`, `virtual_list_separated_keyboard_pages.ron` (`SeparatedVirtualList`), `virtual_list_headers_scrolls_and_picks.ron` (`GroupedVirtualList`).
 - Workloads `virtual-list`, `virtual-lists`, `virtual-list-scrolling`, `virtual-list-pickers`.

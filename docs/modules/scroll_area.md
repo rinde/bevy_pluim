@@ -22,7 +22,7 @@ Cross-cutting design: [scrolling](../design/scrolling.md).
 ## Scroll bars
 
 - `ScrollBar` is a zero-sized immutable marker. The axis is the `orientation` of the `bevy_ui_widgets` `Scrollbar` on the same entity. A bar without a `Scrollbar` does nothing.
-- Its hook queues one idempotent command that reuses or spawns exactly one `ScrollThumb` (also a `ScrollbarThumb`, no `Node` of ours), so the widget sizes, places and drags it and pages on a track click.
+- Its hook queues one idempotent command that reuses or spawns exactly one `ScrollThumb` (also a `ScrollbarThumb`, no `Node` of ours), so the widget sizes, places and drags it and pages on a track click. A secondary or middle button neither pages nor drags ([`primary_press.rs`](primary_press.md)).
 - `show_scroll_bars` hides a bar whose axis fits, looking again when the contents lay out or the `Scrollbar` changes; `refresh_changed_scroll_bars` re-places a changed bar.
 - Theming touches only the marked thumb; other children of a bar are the app's.
 - The thumb background is `thumb_background(colors, hovered, pressed)` (`scroll_thumb_background`, `hovered_item`, `selected_hovered_item`), used by the pointer handler, the `ScrollbarDragState` restyle and `theme_scroll_area`, so a theme change keeps the hover color.

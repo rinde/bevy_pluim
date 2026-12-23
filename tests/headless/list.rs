@@ -915,6 +915,15 @@ fn a_list_row_shows_its_items_note_and_follows_changes_to_it() {
     assert_eq!(texts(&mut app, delft), ["Delft", "closed"]);
     assert_eq!(name(&app, delft).as_deref(), Some("Delft closed"));
     assert_eq!(texts(&mut app, utrecht), ["Utrecht", "4 km"]);
+    app.world_mut()
+        .get_mut::<ItemNote>(utrecht_item)
+        .unwrap()
+        .text = "5 km".into();
+    for _ in 0..3 {
+        app.update();
+    }
+    assert_eq!(texts(&mut app, utrecht), ["Utrecht", "5 km"]);
+    assert_eq!(name(&app, utrecht).as_deref(), Some("Utrecht 5 km"));
     app.world_mut().entity_mut(delft_item).remove::<ItemNote>();
     for _ in 0..3 {
         app.update();

@@ -555,6 +555,14 @@ fn changing_or_removing_an_item_icon_updates_its_segment_in_place() {
     );
     assert_eq!(segments_of(&app, control), segments);
 
+    app.world_mut().get_mut::<ItemIcon>(grid).unwrap().0 = Handle::default();
+    app.update();
+    app.update();
+    assert_eq!(
+        app.world().entity(icon).get::<ImageNode>().unwrap().image,
+        Handle::default()
+    );
+
     app.world_mut().entity_mut(grid).remove::<ItemIcon>();
     app.update();
     app.update();

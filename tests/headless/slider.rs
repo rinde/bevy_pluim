@@ -1,12 +1,14 @@
 //! `slider` tests.
 
-use crate::helpers::{background, headless_app};
+use crate::helpers::{background, headless_app, lay_out, real_input, wheel_app};
 use bevy::a11y::AccessibilityNode;
 use bevy::input_focus::InputFocus;
+use bevy::picking::pointer::{PointerAction, PointerButton, PointerId};
 use bevy::prelude::*;
 use bevy::ui::{InteractionDisabled, Pressed};
 use bevy::ui_widgets::{
-    SetSliderValue, SliderRange, SliderStep, SliderValue, SliderValueChange, ValueChange,
+    SetSliderValue, SliderDragState, SliderRange, SliderStep, SliderValue, SliderValueChange,
+    TrackClick, ValueChange,
 };
 use bevy::window::{PrimaryWindow, Window};
 use bevy_pluim::UiRoot;
@@ -425,7 +427,7 @@ fn a_slider_follows_a_drag_and_a_value_change() {
 
     app.world_mut()
         .entity_mut(slider)
-        .get_mut::<bevy::ui_widgets::SliderDragState>()
+        .get_mut::<SliderDragState>()
         .unwrap()
         .dragging = true;
     app.update();
@@ -433,7 +435,7 @@ fn a_slider_follows_a_drag_and_a_value_change() {
 
     app.world_mut()
         .entity_mut(slider)
-        .get_mut::<bevy::ui_widgets::SliderDragState>()
+        .get_mut::<SliderDragState>()
         .unwrap()
         .dragging = false;
     app.world_mut().trigger(SetSliderValue {
@@ -599,4 +601,105 @@ fn two_inserts_of_a_slider_in_one_command_batch_build_one_set_of_parts_and_the_l
     let text = app.world().get::<Children>(label).unwrap()[0];
     assert_eq!(app.world().get::<Text>(text).unwrap().0, "30 km");
     assert_eq!(app.world().get::<SliderValue>(slider).unwrap().0, 30.0);
+}
+
+#[derive(Resource, Default)]
+struct Changes(Vec<(f32, bool)>);
+
+/// A laid out slider at 0 of 10 that applies and records its value changes.
+fn pointed_slider() -> (App, Entity, Entity) {
+    let mut app = wheel_app();
+    app.init_resource::<Changes>();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let slider = app
+        .world_mut()
+        .spawn((Slider::new(0.0, 0.0, 10.0).unwrap(), ChildOf(root)))
+        .observe(
+            |change: On<ValueChange<f32>>, mut changes: ResMut<Changes>| {
+                changes.0.push((change.value, change.is_final));
+            },
+        )
+        .id();
+    app.update();
+    let thumb = app.world().get::<SliderRefs>(slider).unwrap().thumb();
+    lay_out(&mut app, slider, Vec2::new(200.0, 20.0), Vec2::ZERO);
+    (app, slider, thumb)
+}
+
+fn value_changes(app: &App) -> &[(f32, bool)] {
+    &app.world().get_resource::<Changes>().unwrap().0
+}
+
+fn drag_with(app: &mut App, target: Entity, button: PointerButton, pointer: PointerId) {
+    let start = Vec2::new(50.0, 0.0);
+    let end = start + Vec2::new(30.0, 0.0);
+    real_input(app, pointer, target, start, PointerAction::Press(button));
+    let delta = end - start;
+    real_input(app, pointer, target, end, PointerAction::Move { delta });
+    real_input(app, pointer, target, end, PointerAction::Release(button));
+}
+
+#[test]
+fn a_secondary_or_middle_press_or_drag_leaves_a_slider_alone() {
+    for button in [PointerButton::Secondary, PointerButton::Middle] {
+        let (mut app, slider, thumb) = pointed_slider();
+        for target in [slider, thumb] {
+            drag_with(&mut app, target, button, PointerId::Mouse);
+        }
+        assert_eq!(value_changes(&app), [], "{button:?}");
+        let entity = app.world().entity(slider);
+        assert!(!entity.contains::<Pressed>());
+        assert!(!entity.get::<SliderDragState>().unwrap().dragging);
+        assert_eq!(
+            entity
+                .get::<bevy::ui_widgets::Slider>()
+                .unwrap()
+                .track_click,
+            TrackClick::Snap
+        );
+    }
+}
+
+#[test]
+fn a_primary_press_and_a_finger_still_drive_a_slider() {
+    for pointer in [PointerId::Mouse, PointerId::Touch(1)] {
+        let (mut app, slider, thumb) = pointed_slider();
+        for target in [slider, thumb] {
+            drag_with(&mut app, target, PointerButton::Primary, pointer);
+        }
+        assert!(value_changes(&app).iter().any(|&(_, is_final)| is_final));
+        assert!(!app.world().entity(slider).contains::<Pressed>());
+    }
+}
+
+#[test]
+fn another_button_joining_a_primary_drag_ends_it() {
+    let (mut app, slider, thumb) = pointed_slider();
+    let at = |x| Vec2::new(x, 0.0);
+    let primary = PointerAction::Press(PointerButton::Primary);
+    let step = PointerAction::Move { delta: at(20.0) };
+    real_input(&mut app, PointerId::Mouse, thumb, at(0.0), primary);
+    real_input(&mut app, PointerId::Mouse, thumb, at(20.0), step);
+    let secondary = PointerAction::Press(PointerButton::Secondary);
+    real_input(&mut app, PointerId::Mouse, thumb, at(20.0), secondary);
+    real_input(&mut app, PointerId::Mouse, thumb, at(40.0), step);
+    let entity = app.world().entity(slider);
+    assert!(!entity.get::<SliderDragState>().unwrap().dragging);
+    assert!(!entity.contains::<Pressed>());
+    assert_eq!(
+        value_changes(&app).last().map(|change| change.1),
+        Some(true)
+    );
+    let ended = value_changes(&app).len();
+    real_input(&mut app, PointerId::Mouse, thumb, at(60.0), step);
+    assert_eq!(value_changes(&app).len(), ended);
+}
+
+#[test]
+fn a_primary_press_while_another_button_is_held_on_a_slider_does_nothing() {
+    let (mut app, slider, _) = pointed_slider();
+    let secondary = PointerAction::Press(PointerButton::Secondary);
+    real_input(&mut app, PointerId::Mouse, slider, Vec2::ZERO, secondary);
+    drag_with(&mut app, slider, PointerButton::Primary, PointerId::Mouse);
+    assert_eq!(value_changes(&app), []);
 }

@@ -13,7 +13,7 @@ use bevy::prelude::*;
 use bevy::ui::Pressed;
 use bevy_pluim::WidgetsPlugin;
 use bevy_pluim::badge::Badge;
-use bevy_pluim::color_palette::ColorPalette;
+use bevy_pluim::color_palette::{ColorName, ColorPalette};
 use bevy_pluim::color_palette_combo::ColorPaletteCombo;
 use bevy_pluim::combo::Combo;
 use bevy_pluim::filter_chips::{Chip, FilterChips};
@@ -25,7 +25,7 @@ use bevy_pluim::numeric_stepper::{NumericStepper, Value, ValueRef};
 use bevy_pluim::panel::Panel;
 use bevy_pluim::push_button::PushButton;
 use bevy_pluim::scroll_area::{ScrollArea, ScrollContents};
-use bevy_pluim::segmented_control::{Segment, SegmentIndicator, SegmentedControl};
+use bevy_pluim::segmented_control::{ItemIcon, Segment, SegmentIndicator, SegmentedControl};
 use bevy_pluim::select::{Item, ItemOf, ItemValues, Selection, SelectionValue};
 use bevy_pluim::setting_row::{SettingRow, SettingRows};
 use bevy_pluim::slider::Slider;
@@ -227,6 +227,12 @@ enum Workload {
     VirtualListScrolling,
     /// `VirtualList` with one of each other picker, so their idle systems run over many items.
     VirtualListPickers,
+    /// `size` items each of the kinds that carry a note and icon, a color name and a badge.
+    ItemExtrasIdle,
+    /// The floor `ItemExtrasIdle` is read against: the same items with none of those.
+    ItemBareIdle,
+    /// A `List` and a `ColorPalette` of `size` items each, idle.
+    PickerViewsIdle,
     VirtualLists,
     /// One row is marked changed every frame.
     FilterChipsOneChanging,
@@ -332,7 +338,7 @@ enum Workload {
 }
 
 impl Workload {
-    const ALL: [Self; 72] = [
+    const ALL: [Self; 75] = [
         Self::BevyTexts,
         Self::BevyTextChildren,
         Self::PushButtons,
@@ -343,6 +349,9 @@ impl Workload {
         Self::VirtualList,
         Self::VirtualListScrolling,
         Self::VirtualListPickers,
+        Self::ItemExtrasIdle,
+        Self::ItemBareIdle,
+        Self::PickerViewsIdle,
         Self::VirtualLists,
         Self::FilterChipsOneChanging,
         Self::FilterChipsIdle,
@@ -419,6 +428,9 @@ impl Workload {
             Self::VirtualList => "virtual-list",
             Self::VirtualListScrolling => "virtual-list-scrolling",
             Self::VirtualListPickers => "virtual-list-pickers",
+            Self::ItemExtrasIdle => "item-extras-idle",
+            Self::ItemBareIdle => "item-bare-idle",
+            Self::PickerViewsIdle => "picker-views-idle",
             Self::VirtualLists => "virtual-lists",
             Self::FilterChipsOneChanging => "filter-chips-one-changing",
             Self::FilterChipsIdle => "filter-chips-idle",
@@ -498,7 +510,8 @@ impl Workload {
             | Self::PaletteItemsAdding
             | Self::TabItemsAdding
             | Self::SegmentItemsAdding
-            | Self::ItemsSharedAdding => 5_000,
+            | Self::ItemsSharedAdding
+            | Self::PickerViewsIdle => 5_000,
             Self::VirtualLists => 20,
             Self::FilterChipsEditing
             | Self::ToolbarEditing
@@ -550,6 +563,8 @@ impl Workload {
             Self::VirtualList
             | Self::VirtualListScrolling
             | Self::VirtualListPickers
+            | Self::ItemExtrasIdle
+            | Self::ItemBareIdle
             | Self::TicksFilterIdle
             | Self::TicksSummaryIdle
             | Self::TicksFilterOne
@@ -1253,7 +1268,64 @@ fn pickers(root: &mut ChildSpawner) {
     ));
 }
 
+/// The pickers whose systems read badges and the color names of a combo.
+fn extra_pickers(root: &mut ChildSpawner) {
+    root.spawn((
+        Toolbar::new(ToolbarStyle::Filled),
+        Selection::builder().one().build_with_items([Item {
+            data: Tool::new(Handle::default(), "a"),
+        }]),
+    ));
+    root.spawn((
+        ColorPaletteCombo,
+        Selection::builder()
+            .one()
+            .build_with_items([Item { data: Color::BLACK }]),
+    ));
+}
+
+fn many_views(root: &mut ChildSpawner, size: usize) {
+    root.spawn((
+        List,
+        Selection::builder()
+            .one()
+            .build_with_items((0..size).map(|row| Item::new(format!("Row {row}")))),
+    ));
+    root.spawn((
+        ColorPalette,
+        Selection::builder()
+            .one()
+            .build_with_items((0..size).map(|_| Item { data: Color::BLACK })),
+    ));
+}
+
+/// Spawns `size` items of each kind, with the components the pickers follow if `extras`.
+fn loose_items(world: &mut World, size: usize, extras: bool) {
+    for row in 0..size {
+        let mut text = world.spawn(Item::new(format!("Row {row}")));
+        if extras {
+            text.insert((ItemNote::new("note"), ItemIcon(Handle::default())));
+        }
+        let mut color = world.spawn(Item { data: Color::BLACK });
+        if extras {
+            color.insert(ColorName("ink".into()));
+        }
+        let mut tool = world.spawn(Item {
+            data: Tool::new(Handle::default(), "tool"),
+        });
+        if extras {
+            tool.insert(Badge::count(1));
+        }
+    }
+}
+
 fn spawn(world: &mut World, run: Run) {
+    if matches!(
+        run.workload,
+        Workload::ItemExtrasIdle | Workload::ItemBareIdle
+    ) {
+        loose_items(world, run.size, run.workload == Workload::ItemExtrasIdle);
+    }
     world.spawn(Camera2d);
     let root = world
         .spawn(Node {
@@ -1381,6 +1453,13 @@ fn spawn(world: &mut World, run: Run) {
             Workload::VirtualListPickers => {
                 virtual_list(root, run.size);
                 pickers(root);
+            }
+            Workload::ItemExtrasIdle | Workload::ItemBareIdle => {
+                pickers(root);
+                extra_pickers(root);
+            }
+            Workload::PickerViewsIdle => {
+                many_views(root, run.size);
             }
             Workload::WheelDeep | Workload::WheelDeepIdle => {
                 wheel_tree(root, run.size);

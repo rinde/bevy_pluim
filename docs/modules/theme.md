@@ -9,7 +9,7 @@ Read this before changing `src/theme.rs`. When the module's behavior changes, up
 - `Theme` resource: `ThemeColors` for light and dark, `ThemeMode`, radii, shadows, fonts and type scale.
 - `DEFAULT_LIGHT_THEME_COLORS` / `DEFAULT_DARK_THEME_COLORS`; `Theme::with_colors(light, dark)` for an app's own pair; `set_mode`, `mode`, `light_dark_toggle`, `set_colors(mode, colors)` and `colors_of(mode)`.
 - Read the set in use with `Theme::colors()`; the field is private so it cannot drift from the mode. Reflection still reaches `Theme.colors` for inspection (scenario files use it).
-- Both default themes meet WCAG AA (4.5:1 text and ink, 3:1 `focus_ring` and `selection_ring`), except `text_disabled`, `text_tertiary` and decorative borders. `contrast_ratio` is shared with `list.rs`'s `note_ink`.
+- Both default themes meet WCAG AA (4.5:1 text and ink, 3:1 `focus_ring`, `selection_ring` and the icon of a pressed `IconButton`), except `text_disabled`, `text_tertiary` and decorative borders. `contrast_ratio` is shared with `list.rs`'s `note_ink`.
 - Both use a dark `large_shadow` and `small_shadow`, so neither glows. The `SHADOW_*` constants set color only; widgets keep the offsets.
 - `ThemeColors::backdrop` is the translucent layer a `Modal` dims what is behind it with.
 - `Pill` and `Badge` share `pill_background` / `pill_text`.
