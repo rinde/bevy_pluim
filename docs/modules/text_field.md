@@ -17,6 +17,14 @@ Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.m
 - Accessibility: `Role::TextInput`, or `Role::MultilineTextInput` with several lines, with the text as value and `name` as label.
 - It owns these fields of its `Node`, also when the app brings the `Node`: `border` and `overflow`. A value the app gave one at spawn is kept; every other field is the app's. `min_width` and `max_width` come from the component (see [Widths](#widths)).
 
+## Clipboard
+
+Copy, cut and paste are Bevy's, through its `Clipboard` resource. The system clipboard needs the app to turn on Bevy's `system_clipboard` feature (see the [README](../../README.md#copy-and-paste)); the library does not.
+
+- Without it, on Windows, macOS and Linux, the clipboard is a buffer inside the app: text moves between the app's own inputs, nothing comes from or goes to other programs, and it is gone when the app exits. Bevy logs a warning on the first copy and on the first paste; the field shows nothing.
+- On the web the browser's clipboard is used with or without the feature, so it has no effect there. A paste arrives when the browser answers, and the browser may refuse it.
+- On Android and iOS, the documentation of `bevy_clipboard` 0.20.1 says the feature has no effect and the buffer inside the app is used. Do not rely on that: with `arboard` 3.6.1 behind it, an Android build with the feature does not compile, and an iOS build compiles but looks for an X11 server (from the source, not run on a device), so copy and paste would fail even inside the app. Leave the feature off on both.
+
 ## Error
 
 - The app inserts `TextFieldError(message)` on the field while it holds a wrong value, inserts a new one to change the message and removes it afterwards. What is wrong is the app's to decide. It is not a field of `TextField`, as inserting a new `TextField` sets the text while the person may be typing.
