@@ -551,8 +551,8 @@ pub(crate) fn update_scroll_position(
         resolved.extend(targets.difference(outer_targets).copied());
     }
 
-    let ctrl = keyboard_input.pressed(KeyCode::ControlLeft)
-        || keyboard_input.pressed(KeyCode::ControlRight);
+    let ctrl = keyboard_input.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]);
+    let shift = keyboard_input.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
     let pixels_per_line = pixels_per_line.map_or_else(default, |pixels| *pixels);
     for mouse_wheel_event in mouse_wheel_events.read() {
         let (mut dx, mut dy) = match mouse_wheel_event.unit {
@@ -563,7 +563,8 @@ pub(crate) fn update_scroll_position(
             MouseScrollUnit::Pixel => (mouse_wheel_event.x, mouse_wheel_event.y),
         };
 
-        if ctrl {
+        // macOS turns a Shift+wheel sideways itself: swapping that again would undo it.
+        if ctrl || (shift && dx == 0.0) {
             std::mem::swap(&mut dx, &mut dy);
         }
 
