@@ -66,7 +66,9 @@ Layout: `Card`, `Panel`, `Modal`, `Popover`, `ScrollArea`, `SettingRow`, `Divide
 Display: `Label`, `Icon`, `Kbd`, `Badge`, `LineBadge`, `Pill`, `Tooltip`, `Toast`.
 
 Colors, fonts and radii come from the `Theme` resource; switch modes with
-`Theme::set_mode` or a `LightDarkToggle`.
+`Theme::set_mode` or a `LightDarkToggle`. The theme also sets Bevy's
+`ClearColor` to its background; an app with a background of its own sets
+`Theme::drives_clear_color` to `false`.
 
 ## Examples
 
