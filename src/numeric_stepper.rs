@@ -37,6 +37,10 @@ use editor::{
 use scrub::{SCRUB_CURSOR, Scrub, ScrubFill, end_scrub, on_mouse};
 pub use value::{FloatValue, UInt, UIntValue, Value, ValueChange, ValueError};
 
+/// The system that removes a finished editor and gives its button the focus back.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) struct FinishEditors;
+
 /// Registers the systems and observers of [`NumericStepper`].
 #[derive(Copy, Clone, Debug)]
 pub struct NumericStepperPlugin;
@@ -53,7 +57,10 @@ impl Plugin for NumericStepperPlugin {
             .add_observer(on_enabled)
             .add_systems(
                 Last,
-                (finish_editors, (end_scrub, crate::restore_hover).chain()),
+                (
+                    finish_editors.in_set(FinishEditors),
+                    (end_scrub, crate::restore_hover).chain(),
+                ),
             )
             .add_systems(
                 Update,

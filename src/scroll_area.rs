@@ -424,6 +424,10 @@ fn scroll_into_view(
     mut contents: Query<(&mut ScrollPosition, &Node), Or<(With<ScrollContents>, With<FixedNode>)>>,
 ) {
     let target = event.entity;
+    // A popup is placed in the window, not in the contents of the area it is a child of.
+    if fixed_nodes.contains(target) {
+        return;
+    }
     let Ok((target_computed, target_transform)) = nodes.get(target) else {
         return;
     };
