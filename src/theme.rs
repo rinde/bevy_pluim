@@ -493,6 +493,7 @@ mod tests {
     use crate::icon_button::{IconButtonSize, ToggleState, Tone, look};
     use crate::list::{NoteTone, note_ink};
     use crate::push_button;
+    use itertools::iproduct;
 
     #[test]
     fn the_default_themes_differ_in_every_new_slot() {
@@ -889,6 +890,26 @@ mod tests {
                 let ratio = contrast_ratio(fg, bg);
                 if ratio < 3.0 {
                     failures.push(format!("{theme}: {name} is {ratio:.2}, needs 3"));
+                }
+            }
+            let tones = [Tone::Neutral, Tone::Warning, Tone::Danger];
+            let sizes = [
+                IconButtonSize::Regular,
+                IconButtonSize::Small,
+                IconButtonSize::Large,
+            ];
+            for (tone, size) in iproduct!(tones, sizes) {
+                // A finger presses without hovering.
+                for (hovered, on) in iproduct!([false, true], [false, true]) {
+                    let state = ButtonState::new(false, true, hovered, Some(&ToggleState(on)));
+                    let pressed = look(&c, tone, size, state);
+                    let ratio = contrast_ratio(pressed.icon.color(&c), pressed.background);
+                    if ratio < 3.0 {
+                        failures.push(format!(
+                            "{theme}: pressed {tone:?} {size:?} IconButton (hovered {hovered}, \
+                             on {on}) is {ratio:.2}, needs 3"
+                        ));
+                    }
                 }
             }
         }
