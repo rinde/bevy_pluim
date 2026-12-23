@@ -139,10 +139,20 @@ fn rounded(result: f64, step: f64, base: f64) -> f64 {
 
 /// The decimals that write `number`, an `f32` value, if six or fewer do.
 fn decimals_of(number: f64) -> Option<i32> {
-    (0..=6).find(|decimals| {
-        let scaled = number.abs() * 10f64.powi(*decimals);
-        (scaled - scaled.round()).abs() <= scaled * f64::from(f32::EPSILON)
-    })
+    let written = (number as f32).to_bits();
+    let Some(short) =
+        (0..=6).find(|&decimals| (round_to_decimals(number, decimals) as f32).to_bits() == written)
+    else {
+        // A computed step, such as 0.3 - 0.2, can miss its decimal by one `f32` unit.
+        return (0..=6).find(|&decimals| {
+            let scaled = number.abs() * 10f64.powi(decimals);
+            (scaled - scaled.round()).abs() <= scaled * f64::from(f32::EPSILON)
+        });
+    };
+    // One more if exact: 2097152.3 reads back as 2097152.25 but moves its grid.
+    let exact = (short..=(short + 1).min(6))
+        .find(|&decimals| round_to_decimals(number, decimals).to_bits() == number.to_bits());
+    Some(exact.unwrap_or(short))
 }
 
 fn round_to_decimals(value: f64, decimals: i32) -> f64 {
@@ -160,12 +170,45 @@ mod tests {
     }
 
     #[test]
+    #[expect(clippy::excessive_precision, reason = "the exact `f32` values")]
     fn decimals_are_those_of_the_f32_as_written() {
         for (number, decimals) in [(0.1_f32, 1), (0.25, 2), (5.0, 0), (0.0, 0), (-0.05, 2)] {
             assert_eq!(decimals_of(f64::from(number)), Some(decimals), "{number}");
         }
         assert_eq!(decimals_of(f64::from(1.0005_f32)), Some(4));
         assert_eq!(decimals_of(1e-9), None);
+        for (number, decimals) in [(4_194_304.5_f32, 1), (2_097_152.25, 2), (100_000.01, 2)] {
+            assert_eq!(decimals_of(f64::from(number)), Some(decimals), "{number}");
+        }
+        for (number, decimals) in [(-200_000.2_f32, 1), (600_000.1, 1), (0.3 - 0.2, 1)] {
+            assert_eq!(decimals_of(f64::from(number)), Some(decimals), "{number}");
+        }
+    }
+
+    #[test]
+    fn a_large_minimum_with_a_short_decimal_keeps_round_grid_points() {
+        for min in [-200_000.2, -150_000.1] {
+            let range = range(min, 10.0, 0.1);
+            assert_eq!(range.snap(0.0), 0.0, "{min}");
+            assert_eq!(range.snap(0.5), 0.5, "{min}");
+        }
+    }
+
+    #[test]
+    fn a_computed_step_counts_as_its_short_decimal() {
+        assert_eq!(range(-1.0, 1.0, 0.3 - 0.2).snap(0.0), 0.0);
+    }
+
+    #[test]
+    #[expect(clippy::excessive_precision, reason = "the exact `f32` values")]
+    fn a_large_fractional_minimum_keeps_its_grid() {
+        let upper = range(4_194_304.5, 4_194_310.5, 1.0);
+        assert_eq!(upper.snap(4_194_306.5), 4_194_306.5);
+        assert_eq!(upper.step_up(4_194_304.5), Some(4_194_305.5));
+        assert_eq!(upper.step_down(4_194_306.5), Some(4_194_305.5));
+        let across_zero = range(-2_097_152.25, 2.0, 1.0);
+        assert_eq!(across_zero.snap(-0.3), -0.25);
+        assert_eq!(across_zero.step_up(-1.25), Some(-0.25));
     }
 
     #[test]

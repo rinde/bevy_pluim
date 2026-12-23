@@ -7,7 +7,7 @@ Read this before changing `src/step_range.rs`. When the module's behavior change
 ## Behavior
 
 - `StepRange::new(min, max)` takes finite bounds with `min <= max`; `with_step` a finite step above zero. `RangeError` says which was broken; `Slider` and `FloatValue` turn it into their own errors and keep their own fields.
-- Grid points count from `min`, computed in `f64` and rounded to the decimals of step and minimum (when both take six or fewer), so a step of 0.1 gives round tenths and reaches a bound exactly.
+- Grid points count from `min`, computed in `f64` and rounded to the decimals of step and minimum (when both take six or fewer), so a step of 0.1 gives round tenths and reaches a bound exactly. A number's decimals are the fewest that read back as the same `f32` (so `-200000.2` has one), or one more if that writes the value exactly (`2097152.25`, not `2097152.3`); a number that none reads back, such as `0.3 - 0.2`, may miss its decimal by the `f32` error.
 - `snap` (slider and float stepper scrub) clamps to the nearest grid point; non-finite gives `min`.
 - `step_up` / `step_down` (float stepper buttons and arrows) move a grid value to its neighbor.
 
