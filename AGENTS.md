@@ -149,7 +149,7 @@ which doc to open, and each doc links on to the design notes it relies on.
   redesign's HUD over sample data), `bench` (headless CPU and memory
   benchmark; `scroll-flings-idle` and `scroll-flings-active` cover flings) and `gallery` (plays the scenario files in a window). See
   [`docs/examples.md`](docs/examples.md).
-- Tests: `tests/headless.rs` (behavior in a headless `App`),
+- Tests: `tests/headless/` (behavior in a headless `App`, one module per widget),
   `tests/reflection.rs` (type registry), `tests/selection_ref_logs.rs` (errors logged for a dangling `Selection::Ref`), `tests/scenarios.rs` and
   `tests/ron_scenarios.rs` (scripted scenarios, `tests/ron/*.ron`), and the
   GPU-only `tests/recorded_scenarios_gpu.rs`. See
@@ -182,7 +182,7 @@ which doc to open, and each doc links on to the design notes it relies on.
   their hooks before either hook's commands, so both would build. The test for existing parts
   sits inside the queued command or system, so one set of parts and observers is built and the
   last insert's configuration wins (`two_inserts_of_a_panel_in_one_command_batch_*` in
-  `tests/headless.rs`).
+  `tests/headless/panel.rs`).
 - **One `Plugin` per widget**, registered in `WidgetsPlugin::build` in
   `lib.rs`. Downstream apps add only `WidgetsPlugin`.
 - **Widgets observe `MouseEvent`, not raw pointer events (`PointerPress` and
@@ -200,7 +200,7 @@ which doc to open, and each doc links on to the design notes it relies on.
   (`set_if_neq`, or a compare before assigning a field): every write marks
   the text changed and Bevy lays the whole tree out again, so a color-only
   theme change writes no `TextFont` and a font-only one no `TextColor`
-  (`restyling_text_widgets_*` in `tests/headless.rs`). A widget that owns only
+  (`restyling_text_widgets_*` in `tests/headless/theme.rs`). A widget that owns only
   some `TextFont` fields compares those before assigning. A new widget with
   text follows the same rule.
   A widget with an interaction state (hovered, pressed, selected) takes its
@@ -397,8 +397,7 @@ ask for the part you need:
   `... 2>&1 | tail -n 50`, or `... 2>&1 | grep -E 'FAILED|error|panicked'` to
   see only what broke.
 - Read large files in parts (an offset and a line limit, or `sed -n '120,200p'`)
-  after finding the place with `grep -n`; `tests/headless.rs` (19k lines) and
-  `tests/scenarios.rs` are too long to read whole.
+  after finding the place with `grep -n`; `tests/scenarios.rs` is too long to read whole.
 
 `just bevy-lint` exists but is deliberately **not** part of `just ci`: it
 needs a pinned nightly and trails Bevy releases.

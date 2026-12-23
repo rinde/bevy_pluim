@@ -1,4 +1,4 @@
-//! A HUD built from this crate's widgets over sample data, shared by the `hud` example and `tests/headless.rs`.
+//! A HUD built from this crate's widgets over sample data, shared by the `hud` example and the headless tests.
 
 #![expect(
     unreachable_pub,
