@@ -4247,6 +4247,51 @@ fn a_switch_thumb_slides_by_transform_and_leaves_its_node_alone() {
     assert_eq!(app.world().get::<Node>(thumb), Some(&node));
 }
 
+/// Spawned from inside the schedule, after the switches' own systems and before the first layout.
+#[test]
+fn a_switch_that_is_new_and_on_does_not_slide_in() {
+    use bevy::ui::{Checked, UiSystems};
+    use bevy_pluim::switch::{Switch, SwitchRefs};
+
+    #[derive(Resource)]
+    struct Spawn(Entity);
+
+    for checked_later in [false, true] {
+        let mut app = widgets_app();
+        let root = spawn_camera_and_root(app.world_mut());
+        app.add_systems(
+            PostUpdate,
+            (move |spawn: Option<Res<Spawn>>, mut commands: Commands| {
+                let Some(spawn) = spawn else {
+                    return;
+                };
+                let mut switch = commands.entity(spawn.0);
+                if checked_later {
+                    switch.insert((Switch::new("p"), ChildOf(root)));
+                    switch.insert(Checked);
+                } else {
+                    switch.insert((Switch::new("p"), Checked, ChildOf(root)));
+                }
+                commands.remove_resource::<Spawn>();
+            })
+            .before(UiSystems::Prepare),
+        );
+        app.update();
+        let switch = app.world_mut().spawn_empty().id();
+        app.insert_resource(Spawn(switch));
+        for frame in 0..4 {
+            app.update();
+            let thumb = app.world().get::<SwitchRefs>(switch).unwrap().thumb();
+            let at = app.world().get::<UiTransform>(thumb).unwrap().translation;
+            assert_eq!(
+                at.x,
+                Val::Px(16.0),
+                "checked later: {checked_later}, {frame}"
+            );
+        }
+    }
+}
+
 #[test]
 fn a_sliding_indicator_moves_by_transform_and_leaves_its_node_alone() {
     use bevy_pluim::segmented_control::{SegmentIndicator, SegmentedControl};

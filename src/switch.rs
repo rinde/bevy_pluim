@@ -11,7 +11,7 @@ use bevy::ui_widgets::Checkbox as HeadlessCheckbox;
 use itertools::Either;
 
 use crate::HoverLock;
-use crate::button::ButtonState;
+use crate::button::{ButtonState, restyle_on};
 use crate::checkbox::{StaleToggles, on_value_change};
 use crate::focus::{AccessibilitySync, TabStop, sync_label};
 use crate::indicator::{INDICATOR_RATE, INDICATOR_SNAP};
@@ -23,6 +23,8 @@ pub struct SwitchPlugin;
 
 impl Plugin for SwitchPlugin {
     fn build(&self, app: &mut App) {
+        // Or a `Checked` inserted just after a new switch is laid out as off first, and slides.
+        restyle_on::<Switch, Checked, _>(app, theme_switches);
         app.add_observer(on_value_change::<Switch>)
             .add_systems(
                 Update,
@@ -257,7 +259,15 @@ fn theme_switches(
     theme: Res<Theme>,
     hover_lock: Res<HoverLock>,
     mut switches: Query<SwitchState, With<Switch>>,
-    mut parts: Query<(&mut BackgroundColor, &mut BorderColor, &UiTransform), Without<Switch>>,
+    mut parts: Query<
+        (
+            &mut BackgroundColor,
+            &mut BorderColor,
+            &mut UiTransform,
+            &ComputedNode,
+        ),
+        Without<Switch>,
+    >,
     mut commands: Commands,
 ) {
     let it = if let Some(switch) = switch.as_ref() {
@@ -274,14 +284,19 @@ fn theme_switches(
         };
         let look = look(theme.colors(), state);
         background.set_if_neq(BackgroundColor(look.background));
-        if let Ok((mut fill, mut border, _)) = parts.get_mut(refs.track) {
+        if let Ok((mut fill, mut border, ..)) = parts.get_mut(refs.track) {
             fill.set_if_neq(BackgroundColor(look.track));
             border.set_if_neq(BorderColor::all(look.border));
         }
-        if let Ok((mut fill, _, transform)) = parts.get_mut(refs.thumb) {
+        if let Ok((mut fill, _, mut transform, computed)) = parts.get_mut(refs.thumb) {
             fill.set_if_neq(BackgroundColor(look.thumb));
             let goal = if checked { TRAVEL_PX } else { 0.0 };
-            if transform.translation == Val2::px(goal, 0.0) {
+            let end = Val2::px(goal, 0.0);
+            // Snap here: by the next `slide_thumbs` a new thumb may be laid out.
+            if transform.translation == end || computed.size().x <= 0.0 {
+                if transform.translation != end {
+                    transform.translation = end;
+                }
                 commands.entity(refs.thumb).try_remove::<Sliding>();
             } else {
                 commands.entity(refs.thumb).try_insert(Sliding(goal));

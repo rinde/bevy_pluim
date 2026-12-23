@@ -21,10 +21,11 @@ Cross-cutting design: [pointer, touch and buttons](../design/pointer-and-buttons
 
 - The thumb's `Node` stays at the off end; `UiTransform.translation.x` eases to the on end and back, at the rate of the [indicator](indicator.md), so a slide runs no layout.
 - Only a thumb on its way has the crate-private `Sliding` marker, so idle switches cost nothing per frame.
-- A thumb that is not laid out (a new or a hidden switch) goes to its goal at once.
+- A thumb that is not laid out (a new or a hidden switch) goes to its goal at once: the restyle writes it there, since the thumb of a new switch may be laid out before the next slide. An observer restyles on `Checked`, so one inserted just after the switch snaps too.
+- A switch hidden mid-slide ends its slide on the next frame.
 
 ## Tests
 
 - `tests/headless/switch.rs`: snapping, relabeling, batched inserts.
-- `a_switch_thumb_slides_by_transform_and_leaves_its_node_alone` in `tests/scenarios.rs`.
+- `a_switch_thumb_slides_by_transform_and_leaves_its_node_alone` and `a_switch_that_is_new_and_on_does_not_slide_in` in `tests/scenarios.rs`.
 - `switch_touch.ron`, `switch_accessibility.ron`, `switch_keyboard_and_looks.ron`.
