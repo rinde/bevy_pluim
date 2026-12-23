@@ -885,9 +885,12 @@ alternated runs of 1 000 frames and, in brackets, their range (release build,
 
 | Workload | Before | After |
 | --- | --- | --- |
-| `virtual-list` | 2049 (1963 - 2184) | 1660 (1560 - 1808) |
-| `virtual-list-pickers` | 2053 (1989 - 2105) | 1674 (1601 - 1823) |
+| `virtual-list` | 2005 (1875 - 2144) | 1452 (1342 - 1556) |
+| `virtual-list-pickers` | 2098 (1921 - 2216) | 1499 (1427 - 1614) |
 
-The scans cost about 0.4 ms per frame. A frame that edits an item still has each
+The scans cost about 0.6 ms per frame. After the change, five alternated runs of
+`virtual-list` at 1 000 and at 100 000 items give overlapping medians (1397 - 1502
+and 1402 - 1540 us), so the idle frame no longer grows measurably with the items.
+A frame that edits an item still has each
 reader walk that item's table, as before. The summary tick adds one store to each
 mutation of an item.
