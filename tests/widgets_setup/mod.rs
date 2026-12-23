@@ -45,6 +45,7 @@ use bevy_pluim::modal::{Modal, ModalClosed, ModalRefs, ModalState};
 use bevy_pluim::numeric_stepper::{NumericStepper, Value, ValueError, ValueRef};
 use bevy_pluim::panel::{Panel, PanelClosed, PanelRefs};
 use bevy_pluim::popover::{Popover, PopoverClosed, PopoverState};
+use bevy_pluim::progress_bar::{Progress, ProgressBar};
 use bevy_pluim::push_button::{ButtonSize, NoDefaultHover, PushButton};
 use bevy_pluim::reveal::{RevealControl, RevealGroup};
 use bevy_pluim::scroll_area::{ClearOfCorners, ScrollArea, ScrollContents};
@@ -98,6 +99,7 @@ pub enum WidgetsSetup {
     Toolbar,
     Tooltip,
     Toast,
+    ProgressBar,
     Callout,
     TextFields,
     ButtonNames,
@@ -150,6 +152,7 @@ impl AppSetup for WidgetsSetup {
             Self::Toolbar => toolbar(world),
             Self::Tooltip => tooltip(world),
             Self::Toast => toast(world),
+            Self::ProgressBar => progress_bar(world),
             Self::Callout => callout(world),
             Self::TextFields => text_fields(world),
             Self::ButtonNames => button_names(world),
@@ -2359,6 +2362,25 @@ fn toast(world: &mut World) {
             .observe(raise("Saved"));
         root.spawn(PushButton::from_label("Delete"))
             .observe(raise("Deleted 3 pieces"));
+        spawn_theme_button(root);
+    });
+}
+
+fn progress_bar(world: &mut World) {
+    let root = row_root(world);
+    let show = |progress: Progress| {
+        move |_: On<Activate>, mut bars: Query<&mut Progress>| {
+            for mut bar in &mut bars {
+                *bar = progress;
+            }
+        }
+    };
+    world.entity_mut(root).with_children(|root| {
+        root.spawn((ProgressBar::new("Loading map"), Name::new("loading bar")));
+        root.spawn(PushButton::from_label("Half"))
+            .observe(show(Progress::Done(0.5)));
+        root.spawn(PushButton::from_label("Unknown"))
+            .observe(show(Progress::Unknown));
         spawn_theme_button(root);
     });
 }

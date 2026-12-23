@@ -21,6 +21,7 @@ Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.m
 - Accessibility: `Role::Toolbar` of `Role::Button`s labeled with the tool's label, `toggled` while active.
 - It owns these fields of its `Node`, also when the app brings the `Node`: `align_items` and `column_gap`. A value the app gave one at spawn is kept; every other field is the app's.
 - Look when disabled (see [disabled](disabled.md#look)): a disabled button has its icon, label and key hint in `text_disabled` and no hover look; the active one keeps its background and bar.
+- A tool the user picks or lets go triggers [`SelectionPicked`](../design/lists-and-selection.md#the-users-picks).
 
 ## Edge cases
 

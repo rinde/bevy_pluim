@@ -56,6 +56,16 @@ pub(super) fn feedback(spawner: In<StackChildSpawner>, icon: Res<Icon>, mut comm
                         })
                     })
                     --
+                    @variant("Progress bar", bsn! {
+                        ~{ProgressBar::new("Loading map")}
+                        ~{Progress::Done(0.4)}
+                    })
+                    --
+                    @variant("Progress bar: unknown length", bsn! {
+                        ~{ProgressBar::new("Generating map")}
+                        ~{Progress::Unknown}
+                    })
+                    --
                     @variant("Modal: a dialog over a backdrop", bsn! {
                         ~{PushButton::from_label("Open a modal")}
                         on(|_: On<Activate>, mut commands: Commands, cross: Res<Icon>, root: Single<Entity, With<UiRoot>>| {
@@ -131,6 +141,7 @@ fn toggle_popover(
                 Label::regular("Show"),
                 (
                     Combo,
+                    AccessibleLabel::new("Show"),
                     Selection::builder()
                         .one()
                         .build_with_items(["All lines", "Open lines"].map(Item::new)),
@@ -214,6 +225,7 @@ pub(super) fn fill_modals(
         ));
         commands.spawn((
             Combo,
+            AccessibleLabel::new("Track"),
             Selection::builder()
                 .one()
                 .build_with_items(["Keep the track", "Remove the track"].map(Item::new)),

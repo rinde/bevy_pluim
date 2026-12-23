@@ -35,7 +35,7 @@ use crate::color_palette;
 use crate::float::{Float, UiViewport, WINDOW_MARGIN, fit_vertically, keep_in_window_x};
 use crate::focus::{
     FOCUS_RING_REACH, HiddenDirty, Unreachable, clear_label, collect_hidden_changes, is_hidden,
-    sync_controls, sync_role, sync_value,
+    sync_controls, sync_label, sync_role, sync_value,
 };
 use crate::list;
 use crate::numeric_stepper::FinishEditors;
@@ -68,6 +68,7 @@ impl Plugin for PopupPlugin {
             )
             // After every system that restyles or changes a button.
             .add_systems(Last, (style_buttons, sleep_closed_popups))
+            .add_systems(PostUpdate, remove_root_nodes.before(UiSystems::PostLayout))
             // After a stepper has given its button the focus back.
             .add_systems(Last, refocus_popovers.after(FinishEditors))
             .add_systems(
@@ -1234,9 +1235,56 @@ impl<T: Component> ValueChanges<'_, '_, T> {
     }
 }
 
-pub(crate) fn sync_combo_box(node: &mut Mut<AccessibilityNode>, value: &str, popup: Entity) {
+/// The names an app gives combos with [`AccessibleLabel`] on their root.
+#[derive(SystemParam)]
+pub(crate) struct ComboNames<'w, 's> {
+    labels: Query<'w, 's, &'static AccessibleLabel>,
+    changed: Query<'w, 's, Entity, (Changed<AccessibleLabel>, With<PopupParts>)>,
+    removed: RemovedComponents<'w, 's, AccessibleLabel>,
+}
+
+impl ComboNames<'_, '_> {
+    /// The combos named or renamed, and every entity that lost its label.
+    pub(crate) fn affected(&mut self) -> impl Iterator<Item = Entity> + '_ {
+        self.changed.iter().chain(self.removed.read())
+    }
+
+    pub(crate) fn get(&self, combo: Entity) -> Option<&str> {
+        self.labels.get(combo).ok().map(|label| label.0.as_str())
+    }
+}
+
+/// Removes the node `AccessibleLabel` requires on a combo, which would read the name twice.
+/// Run before Bevy places the nodes, or the button stays placed relative to it.
+fn remove_root_nodes(
+    combos: Query<
+        (Entity, &AccessibilityNode),
+        (
+            With<PopupParts>,
+            With<AccessibleLabel>,
+            Or<(Changed<AccessibleLabel>, Changed<PopupParts>)>,
+        ),
+    >,
+    mut commands: Commands,
+) {
+    for (combo, node) in &combos {
+        if node.role() == Role::Unknown {
+            commands.entity(combo).remove::<AccessibilityNode>();
+        }
+    }
+}
+
+pub(crate) fn sync_combo_box(
+    node: &mut Mut<AccessibilityNode>,
+    name: Option<&str>,
+    value: &str,
+    popup: Entity,
+) {
     sync_role(node, Role::ComboBox);
-    clear_label(node);
+    match name {
+        Some(name) => sync_label(node, name),
+        None => clear_label(node),
+    }
     sync_value(node, value);
     sync_controls(node, popup);
 }

@@ -94,9 +94,9 @@ person would see after using the UI.
   `scenario.run_in(&mut widgets_app())`, which returns a `ScenarioReport`;
   assert `report.passed()` with `report.failures()` as the message.
 - **Setup.** The scenario's `.setup(|world| ..)` closure builds the UI and runs
-  before the first update. It must spawn a `Camera2d` and exactly one root
-  `Node` (`common::spawn_camera_and_root` does both and returns the root), or
-  `UiRoot`'s `PostStartup` check finds no root.
+  before the first update. It must spawn a `Camera2d` and one root `Node`
+  (`common::spawn_camera_and_root` does both and returns the root); a second
+  root is logged as an error.
 - **Targets.** `PushButton` inserts Bevy's `Button`, so
   `Target::role(WidgetRole::Button, "Add")` finds it by its label.
 - **Checks are data.** There are no check closures. Read widget state with

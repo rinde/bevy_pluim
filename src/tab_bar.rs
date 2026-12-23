@@ -246,7 +246,9 @@ fn on_value_change(
     if tab.owner() != bar {
         return;
     }
-    selections.update_selection(bar, |selection| selection.set_selection([tab.item()]));
+    selections.pick(bar, Some(tab.item()), |selection| {
+        selection.set_selection([tab.item()])
+    });
 }
 
 fn style_bar(theme: &Theme, mut node: Mut<Node>, mut background: Mut<BackgroundColor>) {

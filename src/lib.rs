@@ -1,6 +1,7 @@
 //! A Bevy UI widget library on native `Node` UI, themed from one [`Theme`] resource.
 //!
-//! Add [`WidgetsPlugin`] to an app and spawn exactly one root [`Node`] for the app's UI.
+//! Add [`WidgetsPlugin`] to an app and spawn one root [`Node`] for the app's UI, at startup
+//! or later.
 
 /// Gives the `Node` of a widget its own value of each listed field that the app left at its default.
 ///
@@ -52,6 +53,7 @@ pub mod pill;
 pub mod popover;
 pub(crate) mod popup;
 mod primary_press;
+pub mod progress_bar;
 pub mod push_button;
 pub mod reveal;
 pub mod scroll_area;
@@ -120,6 +122,7 @@ use crate::pill::PillPlugin;
 use crate::popover::PopoverPlugin;
 use crate::popup::PopupPlugin;
 use crate::primary_press::PrimaryPressPlugin;
+use crate::progress_bar::ProgressBarPlugin;
 use crate::push_button::PushButtonPlugin;
 use crate::reveal::RevealPlugin;
 use crate::scroll_area::{ScrollAreaPlugin, TouchPans};
@@ -182,6 +185,7 @@ impl Plugin for WidgetsPlugin {
             .add_plugins(IconButtonPlugin)
             .add_plugins(KbdPlugin)
             .add_plugins(PillPlugin)
+            .add_plugins(ProgressBarPlugin)
             .add_plugins(LineBadgePlugin)
             .add_plugins(BadgePlugin)
             .add_plugins(FilterChipsPlugin)
@@ -200,7 +204,10 @@ impl Plugin for WidgetsPlugin {
             .add_plugins(BreadCrumbsPlugin)
             .add_plugins(LinkPlugin)
             .add_plugins(RevealPlugin)
-            .add_systems(PostStartup, setup)
+            .add_systems(
+                Last,
+                report_extra_ui_roots.run_if(any_match_filter::<Added<UiRoot>>),
+            )
             .add_observer(add_ui_root)
             .add_observer(drop_ui_root_when_parented)
             .add_observer(observer_transformer::<PointerOver>)
@@ -293,11 +300,12 @@ fn drop_ui_root_when_parented(
     }
 }
 
-fn setup(roots: Query<(), With<UiRoot>>) {
+// In `Last`, so a node attached in the frame it was spawned is no longer a root.
+fn report_extra_ui_roots(roots: Query<(), With<UiRoot>>) {
     let count = roots.iter().count();
-    if count != 1 {
+    if count > 1 {
         error!(
-            "Exactly one root node is required for the app's UI, found {count}; \
+            "Only one root node is allowed for the app's UI, found {count}; \
              root nodes aimed at another camera (`UiTargetCamera`) are not counted"
         );
     }
@@ -307,8 +315,8 @@ fn setup(roots: Query<(), With<UiRoot>>) {
 ///
 /// Added to a parentless [`Node`] without a [`UiTargetCamera`]; insert the camera in the same
 /// bundle. Removed when the node gets a [`ChildOf`], with the [`Name`] and [`TabGroup`] it
-/// brought; the app's own stay. An error is logged at startup unless
-/// exactly one root exists.
+/// brought; the app's own stay. An error is logged when a root
+/// appears and it is not the only one.
 #[derive(Component, Debug, Copy, Clone)]
 #[require(Name::new("UiRoot"), TabGroup::new(0))]
 pub struct UiRoot;

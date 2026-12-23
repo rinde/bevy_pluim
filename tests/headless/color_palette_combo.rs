@@ -1,7 +1,7 @@
 //! `color_palette_combo` tests.
 
 use crate::helpers::{
-    BLUE, GREEN, RED, accessibility_changed_at, accessibility_node_of,
+    BLUE, GREEN, RED, accessibility_changed_at, accessibility_node_of, check_naming_a_combo,
     check_that_hiding_a_panel_closes_the_combo, click, click_row, combo_square, combo_value,
     controls, expanded, headless_app, item_views, items_of, label, label_of, mislabel,
     no_entity_with, pointer_location, press_key_on, reset_accessibility_node, selected_colors,
@@ -1337,6 +1337,13 @@ fn hiding_the_panel_of_an_open_palette_combo_closes_it() {
     settle_frames(&mut app);
     let refs = *app.world().get::<ColorPaletteComboRefs>(combo).unwrap();
     check_that_hiding_a_panel_closes_the_combo(&mut app, panel, combo, refs.button(), refs.popup());
+}
+
+#[test]
+fn a_color_palette_combo_takes_its_accessible_name_from_its_accessible_label() {
+    let mut app = headless_app();
+    let (combo, button) = spawn_palette_combo(&mut app);
+    check_naming_a_combo(&mut app, combo, button);
 }
 
 #[test]

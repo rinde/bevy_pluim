@@ -815,7 +815,7 @@ fn on_activate(t: On<Activate>, buttons: Query<&ToolbarButton>, mut selections: 
     let Ok(button) = buttons.get(t.event().event_target()) else {
         return;
     };
-    selections.update_selection(button.owner(), |selection| {
+    selections.pick(button.owner(), Some(button.item()), |selection| {
         selection.toggle_selected(button.item())
     });
 }

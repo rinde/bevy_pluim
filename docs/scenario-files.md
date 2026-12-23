@@ -28,7 +28,7 @@ the numbers of a theme slot, build the scenario in Rust and print
 is `setup: App(Buttons)`: a variant of `WidgetsSetup`, the one
 `#[reflect(AppSetup)]` enum of the tests (`Buttons`, `Combos`, `Lists`,
 `ScrollAreas`, `BreadCrumbs`, `Tabs`, `ColorPalette`, `NamedSwatches`, `NumericStepper`, `Slider`, `Checkboxes`, `Switches`, `SegmentedControls`, `LightDarkToggle`, `FilterChips`,
-`Panel`, `CollapsibleCard`, `SettingRows`, `Badge`, `LineBadges`, `Gallery`, `Toolbar`, `Tooltip`, `Callout`, `Themed`, `IconButtons`, `TextFields`, `VirtualList`, `SeparatedVirtualList`, `GroupedVirtualList`, `ComboRows`, `FilterComboRows`, `ComboInGroup`, `FilterCombos`, `ThemeEditor`, `Reveal`, `Modal`, `Popover`, `Menu`), which spawns a `Camera2d`, the one root `Node` and a screen, each
+`Panel`, `CollapsibleCard`, `SettingRows`, `Badge`, `LineBadges`, `Gallery`, `Toolbar`, `Tooltip`, `ProgressBar`, `Callout`, `Themed`, `IconButtons`, `TextFields`, `VirtualList`, `SeparatedVirtualList`, `GroupedVirtualList`, `ComboRows`, `FilterComboRows`, `ComboInGroup`, `FilterCombos`, `ThemeEditor`, `Reveal`, `Modal`, `Popover`, `Menu`), which spawns a `Camera2d`, the one root `Node` and a screen, each
 with a "Change theme" button.
 - **A screen is a fixture of its own.** It starts from the example of the
   widget it is named after, then adds names, widgets and sizes for testing
@@ -271,6 +271,10 @@ the placeholder shows with `Visible(Within(Name("seed field"), Text("Seed")))`. 
 a click on the border (at `Screen((20.5, 32.0))`, the left border of `name field`),
 Tab and the screen reader node, a disabled field and the text following `RemSize`. The `text_field_touch_*.ron`
 files repeat the border focus and the commit on a tap elsewhere with `TouchTap`.
+
+### The `ProgressBar` screen
+
+A `loading bar` ("Loading map") at 0, "Half" (sets it to 0.5), "Unknown" (makes the length unknown) and "Change theme" (`progress_bar_shows_value.ron`).
 
 ### The `Toast` screen
 

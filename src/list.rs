@@ -1052,7 +1052,7 @@ fn on_value_change(
     if item_view.list_ref != source {
         return;
     }
-    selections.update_selection(source, |selection| {
+    selections.pick(source, Some(item_view.item_ref), |selection| {
         selection.toggle_selected(item_view.item_ref)
     });
 }
@@ -1086,7 +1086,7 @@ fn on_reselect_row(
     if item_view.list_ref != source {
         return;
     }
-    selections.update_selection(source, |selection| {
+    selections.pick(source, Some(item_view.item_ref), |selection| {
         selection.toggle_selected(item_view.item_ref)
     });
 }

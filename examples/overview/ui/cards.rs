@@ -183,6 +183,7 @@ pub(super) fn fill_control_panels(
             ));
             commands.spawn((
                 Combo,
+                AccessibleLabel::new("Color"),
                 Selection::builder()
                     .zero_or_one()
                     .build_with_items(["Red", "White", "Blue", "Yellow"].map(Item::new)),
@@ -191,6 +192,7 @@ pub(super) fn fill_control_panels(
             if index == 0 {
                 commands.spawn((
                     Combo,
+                    AccessibleLabel::new("Option"),
                     ComboPlaceholder("Pick an option".to_string()),
                     Selection::builder()
                         .zero_or_one()

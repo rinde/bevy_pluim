@@ -1465,3 +1465,38 @@ pub fn check_that_hiding_a_panel_closes_the_combo(
     settle_frames(app);
     assert!(!visible(app), "the popup never shows");
 }
+
+/// Names, renames and unnames `combo`, whose button is `button` and had no name.
+pub fn check_naming_a_combo(app: &mut App, combo: Entity, button: Entity) {
+    let value = accessibility_node_of(app, button)
+        .value()
+        .map(str::to_string);
+    assert_eq!(label_of(app, button), None);
+    for name in ["Speed", "Volume"] {
+        app.world_mut()
+            .entity_mut(combo)
+            .insert(AccessibleLabel::new(name));
+        app.update();
+        assert_eq!(label_of(app, button), Some(name));
+        assert_eq!(accessibility_node_of(app, button).value(), value.as_deref());
+        assert!(
+            app.world().get::<AccessibilityNode>(combo).is_none(),
+            "the name would be read twice"
+        );
+    }
+
+    settle_frames(app);
+    mislabel(app, button);
+    app.update();
+    assert_eq!(label_of(app, button), Some("stale"), "idle visit");
+
+    reset_accessibility_node(app, button);
+    app.update();
+    assert_eq!(label_of(app, button), Some("Volume"));
+
+    app.world_mut()
+        .entity_mut(combo)
+        .remove::<AccessibleLabel>();
+    app.update();
+    assert_eq!(label_of(app, button), None);
+}

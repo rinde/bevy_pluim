@@ -19,11 +19,14 @@ use crate::focus::{AccessibilitySync, FOCUS_RING_REACH};
 use crate::icon_button::ToggleState;
 use crate::list::{ItemView, ListLayout};
 use crate::popup::{
-    self, ComboPartOf, PALETTE_MAX_HEIGHT, PopupKind, PopupParts, PopupPhase, ValueChanges,
+    self, ComboNames, ComboPartOf, PALETTE_MAX_HEIGHT, PopupKind, PopupParts, PopupPhase,
+    ValueChanges,
 };
 use crate::push_button::{NoDefaultHover, PushButton};
 use crate::scroll_area::ScrollArea;
-use crate::select::{ChangedItems, ChangedRows, Item, Selection, SelectionParam, SelectionValue};
+use crate::select::{
+    ChangedItems, ChangedRows, Item, PickedFor, Selection, SelectionParam, SelectionValue,
+};
 use crate::theme::Theme;
 use crate::{MouseEvent, MouseKind};
 
@@ -58,7 +61,8 @@ impl Plugin for ColorPaletteComboPlugin {
 /// A button that opens a [`ColorPalette`] in a popup.
 ///
 /// Any [`Selection`] works. The button's color square previews the first selected
-/// [`Item<Color>`].
+/// [`Item<Color>`]. Name it for screen readers with Bevy's
+/// [`AccessibleLabel`].
 #[require(
     Node {
         flex_direction: FlexDirection::Column,
@@ -172,6 +176,7 @@ fn on_insert_combo(
                             },
                             ColorPalette,
                             PaletteDormant,
+                            PickedFor(combo),
                             list_layout.unwrap_or(ListLayout::VerticalGrid { columns: 6 }),
                         ));
                         if let Some(selection_ref) = selection_ref {
@@ -295,7 +300,7 @@ fn pick_default(
         let Some(multiple) = selections.get(combo).map(SelectionValue::allow_multiple) else {
             return;
         };
-        selections.update_selection(combo, SelectionValue::clear);
+        selections.pick(combo, None, SelectionValue::clear);
         if !multiple && states.get(combo) == Ok(&ComboState::Open) {
             commands.entity(combo).insert(ComboState::Closed);
         }
@@ -516,6 +521,7 @@ fn sync_accessibility(
     mut name_changes: ValueChanges<ColorName>,
     edited: ChangedItems<Color>,
     renamed: ChangedRows<ColorName>,
+    mut names: ComboNames,
     combos: Query<
         (Entity, &ColorPaletteComboRefs, Option<&ColorPaletteDefault>),
         With<ColorPaletteCombo>,
@@ -536,6 +542,7 @@ fn sync_accessibility(
     affected.extend(nodes.p0().iter().map(|part| part.0));
     affected.extend(updated_combos.iter());
     affected.extend(removed_defaults.read());
+    affected.extend(names.affected());
     let mut nodes = nodes.p1();
     for combo in affected {
         let Ok((_, refs, default)) = combos.get(combo) else {
@@ -563,7 +570,7 @@ fn sync_accessibility(
                 |default| default.label.clone(),
             )
         });
-        popup::sync_combo_box(&mut node, &value, refs.palette);
+        popup::sync_combo_box(&mut node, names.get(combo), &value, refs.palette);
     }
 }
 

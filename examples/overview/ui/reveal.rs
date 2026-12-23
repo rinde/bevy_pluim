@@ -103,6 +103,7 @@ fn paint(paintable: bool, swatches: Vec<Item<Color>>) -> impl Scene {
         Node { display: {if paintable { Display::Flex } else { Display::None }} }
         Children [
             ColorPaletteCombo
+            ~{AccessibleLabel::new("Paint color")}
             ~{ListLayout::VerticalGrid { columns: 11 }}
             @{Selection::builder().one().scene_with_items(swatches)}
         ]

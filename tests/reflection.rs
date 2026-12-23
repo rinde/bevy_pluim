@@ -49,6 +49,7 @@ use bevy_pluim::numeric_stepper::{NumericStepper, UIntValue, Value, ValueRef, Va
 use bevy_pluim::panel::Panel;
 use bevy_pluim::pill::{Pill, PillTone};
 use bevy_pluim::popover::{Popover, PopoverState};
+use bevy_pluim::progress_bar::{Progress, ProgressBar, ProgressBarRefs};
 use bevy_pluim::push_button::{ButtonSize, IconPlacement, PushButton};
 use bevy_pluim::reveal::{RevealControl, RevealGroup};
 use bevy_pluim::scroll_area::{ClearOfCorners, ScrollArea, ScrollBar, ScrollContents};
@@ -155,6 +156,9 @@ fn the_widget_components_are_in_the_type_registry() {
         assert_component::<RevealGroup>(registry);
         assert_component::<RevealControl>(registry);
         assert_component::<Divider>(registry);
+        assert_component::<ProgressBar>(registry);
+        assert_component::<Progress>(registry);
+        assert_component::<ProgressBarRefs>(registry);
         assert_component::<Icon>(registry);
         assert_component::<SegmentedControl>(registry);
         assert_component::<LightDarkToggle>(registry);

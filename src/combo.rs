@@ -17,10 +17,10 @@ use crate::glyph_images::{GlyphKey, shared};
 use crate::icon::Icon;
 use crate::list::{ItemView, List, ListDormant, NoDefaultItems, OwnsPointer};
 pub use crate::popup::ComboState;
-use crate::popup::{self, ComboPartOf, PopupKind, PopupParts, ValueChanges};
+use crate::popup::{self, ComboNames, ComboPartOf, PopupKind, PopupParts, ValueChanges};
 use crate::push_button::{NoDefaultHover, PushButton, PushButtonLabel, PushButtonRefs};
 use crate::scroll_area::popup_scroll_bar;
-use crate::select::{ChangedItems, Item, Selection, SelectionParam, SelectionValue};
+use crate::select::{ChangedItems, Item, PickedFor, Selection, SelectionParam, SelectionValue};
 use crate::stack_in_column;
 
 /// Registers the systems and observers of [`Combo`].
@@ -37,6 +37,8 @@ impl Plugin for ComboPlugin {
 }
 
 /// A button that opens a [`List`] in a [`Float`].
+///
+/// Name it for screen readers with Bevy's [`AccessibleLabel`].
 ///
 /// The popup closes on an outside click, Escape, lost focus or an ancestor scrolling. Its rows
 /// exist only while it is open, and it shows one frame after opening, once laid out.
@@ -172,6 +174,7 @@ impl Combo {
                         Pickable::default(),
                         Visibility::Hidden,
                         ComboList,
+                        PickedFor(context.entity),
                         ListDormant,
                     ))
                     .id();
@@ -306,6 +309,7 @@ fn sync_accessibility(
     built: Query<Entity, Changed<ComboRefs>>,
     mut changes: ValueChanges<Item<String>>,
     edited: ChangedItems<String>,
+    mut names: ComboNames,
     combos: Query<(Entity, &ComboRefs), With<Combo>>,
     selections: SelectionParam,
     items: Query<&Item<String>>,
@@ -317,6 +321,7 @@ fn sync_accessibility(
     );
     affected.extend(nodes.p0().iter().map(|part| part.0));
     affected.extend(built.iter());
+    affected.extend(names.affected());
     let mut nodes = nodes.p1();
     for combo in affected {
         let Ok((_, sub_refs)) = combos.get(combo) else {
@@ -328,7 +333,7 @@ fn sync_accessibility(
         let value = selections
             .get(combo)
             .map_or_else(String::new, |selection| selected_text(selection, &items));
-        popup::sync_combo_box(&mut node, &value, sub_refs.list_id);
+        popup::sync_combo_box(&mut node, names.get(combo), &value, sub_refs.list_id);
     }
 }
 

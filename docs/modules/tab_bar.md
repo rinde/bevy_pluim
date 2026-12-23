@@ -19,6 +19,7 @@ Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.m
 - Accessibility: `Role::TabList`; each `Role::Tab` labeled with its text, `selected` while it is `SelectedTab`.
 - It owns these fields of its `Node`, also when the app brings the `Node`: `padding`, `column_gap` and `align_items`. A value the app gave one at spawn is kept; every other field is the app's.
 - Look when disabled (see [disabled](disabled.md#look)): a disabled tab, and every tab of a disabled bar, has `text_disabled` text and no hover look. A disabled bar keeps the indicator behind its selected tab; Bevy unselects a tab that is disabled itself, so that one loses it.
+- A tab the user picks triggers [`SelectionPicked`](../design/lists-and-selection.md#the-users-picks).
 
 ## Edge cases
 

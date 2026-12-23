@@ -281,7 +281,7 @@ fn on_activate(t: On<Activate>, segments: Query<&Segment>, mut selections: Selec
     let Ok(segment) = segments.get(t.event().entity) else {
         return;
     };
-    selections.update_selection(segment.owner(), |selection| {
+    selections.pick(segment.owner(), Some(segment.item()), |selection| {
         if is_clearable(selection) && selection.is_selected(segment.item()) {
             selection.clear()
         } else {

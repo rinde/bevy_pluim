@@ -18,6 +18,7 @@ Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.m
 - Accessibility: the row is a `Role::RadioGroup`, each chip a `Role::RadioButton` labeled with label and count (`Waiting 3`), toggled while active.
 - It owns these fields of its `Node`, also when the app brings the `Node`: `flex_wrap`, `align_content`, `column_gap` and `row_gap`. A value the app gave one at spawn is kept; every other field is the app's.
 - Look when disabled (see [disabled](disabled.md#look)): a disabled chip has `text_disabled` text, its count a fainter shade, and no hover look; the active chip keeps its fill.
+- A chip the user picks or lets go triggers [`SelectionPicked`](../design/lists-and-selection.md#the-users-picks).
 
 ## Edge cases
 
