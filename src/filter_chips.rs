@@ -146,14 +146,40 @@ impl ChipView {
     }
 }
 
-/// The text children of a [`ChipView`].
+/// The text children of a [`ChipView`], for reading.
+///
+/// ```compile_fail
+/// # use bevy::prelude::*;
+/// # use bevy_pluim::filter_chips::ChipRefs;
+/// let _ = ChipRefs { label: Entity::PLACEHOLDER, count: Entity::PLACEHOLDER };
+/// ```
+///
+/// ```compile_fail
+/// # use bevy::prelude::*;
+/// # use bevy_pluim::filter_chips::ChipRefs;
+/// fn change(mut refs: Query<&mut ChipRefs>) {}
+/// bevy::ecs::system::assert_is_system(change);
+/// ```
 #[derive(Component, Debug, Copy, Clone, Reflect)]
 #[reflect(Component)]
+#[component(immutable)]
 pub struct ChipRefs {
+    label: Entity,
+    count: Entity,
+}
+
+impl ChipRefs {
     /// The label, marked [`ChipLabel`].
-    pub label: Entity,
+    #[must_use]
+    pub const fn label(&self) -> Entity {
+        self.label
+    }
+
     /// The count, marked [`ChipCount`]; its text is empty when the chip has no count.
-    pub count: Entity,
+    #[must_use]
+    pub const fn count(&self) -> Entity {
+        self.count
+    }
 }
 
 /// Marks the label text of a chip.

@@ -19,8 +19,8 @@ Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.m
 
 ## Layers, detail, grid and acting cards
 
-- `with_layers`: each `GalleryLayer { image, tint }` (first at the bottom) fills the picture box in its own colors, or multiplied by `tint`. Layers replace the themed `image`; they live in `GalleryCardRefs::layers`.
-- `with_detail`: a secondary `Label` under the label (`GalleryCardRefs::detail`), hidden without one.
+- `with_layers`: each `GalleryLayer { image, tint }` (first at the bottom) fills the picture box in its own colors, or multiplied by `tint`. Layers replace the themed `image`; they live in `GalleryCardRefs::layers()`.
+- `with_detail`: a secondary `Label` under the label (`GalleryCardRefs::detail()`), hidden without one.
 - `GalleryLayout::Grid` (optional immutable component; `Grouped` without it): no headings or dividers, one `GalleryCards` CSS grid (`repeat(auto-fill, minmax(196px, 1fr))`, 8 px gaps), cards at column width with a 64 px picture box. The gallery needs a width, such as 100%.
 - `GalleryActs` (optional immutable marker): activating a card triggers `GalleryActivated { entity, item }` and leaves the selection alone; no card looks picked; a hovered card has a 2 px `accent` ring; arrows only move the focus; roles are `Role::Group` and `Role::Button` without toggled.
 - Changing layout or `GalleryActs` at run time updates the cards in place; the tab-in card of the group updates at its next change.

@@ -10,7 +10,7 @@ Read this before changing `src/badge.rs`. When the module's behavior changes, up
 - Height, min width and radius are `Val::Rem`, so the pill grows with its text when `RemSize` grows; in pixels it would clip the count.
 - The host is an `IconButton` or an `Item<Tool>` of a `Toolbar`; `mirror_item_badges` copies an item's badge onto its button. The overlay is an absolute, pointer-ignoring child.
 - Colors: `Neutral` is `pill_background` / `pill_text`; `Warning` is `warning_text` as fill with `warning_background` text.
-- Immutable: insert a new `Badge` to change it.
+- Immutable: insert a new `Badge` to change it. The host's `BadgeRef` is the widget's own read-only record of the badge node (`entity()`).
 - Accessibility: the badge node is not in the tree. Its text is the `description` of the host's `AccessibilityNode`.
 - A theme change writes the label's `TextFont` only when it differs.
 

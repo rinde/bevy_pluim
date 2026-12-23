@@ -6088,7 +6088,7 @@ fn chip_views(app: &App, chips: Entity) -> Vec<Entity> {
 fn chip_texts(app: &App, view: Entity) -> (String, String) {
     let refs = app.world().entity(view).get::<ChipRefs>().unwrap();
     let text = |e: Entity| app.world().entity(e).get::<Text>().unwrap().0.clone();
-    (text(refs.label), text(refs.count))
+    (text(refs.label()), text(refs.count()))
 }
 
 fn three_chips() -> [Chip; 3] {
@@ -6119,7 +6119,7 @@ fn filter_chips_show_a_chip_per_item_with_label_and_count_and_the_first_active()
         .entity(views[0])
         .get::<ChipRefs>()
         .unwrap()
-        .label;
+        .label();
     let ink = app.world().entity(label).get::<TextColor>().unwrap().0;
     assert_eq!(ink, colors.chip_on_ink);
 }
@@ -7396,7 +7396,7 @@ fn gallery_groups_skipping(app: &App, gallery: Entity, skip: Entity) -> Vec<(Str
 fn card_label(app: &App, card: Entity) -> String {
     let refs = app.world().entity(card).get::<GalleryCardRefs>().unwrap();
     app.world()
-        .entity(refs.label)
+        .entity(refs.label())
         .get::<Text>()
         .unwrap()
         .0
@@ -12293,7 +12293,7 @@ fn replacing_one_controls_selection_restyles_only_that_control() {
 }
 
 fn chip_label_color(app: &App, view: Entity) -> Color {
-    let label = app.world().get::<ChipRefs>(view).unwrap().label;
+    let label = app.world().get::<ChipRefs>(view).unwrap().label();
     app.world().get::<TextColor>(label).unwrap().0
 }
 
@@ -21669,7 +21669,7 @@ fn a_card_with_layers_draws_them_in_order_with_their_tints_and_hides_the_icon() 
     let tender = card_named(&app, &cards, "Tender");
     let boxcar = card_named(&app, &cards, "Boxcar");
     let refs = *app.world().get::<GalleryCardRefs>(tender).unwrap();
-    let layers = children_of(&app, refs.layers);
+    let layers = children_of(&app, refs.layers());
     assert_eq!(layers.len(), 2);
     let tints = layers
         .iter()
@@ -21677,13 +21677,13 @@ fn a_card_with_layers_draws_them_in_order_with_their_tints_and_hides_the_icon() 
         .collect::<Vec<_>>();
     assert_eq!(tints, [Color::WHITE, Color::srgb(1.0, 0.0, 0.0)]);
     let display = |entity: Entity| app.world().get::<Node>(entity).unwrap().display;
-    assert_eq!(display(refs.layers), Display::Flex);
-    assert_eq!(display(refs.image), Display::None);
+    assert_eq!(display(refs.layers()), Display::Flex);
+    assert_eq!(display(refs.image()), Display::None);
 
     let plain = *app.world().get::<GalleryCardRefs>(boxcar).unwrap();
-    assert_eq!(display(plain.layers), Display::None);
-    assert_eq!(display(plain.image), Display::Flex);
-    assert!(children_of(&app, plain.layers).is_empty());
+    assert_eq!(display(plain.layers()), Display::None);
+    assert_eq!(display(plain.image()), Display::Flex);
+    assert!(children_of(&app, plain.layers()).is_empty());
 }
 
 #[test]
@@ -21693,7 +21693,7 @@ fn changing_the_layers_of_a_card_updates_its_pictures_in_place() {
     let tender = card_named(&app, &cards, "Tender");
     let refs = *app.world().get::<GalleryCardRefs>(tender).unwrap();
     let item = app.world().get::<GalleryCardView>(tender).unwrap().item();
-    let first = children_of(&app, refs.layers)[0];
+    let first = children_of(&app, refs.layers())[0];
     let green = Color::srgb(0.0, 1.0, 0.0);
     app.world_mut()
         .get_mut::<Item<GalleryCard>>(item)
@@ -21703,7 +21703,7 @@ fn changing_the_layers_of_a_card_updates_its_pictures_in_place() {
     for _ in 0..3 {
         app.update();
     }
-    let layers = children_of(&app, refs.layers);
+    let layers = children_of(&app, refs.layers());
     assert_eq!(layers, [first]);
     assert_eq!(app.world().get::<ImageNode>(first).unwrap().color, green);
 }
@@ -21717,7 +21717,7 @@ fn a_card_shows_its_second_line_in_the_secondary_style_only_when_it_has_one() {
             .world()
             .get::<GalleryCardRefs>(card_named(app, &cards, label))
             .unwrap();
-        let entity = app.world().entity(refs.detail);
+        let entity = app.world().entity(refs.detail());
         (
             entity.get::<Node>().unwrap().display,
             entity
