@@ -374,6 +374,24 @@ fn an_entry_added_to_a_disabled_widget_cannot_be_used() {
     }
 }
 
+#[test]
+fn an_arrow_key_that_arrives_as_the_widget_is_disabled_picks_nothing() {
+    for kind in [Kind::Segmented, Kind::Chips, Kind::Gallery] {
+        let mut screen = screen(kind, false);
+        let entry = screen.entries()[0];
+        screen.focus_on(entry);
+        let picked = screen.picked();
+        // No frame in between: the focus is still on the entry when the key arrives.
+        screen
+            .app
+            .world_mut()
+            .entity_mut(screen.widget)
+            .insert(InteractionDisabled);
+        press_key_on(&mut screen.app, KeyCode::ArrowRight);
+        assert_eq!(screen.picked(), picked, "{kind:?}");
+    }
+}
+
 #[derive(Resource, Default)]
 struct Activated(u32);
 
