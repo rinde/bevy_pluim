@@ -50,5 +50,5 @@ The button is a `Role::ComboBox` (value the selection, `controls` the list, `exp
 ## Tests
 
 - `renaming_an_item_updates_a_filter_combos_button_rows_and_matches`, `renaming_an_item_of_another_source_does_not_rematch_an_open_filter_combo`, `a_filter_combo_never_activates_or_picks_a_header_and_hides_it_while_typing`, `a_filter_combo_with_a_view_creator_draws_its_options_and_its_button_through_it`, `filter_combo_nodes_follow_renames_and_resets_and_idle_frames_do_not_visit_them`.
-- `filter_combo_scroll_closes.ron`, `filter_combo_follows_a_rename.ron` (the `FilterCombos` screen has a "Rename Delft" button, absolute and spawned last), `filter_combo_drag_out_keeps_popup_open.ron`, `filter_combo_touch_types.ron`.
+- `filter_combo_scroll_closes.ron`, `filter_combo_follows_a_rename.ron` (the `FilterCombos` screen has a "Rename Delft" button, absolute and spawned last), `filter_combo_drag_out_keeps_popup_open.ron`, `filter_combo_keyboard_press_slid_off_keeps_escape.ron`, `filter_combo_touch_types.ron`.
 - Workload `filter-combos-idle`.
