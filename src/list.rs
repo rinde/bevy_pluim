@@ -25,8 +25,8 @@ use itertools::Either;
 use crate::focus::{AccessibilitySync, TabStop, sync_label, sync_role};
 use crate::scroll_area::TouchPans;
 use crate::select::{
-    Item, NoData, Selection, SelectionParam, SelectionValue, StructureChanges, items_change,
-    items_in_order, order_views,
+    ChangedItems, Item, NoData, Selection, SelectionParam, SelectionValue, StructureChanges,
+    items_change, items_in_order, order_views,
 };
 use crate::theme::{Theme, ThemeColors, contrast_ratio};
 use crate::{HoverLock, MouseEvent, MouseKind};
@@ -565,11 +565,12 @@ fn sync_item_notes(
 
 /// Shows the new text of a renamed `Item<String>` in its default rows.
 fn sync_item_label_text(
-    renamed: Query<(&Item<String>, &NoteViews), Changed<Item<String>>>,
+    renamed: ChangedItems<String>,
+    items: Query<(&Item<String>, &NoteViews)>,
     views: Query<&Children, (With<ItemView>, Without<CustomView>)>,
     mut labels: Query<&mut Text, With<ItemLabel>>,
 ) {
-    for (item, of_item) in &renamed {
+    for (item, of_item) in renamed.iter().filter_map(|(item, _)| items.get(item).ok()) {
         for view in &of_item.0 {
             let Ok(children) = views.get(*view) else {
                 continue;
@@ -601,7 +602,8 @@ fn sync_item_labels(
         >,
         Query<(&ItemView, &mut AccessibilityNode, Has<HeaderRow>), Without<CustomView>>,
     )>,
-    changed_items: Query<&NoteViews, Or<(Changed<Item<String>>, Changed<ItemNote>)>>,
+    changed_items: ChangedItems<String>,
+    changed_notes: Query<&NoteViews, Changed<ItemNote>>,
     mut removed_notes: RemovedComponents<ItemNote>,
     views_of_item: Query<&NoteViews>,
     items: Query<&Item<String>>,
@@ -614,8 +616,11 @@ fn sync_item_labels(
         .read()
         .filter_map(|item| views_of_item.get(item).ok());
     let mut all = views.p1();
-    for view in changed_items
+    let edited = changed_items
         .iter()
+        .filter_map(|(item, _)| views_of_item.get(item).ok());
+    for view in edited
+        .chain(&changed_notes)
         .chain(unnoted)
         .flat_map(NoteViews::iter)
     {

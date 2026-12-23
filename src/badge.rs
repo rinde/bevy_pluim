@@ -5,7 +5,7 @@ use bevy::platform::collections::HashSet;
 use bevy::prelude::*;
 use bevy::text::{DEFAULT_REM_SIZE_PX, LineBreak, TextLayout};
 
-use crate::select::Item;
+use crate::select::{ChangedItems, Item};
 use crate::theme::Theme;
 use crate::toolbar::{Tool, ToolbarButton};
 
@@ -119,7 +119,8 @@ struct BadgeLabel;
 /// Gives the button of a tool the [`Badge`] of its item, and takes it off when the item has
 /// none.
 fn mirror_item_badges(
-    changed_items: Query<Entity, (With<Item<Tool>>, Or<(Changed<Badge>, Added<Item<Tool>>)>)>,
+    changed_items: ChangedItems<Tool>,
+    changed_badges: Query<Entity, (With<Item<Tool>>, Changed<Badge>)>,
     new_buttons: Query<Entity, Changed<ToolbarButton>>,
     mut removed: RemovedComponents<Badge>,
     buttons: Query<(Entity, &ToolbarButton, Option<&Badge>)>,
@@ -128,7 +129,13 @@ fn mirror_item_badges(
     mut commands: Commands,
 ) {
     touched.clear();
-    touched.extend(changed_items.iter().chain(removed.read()));
+    touched.extend(
+        changed_items
+            .iter()
+            .map(|(item, _)| item)
+            .chain(&changed_badges)
+            .chain(removed.read()),
+    );
     let new_buttons: Vec<Entity> = new_buttons.iter().collect();
     if touched.is_empty() && new_buttons.is_empty() {
         return;

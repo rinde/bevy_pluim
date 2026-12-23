@@ -2,11 +2,12 @@
 
 use std::sync::Arc;
 
+use bevy::ecs::change_detection::ContiguousRef;
 use bevy::ecs::entity::EntityHashSet;
 use bevy::ecs::query::{QueryData, QueryFilter, QuerySingleError, ROQueryItem};
 use bevy::ecs::relationship::{RelatedSpawner, RelationshipTarget};
 use bevy::ecs::spawn::SpawnIter;
-use bevy::ecs::system::SystemParam;
+use bevy::ecs::system::{SystemChangeTick, SystemParam};
 use bevy::prelude::*;
 use bevy::scene::{EmptySceneEffect, Scene, bsn};
 use derive_more::Deref;
@@ -920,6 +921,7 @@ pub type ItemSpawner<'w> = RelatedSpawner<'w, ItemOf>;
 
 /// An item that can be selected, carrying `data`.
 #[derive(Component, Debug, Clone, Reflect)]
+#[component(summary_tick)]
 #[require(Name::new("Item"))]
 pub struct Item<T> {
     /// What the item shows or stands for.
@@ -939,6 +941,46 @@ impl<T: Into<String>> From<T> for Item<String> {
     }
 }
 
+/// The [`Item<T>`]s added or edited since the system last ran.
+///
+/// Use it instead of a `Changed<Item<T>>` filter, which looks at every item in every run; this
+/// skips each table of items that the summary tick says is unchanged.
+#[derive(SystemParam)]
+pub(crate) struct ChangedItems<'w, 's, T: Send + Sync + 'static> {
+    items: Query<'w, 's, (Entity, Ref<'static, Item<T>>, Option<&'static ItemOf>)>,
+    ticks: SystemChangeTick,
+}
+
+impl<T: Send + Sync + 'static> ChangedItems<'_, '_, T> {
+    /// Each changed item, with its [`ItemValues`] entity if it has one.
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (Entity, Option<Entity>)> + '_ {
+        let (last_run, this_run) = (self.ticks.last_run(), self.ticks.this_run());
+        self.items
+            .contiguous_iter()
+            .ok()
+            .into_iter()
+            .flatten()
+            .flat_map(move |(entities, items, owners)| {
+                let (_, ticks) = ContiguousRef::split(items);
+                let rows = if ticks.summary_tick_is_changed() == Some(false) {
+                    0
+                } else {
+                    entities.len()
+                };
+                entities
+                    .iter()
+                    .zip(ticks.changed())
+                    .take(rows)
+                    .enumerate()
+                    .filter(move |(_, (_, tick))| tick.is_newer_than(last_run, this_run))
+                    .map(move |(row, (entity, _))| {
+                        let owner = owners.and_then(|owners| owners.get(row));
+                        (*entity, owner.map(|owner| owner.0))
+                    })
+            })
+    }
+}
+
 /// The item type of a [`StructureChanges`] whose widget's views ignore item data.
 ///
 /// No entity has an `Item<NoData>`, so there is no scan of the items in any frame.
@@ -955,7 +997,7 @@ pub(crate) struct StructureChanges<'w, 's, W: Component, T: Send + Sync + 'stati
     widgets: Query<'w, 's, Entity, Changed<W>>,
     all_widgets: Query<'w, 's, Entity, With<W>>,
     values: Query<'w, 's, Entity, Changed<ItemValues>>,
-    items: Query<'w, 's, &'static ItemOf, Changed<Item<T>>>,
+    items: ChangedItems<'w, 's, T>,
     selections: Query<'w, 's, Entity, Changed<Selection>>,
     items_refs: Query<'w, 's, Entity, Changed<ItemsRef>>,
     item_owners: Query<'w, 's, &'static ItemOf>,
@@ -983,7 +1025,7 @@ impl<W: Component, T: Send + Sync + 'static> StructureChanges<'_, '_, W, T> {
         let before = item_sources.len();
         item_sources.extend(self.removed_values.read());
         let removed_sources = removed_sources || item_sources.len() > before;
-        item_sources.extend(self.items.iter().map(|owner| owner.0));
+        item_sources.extend(self.items.iter().filter_map(|(_, owner)| owner));
         item_sources.extend(
             removed
                 .into_iter()
@@ -2590,5 +2632,44 @@ mod tests {
         app.world_mut().entity_mut(one).insert(ItemsRef(second));
         app.update();
         assert_eq!(selection_value(&app, one), Some(SelectionValue::One(b)));
+    }
+
+    #[test]
+    fn changed_items_are_the_added_and_the_edited_ones_in_any_table() {
+        let mut world = World::new();
+        let source = world.spawn_empty().id();
+        let changed = world.register_system(|items: ChangedItems<String>| {
+            let mut found: Vec<_> = items.iter().collect();
+            found.sort();
+            found
+        });
+        let a = world.spawn((Item::new("a"), ItemOf(source))).id();
+        let b = world.spawn((Item::new("b"), ItemOf(source))).id();
+        let loose = world.spawn((Item::new("c"), Widget)).id();
+        let mut added = vec![(a, Some(source)), (b, Some(source)), (loose, None)];
+        added.sort();
+        assert_eq!(world.run_system(changed).ok(), Some(added));
+        assert_eq!(world.run_system(changed).ok(), Some(vec![]));
+
+        if let Some(mut item) = world.get_mut::<Item<String>>(b) {
+            item.data = "B".into();
+        }
+        assert_eq!(
+            world.run_system(changed).ok(),
+            Some(vec![(b, Some(source))])
+        );
+
+        let _ = world.modify_component(loose, |item: &mut Item<String>| item.data = "C".into());
+        assert_eq!(world.run_system(changed).ok(), Some(vec![(loose, None)]));
+
+        // Without it, an idle frame walks every item again.
+        let info = world
+            .component_id::<Item<String>>()
+            .and_then(|id| world.components().get_info(id));
+        assert!(info.is_some_and(bevy::ecs::component::ComponentInfo::summary_tick));
+
+        // A move to another table is no change.
+        world.entity_mut(a).insert(Widget);
+        assert_eq!(world.run_system(changed).ok(), Some(vec![]));
     }
 }

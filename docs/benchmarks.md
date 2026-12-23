@@ -869,3 +869,25 @@ form of this change whose systems also checked `Changed<Item<T>>`:
 `before` and `after` differ by less than the spread of the runs (1970 - 2250 and
 2170 - 2500 us). `lists-selection-idle` with 10 000 lists (500 frames, seven
 runs, mean) shows no difference either: 67 642 before, 66 844 after.
+
+## Idle scans of items (#963)
+
+A `Changed<Item<T>>` filter reads the change tick of every `Item<T>` in every
+system that has one, so an idle frame grew with the items. `Item<T>` now has a
+[summary tick](#bevy-020-summary-ticks-656), and the systems read edited items
+through `select::ChangedItems`, which skips a table in which nothing changed:
+an idle frame looks at no item, whichever widgets exist.
+
+Median us per `App::update` over 100 000 `Item<String>`, idle, the median of nine
+alternated runs of 1 000 frames and, in brackets, their range (release build,
+4 threads, Intel Xeon 2.10 GHz cloud container;
+`bench --workload NAME --size 100000 --frames 1000`, before at 9d6e60f):
+
+| Workload | Before | After |
+| --- | --- | --- |
+| `virtual-list` | 2049 (1963 - 2184) | 1660 (1560 - 1808) |
+| `virtual-list-pickers` | 2053 (1989 - 2105) | 1674 (1601 - 1823) |
+
+The scans cost about 0.4 ms per frame. A frame that edits an item still has each
+reader walk that item's table, as before. The summary tick adds one store to each
+mutation of an item.

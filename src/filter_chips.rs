@@ -15,7 +15,7 @@ use crate::focus::{
     AccessibilitySync, RovingGroup, RovingItem, TabStop, sync_label, sync_role, sync_toggled,
 };
 use crate::select::{
-    Item, ItemOf, Selection, SelectionParam, StructureChanges, order_views, plan_views,
+    ChangedItems, Item, Selection, SelectionParam, StructureChanges, order_views, plan_views,
 };
 use crate::theme::{Theme, ThemeColors};
 
@@ -409,14 +409,17 @@ fn restyle_changed_chips(
     hovered: Query<Entity, (With<ChipView>, Changed<Hovered>)>,
     rows: Query<(Entity, &Children), With<FilterChips>>,
     views: Query<&ChipView>,
-    changed_items: Query<(Entity, &ItemOf), Changed<Item<Chip>>>,
+    changed_items: ChangedItems<Chip>,
     changed_selections: Query<Entity, Changed<Selection>>,
     selections: SelectionParam,
     mut commands: Commands,
 ) {
     let changed_selections: EntityHashSet = changed_selections.iter().collect();
     let changed_item_entities: EntityHashSet = changed_items.iter().map(|(item, _)| item).collect();
-    let changed_item_owners: EntityHashSet = changed_items.iter().map(|(_, of)| of.0).collect();
+    let changed_item_owners: EntityHashSet = changed_items
+        .iter()
+        .filter_map(|(_, owner)| owner)
+        .collect();
     let mut restyle = EntityHashSet::default();
     restyle.extend(&hovered);
     if !changed_selections.is_empty() || !changed_item_entities.is_empty() {

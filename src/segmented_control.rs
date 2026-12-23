@@ -21,8 +21,8 @@ use crate::focus::{
 use crate::indicator::{self, Indicator};
 use crate::list::sync_selected;
 use crate::select::{
-    Item, NoData, Selection, SelectionParam, SelectionValue, StructureChanges, items_change,
-    items_in_order,
+    ChangedItems, Item, NoData, Selection, SelectionParam, SelectionValue, StructureChanges,
+    items_change, items_in_order,
 };
 use crate::theme::{Theme, ThemeColors};
 use crate::tooltip::{OwnedTooltip, Tooltip};
@@ -434,7 +434,7 @@ fn sync_icons(
     changed_icons: Query<(), Changed<ItemIcon>>,
     mut removed_icons: RemovedComponents<ItemIcon>,
     changed_labels: Query<(), Changed<SegmentLabels>>,
-    changed_items: Query<(), Changed<Item<String>>>,
+    changed_items: ChangedItems<String>,
     added: Query<(), Added<Segment>>,
     segments: Query<(
         Entity,
@@ -454,7 +454,7 @@ fn sync_icons(
     if !removed
         && changed_icons.is_empty()
         && changed_labels.is_empty()
-        && changed_items.is_empty()
+        && changed_items.iter().next().is_none()
         && added.is_empty()
     {
         return;
@@ -538,12 +538,12 @@ fn sync_icons(
 
 /// Shows the current text of each segment's item.
 fn sync_label_text(
-    changed_items: Query<(), Changed<Item<String>>>,
+    changed_items: ChangedItems<String>,
     segments: Query<&Segment>,
     items: Query<&Item<String>>,
     mut labels: Query<(&ChildOf, &mut Text), With<SegmentLabel>>,
 ) {
-    if changed_items.is_empty() {
+    if changed_items.iter().next().is_none() {
         return;
     }
     for (child_of, mut text) in &mut labels {
@@ -584,7 +584,7 @@ fn sync_accessibility(
         Query<(&Segment, &mut AccessibilityNode, Has<Selected>)>,
     )>,
     items: Query<&Item<String>>,
-    changed_items: Query<Entity, Changed<Item<String>>>,
+    changed_items: ChangedItems<String>,
     changed_selections: Query<Entity, Changed<Selection>>,
     children: Query<&Children>,
     selections: SelectionParam,
@@ -623,7 +623,7 @@ fn sync_accessibility(
         }
     }
     let deselected: EntityHashSet = deselected.read().collect();
-    let changed_items: EntityHashSet = changed_items.iter().collect();
+    let changed_items: EntityHashSet = changed_items.iter().map(|(item, _)| item).collect();
     if deselected.is_empty() && changed_items.is_empty() {
         return;
     }

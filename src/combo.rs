@@ -20,7 +20,7 @@ pub use crate::popup::ComboState;
 use crate::popup::{self, ComboPartOf, PopupKind, PopupParts, ValueChanges};
 use crate::push_button::{NoDefaultHover, PushButton, PushButtonLabel, PushButtonRefs};
 use crate::scroll_area::popup_scroll_bar;
-use crate::select::{Item, Selection, SelectionParam, SelectionValue};
+use crate::select::{ChangedItems, Item, Selection, SelectionParam, SelectionValue};
 
 /// Registers the systems and observers of [`Combo`].
 #[derive(Debug, Copy, Clone)]
@@ -227,15 +227,15 @@ fn selection_change(
 }
 
 fn item_text_change(
-    renamed: Query<Entity, Changed<Item<String>>>,
+    renamed: ChangedItems<String>,
     combos: Query<Entity, (With<Combo>, Without<NoDefaultItems>)>,
     selections: SelectionParam,
     mut commands: Commands,
 ) {
+    let renamed: Vec<Entity> = renamed.iter().map(|(item, _)| item).collect();
     if renamed.is_empty() {
         return;
     }
-    let renamed: Vec<Entity> = renamed.iter().collect();
     for combo in &combos {
         if let Some(selection) = selections.get(combo)
             && selection.iter().any(|item| renamed.contains(&item))

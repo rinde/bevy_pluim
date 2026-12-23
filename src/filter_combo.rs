@@ -30,7 +30,7 @@ use crate::list::{
 use crate::popup::{self, PopupKind, PopupParts, ValueChanges};
 use crate::push_button::{NoDefaultHover, PushButton, PushButtonLabel, PushButtonRefs};
 use crate::scroll_area::popup_scroll_bar;
-use crate::select::{Item, ItemOf, Selection, SelectionParam, SelectionValue};
+use crate::select::{ChangedItems, Item, Selection, SelectionParam, SelectionValue};
 use crate::text_field::{OwnKeys, TextField, TextFieldChange, TextFieldRefs};
 use crate::theme::Theme;
 
@@ -459,7 +459,7 @@ fn on_state(
 
 fn mark_dirty(
     lists: Query<&FilterPart, (With<FilterList>, Changed<Children>)>,
-    renamed: Query<&ItemOf, Changed<Item<String>>>,
+    renamed: ChangedItems<String>,
     combos: Query<(Entity, &FilterComboRefs, &ComboState)>,
     selections: SelectionParam,
     mut commands: Commands,
@@ -469,10 +469,10 @@ fn mark_dirty(
             combo.insert(FilterDirty);
         }
     }
-    if renamed.is_empty() {
+    let owners: EntityHashSet = renamed.iter().filter_map(|(_, owner)| owner).collect();
+    if owners.is_empty() {
         return;
     }
-    let owners: EntityHashSet = renamed.iter().map(|owner| owner.0).collect();
     for (combo, refs, state) in &combos {
         if *state == ComboState::Open
             && selections
@@ -875,16 +875,17 @@ fn selection_change(
     changed: Query<Entity, Changed<Selection>>,
     fresh: Query<Entity, Added<FilterComboRefs>>,
     placeholders: Query<Entity, Changed<ComboPlaceholder>>,
-    renamed: Query<Entity, Changed<Item<String>>>,
+    renamed: ChangedItems<String>,
     combos: Query<(Entity, &Selection), With<FilterCombo>>,
     selections: SelectionParam,
     mut commands: Commands,
 ) {
+    let renamed: EntityHashSet = renamed.iter().map(|(item, _)| item).collect();
     for (combo, selection) in &combos {
         let renamed_selected = !renamed.is_empty()
             && selections
                 .get(combo)
-                .is_some_and(|value| value.iter().any(|item| renamed.contains(item)));
+                .is_some_and(|value| value.iter().any(|item| renamed.contains(&item)));
         let selection_changed = selection.is_changed(combo, |e| changed.contains(e));
         if selection_changed
             || renamed_selected

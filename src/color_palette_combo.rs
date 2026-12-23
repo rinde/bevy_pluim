@@ -25,7 +25,7 @@ use crate::popup::{
 };
 use crate::push_button::{NoDefaultHover, PushButton};
 use crate::scroll_area::ScrollArea;
-use crate::select::{Item, Selection, SelectionParam, SelectionValue};
+use crate::select::{ChangedItems, Item, Selection, SelectionParam, SelectionValue};
 use crate::theme::Theme;
 use crate::{MouseEvent, MouseKind};
 
@@ -519,14 +519,14 @@ fn on_selection_change(
 
 /// Shows the edited color of a selected [`Item<Color>`] in the button's square.
 fn sync_edited_item_colors(
-    changed: Query<(), Changed<Item<Color>>>,
+    changed: ChangedItems<Color>,
     combos: Query<(Entity, &ColorPaletteComboRefs), With<ColorPaletteCombo>>,
     buttons: Query<&ColorPushButton>,
     selections: SelectionParam,
     items: Query<&Item<Color>>,
     mut commands: Commands,
 ) {
-    if changed.is_empty() {
+    if changed.iter().next().is_none() {
         return;
     }
     for (combo, refs) in &combos {
