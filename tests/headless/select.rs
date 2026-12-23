@@ -559,3 +559,150 @@ fn switching_to_a_source_without_items_clears_the_views_and_follows_its_first_it
         }
     }
 }
+
+/// A `ZeroOrMore` selection over three items, and a `Selection::Ref` to it.
+fn shared_selection(app: &mut App) -> (Entity, Entity, [Entity; 3]) {
+    let holder = app
+        .world_mut()
+        .spawn(Selection::Value(SelectionValue::ZeroOrMore(
+            std::iter::empty().collect(),
+        )))
+        .id();
+    let items = ["a", "b", "c"].map(|label| {
+        app.world_mut()
+            .spawn((Item::new(label), ItemOf(holder)))
+            .id()
+    });
+    let reference = app.world_mut().spawn(Selection::Ref(holder)).id();
+    app.update();
+    (holder, reference, items)
+}
+
+fn selected_of(app: &App, holder: Entity) -> Vec<Entity> {
+    app.world()
+        .get::<Selection>(holder)
+        .and_then(Selection::as_selection)
+        .map_or_default(|value| value.iter().collect())
+}
+
+#[test]
+fn two_updates_in_one_run_build_on_each_other_and_say_whether_each_changed_something() {
+    let mut app = headless_app();
+    let (holder, reference, [a, b, c]) = shared_selection(&mut app);
+
+    let (changed, seen) = app
+        .world_mut()
+        .run_system_once(move |mut selections: SelectionParam| {
+            let changed = [
+                selections.update_selection(holder, |s| s.toggle_selected(a)),
+                selections.update_selection(reference, |s| s.toggle_selected(b)),
+                selections.update_selection(holder, |s| s.push(a)),
+                selections.update_selection(holder, |s| s.push(c)),
+                selections.update_selection(reference, |s| s.toggle_selected(c)),
+            ];
+            let iterated = selections
+                .iter()
+                .map(|(entity, value)| (entity, value.iter().collect::<Vec<_>>()))
+                .collect::<Vec<_>>();
+            let seen = [holder, reference].map(|entity| {
+                selections
+                    .get(entity)
+                    .map(|value| value.iter().collect::<Vec<_>>())
+            });
+            (changed, (seen, iterated))
+        })
+        .unwrap();
+
+    assert_eq!(changed, [true, true, false, true, true]);
+    let (seen, iterated) = seen;
+    assert_eq!(seen, [Some(vec![a, b]), Some(vec![a, b])]);
+    assert_eq!(iterated, vec![(holder, vec![a, b]); 2]);
+    assert_eq!(selected_of(&app, holder), vec![a, b]);
+}
+
+#[derive(Component)]
+struct Single;
+
+#[test]
+fn two_updates_in_one_run_of_the_one_filtered_selection_build_on_each_other() {
+    let mut app = headless_app();
+    let (holder, _, [a, b, _]) = shared_selection(&mut app);
+    app.world_mut().entity_mut(holder).insert(Single);
+
+    let seen = app
+        .world_mut()
+        .run_system_once(move |mut selections: SelectionParam<With<Single>>| {
+            selections.update_selection_single(|s| s.push(a));
+            selections.update_selection_single(|s| s.push(b));
+            selections
+                .single()
+                .map(|(_, value)| value.iter().collect::<Vec<_>>())
+                .ok()
+        })
+        .unwrap();
+
+    assert_eq!(seen, Some(vec![a, b]));
+    assert_eq!(selected_of(&app, holder), vec![a, b]);
+}
+
+#[derive(EntityEvent)]
+struct Pick {
+    entity: Entity,
+    items: [Entity; 2],
+}
+
+#[test]
+fn queued_selections_do_not_carry_over_to_the_next_run_of_a_system_or_observer() {
+    let mut app = headless_app();
+    let (holder, _, [a, b, c]) = shared_selection(&mut app);
+    let toggle = app.world_mut().register_system(
+        move |In(items): In<[Entity; 2]>, mut selections: SelectionParam| {
+            for item in items {
+                selections.update_selection(holder, |s| s.toggle_selected(item));
+            }
+        },
+    );
+    app.world_mut()
+        .add_observer(|pick: On<Pick>, mut selections: SelectionParam| {
+            for item in pick.items {
+                selections.update_selection(pick.entity, |s| s.toggle_selected(item));
+            }
+        });
+    let clear =
+        |app: &mut App| {
+            app.world_mut().entity_mut(holder).insert(Selection::Value(
+                SelectionValue::ZeroOrMore(std::iter::empty().collect()),
+            ));
+        };
+
+    app.world_mut().run_system_with(toggle, [a, b]).unwrap();
+    assert_eq!(selected_of(&app, holder), vec![a, b]);
+    clear(&mut app);
+    app.world_mut().run_system_with(toggle, [b, c]).unwrap();
+    assert_eq!(selected_of(&app, holder), vec![b, c]);
+
+    clear(&mut app);
+    app.world_mut().trigger(Pick {
+        entity: holder,
+        items: [a, b],
+    });
+    app.world_mut().flush();
+    assert_eq!(selected_of(&app, holder), vec![a, b]);
+    clear(&mut app);
+    app.world_mut().trigger(Pick {
+        entity: holder,
+        items: [b, c],
+    });
+    app.world_mut().flush();
+    assert_eq!(selected_of(&app, holder), vec![b, c]);
+}
+
+#[test]
+fn a_selection_param_says_its_name_when_debugged() {
+    let mut app = headless_app();
+    let debug = app
+        .world_mut()
+        .run_system_once(|selections: SelectionParam| format!("{selections:?}"))
+        .unwrap();
+    assert!(debug.starts_with("SelectionParam"), "{debug}");
+}

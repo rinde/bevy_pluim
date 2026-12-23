@@ -3,11 +3,12 @@
 use std::sync::Arc;
 
 use bevy::ecs::change_detection::ContiguousRef;
-use bevy::ecs::entity::EntityHashSet;
+use bevy::ecs::entity::{EntityHashMap, EntityHashSet};
 use bevy::ecs::query::{ArchetypeFilter, QueryData, QueryFilter, QuerySingleError, ROQueryItem};
 use bevy::ecs::relationship::{RelatedSpawner, RelationshipTarget};
 use bevy::ecs::spawn::SpawnIter;
-use bevy::ecs::system::{SystemChangeTick, SystemParam};
+use bevy::ecs::system::{Deferred, SystemBuffer, SystemChangeTick, SystemMeta, SystemParam};
+use bevy::ecs::world::DeferredWorld;
 use bevy::prelude::*;
 use bevy::scene::{EmptySceneEffect, Scene, bsn};
 use derive_more::Deref;
@@ -717,6 +718,9 @@ impl SelectionValue {
 /// System parameter to read and change selections, following any [`Selection::Ref`].
 ///
 /// `F` narrows the selections that [`Self::iter`] and [`Self::single`] see.
+///
+/// A change is a command, but the getters and later updates of this parameter see it at once.
+/// Another system, or another `SelectionParam` of the same system, sees it once it is applied.
 #[derive(SystemParam)]
 pub struct SelectionParam<'w, 's, F: QueryFilter + 'static = ()> {
     selection_refs: Query<'w, 's, &'static Selection>,
@@ -725,6 +729,18 @@ pub struct SelectionParam<'w, 's, F: QueryFilter + 'static = ()> {
     items_refs: Query<'w, 's, (Entity, &'static ItemsRef)>,
     entities: Query<'w, 's, Entity>,
     commands: Commands<'w, 's>,
+    queued: Deferred<'s, QueuedSelections>,
+}
+
+/// The values a [`SelectionParam`] has queued, by the entity holding them.
+#[derive(Default)]
+struct QueuedSelections(EntityHashMap<SelectionValue>);
+
+// Forget on `queue`, not only `apply`: an observer never gets `apply`.
+impl SystemBuffer for QueuedSelections {
+    fn queue(&mut self, _: &SystemMeta, _: DeferredWorld) {
+        self.0.clear();
+    }
 }
 
 impl<F> SelectionParam<'_, '_, F>
@@ -792,13 +808,14 @@ where
         entity: Entity,
         selection: &'a Selection,
     ) -> Option<(Entity, &'a SelectionValue)> {
-        match selection {
+        let (holder, value) = match selection {
             Selection::Ref(entity_ref) => {
                 let value = self.selection_refs.get(*entity_ref).ok()?.as_selection()?;
-                Some((*entity_ref, value))
+                (*entity_ref, value)
             }
-            Selection::Value(selection) => Some((entity, selection)),
-        }
+            Selection::Value(value) => (entity, value),
+        };
+        Some((holder, self.queued.0.get(&holder).unwrap_or(value)))
     }
 
     /// The items that the selection on `selection_ref` chooses from, with the entity holding them.
@@ -888,6 +905,7 @@ where
     }
 
     fn do_update_selection(&mut self, selection_ref: Entity, new_selection: SelectionValue) {
+        self.queued.0.insert(selection_ref, new_selection.clone());
         self.commands
             .entity(selection_ref)
             .insert(new_selection.into_component());
@@ -899,7 +917,7 @@ where
     F: QueryFilter + 'static,
 {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("SelectionMutParam").finish_non_exhaustive()
+        f.debug_struct("SelectionParam").finish_non_exhaustive()
     }
 }
 
