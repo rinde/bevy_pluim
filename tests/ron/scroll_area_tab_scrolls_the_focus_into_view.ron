@@ -1,0 +1,31 @@
+(
+    format_version: 3,
+    name: "Tab scrolls a scroll area to the control it focuses",
+    setup: App(Combos),
+    steps: [
+        Wait(2),
+        Tap(key: Tab), Tap(key: Tab), Tap(key: Tab), Tap(key: Tab), Tap(key: Tab), Tap(key: Tab), Tap(key: Tab),
+        Wait(1),
+        Check(App(Focused(of: Within(Name("scrolled combo"), Component("ComboButton"))))),
+        MoveTo(Within(Name("scrolled combo"), Component("ComboButton"))),
+        Wheel(x: 0.0, y: -200.0),
+        Wait(2),
+        Check(Component(
+            target: Within(Name("combo scroll area"), Component("ScrollContents")),
+            path: "ScrollPosition.0.y",
+            is: Eq(200.0),
+        )),
+        Tap(key: Tab),
+        Key(key: ShiftLeft),
+        Tap(key: Tab),
+        KeyUp(key: ShiftLeft),
+        Wait(2),
+        Check(App(Focused(of: Within(Name("scrolled combo"), Component("ComboButton"))))),
+        Check(Component(
+            target: Within(Name("combo scroll area"), Component("ScrollContents")),
+            path: "ScrollPosition.0.y",
+            is: Lt(3.0),
+        )),
+    ],
+    expect: [],
+)
