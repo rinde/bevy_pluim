@@ -11,7 +11,6 @@ use crate::focus::{RovingGroup, RovingItem};
 /// The opacity of a disabled picture or color, which has no text to gray out.
 pub(crate) const DISABLED_OPACITY: f32 = 0.4;
 
-/// `color` as a disabled picture or swatch draws it.
 pub(crate) fn faded(color: Color) -> Color {
     color.with_alpha(color.alpha() * DISABLED_OPACITY)
 }

@@ -545,7 +545,6 @@ enum HoverState {
 }
 
 impl HoverState {
-    /// The same highlight with no pointer on the swatch.
     const fn without_hover(self) -> Self {
         match self {
             Self::SelectedHover | Self::Selected => Self::Selected,
