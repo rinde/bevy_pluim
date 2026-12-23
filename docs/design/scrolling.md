@@ -35,9 +35,12 @@ The wheel handler
 `Node::overflow` is `Scroll` and leaves `ScrollPosition` inside `[0, max]`
 per axis, `max` being how far the contents overflow in logical pixels (0 when
 they fit); a node that does not scroll along an axis is not moved along it,
-except that, after the Ctrl swap of the wheel's two deltas, a node that scrolls
-horizontally but not vertically takes an event with no horizontal delta
-(`dx == 0`) as a horizontal scroll by its vertical delta. **Nested areas:** the wheel
+except that a node that scrolls horizontally but not vertically takes an event
+with no horizontal delta (`dx == 0`) as a horizontal scroll by its vertical
+delta. **Modifiers:** Shift or Ctrl with the wheel scrolls sideways, by swapping
+the event's two deltas first. Shift swaps only an event with no horizontal delta,
+because macOS turns a Shift+wheel sideways itself and a second swap would undo
+it; Ctrl always swaps. **Nested areas:** the wheel
 goes to the entities in picking's hover map, and a `ScrollContents` blocks the
 pointer for what is below it, so over a nested area only that one scrolls: the
 area around it is not hovered and gets nothing, also when the inner one is at its
@@ -55,7 +58,7 @@ ours rather than `bevy_ui_widgets`' `ScrollArea`:
 picking sends a `PointerScroll` to every hovered entity and each bubbles up to
 the area, and an `ItemView`, its `List` and the `ScrollContents` are all
 hovered (`should_block_lower: false`), so one turn would scroll two or three
-times; it also has no Ctrl axis swap. A line turn (a mouse wheel) moves by
+times; it also has no Shift or Ctrl axis swap. A line turn (a mouse wheel) moves by
 Bevy's `MouseScrollPixelsPerLine` resource, as Bevy's own area does (100 px by
 default, also used when the resource is missing), so an app changes it for all
 scrolling in one place. A pixel turn (a touchpad) moves by the pixels it
