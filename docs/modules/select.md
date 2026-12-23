@@ -24,6 +24,7 @@ A `Selection::Ref` resolves one hop. A missing target, itself or another `Ref` r
 
 - `Selection` is `Value` or `Ref`; `SelectionValue` is `One`, `ZeroOrOne`, `OneOrMore` or `ZeroOrMore`. Methods that change it return `None` when refused or a no-op. `Selection::builder()` builds one.
 - Items: `Item<T>` with `ItemOf` / `ItemValues`, or `ItemsRef` to share another entity's items. `SelectionParam` and `ItemParam` are the system params.
+- A change through `SelectionParam` (`update_selection`, `update_selection_single`) is a command, but the same parameter remembers it until the system's commands are applied (an observer: until its run ends). `get`, `get_with_ref`, `iter` and `single` return it and later updates build on it, also for a widget that shares the selection through `Selection::Ref`. Each call's return value still says whether that call changed something. Another system, or a second `SelectionParam` in the same system, sees the old value until the command is applied, and so does an observer that runs again before that (two `World::trigger` calls without a flush). A system that also changes a `Selection` with `Commands` directly does not update what the parameter remembers.
 - Ownership: `Item<T>::data` is app-owned, edit it in place. `ItemOf` is Bevy's relationship input: insert it again to move an item. `ItemValues` has no mutable access. `ItemsRef` is immutable: replace it.
 - A replaced `ItemsRef` (`refresh_selection_items`, from `Discard<ItemsRef>`; `Add<ItemsRef>` for a new one) drops foreign items, repairs `One` / `OneOrMore` as above and reinserts the selection, and the selections referring to it, so widgets look the source up anew.
 - Order is significant for `OneOrMore` / `ZeroOrMore`: `iter()` is selection order, `trim_to_length` keeps the first, and `set_selection` with the same items in another order replaces the selection (the way to reorder; `BreadCrumbs` follows). Only the same items in the same order give `None`.
@@ -52,6 +53,7 @@ A `Selection::Ref` resolves one hop. A missing target, itself or another `Ref` r
 ## Tests and benchmarks
 
 - Unit tests of `SelectionValue` in `select.rs`.
+- Several updates in one run: `two_updates_in_one_run_*`, `queued_selections_*`, `a_selection_param_says_its_name_when_debugged` in `tests/headless/select.rs`.
 - Change detection: `a_change_to_one_chips_source_leaves_independent_chips_alone`, `chips_sharing_a_selection_or_items_are_all_rebuilt_by_a_change_to_the_source`, `replacing_the_items_ref_moves_the_chips_to_the_new_source_and_removals_are_seen`, `a_pending_selection_is_repaired_when_its_items_arrive_and_the_chips_follow`, `replacing_items_ref_refreshes_the_selection_and_the_widget`, `switching_to_a_source_without_items_clears_the_views_and_follows_its_first_item`.
 - Snapshots: `every_observer_of_one_change_shares_one_snapshot_of_the_items`, `a_snapshot_is_not_changed_by_a_later_mutation_of_the_items`.
 - Per widget: `a_list_over_items_that_are_gone_shows_nothing_and_recovers` and its siblings, `*_is_cleared_when_the_source_behind_its_selection_is_despawned`, `bread_crumbs_follow_a_reordered_selection_and_trim_from_the_new_order`.
