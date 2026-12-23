@@ -37,16 +37,16 @@ An open `Modal` is a modal `TabGroup` of its own that keeps the focus inside it;
 ## Composite widgets are one tab stop with arrow keys
 
 A `SegmentedControl`, `FilterChips`,
-`Gallery`, `Toolbar` and `LightDarkToggle` each require a crate-private `RovingGroup` (`RovingGroup::radio()`
-for the first three, `::toolbar()`, `::marked_radio()` for the toggle) and each item button (`Segment`, `ChipView`,
-`GalleryCardView`, `ToolbarButton`, `LightDarkOption`) carries a `RovingItem { owner, item }`, put on when the
+`Gallery`, `Toolbar`, `Menu` and `LightDarkToggle` each require a crate-private `RovingGroup` (`RovingGroup::radio()`
+for the first three, `::toolbar()`, `::menu()`, `::marked_radio()` for the toggle) and each item button (`Segment`, `ChipView`,
+`GalleryCardView`, `ToolbarButton`, `MenuEntryView`, `LightDarkOption`) carries a `RovingItem { owner, item }`, put on when the
 widget spawns it. `sync_tab_index` leaves those buttons alone; `sync_roving_groups` (same
 module, `PostUpdate` after it) owns their `TabIndex`: 0 for exactly one eligible button, -1 for
 the rest, and the container is no stop. Eligible means not `InteractionDisabled`, not
 `Unreachable` and not hidden (the same `is_hidden` rule); a group with no eligible button, or
 none at all, has no stop. The stop is the focused item (the roving choice follows the focus,
 also after a click), else the group's entry: `RovingEntry::Selected` (the radio widgets) the
-selected eligible item, else the first; `Marked` (the `LightDarkToggle`, whose state is the `ThemePreference` resource, not a `Selection`) the eligible option that has Bevy's `Selected` marker, which `theme_toggles` keeps in step with the preference (a `Selected` added or removed on an item counts as a change of its group, so the entry follows an app that inserts `ThemePreference`), else the first; `Last` (the toolbar) the tool that had the focus last
+selected eligible item, else the first; `Marked` (the `LightDarkToggle`, whose state is the `ThemePreference` resource, not a `Selection`) the eligible option that has Bevy's `Selected` marker, which `theme_toggles` keeps in step with the preference (a `Selected` added or removed on an item counts as a change of its group, so the entry follows an app that inserts `ThemePreference`), else the first; `Last` (the toolbar and the menu) the item that had the focus last
 while eligible, else the first. Items are found by walking the group's descendants in tree
 order, which is the order shown (a gallery's groups included), so wrapping and Home / End are
 by item order, never by geometry. Only the groups that changed are looked at: an item added,
@@ -57,7 +57,7 @@ owner of the newly focused item); nothing walks every frame, and an unrelated gr
 `a_shared_selection_change_looks_at_every_group_that_reads_it_and_no_other`; the `roving-groups-*` bench workloads). `navigate_roving_group`, a global observer of
 `FocusedInput<KeyboardInput>`, acts only when the `InputFocus` is on one of the group's own
 items: the radio widgets use left / up and right / down (previous and next, wrapping) and Home
-/ End, the toolbar left / right and Home / End (up and down go on to the app). It stops those
+/ End, the toolbar left / right and Home / End (up and down go on to the app), the menu up / down and Home / End (left and right go on). It stops those
 keys from bubbling (pressed, repeated and released, also with one eligible item), moves the
 focus with `FocusCause::Navigated`, makes it visible, asks `ScrollIntoView` for the new item
 and, for a radio group over a selection of at most one (`One`, `ZeroOrOne`), picks it with
@@ -117,7 +117,7 @@ in a creator's row, go on past it), a focused `Slider` keeps left, right, Home a
 keeps the arrows that reach it from its buttons, also at a limit. The focus ring follows
 `InputFocus` whatever moved it, while `InputFocusVisible` is true. A `SegmentedControl`, `FilterChips` and
 `Gallery` and `LightDarkToggle` keep the arrows, Home and End while one of their own items has the focus, a `Toolbar`
-left, right, Home and End (up and down go through), all through `navigate_roving_group` (see
+left, right, Home and End (up and down go through), a `Menu` up, down, Home and End, all through `navigate_roving_group` (see
 "Composite widgets"). Every other widget lets
 the arrows through. A focusable child of a list row (a button in a `CustomView`) is not
 the list: its arrows, Home and End all go on past the list. Bevy's `ListBox` would take a

@@ -26,7 +26,7 @@ Cross-cutting design: [popups](../design/popups.md). The controller it shares wi
 
 ## Focus
 
-- Opening remembers `InputFocus` and moves it to the popover itself; Tab goes on into the contents. The popover is a tab stop and draws no focus ring.
+- Opening remembers `InputFocus` and moves it to the popover itself; Tab goes on into the contents. A [`Menu`](menu.md) in it takes the focus once the popover shows. The popover is a tab stop and draws no focus ring.
 - Focus its contents lose to nothing, as a text field or a stepper editor does on Enter and Escape, does not close it: the popover takes the focus at the end of the frame (the innermost one, when nested), unless a stepper has given its button the focus back. A second Escape closes it.
 - Closing gives the focus back if it is still in the popover or nowhere; it is cleared if where it was is hidden or gone. Focus that left stays where it went.
 - Tab does not wrap inside: past the last control it leaves and closes.

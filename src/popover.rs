@@ -145,6 +145,10 @@ impl PopoverState {
     }
 }
 
+/// On a popover that has just opened, until a menu in it has had the chance to take the focus.
+#[derive(Component, Debug, Copy, Clone)]
+pub(crate) struct JustOpened;
+
 /// Triggered on a [`Popover`] when it has closed itself, not when the app closes or despawns it.
 #[derive(EntityEvent, Debug, Clone, Copy)]
 pub struct PopoverClosed {
@@ -228,6 +232,7 @@ fn sync_state(
                 FocusReturn(focus.get()),
                 Visibility::Hidden,
                 PopupPhase::Placing,
+                JustOpened,
             ));
             focus.set(popover, FocusCause::Navigated);
         }
@@ -235,7 +240,7 @@ fn sync_state(
             commands
                 .entity(popover)
                 .insert(Visibility::Hidden)
-                .remove::<(FocusReturn, PopupPhase)>();
+                .remove::<(FocusReturn, PopupPhase, JustOpened)>();
         }
         PopoverState::Open => {}
     }

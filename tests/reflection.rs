@@ -43,6 +43,7 @@ use bevy_pluim::light_dark_toggle::{
 use bevy_pluim::line_badge::{LineBadge, LineBadgeSize};
 use bevy_pluim::link::Link;
 use bevy_pluim::list::{CornerStyle, ItemHeader, ItemNote, ItemView, List, ListLayout};
+use bevy_pluim::menu::{Menu, MenuEntry, MenuEntryView};
 use bevy_pluim::modal::{Modal, ModalRefs, ModalState};
 use bevy_pluim::numeric_stepper::{NumericStepper, UIntValue, Value, ValueRef, ValueReferrers};
 use bevy_pluim::panel::Panel;
@@ -168,6 +169,9 @@ fn the_widget_components_are_in_the_type_registry() {
         assert_component::<Modal>(registry);
         assert_component::<Popover>(registry);
         assert_component::<PopoverState>(registry);
+        assert_component::<Menu>(registry);
+        assert_component::<MenuEntryView>(registry);
+        assert_registered::<MenuEntry>(registry);
         assert_component::<ModalRefs>(registry);
         assert_component::<ModalState>(registry);
         assert_component::<CollapsibleCard>(registry);

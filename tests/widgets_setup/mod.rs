@@ -40,6 +40,7 @@ use bevy_pluim::link::Link;
 use bevy_pluim::list::{
     CornerStyle, ItemHeader, ItemNote, ItemViewCreator, ItemViewSpawner, List, ListLayout,
 };
+use bevy_pluim::menu::{Menu, MenuActivated, MenuEntry};
 use bevy_pluim::modal::{Modal, ModalClosed, ModalRefs, ModalState};
 use bevy_pluim::numeric_stepper::{NumericStepper, Value, ValueError, ValueRef};
 use bevy_pluim::panel::{Panel, PanelClosed, PanelRefs};
@@ -110,6 +111,7 @@ pub enum WidgetsSetup {
     Reveal,
     Modal,
     Popover,
+    Menu,
     NamedSwatches,
 }
 
@@ -134,6 +136,7 @@ impl AppSetup for WidgetsSetup {
             Self::Panel => panel(world),
             Self::Modal => modal(world),
             Self::Popover => popover(world),
+            Self::Menu => menu(world),
             Self::ControlPanel => control_panel(world),
             Self::CollapsibleCard => collapsible_card(world),
             Self::SettingRows => setting_rows(world),
@@ -1790,6 +1793,67 @@ fn popover_anchor(
         },
     );
     (anchor, popover)
+}
+
+/// Says on screen which entry of a menu was chosen.
+#[derive(Component)]
+struct Chosen;
+
+fn menu(world: &mut World) {
+    world.init_resource::<Clicks>();
+    let root = row_root(world);
+    world.spawn((Label::regular("Nothing chosen"), Chosen, ChildOf(root)));
+    let Some(mut images) = world.get_resource_mut::<Assets<Image>>() else {
+        return;
+    };
+    let icon = images.add(Image::default());
+    let spot = |left, top| Node {
+        position_type: PositionType::Absolute,
+        left: px(left),
+        top: px(top),
+        ..default()
+    };
+    let more = [
+        MenuEntry::new("Rename").with_icon(icon).with_shortcut("F2"),
+        MenuEntry::new("Duplicate").with_shortcut("Ctrl+D"),
+        MenuEntry::new("Archive").disabled(),
+        MenuEntry::new("Delete").with_tone(Tone::Danger).in_group(1),
+    ];
+    spawn_menu(world, root, "more", spot(300, 100), more.into());
+    let tall = (1..=30)
+        .map(|line| MenuEntry::new(format!("Line {line}")))
+        .collect();
+    spawn_menu(world, root, "tall", spot(600, 100), tall);
+    world.entity_mut(root).with_children(|root| {
+        root.spawn(spot(300, 600)).with_children(spawn_theme_button);
+    });
+}
+
+/// A button named `name` with a menu of `entries` in a popover, see [`popover_anchor`].
+fn spawn_menu(world: &mut World, root: Entity, name: &str, node: Node, entries: Vec<MenuEntry>) {
+    let (_, popover) = popover_anchor(world, name, node, (root, root));
+    world
+        .spawn((
+            Menu,
+            Name::new(format!("{name} menu")),
+            Selection::builder()
+                .zero_or_one()
+                .build_with_items(entries.into_iter().map(|data| Item { data })),
+            ChildOf(popover),
+        ))
+        .observe(
+            |chosen: On<MenuActivated>,
+             entries: Query<&Item<MenuEntry>>,
+             labels: Query<Entity, With<Chosen>>,
+             mut commands: Commands| {
+                if let Ok(entry) = entries.get(chosen.item) {
+                    for label in &labels {
+                        let text = format!("Chose {}", entry.data.label);
+                        commands.entity(label).insert(Label::regular(text));
+                    }
+                }
+            },
+        );
 }
 
 fn popover(world: &mut World) {

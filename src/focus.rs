@@ -197,6 +197,8 @@ pub(crate) enum RovingKeys {
     Radio,
     /// Left and right only; up and down are left to the app.
     Horizontal,
+    /// Up and down only; left and right are left to the app.
+    Vertical,
 }
 
 /// What moving the focus inside a [`RovingGroup`] does to the item it lands on.
@@ -241,6 +243,11 @@ impl RovingGroup {
             RovingKeys::Horizontal,
             RovingPick::Nothing,
         )
+    }
+
+    /// A menu: up and down only move the focus.
+    pub(crate) const fn menu() -> Self {
+        Self::new(RovingEntry::Last, RovingKeys::Vertical, RovingPick::Nothing)
     }
 
     /// Makes the arrow keys only move the focus (`acting`), or pick the selection again.
@@ -826,6 +833,10 @@ fn navigate_roving_group(
         RovingKeys::Horizontal => matches!(
             key,
             KeyCode::ArrowLeft | KeyCode::ArrowRight | KeyCode::Home | KeyCode::End
+        ),
+        RovingKeys::Vertical => matches!(
+            key,
+            KeyCode::ArrowUp | KeyCode::ArrowDown | KeyCode::Home | KeyCode::End
         ),
     };
     if !uses {

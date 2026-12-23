@@ -28,7 +28,7 @@ the numbers of a theme slot, build the scenario in Rust and print
 is `setup: App(Buttons)`: a variant of `WidgetsSetup`, the one
 `#[reflect(AppSetup)]` enum of the tests (`Buttons`, `Combos`, `Lists`,
 `ScrollAreas`, `BreadCrumbs`, `Tabs`, `ColorPalette`, `NamedSwatches`, `NumericStepper`, `Slider`, `Checkboxes`, `SegmentedControls`, `LightDarkToggle`, `FilterChips`,
-`Panel`, `CollapsibleCard`, `SettingRows`, `Badge`, `LineBadges`, `Gallery`, `Toolbar`, `Tooltip`, `Callout`, `Themed`, `IconButtons`, `TextFields`, `VirtualList`, `SeparatedVirtualList`, `GroupedVirtualList`, `ComboRows`, `FilterComboRows`, `ComboInGroup`, `FilterCombos`, `ThemeEditor`, `Reveal`, `Modal`, `Popover`), which spawns a `Camera2d`, the one root `Node` and a screen, each
+`Panel`, `CollapsibleCard`, `SettingRows`, `Badge`, `LineBadges`, `Gallery`, `Toolbar`, `Tooltip`, `Callout`, `Themed`, `IconButtons`, `TextFields`, `VirtualList`, `SeparatedVirtualList`, `GroupedVirtualList`, `ComboRows`, `FilterComboRows`, `ComboInGroup`, `FilterCombos`, `ThemeEditor`, `Reveal`, `Modal`, `Popover`, `Menu`), which spawns a `Camera2d`, the one root `Node` and a screen, each
 with a "Change theme" button.
 - **A screen is a fixture of its own.** It starts from the example of the
   widget it is named after, then adds names, widgets and sizes for testing
@@ -161,6 +161,14 @@ at first; `Clicks` counts `PopoverClosed`. `filters` (at 300, 100) holds a `head
 `top left`, `top right`, `bottom left` and `bottom right` sit in the window's corners; `row` is in
 the scroll area `area` (at 900, 100); `edit` opens `modal`, whose `details` popover holds
 `modal combo`. `behind` counts 100 `Clicks`.
+
+### The `Menu` screen
+
+Push buttons `more` (at 300, 100) and `tall` (600, 100) each toggle a popover `NAME popover` with a
+menu `NAME menu`; `Clicks` counts `PopoverClosed`. `more menu` has `Rename` (icon, `F2`),
+`Duplicate`, `Archive` (disabled) and, in a new group, `Delete` (danger); `tall menu` has 30
+entries, so it scrolls. A label reads `Nothing chosen`, then `Chose LABEL`. The scenario tester
+refuses to click a disabled target, so the scenarios hit `Archive` by position.
 
 ### The `CollapsibleCard` screen
 

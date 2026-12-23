@@ -36,6 +36,7 @@ mod light_dark_toggle;
 mod line_badge;
 mod link;
 mod list;
+mod menu;
 mod modal;
 mod numeric_stepper;
 mod panel;

@@ -68,6 +68,16 @@ pub(super) fn feedback(spawner: In<StackChildSpawner>, icon: Res<Icon>, mut comm
                         on(toggle_popover)
                     })
                     --
+                    @variant("Menu: the actions of a row", bsn! {
+                        ~{row()}
+                        Children [
+                            ~{Label::regular("Line 1")}
+                            --
+                            ~{PushButton::from_label("More")}
+                            on(toggle_menu)
+                        ]
+                    })
+                    --
                     @variant("Callout at the cursor", bsn! {
                         ~{PushButton::from_label("Show a callout at the cursor")}
                         on(|_: On<Activate>, mut commands: Commands, root: Single<Entity, With<UiRoot>>, callouts: Query<Entity, With<Callout>>| {
@@ -124,6 +134,58 @@ fn toggle_popover(
         ))
         .observe(|closed: On<PopoverClosed>, mut commands: Commands| {
             commands.entity(closed.entity).despawn();
+        });
+}
+
+/// Marks the menu popover of the overview.
+#[derive(Component)]
+struct DemoMenu;
+
+/// Opens the menu beside the pressed button, or takes it away again.
+fn toggle_menu(
+    pressed: On<Activate>,
+    mut commands: Commands,
+    menus: Query<Entity, With<DemoMenu>>,
+    root: Single<Entity, With<UiRoot>>,
+) {
+    if let Some(menu) = menus.iter().next() {
+        commands.entity(menu).despawn();
+        return;
+    }
+    let entries = [
+        MenuEntry::new("Rename").with_shortcut("F2"),
+        MenuEntry::new("Duplicate").with_shortcut("Ctrl+D"),
+        MenuEntry::new("Archive").disabled(),
+        MenuEntry::new("Delete").with_tone(Tone::Danger).in_group(1),
+    ];
+    commands
+        .spawn((
+            Popover::new(pressed.entity).with_name("Line 1"),
+            DemoMenu,
+            ChildOf(*root),
+        ))
+        .observe(|closed: On<PopoverClosed>, mut commands: Commands| {
+            commands.entity(closed.entity).despawn();
+        })
+        .with_children(|popover| {
+            popover
+                .spawn((
+                    Menu,
+                    Selection::builder()
+                        .zero_or_one()
+                        .build_with_items(entries.map(|data| Item { data })),
+                ))
+                .observe(
+                    |chosen: On<MenuActivated>,
+                     entries: Query<&Item<MenuEntry>>,
+                     root: Single<Entity, With<UiRoot>>,
+                     mut commands: Commands| {
+                        if let Ok(entry) = entries.get(chosen.item) {
+                            let text = format!("Chose {}", entry.data.label);
+                            commands.spawn((Toast::new(text), ChildOf(*root)));
+                        }
+                    },
+                );
         });
 }
 

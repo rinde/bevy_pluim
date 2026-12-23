@@ -1,0 +1,27 @@
+// A menu higher than the window scrolls so that the entry with the focus stays in view.
+(
+    format_version: 3,
+    name: "a tall menu scrolls to the entry the keys move to",
+    setup: App(Menu),
+    steps: [
+        Wait(2),
+        Tap(key: Tab),
+        Tap(key: Tab),
+        Check(App(Focused(of: Name("tall")))),
+        Tap(key: Enter),
+        Wait(4),
+        Check(Component(target: Name("tall popover"), path: "ScrollPosition.0.y", is: Eq(0.0))),
+        Tap(key: End),
+        Wait(2),
+        Check(Visible(Nth(29, Within(Name("tall menu"), Component("MenuEntryView"))))),
+        Check(Component(target: Name("tall popover"), path: "ScrollPosition.0.y", is: Gt(100.0))),
+        Tap(key: ArrowDown),
+        Wait(2),
+        Check(Visible(Nth(0, Within(Name("tall menu"), Component("MenuEntryView"))))),
+        Check(Component(target: Name("tall popover"), path: "ScrollPosition.0.y", is: Lt(20.0))),
+        Tap(key: ArrowUp),
+        Wait(2),
+        Check(Visible(Nth(29, Within(Name("tall menu"), Component("MenuEntryView"))))),
+    ],
+    expect: [],
+)

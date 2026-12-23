@@ -98,6 +98,14 @@ Where it differs:
 - A combo popup inside has the higher `GlobalZIndex` (1000 over 950): Bevy draws a nested node
   of the same global z under the popup around it.
 
+## A `Menu` is contents of a popover
+
+A [`Menu`](../modules/menu.md) is not a popup of its own: opening, placement, scrolling and closing
+are the popover's. The popover takes the focus when it opens; `sync_state` marks it `JustOpened`,
+and once it shows, `focus_opened_menus` moves the focus on to the menu's first enabled entry. Only
+then, so that Shift+Tab can still reach the popover and leave it. It waits for the popover to show,
+since a roving group moves the focus off a hidden item.
+
 ## Hiding a combo closes its popup
 
 A popup is a `FixedNode`, which lays out against the viewport and so ignores the
