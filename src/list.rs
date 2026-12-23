@@ -25,8 +25,8 @@ use itertools::Either;
 use crate::focus::{AccessibilitySync, TabStop, sync_label, sync_role};
 use crate::scroll_area::TouchPans;
 use crate::select::{
-    ChangedItems, Item, NoData, Selection, SelectionParam, SelectionValue, StructureChanges,
-    items_change, items_in_order, order_views,
+    ChangedItems, ChangedRows, Item, NoData, Selection, SelectionParam, SelectionValue,
+    StructureChanges, items_change, items_in_order, order_views,
 };
 use crate::theme::{Theme, ThemeColors, contrast_ratio};
 use crate::{HoverLock, MouseEvent, MouseKind};
@@ -383,6 +383,7 @@ impl NoteViews {
 /// never shows it; a screen reader reads the label followed by the note.
 #[derive(Component, Debug, Clone, PartialEq, Eq, Reflect)]
 #[reflect(Component)]
+#[component(summary_tick)]
 pub struct ItemNote {
     /// The text of the note.
     pub text: String,
@@ -473,18 +474,19 @@ fn note_ink_follows_row(
 
 /// Whether a note, or a view that may show one, changed since the last run.
 fn item_notes_changed(
-    changed: Query<(), Or<(Changed<ItemNote>, Added<ItemView>)>>,
+    notes: ChangedRows<ItemNote>,
+    new_views: Query<(), Added<ItemView>>,
     removed: RemovedComponents<ItemNote>,
     theme: Res<Theme>,
 ) -> bool {
-    !changed.is_empty() || !removed.is_empty() || theme.is_changed()
+    notes.any() || !new_views.is_empty() || !removed.is_empty() || theme.is_changed()
 }
 
 /// Shows, updates and removes the note text in each default view to match the item's
 /// [`ItemNote`].
 fn sync_item_notes(
     views: Query<(Entity, &ItemView, Option<&Children>, &BackgroundColor), Without<CustomView>>,
-    changed_notes: Query<Entity, Changed<ItemNote>>,
+    changed_notes: ChangedRows<ItemNote>,
     mut removed_notes: RemovedComponents<ItemNote>,
     new_views: Query<Entity, Added<ItemView>>,
     views_of_item: Query<&NoteViews>,
@@ -603,7 +605,7 @@ fn sync_item_labels(
         Query<(&ItemView, &mut AccessibilityNode, Has<HeaderRow>), Without<CustomView>>,
     )>,
     changed_items: ChangedItems<String>,
-    changed_notes: Query<&NoteViews, Changed<ItemNote>>,
+    changed_notes: ChangedRows<ItemNote>,
     mut removed_notes: RemovedComponents<ItemNote>,
     views_of_item: Query<&NoteViews>,
     items: Query<&Item<String>>,
@@ -618,12 +620,10 @@ fn sync_item_labels(
     let mut all = views.p1();
     let edited = changed_items
         .iter()
-        .filter_map(|(item, _)| views_of_item.get(item).ok());
-    for view in edited
-        .chain(&changed_notes)
-        .chain(unnoted)
-        .flat_map(NoteViews::iter)
-    {
+        .map(|(item, _)| item)
+        .chain(changed_notes.iter())
+        .filter_map(|item| views_of_item.get(item).ok());
+    for view in edited.chain(unnoted).flat_map(NoteViews::iter) {
         if let Ok((view, mut node, is_header)) = all.get_mut(view) {
             sync_item_label(view, &mut node, is_header, &items, &notes);
         }

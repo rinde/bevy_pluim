@@ -25,7 +25,7 @@ use crate::popup::{
 };
 use crate::push_button::{NoDefaultHover, PushButton};
 use crate::scroll_area::ScrollArea;
-use crate::select::{ChangedItems, Item, Selection, SelectionParam, SelectionValue};
+use crate::select::{ChangedItems, ChangedRows, Item, Selection, SelectionParam, SelectionValue};
 use crate::theme::Theme;
 use crate::{MouseEvent, MouseKind};
 
@@ -569,7 +569,7 @@ fn sync_accessibility(
     mut changes: ValueChanges<Item<Color>>,
     mut name_changes: ValueChanges<ColorName>,
     edited: ChangedItems<Color>,
-    renamed: Query<Entity, Changed<ColorName>>,
+    renamed: ChangedRows<ColorName>,
     combos: Query<
         (Entity, &ColorPaletteComboRefs, Option<&ColorPaletteDefault>),
         With<ColorPaletteCombo>,

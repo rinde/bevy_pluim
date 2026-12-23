@@ -17,8 +17,8 @@ use crate::list::{
     order_item_views, sync_multi_select, sync_selected,
 };
 use crate::select::{
-    ChangedItems, Item, NoData, Selection, SelectionParam, SelectionValue, StructureChanges,
-    items_change,
+    ChangedItems, ChangedRows, Item, NoData, Selection, SelectionParam, SelectionValue,
+    StructureChanges, items_change,
 };
 use crate::tailwind::color_name;
 use crate::theme::Theme;
@@ -74,6 +74,7 @@ pub struct ColorPalette;
 /// use it as the accessible name, in place of [`color_name`].
 #[derive(Component, Debug, Clone, PartialEq, Eq, Reflect)]
 #[reflect(Component)]
+#[component(summary_tick)]
 pub struct ColorName(pub String);
 
 pub(crate) fn item_color_name(color: Color, own: Option<&ColorName>) -> Cow<'_, str> {
@@ -265,7 +266,7 @@ fn sync_accessible_names(
         Query<(&ItemView, &mut AccessibilityNode)>,
     )>,
     changed_items: ChangedItems<Color>,
-    changed_names: Query<&NoteViews, Changed<ColorName>>,
+    changed_names: ChangedRows<ColorName>,
     mut removed_names: RemovedComponents<ColorName>,
     views_of_item: Query<&NoteViews>,
     palettes: Query<(), With<ColorPalette>>,
@@ -280,12 +281,10 @@ fn sync_accessible_names(
     let mut all = swatches.p1();
     let edited = changed_items
         .iter()
-        .filter_map(|(item, _)| views_of_item.get(item).ok());
-    for swatch in edited
-        .chain(&changed_names)
-        .chain(unnamed)
-        .flat_map(NoteViews::iter)
-    {
+        .map(|(item, _)| item)
+        .chain(changed_names.iter())
+        .filter_map(|item| views_of_item.get(item).ok());
+    for swatch in edited.chain(unnamed).flat_map(NoteViews::iter) {
         if let Ok((view, mut node)) = all.get_mut(swatch) {
             sync_accessible_name(view, &mut node, &palettes, &items);
         }
