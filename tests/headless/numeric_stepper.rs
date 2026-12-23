@@ -1,14 +1,14 @@
 //! `numeric_stepper` tests.
 
 use crate::helpers::{
-    accessibility_node_of, activate, click_and_release, focus_text_input, give_width, headless_app,
-    headless_app_with, pointer_location, press, press_and_drag, press_text_key, scrub_stepper_app,
-    single_entity_with, tick, tools,
+    FakeHover, accessibility_node_of, activate, click_and_release, focus_text_input, give_width,
+    headless_app, headless_app_with, pointer_location, press, press_and_drag, press_text_key,
+    scrub_stepper_app, single_entity_with, tick, tools, write_fake_hover,
 };
 use bevy::a11y::AccessibilityNode;
 use bevy::input_focus::InputFocus;
 use bevy::picking::backend::HitData;
-use bevy::picking::events::{Pointer, PointerDrag, PointerPress};
+use bevy::picking::events::{Pointer, PointerDrag, PointerPress, pointer_events};
 use bevy::picking::hover::Hovered;
 use bevy::picking::pointer::{PointerButton, PointerId};
 use bevy::prelude::*;
@@ -1859,4 +1859,44 @@ fn a_reveal_group_hovered_before_a_scrub_stays_revealed() {
     tick(&mut app);
     app.world_mut().run_schedule(PostUpdate);
     assert!(alpha(&app) > 0.0, "the scrub hid a revealed control");
+}
+
+#[test]
+fn disabling_a_scrubbed_stepper_shows_hover_under_the_mouse() {
+    let (mut app, _, stepper, label) = scrub_stepper_app(0);
+    app.init_resource::<FakeHover>().add_systems(
+        PreUpdate,
+        write_fake_hover
+            .after(bevy::picking::hover::generate_hovermap)
+            .before(pointer_events),
+    );
+    let button = app
+        .world_mut()
+        .spawn(PushButton::from_label("Under the mouse"))
+        .id();
+    app.update();
+    let background = |app: &App| app.world().get::<BackgroundColor>(button).unwrap().0;
+    let resting = background(&app);
+    give_width(&mut app, stepper);
+    app.world_mut()
+        .get_resource_mut::<ButtonInput<MouseButton>>()
+        .unwrap()
+        .press(MouseButton::Left);
+    press_and_drag(&mut app, label, PointerButton::Primary, 100.0);
+    app.world_mut().get_resource_mut::<FakeHover>().unwrap().0 = vec![(PointerId::Mouse, button)];
+    app.world_mut().entity_mut(button).insert(Hovered(true));
+    app.update();
+    assert_eq!(background(&app), resting, "the scrub keeps it at rest");
+
+    app.world_mut()
+        .entity_mut(stepper)
+        .insert(InteractionDisabled);
+    app.update();
+    let hovered = app
+        .world()
+        .get_resource::<Theme>()
+        .unwrap()
+        .colors()
+        .hovered_item;
+    assert_eq!(background(&app), hovered);
 }

@@ -57,7 +57,7 @@ use bevy::input_focus::tab_navigation::{TabGroup, TabNavigationPlugin};
 use bevy::input_focus::{InputDispatchPlugin, InputFocusPlugin};
 use bevy::picking::cursor::CursorIconPlugin;
 use bevy::picking::events::{PointerEvent, PointerTraversal};
-use bevy::picking::hover::Hovered;
+use bevy::picking::hover::{HoverMap, Hovered};
 use bevy::picking::pointer::PointerId;
 use bevy::prelude::*;
 use bevy::ui::Pressed;
@@ -373,6 +373,36 @@ impl HoverLock {
     /// Whether a look shows as hovered: use this, not `Hovered::get`.
     fn hovered(&self, hovered: Hovered) -> bool {
         !self.0 && hovered.get()
+    }
+}
+
+/// Once [`HoverLock`] is released, restyles what the mouse rests on as if it had just entered.
+fn restore_hover(
+    hover_lock: Option<Res<HoverLock>>,
+    hover_map: Option<Res<HoverMap>>,
+    hovered: Query<(Entity, &Hovered)>,
+    mut commands: Commands,
+) {
+    if !hover_lock.is_some_and(|lock| lock.is_changed() && !lock.0) {
+        return;
+    }
+    // For the looks on `Changed<Hovered>`; `Hovered` is immutable, so insert it again.
+    for (entity, &hovered) in &hovered {
+        if hovered.get() {
+            commands.entity(entity).try_insert(hovered);
+        }
+    }
+    // For the looks on `MouseKind::Over`.
+    let under_mouse = hover_map
+        .as_ref()
+        .and_then(|map| map.get(&PointerId::Mouse));
+    for &entity in under_mouse.into_iter().flat_map(|hits| hits.keys()) {
+        commands.trigger(MouseEvent {
+            entity,
+            kind: MouseKind::Over,
+            pointer: PointerId::Mouse,
+            press_hit: None,
+        });
     }
 }
 
