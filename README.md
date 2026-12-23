@@ -63,7 +63,7 @@ Selection: `List`, `VirtualList` (thousands of rows), `Combo`, `ColorPalette`,
 `Toolbar`, `Menu`, `BreadCrumbs`, `Stack`.
 Inputs: `Checkbox`, `Slider`, `NumericStepper`, `TextField`, `LightDarkToggle`.
 Layout: `Card`, `Panel`, `Modal`, `Popover`, `ScrollArea`, `SettingRow`, `Divider`.
-Display: `Label`, `Icon`, `Kbd`, `Badge`, `LineBadge`, `Pill`, `ProgressBar`, `Tooltip`, `Toast`.
+Display: `Label`, `Icon`, `Kbd`, `Badge`, `LineBadge`, `Pill`, `ProgressBar`, `Spinner`, `Tooltip`, `Toast`.
 
 Colors, fonts and radii come from the `Theme` resource; switch modes with
 `Theme::set_mode` or a `LightDarkToggle`. The theme also sets Bevy's

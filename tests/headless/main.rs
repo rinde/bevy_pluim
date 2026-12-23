@@ -53,6 +53,7 @@ mod select;
 mod selection_picked;
 mod setting_row;
 mod slider;
+mod spinner;
 mod stack;
 mod tab_bar;
 mod text_field;

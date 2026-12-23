@@ -61,6 +61,7 @@ pub mod segmented_control;
 pub mod select;
 pub mod setting_row;
 pub mod slider;
+pub mod spinner;
 pub mod stack;
 pub(crate) mod step_range;
 pub mod tab_bar;
@@ -129,6 +130,7 @@ use crate::segmented_control::SegmentedControlPlugin;
 use crate::select::ItemsPlugin;
 use crate::setting_row::SettingRowPlugin;
 use crate::slider::SliderPlugin;
+use crate::spinner::SpinnerPlugin;
 use crate::stack::StackPlugin;
 use crate::tab_bar::TabBarPlugin;
 use crate::text_field::TextFieldPlugin;
@@ -193,6 +195,7 @@ impl Plugin for WidgetsPlugin {
             .add_plugins(GalleryPlugin)
             .add_plugins(NumericStepperPlugin)
             .add_plugins(SliderPlugin)
+            .add_plugins(SpinnerPlugin)
             .add_plugins(PanelPlugin)
             .add_plugins(ModalPlugin)
             .add_plugins(CollapsibleCardPlugin)

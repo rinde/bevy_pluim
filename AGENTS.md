@@ -77,7 +77,7 @@ which doc to open, and each doc links on to the design notes it relies on.
 - [`theme_editor.rs`](docs/modules/theme_editor.md): `ThemeEditor`: a card that edits the `Theme` in use, every color slot and number, while the widgets follow.
 - [`tailwind.rs`](docs/modules/tailwind.md): The 242 Tailwind colors and `color_name`, for color pickers and accessible names.
 - [`focus.rs`](docs/modules/focus.md): Crate-private keyboard focus: tab stops, roving groups, the focus ring, hidden-state tracking and the accessibility sync helpers.
-- [`glyph_images.rs`](docs/modules/glyph_images.md): Crate-private per-app cache of the images the library draws (check, chevron, minus, plus, sun, computer, moon).
+- [`glyph_images.rs`](docs/modules/glyph_images.md): Crate-private per-app cache of the images the library draws (check, chevron, minus, plus, sun, computer, moon, spinner ring).
 - [`disabled.rs`](docs/modules/disabled.md): Crate-private: passes a composite widget's `InteractionDisabled` on to its item buttons, and what draws a disabled entry.
 - [`step_range.rs`](docs/modules/step_range.md): Crate-private bounds and step that `Slider` and a float `Value` snap and step within.
 
@@ -143,6 +143,7 @@ which doc to open, and each doc links on to the design notes it relies on.
 - [`icon.rs`](docs/modules/icon.md): `Icon`: an app-provided image tinted with a theme role.
 - [`reveal.rs`](docs/modules/reveal.md): `RevealGroup` and `RevealControl`: controls that fade in while the pointer, a tap or focus is inside their group, keep their layout space and take no hits while hidden.
 - [`divider.rs`](docs/modules/divider.md): `Divider`: a 1 px horizontal or vertical rule.
+- [`spinner.rs`](docs/modules/spinner.md): `Spinner`: a turning ring that shows something is busy.
 
 **Dialogs (a separate crate)**
 
