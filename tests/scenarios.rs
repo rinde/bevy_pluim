@@ -3352,6 +3352,160 @@ fn a_virtual_list_row_that_shows_no_item_has_no_position_among_the_items() {
     }
 }
 
+/// Each row's item text (`None` when it shows no item) and accessible label.
+fn row_names(app: &mut App) -> Vec<(Option<String>, Option<String>)> {
+    let world = app.world_mut();
+    let mut rows = world.query::<(&VirtualListRow, &AccessibilityNode)>();
+    rows.iter(world)
+        .map(|(row, node)| {
+            let item = row.shown.and_then(|shown| {
+                let item = world.get::<Item<String>>(shown.item)?;
+                Some(item.data.clone())
+            });
+            (item, node.label().map(str::to_string))
+        })
+        .collect()
+}
+
+fn row_ticks(app: &mut App) -> Vec<bevy::ecs::change_detection::Tick> {
+    let world = app.world_mut();
+    let mut rows = world.query_filtered::<Ref<AccessibilityNode>, With<VirtualListRow>>();
+    rows.iter(world).map(|node| node.last_changed()).collect()
+}
+
+#[test]
+fn virtual_list_rows_are_named_by_their_item_through_scrolling_and_edits() {
+    let mut app = widgets_app();
+    WidgetsSetup::VirtualList.build(app.world_mut()).unwrap();
+    for _ in 0..4 {
+        app.update();
+    }
+    let (_, contents) = virtual_list_and_contents(&mut app);
+    for offset in [0.0, 1.0, 7.0, 5_000.0, 9_990.0, 3.0] {
+        app.world_mut()
+            .entity_mut(contents)
+            .insert(ScrollPosition(Vec2::new(0.0, offset * 28.0)));
+        // One frame: a row never keeps the name of the item it showed before.
+        app.update();
+        let names = row_names(&mut app);
+        assert!(names.iter().any(|(item, _)| item.is_some()));
+        for (item, name) in names {
+            assert_eq!(name, item, "scrolled to {offset}");
+        }
+    }
+
+    let shown = app
+        .world_mut()
+        .query::<&VirtualListRow>()
+        .iter(app.world())
+        .find_map(|row| row.shown)
+        .unwrap();
+    app.world_mut()
+        .get_mut::<Item<String>>(shown.item)
+        .unwrap()
+        .data = "Renamed".into();
+    app.update();
+    let renamed = (Some("Renamed".into()), Some("Renamed".into()));
+    assert!(row_names(&mut app).contains(&renamed));
+
+    app.update();
+    let before = row_ticks(&mut app);
+    app.update();
+    app.update();
+    assert_eq!(row_ticks(&mut app), before, "an idle frame writes no node");
+
+    let items: Vec<Entity> = app
+        .world_mut()
+        .query_filtered::<Entity, With<ItemOf>>()
+        .iter(app.world())
+        .collect();
+    for item in items.into_iter().skip(3) {
+        app.world_mut().despawn(item);
+    }
+    for _ in 0..3 {
+        app.update();
+    }
+    for (item, name) in row_names(&mut app) {
+        assert_eq!(name, item, "after the items went");
+    }
+}
+
+#[test]
+fn a_custom_virtual_list_row_loses_the_apps_name_when_handed_to_another_item() {
+    // Names the first 100 items only, on the node or by an `AccessibleLabel`.
+    fn create(
+        spawner: In<ItemViewSpawner>,
+        items: Query<&Item<String>>,
+        mut nodes: Query<&mut AccessibilityNode>,
+        mut commands: Commands,
+    ) {
+        let number = items
+            .get(spawner.item)
+            .ok()
+            .and_then(|item| item.data.parse::<u32>().ok())
+            .filter(|number| *number < 100);
+        let Some(number) = number else {
+            return;
+        };
+        let name = format!("App {number}");
+        if number % 2 == 0 {
+            if let Ok(mut node) = nodes.get_mut(spawner.view) {
+                node.set_label(name);
+            }
+        } else {
+            commands
+                .entity(spawner.view)
+                .insert(AccessibleLabel::new(name));
+        }
+    }
+
+    let mut app = widgets_app();
+    let root = spawn_camera_and_root(app.world_mut());
+    let create = app.world_mut().register_system(create);
+    let area = app
+        .world_mut()
+        .spawn((
+            Node {
+                height: px(100),
+                overflow: Overflow::scroll_y(),
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+            ChildOf(root),
+        ))
+        .id();
+    let list = app
+        .world_mut()
+        .spawn((
+            VirtualList::new(RowHeight::new(28.0).unwrap()),
+            ItemViewCreator::new(create),
+            Selection::builder()
+                .zero_or_more()
+                .build_with_items(Vec::<Item<String>>::new()),
+            ChildOf(area),
+        ))
+        .id();
+    for index in 0..1_000 {
+        app.world_mut()
+            .spawn((Item::new(index.to_string()), ItemOf(list)));
+    }
+    for _ in 0..4 {
+        app.update();
+    }
+    for (offset, named) in [(0.0, true), (500.0, false), (3.0, true)] {
+        app.world_mut()
+            .entity_mut(area)
+            .insert(ScrollPosition(Vec2::new(0.0, offset * 28.0)));
+        app.update();
+        let names = row_names(&mut app);
+        assert!(names.iter().any(|(item, _)| item.is_some()));
+        for (item, name) in names {
+            let wanted = item.filter(|_| named).map(|item| format!("App {item}"));
+            assert_eq!(name, wanted, "scrolled to {offset}");
+        }
+    }
+}
+
 #[test]
 fn a_first_page_down_on_a_virtual_list_without_an_active_row_lands_on_the_first_item() {
     let mut app = widgets_app();
