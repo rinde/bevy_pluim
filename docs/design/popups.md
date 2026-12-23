@@ -16,7 +16,8 @@ is a child of its root: `FocusedInput<KeyboardInput>` closes the combo on Escape
 on Enter / Space for a selection of one item at most (the `ListBox` picks the active
 row, or leaves a selected one, and the popup is done; a selection of many stays open),
 and `FocusLost` closes it when the focus leaves the list (Tab away, a click on
-something else). A click on the button or in the popup also takes the focus off the
+something else; a palette combo's `ColorPaletteDefault` entry is part of the popup, so moving
+between it and the palette is not leaving). A click on the button or in the popup also takes the focus off the
 list (nothing in them is focusable), but that is not leaving: the pointer being on
 either (any pointer, a finger too, in the hover map: `PopupPointers::over`) makes the observer ignore it (and put the focus back on the
 list for a click in the popup). On a close by losing the focus the focus goes back to the
