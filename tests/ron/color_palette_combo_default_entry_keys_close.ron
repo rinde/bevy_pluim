@@ -1,0 +1,23 @@
+(
+    format_version: 3,
+    name: "Escape and Tab away from the default entry close the palette combo popup",
+    setup: App(ColorPalette),
+    steps: [
+        Wait(2),
+        MoveTo(Within(Name("default palette combo"), Component("ColorPushButton"))),
+        Click(Left),
+        Wait(1),
+        Tap(key: Tab),
+        Tap(key: Escape),
+        Wait(1),
+        Check(Component(target: Name("default palette combo"), path: "ComboState", is: Eq(Closed))),
+        Check(App(Focused(of: Within(Name("default palette combo"), Component("ColorPushButton"))))),
+        Tap(key: Enter),
+        Wait(1),
+        Tap(key: Tab),
+        Tap(key: Tab),
+        Wait(1),
+        Check(Component(target: Name("default palette combo"), path: "ComboState", is: Eq(Closed))),
+    ],
+    expect: [],
+)

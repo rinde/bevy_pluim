@@ -20,7 +20,8 @@ use bevy_pluim::card::Card;
 use bevy_pluim::collapsible_card::{CollapsibleCard, FoldEdge, FoldState};
 use bevy_pluim::color_palette::{ColorName, ColorPalette};
 use bevy_pluim::color_palette_combo::{
-    self, ColorPaletteCombo, ColorPaletteComboButton, ColorPaletteComboFloat, ColorPaletteComboRefs,
+    self, ColorPaletteCombo, ColorPaletteComboButton, ColorPaletteComboFloat,
+    ColorPaletteComboRefs, ColorPaletteDefault, ColorPaletteDefaultButton,
 };
 use bevy_pluim::color_push_button::{ColorPushButton, ColorSquare};
 use bevy_pluim::combo::{Combo, ComboButton, ComboList, ComboPlaceholder, ComboRefs, ComboState};
@@ -122,6 +123,8 @@ fn the_widget_components_are_in_the_type_registry() {
         assert_component::<ColorPalette>(registry);
         assert_component::<ColorName>(registry);
         assert_component::<ColorPaletteCombo>(registry);
+        assert_component::<ColorPaletteDefault>(registry);
+        assert_component::<ColorPaletteDefaultButton>(registry);
         assert_component::<FilterCombo>(registry);
         assert_component::<ThemeEditor>(registry);
         assert_component::<ThemeColorSlot>(registry);
@@ -261,5 +264,21 @@ fn a_widget_is_found_by_its_short_type_path() {
             .get_with_short_type_path("PushButton")
             .expect("PushButton resolves by short type path");
         assert_eq!(found.type_id(), TypeId::of::<PushButton>());
+    });
+}
+
+#[test]
+fn a_stepper_value_keeps_its_type_path_under_the_numeric_stepper_module() {
+    with_registry(|registry| {
+        for name in [
+            "Value",
+            "FloatValue",
+            "UIntValue<u8>",
+            "ValueRef",
+            "ValueReferrers",
+        ] {
+            let path = format!("bevy_pluim::numeric_stepper::{name}");
+            assert!(registry.get_with_type_path(&path).is_some(), "{path}");
+        }
     });
 }

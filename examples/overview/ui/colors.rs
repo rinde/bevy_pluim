@@ -44,6 +44,12 @@ pub(super) fn colors(spawner: In<StackChildSpawner>, mut commands: Commands) {
                         @{Selection::builder().zero_or_one().scene_with_items(swatches())}
                     })
                     --
+                    @variant("Palette combo with a default entry", bsn! {
+                        ColorPaletteCombo
+                        ~{ColorPaletteDefault::default()}
+                        @{Selection::builder().zero_or_one().scene_with_items(swatches())}
+                    })
+                    --
                     @variant("Palette combo, exactly one", bsn! {
                         ColorPaletteCombo
                         ~{ListLayout::VerticalGrid { columns: 11 }}

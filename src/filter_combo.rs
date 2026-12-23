@@ -399,6 +399,7 @@ fn finish_setup(parts: In<Parts>, fields: Query<&TextFieldRefs>, mut commands: C
             popup,
             focus: input,
             list,
+            footer: None,
         },
     ));
     commands.run_system_cached_with(theme_filter_combos, Some(root));

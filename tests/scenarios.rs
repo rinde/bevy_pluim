@@ -35,7 +35,9 @@ use bevy::window::{PrimaryWindow, WindowResized};
 use bevy_pluim::badge::Badge;
 use bevy_pluim::breadcrumbs::BreadCrumbs;
 use bevy_pluim::color_palette::ColorPalette;
-use bevy_pluim::color_palette_combo::{ColorPaletteCombo, ColorPaletteComboRefs};
+use bevy_pluim::color_palette_combo::{
+    ColorPaletteCombo, ColorPaletteComboRefs, ColorPaletteDefault, ColorPaletteDefaultButton,
+};
 use bevy_pluim::combo::{Combo, ComboButton, ComboRefs, ComboState};
 use bevy_pluim::filter_chips::{Chip, ChipView, FilterChips};
 use bevy_pluim::filter_combo::{FilterCombo, FilterComboRefs};
@@ -5129,4 +5131,37 @@ fn a_scrolled_capped_combo_popup_keeps_its_height_once_the_window_has_grown() {
         scene.resize(button_bottom + 10.0 + full, top);
         scene.assert_below();
     }
+}
+
+#[test]
+fn the_default_entry_of_a_palette_taller_than_the_popup_stays_in_view() {
+    let mut scene = ResizedCombo::new(ComboKind::Palette, 2000.0, 20.0);
+    scene
+        .app
+        .world_mut()
+        .entity_mut(scene.combo)
+        .insert(ColorPaletteDefault::default());
+    scene.set_state(ComboState::Open);
+    let world = scene.app.world_mut();
+    let entry = world
+        .query_filtered::<Entity, With<ColorPaletteDefaultButton>>()
+        .single(world)
+        .unwrap();
+    let in_view = |scene: &ResizedCombo| {
+        let (popup, entry) = (scene.edges(scene.popup), scene.edges(entry));
+        assert!(
+            entry.0 >= popup.0 && entry.1 <= popup.1,
+            "{entry:?} in {popup:?}"
+        );
+        assert!((popup.1 - popup.0 - 250.0).abs() < 1.0, "{popup:?}");
+    };
+    in_view(&scene);
+    // Capped by a small window, it still shows.
+    scene.resize(220.0, 0.0);
+    let (popup, entry_edges) = (scene.edges(scene.popup), scene.edges(entry));
+    assert!(popup.1 - popup.0 < 249.0, "capped: {popup:?}");
+    assert!(
+        entry_edges.0 >= popup.0 && entry_edges.1 <= popup.1,
+        "{entry_edges:?} in {popup:?}"
+    );
 }

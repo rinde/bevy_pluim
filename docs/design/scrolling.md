@@ -60,12 +60,13 @@ times; it also scrolls by `MouseScrollPixelsPerLine` (100 px a line, not our
 
 A one-finger pan (`pan_with_finger`, #800) moves the same `ScrollPosition` through
 the same `scroll_by`, so it is clamped to `[0, max]` per scrolling axis alike and writes
-only a position that moves. It goes to the nearest scrollable ancestor of the node the finger
-went down on (found on the press, a `FixedNode` ending the search), never past a limit, and
+only a position that moves. Each node under the finger names its nearest scrollable ancestor
+(found on the press, a `FixedNode` ending the search), the pan never goes past a limit, and
 does not start on a `Slider`, `NumericStepper` or `ScrollBar` (they require the `OwnsTouchDrag` marker). One press reaches every node under the
 finger, each with its own event and in no fixed order, so the events of a frame are merged: a
-node that scrolls nothing (a popup card) never replaces another's area, the innermost area wins,
-and one of those controls among them vetoes the pan. A press that moves more than
+node that scrolls nothing (a popup card) names no area, the area of the front-most hit (camera
+order, then depth) wins, or the innermost one nested in it, and one of those controls among them
+vetoes the pan. A press that moves more than
 `DRAG_THRESHOLD` becomes a pan and ends there: the buttons it went down on lose `Pressed`, a
 `Cancel` restores their look, and `TouchPans` makes the producer in `lib.rs` drop the
 `MouseKind::Click` that would follow and the combos ignore its lift, so nothing it started on
