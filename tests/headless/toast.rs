@@ -16,8 +16,11 @@ use bevy_pluim::card::Card;
 use bevy_pluim::icon::{Icon, IconColor};
 use bevy_pluim::push_button::PushButton;
 use bevy_pluim::theme::{Theme, ThemeMode};
-use bevy_pluim::toast::{Toast, ToastAction, ToastRefs, ToastTone};
+use bevy_pluim::toast::{Toast, ToastAction, ToastLimit, ToastRefs, ToastTone};
 use std::time::Duration;
+
+#[derive(Component)]
+struct Marked;
 
 fn refs_of(app: &App, toast: Entity) -> ToastRefs {
     *app.world().get::<ToastRefs>(toast).unwrap()
@@ -482,6 +485,210 @@ fn replacing_a_toast_updates_its_text_and_label_and_keeps_one_entity_in_its_plac
     assert!(app.world().get_entity(second).is_err());
 }
 
+/// An app with a frame of 0.25 s and a UI root.
+fn timed_toast_app() -> (App, Entity) {
+    let (mut app, root) = toast_app();
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+        250,
+    )));
+    (app, root)
+}
+
+fn burst(app: &mut App, parent: Entity, count: usize, duration: f32) -> Vec<Entity> {
+    (0..count)
+        .map(|index| {
+            app.world_mut()
+                .spawn((
+                    Toast::new(format!("{index}")).with_duration(duration),
+                    ChildOf(parent),
+                ))
+                .id()
+        })
+        .collect()
+}
+
+/// Which of `toasts` are alive and show, by index.
+fn showing(app: &App, toasts: &[Entity]) -> Vec<usize> {
+    toasts
+        .iter()
+        .enumerate()
+        .filter(|(_, toast)| {
+            app.world()
+                .get::<Node>(**toast)
+                .is_some_and(|node| node.display != Display::None)
+        })
+        .map(|(index, _)| index)
+        .collect()
+}
+
+fn hidden_from_access(app: &App, toast: Entity) -> bool {
+    app.world()
+        .get::<AccessibilityNode>(toast)
+        .unwrap()
+        .is_hidden()
+}
+
+#[test]
+fn a_burst_shows_five_toasts_and_the_others_take_their_turn_in_order() {
+    let (mut app, root) = timed_toast_app();
+    let toasts = burst(&mut app, root, 30, 1000.0);
+    // Some of the burst in another archetype, so that query order is not spawn order.
+    for &toast in toasts.iter().step_by(3) {
+        app.world_mut().entity_mut(toast).insert(Marked);
+    }
+    app.update();
+    assert_eq!(showing(&app, &toasts), [0, 1, 2, 3, 4]);
+    assert!(!hidden_from_access(&app, toasts[4]));
+    assert!(
+        hidden_from_access(&app, toasts[5]),
+        "a waiting toast is announced"
+    );
+    let stack = toast_stacks(&mut app)[0];
+    let children: Vec<Entity> = app.world().get::<Children>(stack).unwrap().iter().collect();
+    assert_eq!(children, toasts);
+
+    app.world_mut().despawn(toasts[2]);
+    settle(&mut app);
+    assert_eq!(showing(&app, &toasts), [0, 1, 3, 4, 5]);
+    assert!(!hidden_from_access(&app, toasts[5]));
+
+    app.world_mut().despawn(toasts[6]);
+    app.world_mut().despawn(toasts[0]);
+    app.world_mut().despawn(toasts[1]);
+    settle(&mut app);
+    assert_eq!(
+        showing(&app, &toasts),
+        [3, 4, 5, 7, 8],
+        "a despawned waiting toast is skipped"
+    );
+}
+
+#[test]
+fn a_waiting_toasts_time_starts_when_it_shows() {
+    let (mut app, root) = timed_toast_app();
+    let toasts = burst(&mut app, root, 11, 1.0);
+    let alive = |app: &App| {
+        toasts
+            .iter()
+            .filter(|toast| app.world().get_entity(**toast).is_ok())
+            .count()
+    };
+    app.update();
+    assert_eq!(showing(&app, &toasts), [0, 1, 2, 3, 4]);
+    for _ in 0..4 {
+        app.update();
+    }
+    assert_eq!(alive(&app), 6, "the first five went after their second");
+    app.update();
+    assert_eq!(showing(&app, &toasts), [5, 6, 7, 8, 9]);
+    for _ in 0..2 {
+        app.update();
+    }
+    assert_eq!(alive(&app), 6, "the second five have their whole second");
+    for _ in 0..2 {
+        app.update();
+    }
+    assert_eq!(showing(&app, &toasts), [10]);
+    for _ in 0..5 {
+        app.update();
+    }
+    assert_eq!(alive(&app), 0);
+}
+
+#[test]
+fn each_stack_has_its_own_places_and_its_own_line() {
+    let (mut app, first) = timed_toast_app();
+    let second = app.world_mut().spawn(Node::default()).id();
+    let a = burst(&mut app, first, 7, 1000.0);
+    let b = burst(&mut app, second, 6, 1000.0);
+    app.update();
+    assert_eq!(showing(&app, &a), [0, 1, 2, 3, 4]);
+    assert_eq!(showing(&app, &b), [0, 1, 2, 3, 4]);
+    app.world_mut().despawn(b[0]);
+    settle(&mut app);
+    assert_eq!(showing(&app, &a), [0, 1, 2, 3, 4]);
+    assert_eq!(showing(&app, &b), [1, 2, 3, 4, 5]);
+}
+
+#[test]
+fn a_toast_with_the_text_of_a_waiting_one_gives_it_its_duration() {
+    let (mut app, root) = timed_toast_app();
+    let toasts = burst(&mut app, root, 7, 1000.0);
+    app.update();
+    let mut again = |text: &str| {
+        app.world_mut()
+            .spawn((Toast::new(text).with_duration(0.5), ChildOf(root)))
+            .id()
+    };
+    let waiting = again("6");
+    let shown = again("0");
+    app.update();
+    assert!(app.world().get_entity(waiting).is_err());
+    assert!(app.world().get_entity(shown).is_err());
+    assert_eq!(count_toasts(&mut app), 7);
+    for _ in 0..3 {
+        app.update();
+    }
+    assert_eq!(
+        showing(&app, &toasts),
+        [1, 2, 3, 4, 5],
+        "the showing one took the new duration, and the next in line its place"
+    );
+    app.world_mut().despawn(toasts[1]);
+    app.update();
+    assert_eq!(showing(&app, &toasts), [2, 3, 4, 5, 6]);
+    for _ in 0..3 {
+        app.update();
+    }
+    assert!(
+        app.world().get_entity(toasts[6]).is_err(),
+        "the waiting one took the new duration"
+    );
+}
+
+#[test]
+fn a_change_of_the_toast_limit_shows_waiting_toasts_and_takes_none_away() {
+    let (mut app, root) = timed_toast_app();
+    app.world_mut().insert_resource::<ToastLimit>(ToastLimit(2));
+    let toasts = burst(&mut app, root, 6, 1000.0);
+    app.update();
+    assert_eq!(showing(&app, &toasts), [0, 1]);
+    app.world_mut().insert_resource(ToastLimit(4));
+    app.update();
+    assert_eq!(showing(&app, &toasts), [0, 1, 2, 3]);
+    app.world_mut().insert_resource(ToastLimit(1));
+    app.update();
+    assert_eq!(showing(&app, &toasts), [0, 1, 2, 3]);
+    for &toast in &toasts[..3] {
+        app.world_mut().despawn(toast);
+        app.update();
+    }
+    assert_eq!(showing(&app, &toasts), [3]);
+}
+
+#[test]
+fn a_toast_that_waited_gets_its_own_display_back() {
+    let (mut app, root) = toast_app();
+    app.world_mut().insert_resource(ToastLimit(0));
+    let toast = app
+        .world_mut()
+        .spawn((
+            Toast::new("Saved"),
+            Node {
+                display: Display::Grid,
+                ..default()
+            },
+            ChildOf(root),
+        ))
+        .id();
+    settle(&mut app);
+    let display = |app: &App| app.world().get::<Node>(toast).unwrap().display;
+    assert_eq!(display(&app), Display::None);
+    app.world_mut().insert_resource(ToastLimit(1));
+    app.update();
+    assert_eq!(display(&app), Display::Grid);
+}
+
 const TONES: [ToastTone; 4] = [
     ToastTone::Neutral,
     ToastTone::Info,
@@ -651,6 +858,26 @@ fn a_toast_brought_with_its_own_node_still_keeps_its_icon_apart_from_its_text() 
     let node = app.world().get::<Node>(toast).unwrap();
     assert_eq!(node.column_gap, Val::Px(8.0));
     assert_eq!(node.align_items, AlignItems::Center);
+}
+
+#[test]
+fn a_waiting_toast_takes_only_a_toast_of_its_own_tone() {
+    let (mut app, root) = toast_app();
+    app.world_mut().insert_resource(ToastLimit(0));
+    let spawn = |app: &mut App, tone| {
+        let toast = app
+            .world_mut()
+            .spawn((Toast::new("Saved").with_tone(tone), ChildOf(root)))
+            .id();
+        settle(app);
+        toast
+    };
+    spawn(&mut app, ToastTone::Info);
+    let same = spawn(&mut app, ToastTone::Info);
+    let other = spawn(&mut app, ToastTone::Problem);
+    assert!(app.world().get_entity(same).is_err());
+    assert!(app.world().get_entity(other).is_ok());
+    assert_eq!(count_toasts(&mut app), 2);
 }
 
 fn answer_app() -> (App, Entity) {
@@ -1040,4 +1267,53 @@ fn an_answerable_warning_toast_is_still_an_alert() {
     assert_eq!(access_of(&app, toast).0, Role::Alert);
     let other = raise(&mut app, root, Toast::new("Full").dismissible());
     assert!(alive(&app, toast) && alive(&app, other));
+}
+
+#[test]
+fn toasts_with_an_action_over_the_limit_wait_without_focus_or_time_and_show_in_turn() {
+    let mut app = headless_app_with(|app| {
+        app.world_mut().spawn((Window::default(), PrimaryWindow));
+    });
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+        250,
+    )));
+    app.insert_resource(ToastLimit(1));
+    app.init_resource::<Answers>();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let opener = app_button(&mut app, root);
+    let undo = || {
+        Toast::new("Train deleted")
+            .with_action("Undo")
+            .with_duration(10.0)
+    };
+    let first = raise(&mut app, root, undo());
+    let second = raise(&mut app, root, undo());
+    assert_eq!(showing(&app, &[first, second]), [0]);
+    let action = |app: &App, toast| refs_of(app, toast).action().unwrap();
+
+    focus_on(&mut app, opener);
+    for wanted in [action(&app, first), opener] {
+        press_key_on(&mut app, KeyCode::Tab);
+        app.update();
+        assert_eq!(focused(&app), Some(wanted), "a waiting button was reached");
+    }
+
+    for _ in 0..40 {
+        if !alive(&app, first) {
+            break;
+        }
+        app.update();
+    }
+    assert!(!alive(&app, first));
+    app.update();
+    assert_eq!(showing(&app, &[second]), [0]);
+    frames(&mut app, 30);
+    assert!(alive(&app, second), "its time ran while it waited");
+    press_key_on(&mut app, KeyCode::Tab);
+    app.update();
+    assert_eq!(focused(&app), Some(action(&app, second)));
+    press_key_on(&mut app, KeyCode::Enter);
+    settle(&mut app);
+    assert_eq!(app.world().get_resource::<Answers>().unwrap().0, [second]);
+    assert_eq!(focused(&app), Some(opener));
 }
