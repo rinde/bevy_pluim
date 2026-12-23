@@ -950,7 +950,7 @@ fn on_activate(
         });
         return;
     }
-    selections.update_selection(view.owner(), |selection| {
+    selections.pick(view.owner(), Some(view.item), |selection| {
         selection.toggle_selected(view.item)
     });
 }

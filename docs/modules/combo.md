@@ -24,6 +24,7 @@ Cross-cutting design: [popups](../design/popups.md), [lists and selection](../de
 - Button colors (highlighted while open, hovered or pressed; resting when disabled; applied in `Last`), open/close side effects, placement, closing and accessibility come from [`popup.rs`](popup.md), as for the other combos.
 - Accessibility: `ComboButton` is a `Role::ComboBox` without a label, value the selected texts joined with ", " (empty for none, not the placeholder), `expanded` while open, `controls` the `ComboList`.
 - `sync_accessibility` looks only at a combo that is new, whose button node changed (a reset), or whose selection or a selected item changed or went (`popup.rs`'s `ValueChanges`). An idle frame visits none, open or closed.
+- A pick in the popup triggers [`SelectionPicked`](../design/lists-and-selection.md#the-users-picks) on the combo.
 
 ## Tests
 

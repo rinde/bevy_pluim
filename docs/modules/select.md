@@ -16,6 +16,13 @@ A selection holds only items of its source. When the items change (`ItemsChanged
 
 The initial pick and a replaced `ItemsRef` follow the same rules (`first_selectable`).
 
+## Picks by the user
+
+`SelectionPicked` is triggered by the crate-private `SelectionParam::pick`, which the widgets use
+for a pick by pointer, finger or key; the public `update_selection` sends nothing. See
+[the user's picks](../design/lists-and-selection.md#the-users-picks). Tests:
+`tests/headless/selection_picked.rs`.
+
 ## Dangling references
 
 A `Selection::Ref` resolves one hop. A missing target, itself or another `Ref` resolves to nothing, and lookups are silent. `report_dangling_refs` (`PostUpdate`) logs the `error!` once when such a reference is inserted and once when one that resolved stops doing so (target despawned, its `Selection` removed or made a `Ref`); again only after a new insert or after it resolved in between. It does nothing in a frame without a changed or removed `Selection`. The count is per reference: a `Combo` over a shared selection also has its popup list's `Ref`.

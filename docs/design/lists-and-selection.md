@@ -91,6 +91,23 @@ closures return `Option<SelectionValue>` from methods such as
 (`None` means the change is not allowed for that variant). The new value is
 inserted, which fires `OnInsert` observers.
 
+## The user's picks
+
+`Changed<Selection>` also fires for a change by the app, a spawn and a removed item. To act on the
+user's choice, observe `SelectionPicked { entity, item, selected }` instead; `List`,
+`VirtualList`, `Combo`, `FilterCombo`, `ColorPalette`, `ColorPaletteCombo`, `SegmentedControl`,
+`TabBar`, `FilterChips`, `Toolbar`, `Gallery` and `BreadCrumbs` send it.
+
+- `entity` is the widget the user worked with, also with a `Selection::Ref`. A combo's popup
+  list carries the crate-private `PickedFor`, so the event names the combo.
+- It is triggered once per pick by pointer, finger or key, after the new `Selection` is inserted,
+  so an observer reads the new value.
+- `selected` says whether `item` is selected now. A crumb of `BreadCrumbs` stays selected, so it
+  is `true`. The default entry of a `ColorPaletteCombo` sends `item: None`, `selected: false`.
+- Nothing is sent for `SelectionParam::update_selection`, repairs after item changes or a pick
+  that changes nothing. A new widget that changes a selection for the user calls the
+  crate-private `SelectionParam::pick`, not `update_selection`.
+
 ## Shared selections
 
 A widget holding `Selection::Ref(entity)` reads and

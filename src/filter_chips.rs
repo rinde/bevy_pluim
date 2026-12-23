@@ -552,7 +552,7 @@ fn on_activate(t: On<Activate>, views: Query<&ChipView>, mut selections: Selecti
     let Ok(view) = views.get(t.event().event_target()) else {
         return;
     };
-    selections.update_selection(view.owner(), |selection| {
+    selections.pick(view.owner(), Some(view.item), |selection| {
         selection.toggle_selected(view.item)
     });
 }

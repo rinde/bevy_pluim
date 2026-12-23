@@ -862,7 +862,7 @@ fn navigate_roving_group(
             RovingPick::Nothing => {}
             RovingPick::Selection => {
                 let picked = destination_item.item;
-                selections.update_selection(item.owner, |selection| {
+                selections.pick(item.owner, Some(picked), |selection| {
                     (!selection.allow_multiple()).then(|| selection.set_selection([picked]))?
                 });
             }

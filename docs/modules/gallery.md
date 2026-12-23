@@ -19,6 +19,7 @@ Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.m
 - Accessibility: `Role::RadioGroup`; each card a `Role::RadioButton` labeled with its item's label, toggled while picked.
 - It owns these fields of its `Node`, also when the app brings the `Node`: `align_items`, `column_gap` and `flex_shrink`. A value the app gave one at spawn is kept; every other field is the app's.
 - Look when disabled (see [disabled](disabled.md#look)): a disabled card has `text_disabled` label, second line and image, its picture layers at 40% opacity, and no hover look; the picked card keeps its ring and fill.
+- A card the user picks or lets go triggers [`SelectionPicked`](../design/lists-and-selection.md#the-users-picks); an acting gallery triggers only `GalleryActivated`.
 
 ## Layers, detail, grid and acting cards
 

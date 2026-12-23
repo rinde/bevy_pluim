@@ -30,7 +30,9 @@ use bevy_pluim::pill::{Pill, PillTone};
 use bevy_pluim::push_button::{ButtonSize, PushButton};
 use bevy_pluim::scroll_area::ScrollArea;
 use bevy_pluim::segmented_control::SegmentedControl;
-use bevy_pluim::select::{Item, ItemOf, Selection, SelectionParam, SelectionValue};
+use bevy_pluim::select::{
+    Item, ItemOf, Selection, SelectionParam, SelectionPicked, SelectionValue,
+};
 use bevy_pluim::setting_row::{SettingRow, SettingRowRefs, SettingRows};
 use bevy_pluim::slider::Slider;
 use bevy_pluim::stack::{Stack, StackChildSpawner, StackItem};
@@ -47,13 +49,13 @@ pub struct HudPlugin;
 impl Plugin for HudPlugin {
     fn build(&self, app: &mut App) {
         app.add_observer(on_panel_closed)
+            .add_observer(apply_preferences)
             .add_systems(Startup, spawn_hud)
             .add_systems(
                 Update,
                 (
                     fill_panels,
                     fill_setting_rows,
-                    apply_preferences,
                     sync_run_state,
                     sync_warnings_panel,
                     filter_train_rows,
@@ -752,49 +754,46 @@ fn set_text_size(change: On<ValueChange>, mut rem_size: ResMut<RemSize>) {
 }
 
 fn apply_preferences(
-    controls: Query<(Entity, &Pref), Changed<Selection>>,
-    selections: SelectionParam,
+    picked: On<SelectionPicked>,
+    controls: Query<&Pref>,
     options: Query<&Item<String>>,
     mut theme: ResMut<Theme>,
     docks: Query<Entity, With<Dock>>,
     mut warnings: Query<&mut Node, With<WarningsButton>>,
     mut commands: Commands,
 ) {
-    for (control, pref) in &controls {
-        let Some(chosen) = selections
-            .get(control)
-            .and_then(SelectionValue::single)
-            .and_then(|option| options.get(option).ok())
-        else {
-            continue;
-        };
-        let shown = chosen.data == "Shown";
-        match pref {
-            Pref::Appearance => {
-                let mode = if chosen.data == "Dark" {
-                    ThemeMode::Dark
+    let Ok(pref) = controls.get(picked.entity) else {
+        return;
+    };
+    let Some(chosen) = picked.item.and_then(|option| options.get(option).ok()) else {
+        return;
+    };
+    let shown = chosen.data == "Shown";
+    match pref {
+        Pref::Appearance => {
+            let mode = if chosen.data == "Dark" {
+                ThemeMode::Dark
+            } else {
+                ThemeMode::Light
+            };
+            if theme.mode() != mode {
+                theme.set_mode(mode);
+            }
+        }
+        Pref::WarningsButton => {
+            for mut node in &mut warnings {
+                node.display = if shown { Display::Flex } else { Display::None };
+            }
+        }
+        // A stepper and a text field, which have no selection.
+        Pref::TextSize | Pref::CompanyName => {}
+        Pref::ToolLabels => {
+            for dock in &docks {
+                commands.entity(dock).insert(if shown {
+                    ToolbarLabels::Shown
                 } else {
-                    ThemeMode::Light
-                };
-                if theme.mode() != mode {
-                    theme.set_mode(mode);
-                }
-            }
-            Pref::WarningsButton => {
-                for mut node in &mut warnings {
-                    node.display = if shown { Display::Flex } else { Display::None };
-                }
-            }
-            // A stepper and a text field, which have no selection.
-            Pref::TextSize | Pref::CompanyName => {}
-            Pref::ToolLabels => {
-                for dock in &docks {
-                    commands.entity(dock).insert(if shown {
-                        ToolbarLabels::Shown
-                    } else {
-                        ToolbarLabels::Hidden
-                    });
-                }
+                    ToolbarLabels::Hidden
+                });
             }
         }
     }

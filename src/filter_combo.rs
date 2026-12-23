@@ -30,7 +30,7 @@ use crate::list::{
 use crate::popup::{self, PopupKind, PopupParts, ValueChanges};
 use crate::push_button::{NoDefaultHover, PushButton, PushButtonLabel, PushButtonRefs};
 use crate::scroll_area::popup_scroll_bar;
-use crate::select::{ChangedItems, Item, Selection, SelectionParam, SelectionValue};
+use crate::select::{ChangedItems, Item, PickedFor, Selection, SelectionParam, SelectionValue};
 use crate::stack_in_column;
 use crate::text_field::{OwnKeys, TextField, TextFieldChange, TextFieldRefs};
 use crate::theme::Theme;
@@ -201,6 +201,7 @@ impl FilterCombo {
                 ComboList,
                 FilterList,
                 FilterPart(root),
+                PickedFor(root),
                 Unreachable,
                 Node {
                     overflow: Overflow::scroll_y(),
@@ -714,7 +715,7 @@ fn on_key(
             else {
                 return;
             };
-            selections.update_selection(refs.list, |selection| {
+            selections.pick(refs.list, Some(active.item), |selection| {
                 selection.toggle_selected(active.item)
             });
             if !multiple {
