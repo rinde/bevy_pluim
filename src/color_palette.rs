@@ -7,10 +7,12 @@ use bevy::ecs::entity::EntityHashSet;
 use bevy::picking::hover::Hovered;
 use bevy::platform::collections::HashSet;
 use bevy::prelude::*;
-use bevy::ui::Selected;
+use bevy::ui::{InteractionDisabled, Selected};
 use bevy::ui_widgets::ListBoxMultiSelect;
 use itertools::Either;
 
+use crate::button::restyle_on;
+use crate::disabled::{faded, restyle_owner_on};
 use crate::focus::{AccessibilitySync, sync_label};
 use crate::list::{
     CornerStyle, ItemView, List, ListLayout, NoDefaultItems, NoteViews, ViewOrder,
@@ -32,6 +34,8 @@ pub struct ColorPalettePlugin;
 
 impl Plugin for ColorPalettePlugin {
     fn build(&self, app: &mut App) {
+        restyle_on::<ColorPalette, InteractionDisabled, _>(app, theme_items);
+        restyle_owner_on(app, ItemView::list, theme_items);
         app.add_systems(
             Update,
             (
@@ -219,8 +223,7 @@ fn sync_item_colors(
     items: Query<&Item<Color>>,
     palettes: Query<(), With<ColorPalette>>,
     selections: SelectionParam,
-    views: Query<(Entity, &ItemView, &Children, &Hovered)>,
-    mut squares: Query<&mut BackgroundColor, Without<ItemView>>,
+    views: Query<(Entity, &ItemView, &Hovered)>,
     mut commands: Commands,
     hover_lock: Res<HoverLock>,
 ) {
@@ -228,20 +231,13 @@ fn sync_item_colors(
     if changed.is_empty() {
         return;
     }
-    for (view_id, view, children, hovered) in &views {
+    for (view_id, view, hovered) in &views {
         if !changed.contains(&view.item()) || !palettes.contains(view.list()) {
             continue;
         }
         let Ok(Item { data }) = items.get(view.item()) else {
             continue;
         };
-        if let Some(mut square) = children
-            .first()
-            .and_then(|child| squares.get_mut(*child).ok())
-            && square.0 != *data
-        {
-            square.0 = *data;
-        }
         let selected = selections
             .get(view.list())
             .is_some_and(|selection| selection.is_selected(view.item()));
@@ -318,12 +314,17 @@ fn handle_mouse_events(
     selections: SelectionParam,
     color_items: Query<&Item<Color>>,
     item_views: Query<&ItemView>,
+    disabled: Query<(), With<InteractionDisabled>>,
     mut commands: Commands,
 ) {
     let Ok(view) = item_views.get(t.event().event_target()) else {
         return;
     };
     let (target_item_ref, target_list_ref) = (view.item(), view.list());
+    // A disabled swatch keeps the look `theme_items` gave it.
+    if disabled.contains(t.event().event_target()) || disabled.contains(target_list_ref) {
+        return;
+    }
     let Ok(Item { data: item_color }) = color_items.get(target_item_ref) else {
         return;
     };
@@ -466,13 +467,30 @@ fn on_selection_change(
 
 fn set_highlight(
     input: In<(Entity, Color, HoverState)>,
-    mut item_views: Query<(&Children, &mut BorderColor), With<ItemView>>,
-    mut color_squares: Query<&mut BorderColor, Without<ItemView>>,
+    mut item_views: Query<
+        (
+            &ItemView,
+            &Children,
+            &mut BorderColor,
+            Has<InteractionDisabled>,
+        ),
+        With<ItemView>,
+    >,
+    mut color_squares: Query<(&mut BorderColor, &mut BackgroundColor), Without<ItemView>>,
+    disabled_palettes: Query<(), (With<ColorPalette>, With<InteractionDisabled>)>,
     theme: Res<Theme>,
 ) {
     let (item_view_ref, item_color, hover_state) = *input;
-    let Ok((children, mut outer_border_color)) = item_views.get_mut(item_view_ref) else {
+    let Ok((view, children, mut outer_border_color, view_disabled)) =
+        item_views.get_mut(item_view_ref)
+    else {
         return;
+    };
+    let disabled = view_disabled || disabled_palettes.contains(view.list());
+    let hover_state = if disabled {
+        hover_state.without_hover()
+    } else {
+        hover_state
     };
 
     let background_color = theme.colors().background_primary;
@@ -486,11 +504,19 @@ fn set_highlight(
 
     outer_border_color.set_all(outer.unwrap_or(background_color));
 
-    if let Some(mut color_square_border) = children
+    // The ring of a disabled selected swatch stays solid, to tell it from the others.
+    let (fill, inner) = match hover_state {
+        HoverState::Unselected if disabled => (faded(item_color), faded(inner)),
+        _ if disabled => (faded(item_color), inner),
+        _ => (item_color, inner),
+    };
+
+    if let Some((mut square_border, mut square)) = children
         .first()
         .and_then(|child| color_squares.get_mut(*child).ok())
     {
-        color_square_border.set_all(inner);
+        square_border.set_all(inner);
+        square.set_if_neq(BackgroundColor(fill));
     }
 }
 
@@ -519,6 +545,14 @@ enum HoverState {
 }
 
 impl HoverState {
+    /// The same highlight with no pointer on the swatch.
+    const fn without_hover(self) -> Self {
+        match self {
+            Self::SelectedHover | Self::Selected => Self::Selected,
+            Self::Hover | Self::Unselected => Self::Unselected,
+        }
+    }
+
     /// The highlight of a swatch from its state.
     const fn of(selected: bool, hovered: bool) -> Self {
         match (selected, hovered) {

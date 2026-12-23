@@ -19,6 +19,7 @@ Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.m
 - `InteractionDisabled` goes on the widget: it is passed on to every button, also one added later, so no click, tap or key picks and there is no tab stop. An entry can also be disabled by itself, and stays so ([disabled widgets](../design/keyboard-focus.md#disabled-widgets)).
 - Touch: a tap picks, a finger that slides off picks nothing, no hover look stays, and the roving stop follows the tap.
 - Accessibility: `Role::Toolbar` of `Role::Button`s labeled with the tool's label, `toggled` while active.
+- Look when disabled (see [disabled](disabled.md#look)): a disabled button has its icon, label and key hint in `text_disabled` and no hover look; the active one keeps its background and bar.
 
 ## Edge cases
 

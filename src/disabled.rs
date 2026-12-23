@@ -1,4 +1,5 @@
-//! Passes the [`InteractionDisabled`] of a composite widget on to the buttons it spawned.
+//! Passes the [`InteractionDisabled`] of a composite widget on to the buttons it spawned, and
+//! what the widgets share to draw a disabled entry.
 
 #![expect(clippy::redundant_pub_crate, reason = "pub would trip unreachable_pub")]
 
@@ -6,6 +7,40 @@ use bevy::prelude::*;
 use bevy::ui::{InteractionDisabled, Pressed};
 
 use crate::focus::{RovingGroup, RovingItem};
+
+/// The opacity of a disabled picture or color, which has no text to gray out.
+pub(crate) const DISABLED_OPACITY: f32 = 0.4;
+
+/// `color` as a disabled picture or swatch draws it.
+pub(crate) fn faded(color: Color) -> Color {
+    color.with_alpha(color.alpha() * DISABLED_OPACITY)
+}
+
+/// Runs `theme` for the owner of an entry `E` when an [`InteractionDisabled`] comes or goes on it.
+pub(crate) fn restyle_owner_on<E: Component, S: 'static>(
+    app: &mut App,
+    owner: fn(&E) -> Entity,
+    theme: impl IntoSystem<In<Option<Entity>>, (), S> + Copy + Send + Sync + 'static,
+) {
+    app.add_observer(
+        move |insert: On<Insert<InteractionDisabled>>,
+              entries: Query<&E>,
+              mut commands: Commands| {
+            if let Ok(entry) = entries.get(insert.event().event_target()) {
+                commands.run_system_cached_with(theme, Some(owner(entry)));
+            }
+        },
+    )
+    .add_observer(
+        move |remove: On<Remove<InteractionDisabled>>,
+              entries: Query<&E>,
+              mut commands: Commands| {
+            if let Ok(entry) = entries.get(remove.event().event_target()) {
+                commands.run_system_cached_with(theme, Some(owner(entry)));
+            }
+        },
+    );
+}
 
 /// Registers the observers that keep the items of a [`RovingGroup`] disabled with it.
 #[derive(Debug, Copy, Clone)]
