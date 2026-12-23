@@ -1,7 +1,7 @@
 //! `combo` tests.
 
 use crate::helpers::{
-    accessibility_changed_at, accessibility_node_of, activate, background,
+    accessibility_changed_at, accessibility_node_of, activate, background, check_naming_a_combo,
     check_that_hiding_a_panel_closes_the_combo, click, controls, expanded, headless_app,
     headless_app_with, hover, item_views, items_of, label_of, mislabel, pointer_location,
     pointer_over_or_out, press, press_key_on, rename, reset_accessibility_node, row_text,
@@ -1035,4 +1035,27 @@ fn a_disabled_combo_keeps_its_button_disabled_when_the_app_enables_the_button() 
         set_combo_disabled(&mut app, combo, false);
         assert!(is_tab_stop(&app, button), "{kind:?}");
     }
+}
+
+#[test]
+fn a_combo_takes_its_accessible_name_from_its_accessible_label() {
+    let mut app = headless_app();
+    let (combo, button) = spawn_combo(&mut app);
+    select_by_text(&mut app, combo, "b");
+    check_naming_a_combo(&mut app, combo, button);
+
+    let named = app
+        .world_mut()
+        .spawn((
+            Combo,
+            AccessibleLabel::new("Speed"),
+            Selection::builder()
+                .zero_or_one()
+                .build_with_items([Item::new("Low".to_string())]),
+        ))
+        .id();
+    app.update();
+    let button = app.world().get::<ComboRefs>(named).unwrap().button();
+    assert_eq!(label_of(&app, button), Some("Speed"));
+    assert!(app.world().get::<AccessibilityNode>(named).is_none());
 }
