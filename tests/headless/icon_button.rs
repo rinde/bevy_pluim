@@ -2,7 +2,7 @@
 
 use crate::helpers::{
     Activations, background, border_top, click_and_release, headless_app, hover_and_toggle_theme,
-    pointer_over_or_out, press, toggle_theme,
+    pointer_over_or_out, press, release, toggle_theme,
 };
 use bevy::a11y::AccessibilityNode;
 use bevy::prelude::*;
@@ -10,7 +10,7 @@ use bevy::ui::{InteractionDisabled, Pressed};
 use bevy::ui_widgets::Activate;
 use bevy_pluim::icon::Icon;
 use bevy_pluim::icon_button::{IconButton, IconButtonRefs, IconButtonSize, ToggleState, Tone};
-use bevy_pluim::push_button::PushButton;
+use bevy_pluim::push_button::{PushButton, PushButtonRefs};
 use bevy_pluim::theme::{DEFAULT_DARK_THEME_COLORS, DEFAULT_LIGHT_THEME_COLORS};
 use bevy_pluim::tooltip::Tooltip;
 
@@ -177,9 +177,61 @@ fn a_pressed_toggle_that_is_on_looks_pressed_on_both_buttons() {
             .insert((Pressed, ToggleState(true)));
     }
     app.update();
+    let label = app.world().get::<PushButtonRefs>(push).unwrap().label();
     for button in [push, icon] {
         assert_eq!(background(&app, button), colors.selected_hovered_item);
     }
+    assert_eq!(
+        app.world().get::<TextColor>(label).unwrap().0,
+        colors.text_primary
+    );
+    assert_eq!(icon_tint(&app, icon), colors.text_primary);
+}
+
+#[test]
+fn holding_a_toggle_that_is_on_changes_its_ink_until_it_is_let_go() {
+    let mut app = headless_app();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let push = app
+        .world_mut()
+        .spawn((
+            PushButton::new("Pin", "*"),
+            ToggleState(true),
+            ChildOf(root),
+        ))
+        .id();
+    let icon = app
+        .world_mut()
+        .spawn((
+            IconButton::new(Handle::default(), "Pause", IconButtonSize::Regular),
+            ToggleState(true),
+            ChildOf(root),
+        ))
+        .id();
+    app.update();
+    app.update();
+    let colors = DEFAULT_LIGHT_THEME_COLORS;
+    let refs = *app.world().get::<PushButtonRefs>(push).unwrap();
+    let inks = |app: &App| {
+        let text = |e: Entity| app.world().get::<TextColor>(e).unwrap().0;
+        [
+            text(refs.label()),
+            text(refs.icon().unwrap()),
+            icon_tint(app, icon),
+        ]
+    };
+
+    for button in [push, icon] {
+        press(&mut app, button);
+    }
+    app.update();
+    assert_eq!(inks(&app), [colors.text_primary; 3]);
+
+    for button in [push, icon] {
+        release(&mut app, button);
+    }
+    app.update();
+    assert_eq!(inks(&app), [colors.accent_subtle_text; 3]);
 }
 
 #[test]

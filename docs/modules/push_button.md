@@ -19,7 +19,7 @@ Cross-cutting design: [pointer, touch and buttons](../design/pointer-and-buttons
 ## Toggle
 
 - An optional immutable `ToggleState(bool)` (`icon_button.rs`'s type and `toggle_on_activate`): `Activate` flips it.
-- On: `accent_subtle` background (`hovered_selected_item` hovered) with `accent_subtle_text` text. Pressed, on or not, `selected_hovered_item`.
+- On: `accent_subtle` background (`hovered_selected_item` hovered) with `accent_subtle_text` text. Pressed, on or not, `selected_hovered_item` with `text_primary` text.
 - `toggled` follows it; removing it restores the resting look.
 
 ## Tests

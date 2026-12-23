@@ -216,17 +216,22 @@ impl IconButton {
 }
 
 #[derive(Copy, Clone, Debug, PartialEq)]
-struct Look {
-    background: Color,
+pub(crate) struct Look {
+    pub(crate) background: Color,
     border: Option<Color>,
-    icon: IconColor,
+    pub(crate) icon: IconColor,
     bar: Option<(Color, f32)>,
 }
 
 const WARNING_BAR_HEIGHT_PX: f32 = 3.0;
 const WARNING_BRIGHTEN: f32 = 0.25;
 
-fn look(colors: &ThemeColors, tone: Tone, size: IconButtonSize, state: ButtonState) -> Look {
+pub(crate) fn look(
+    colors: &ThemeColors,
+    tone: Tone,
+    size: IconButtonSize,
+    state: ButtonState,
+) -> Look {
     let ButtonState {
         disabled,
         pressed,
@@ -273,8 +278,10 @@ fn look(colors: &ThemeColors, tone: Tone, size: IconButtonSize, state: ButtonSta
             } else {
                 colors.background_primary
             };
-            let icon = if on {
+            let icon = if on && !pressed {
                 IconColor::AccentSubtleText
+            } else if on {
+                IconColor::TextPrimary
             } else if tone == Tone::Danger && (hovered || pressed) {
                 IconColor::DangerHoverText
             } else if size == IconButtonSize::Small && !hovered {
