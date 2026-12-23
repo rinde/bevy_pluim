@@ -68,7 +68,7 @@ use bevy_pluim::theme::{Theme, ThemeColors};
 use bevy_pluim::theme_editor::{
     ThemeColorSlot, ThemeColorSwatch, ThemeEditor, ThemeEditorRefs, ThemeParameterEditor,
 };
-use bevy_pluim::toast::{Toast, ToastPlacement, ToastRefs, ToastStack, ToastTone};
+use bevy_pluim::toast::{Toast, ToastLimit, ToastPlacement, ToastRefs, ToastStack, ToastTone};
 use bevy_pluim::toolbar::{Toolbar, ToolbarButton, ToolbarButtonRefs, ToolbarLabels};
 use bevy_pluim::tooltip::{Tooltip, TooltipPopup};
 use bevy_pluim::virtual_list::{VirtualList, VirtualListHeaders, VirtualListRow};
@@ -270,6 +270,16 @@ fn the_toast_placement_is_in_the_type_registry_as_a_resource() {
         let registration = registry
             .get(TypeId::of::<ToastPlacement>())
             .expect("ToastPlacement is in the type registry");
+        assert!(registration.data::<ReflectResource>().is_some());
+    });
+}
+
+#[test]
+fn the_toast_limit_is_in_the_type_registry_as_a_resource() {
+    with_registry(|registry| {
+        let registration = registry
+            .get(TypeId::of::<ToastLimit>())
+            .expect("ToastLimit is in the type registry");
         assert!(registration.data::<ReflectResource>().is_some());
     });
 }
