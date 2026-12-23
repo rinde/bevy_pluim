@@ -25,7 +25,7 @@ Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.m
 - An app sets the value by inserting `SliderValue`. An observer then replaces it with its snapped value if it differs, so the last of several writes wins. App observers of the insert see the value as inserted.
 - A `SliderValue` spawned beside the `Slider` is replaced by the configured value.
 - So the value is always in range and on a step (or `max`); non-finite becomes `min`, and nothing non-finite reaches layout.
-- The observer does not snap its own insert: where the step nears `f32` spacing `snap` can cycle, so there the value is only within that spacing of a step.
+- The observer does not snap its own insert.
 
 ## Edge cases
 
@@ -34,7 +34,7 @@ Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.m
 
 ## Tests and benchmarks
 
-- `two_inserts_of_a_slider_in_one_command_batch_build_one_set_of_parts_and_the_last_wins`, `two_inserts_of_a_slider_value_in_one_batch_end_on_the_last`, `the_configured_value_wins_over_a_slider_value_spawned_beside_the_slider`, `an_inserted_slider_value_is_brought_into_the_range_and_onto_a_step`, `an_inserted_slider_value_is_reinserted_once_even_where_snapping_cycles`, `a_slider_is_a_slider_node_with_its_value_bounds_and_step`.
+- `two_inserts_of_a_slider_in_one_command_batch_build_one_set_of_parts_and_the_last_wins`, `two_inserts_of_a_slider_value_in_one_batch_end_on_the_last`, `the_configured_value_wins_over_a_slider_value_spawned_beside_the_slider`, `an_inserted_slider_value_is_brought_into_the_range_and_onto_a_step`, `an_inserted_slider_value_stays_where_the_step_reaches_the_f32_spacing`, `a_slider_is_a_slider_node_with_its_value_bounds_and_step`.
 - Restyle: `a_slider_released_away_from_the_control_goes_back_to_rest`, `a_slider_follows_being_disabled_and_enabled_again`, `a_slider_follows_a_drag_and_a_value_change`, `a_slider_pressed_and_enabled_in_the_same_frame_ends_up_resting_and_enabled`, `a_theme_change_restyles_a_pressed_slider_and_idle_frames_leave_it_alone`.
 - `slider_touch_tap_and_drag.ron`, `slider_touch_looks.ron`.
 - Workloads `sliders-idle`, `sliders-pressing`.

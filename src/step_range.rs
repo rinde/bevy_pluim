@@ -43,7 +43,7 @@ impl StepRange {
     }
 
     /// `value` within the range, on a step when there is one; the minimum for a NaN or
-    /// infinite `value`.
+    /// infinite `value`. Snapping the result again returns it unchanged.
     pub(crate) fn snap(self, value: f32) -> f32 {
         if !value.is_finite() {
             return self.min;
@@ -54,7 +54,24 @@ impl StepRange {
         let Some(step) = self.step.map(f64::from) else {
             return clamped as f32;
         };
+        let value = clamped as f32;
+        // The minimum is a step, though rounding it to the step's decimals can move it.
+        if value <= self.min {
+            return self.min;
+        }
+        // Where the grid is finer than the precision, every value is on it.
+        let spacing = f64::from(value.abs() - value.abs().next_down());
+        if step <= 2.0f64.mul_add(f64::EPSILON * min.abs(), spacing) {
+            return value;
+        }
         let index = ((clamped - min) / step).round();
+        // Keep a value that a step already rounds to, else snapping it again can walk it away.
+        if [-1.0, 0.0, 1.0]
+            .map(|offset| self.point(index + offset, step) as f32)
+            .contains(&value)
+        {
+            return self.settle(value, step);
+        }
         let point = self.point(index, step).clamp(min, max) as f32;
         self.settle(point, step)
     }
@@ -224,6 +241,34 @@ mod tests {
             }
             assert_eq!((value, steps), (min, 0), "down {parts}");
             assert_eq!(range.snap(max), max, "snap {parts}");
+        }
+    }
+
+    #[test]
+    fn a_step_at_the_f32_spacing_leaves_a_value_where_it_is() {
+        let range = range(-1_352_857.1, 4.2e10, 0.25);
+        assert_eq!(range.snap(4_080_000.0), 4_080_000.0);
+    }
+
+    #[test]
+    fn a_snapped_value_snaps_to_itself_where_the_step_nears_the_precision() {
+        for (min, max, step, near) in [
+            (-1_352_857.1, 4.2e10, 0.25, 4_080_000.0),
+            (5_804_687.5, 5_804_696.5, 1.0, 5_804_686.0),
+            (-1.241_514e9, 4_980_736.0, 2.980_232_2e-7, -2.156_250_2),
+            (-7.041_746_7e12, 9.313_226e-10, 5.859_375e-4, -8_191.999),
+            (-395_900.44, -395_900.3, 2.348_810_2e8, f32::NEG_INFINITY),
+            (32.0, 32.000_008, 8.589_935e9, f32::NAN),
+        ] {
+            let range = range(min, max, step);
+            let (mut below, mut above): (f32, f32) = (near, near);
+            for _ in 0..64 {
+                for value in [below, above] {
+                    let once = range.snap(value);
+                    assert_eq!(range.snap(once), once, "{value} in {range:?}");
+                }
+                (below, above) = (below.next_down(), above.next_up());
+            }
         }
     }
 

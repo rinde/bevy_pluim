@@ -301,7 +301,7 @@ fn an_inserted_slider_value_is_brought_into_the_range_and_onto_a_step() {
 }
 
 #[test]
-fn an_inserted_slider_value_is_reinserted_once_even_where_snapping_cycles() {
+fn an_inserted_slider_value_stays_where_the_step_reaches_the_f32_spacing() {
     #[derive(Resource, Default)]
     struct Inserts(usize);
 
@@ -314,8 +314,6 @@ fn an_inserted_slider_value_is_reinserted_once_even_where_snapping_cycles() {
         .unwrap()
         .with_step(0.25)
         .unwrap();
-    let once = config.snap(4_080_000.0);
-    assert_ne!(config.snap(once), once, "the case no longer cycles");
     let slider = world.spawn(config).id();
     app.update();
     app.update();
@@ -328,10 +326,10 @@ fn an_inserted_slider_value_is_reinserted_once_even_where_snapping_cycles() {
         app.update();
         assert_eq!(
             app.world().get::<SliderValue>(slider),
-            Some(&SliderValue(once))
+            Some(&SliderValue(4_080_000.0))
         );
     }
-    assert_eq!(app.world().get_resource::<Inserts>().unwrap().0, 4);
+    assert_eq!(app.world().get_resource::<Inserts>().unwrap().0, 2);
 }
 
 fn value_slider() -> Slider {
