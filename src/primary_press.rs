@@ -60,7 +60,7 @@ fn is_rejected(
         })
 }
 
-/// A headless checkbox made to ignore clicks until its next press, by an [`ActivateOnPress`].
+/// A headless checkbox made to ignore clicks by an [`ActivateOnPress`].
 #[derive(Component, Debug, Copy, Clone)]
 struct Muted;
 
