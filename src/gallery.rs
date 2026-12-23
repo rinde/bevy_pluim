@@ -3,7 +3,9 @@
 use accesskit::Role;
 use bevy::a11y::AccessibilityNode;
 use bevy::ecs::entity::EntityHashSet;
+use bevy::ecs::lifecycle::HookContext;
 use bevy::ecs::system::SystemParam;
+use bevy::ecs::world::DeferredWorld;
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::ui::InteractionDisabled;
@@ -55,6 +57,15 @@ impl Plugin for GalleryPlugin {
     }
 }
 
+fn own_node() -> Node {
+    Node {
+        align_items: AlignItems::FlexStart,
+        column_gap: Val::Px(GROUP_GAP),
+        flex_shrink: 0.0,
+        ..default()
+    }
+}
+
 /// Image cards over a [`Selection`](crate::select::Selection) of [`Item<GalleryCard>`]s,
 /// under titled groups: picking a card selects its item.
 ///
@@ -63,18 +74,27 @@ impl Plugin for GalleryPlugin {
 /// same [`GalleryCard::group`] form a group. Children the app adds under it survive a rebuild.
 #[derive(Component, Debug, Copy, Clone, Default, Reflect)]
 #[reflect(Component)]
+#[component(on_add = Self::on_add)]
 #[require(
     Name::new("Gallery"),
-    Node {
-        align_items: AlignItems::FlexStart,
-        column_gap: Val::Px(GROUP_GAP),
-        flex_shrink: 0.0,
-        ..default()
-    },
+    Node = own_node(),
     RovingGroup = RovingGroup::radio(),
     AccessibilityNode = AccessibilityNode::from(accesskit::Node::new(Role::RadioGroup)),
 )]
 pub struct Gallery;
+
+impl Gallery {
+    fn on_add(mut world: DeferredWorld, context: HookContext) {
+        fill_unset_node!(
+            world,
+            context.entity,
+            own_node(),
+            align_items,
+            column_gap,
+            flex_shrink
+        );
+    }
+}
 
 /// What a card of a [`Gallery`] shows.
 #[derive(Debug, Clone, PartialEq, Reflect)]

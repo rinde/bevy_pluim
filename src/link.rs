@@ -32,6 +32,17 @@ impl Plugin for LinkPlugin {
     }
 }
 
+fn own_node() -> Node {
+    Node {
+        align_self: AlignSelf::Center,
+        justify_self: JustifySelf::Center,
+        margin: UiRect::all(Val::Px(4.0)),
+        padding: UiRect::all(Val::Px(4.0)),
+        border_radius: BorderRadius::all(Val::Px(4.0)),
+        ..default()
+    }
+}
+
 /// Clickable text: a [`bevy::ui_widgets::Button`] with [`Role::Link`]. Disable it with
 /// [`InteractionDisabled`].
 ///
@@ -47,16 +58,9 @@ impl Plugin for LinkPlugin {
 /// ```
 #[derive(Component, Clone, Debug, Eq, PartialEq, Reflect)]
 #[reflect(Component)]
-#[component(immutable, on_insert = Self::on_insert)]
+#[component(immutable, on_insert = Self::on_insert, on_add = Self::on_add)]
 #[require(BoxShadow::default(),
-    Node {
-        align_self: AlignSelf::Center,
-        justify_self: JustifySelf::Center,
-        margin: UiRect::all(Val::Px(4.0)),
-        padding: UiRect::all(Val::Px(4.0)),
-        border_radius: BorderRadius::all(Val::Px(4.0)),
-        ..default()
-    },
+    Node = own_node(),
     Name::new("Link"),
     Button,
     Hovered,
@@ -70,6 +74,10 @@ pub struct Link {
 struct LinkText;
 
 impl Link {
+    fn on_add(mut world: DeferredWorld, context: HookContext) {
+        fill_unset_node!(world, context.entity, own_node(), padding, border_radius);
+    }
+
     /// A link showing `label`.
     pub fn new(label: impl Into<String>) -> Self {
         Self {

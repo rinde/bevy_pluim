@@ -42,6 +42,18 @@ pub enum PillTone {
     Problem,
 }
 
+fn own_node() -> Node {
+    Node {
+        padding: UiRect::axes(Val::Px(8.0), Val::Px(5.0)),
+        border_radius: BorderRadius::all(Val::Px(4.0)),
+        justify_content: JustifyContent::Center,
+        align_items: AlignItems::Center,
+        align_self: AlignSelf::Center,
+        flex_shrink: 0.0,
+        ..default()
+    }
+}
+
 /// A status tag: short uppercase text on a rounded, tinted background.
 ///
 /// Immutable: insert a new value to change it. It cannot be queried mutably:
@@ -56,18 +68,10 @@ pub enum PillTone {
 /// ```
 #[derive(Component, Clone, Debug, Reflect)]
 #[reflect(Component)]
-#[component(immutable, on_insert=Self::on_insert)]
+#[component(immutable, on_insert=Self::on_insert, on_add = Self::on_add)]
 #[require(
     Name::new("Pill"),
-    Node {
-        padding: UiRect::axes(Val::Px(8.0), Val::Px(5.0)),
-        border_radius: BorderRadius::all(Val::Px(4.0)),
-        justify_content: JustifyContent::Center,
-        align_items: AlignItems::Center,
-        align_self: AlignSelf::Center,
-        flex_shrink: 0.0,
-        ..default()
-    },
+    Node = own_node(),
     BackgroundColor,
     TextLayout {
         linebreak: LineBreak::NoWrap,
@@ -86,6 +90,19 @@ pub struct Pill {
 }
 
 impl Pill {
+    fn on_add(mut world: DeferredWorld, context: HookContext) {
+        fill_unset_node!(
+            world,
+            context.entity,
+            own_node(),
+            padding,
+            border_radius,
+            justify_content,
+            align_items,
+            flex_shrink
+        );
+    }
+
     /// A neutral pill showing `text`.
     pub fn new(text: impl Into<String>) -> Self {
         Self {

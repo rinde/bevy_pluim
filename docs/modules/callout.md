@@ -15,6 +15,7 @@ Cross-cutting design: [popups](../design/popups.md).
 - The text is one `TextSpan` child per `CalloutSpan { text, tone }`. `CalloutTone` is `Primary`, `Secondary`, `Info` or `Error` (`text_primary`, `text_secondary`, `info_text`, `warning_text`; all on the `card_surface` contrast guard in `theme.rs`).
 - A new `Callout` replaces the spans. The queued command does it, not the hook, so two inserts in one flush leave one set.
 - It is above everything: `GlobalZIndex(i32::MAX)`, over popups (1000) and toasts (1100).
+- It owns these fields of its `Node`, also when the app brings the `Node`: `padding`, `overflow` and, from the theme, `border`. A value the app gave one at spawn is kept; every other field is the app's.
 
 ## Placement
 

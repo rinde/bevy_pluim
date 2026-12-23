@@ -131,6 +131,13 @@ impl std::fmt::Display for RowHeightError {
 
 impl std::error::Error for RowHeightError {}
 
+fn own_node() -> Node {
+    Node {
+        width: Val::Percent(100.0),
+        ..default()
+    }
+}
+
 /// A list of rows of one height that renders only the items in view.
 ///
 /// Put it in a vertically scrolling [`ScrollArea`](crate::scroll_area::ScrollArea). An
@@ -138,13 +145,10 @@ impl std::error::Error for RowHeightError {}
 /// `Item<String>`. Selection and keys work as in a [`List`](crate::list::List).
 #[derive(Component, Debug, Copy, Clone, Reflect)]
 #[reflect(Component)]
-#[component(on_insert = Self::on_insert)]
+#[component(on_insert = Self::on_insert, on_add = Self::on_add)]
 #[require(
     Name::new("VirtualList"),
-    Node = Node {
-        width: Val::Percent(100.0),
-        ..default()
-    },
+    Node = own_node(),
     AccessibilityNode = AccessibilityNode::from(accesskit::Node::new(Role::ListBox)),
     ActiveDescendant,
     TabStop,
@@ -161,6 +165,10 @@ pub struct VirtualList {
 }
 
 impl VirtualList {
+    fn on_add(mut world: DeferredWorld, context: HookContext) {
+        fill_unset_node!(world, context.entity, own_node(), width);
+    }
+
     /// A list whose rows are `row_height` logical pixels high.
     #[must_use]
     pub const fn new(row_height: RowHeight) -> Self {

@@ -10,6 +10,7 @@ Cross-cutting design: [pointer, touch and buttons](../design/pointer-and-buttons
 
 - `Link::new(label)`: clickable text, a `Button` with `Role::Link` and a tab stop that triggers `Activate`. Insert a `Link` again to change the label.
 - `InteractionDisabled` is its one disabled state: plain `text_primary`, ignores the pointer, skipped by Tab.
+- It owns these fields of its `Node`, also when the app brings the `Node`: `padding` and `border_radius` (its 4 px margin and its alignment are defaults an app's `Node` replaces). A value the app gave one at spawn is kept; every other field is the app's.
 
 ## Edge cases
 

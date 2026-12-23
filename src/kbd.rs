@@ -24,6 +24,20 @@ impl Plugin for KbdPlugin {
     }
 }
 
+fn own_node() -> Node {
+    Node {
+        min_width: Val::Px(18.0),
+        padding: UiRect::axes(Val::Px(5.0), Val::Px(2.0)),
+        border: UiRect::all(Val::Px(1.0)),
+        border_radius: BorderRadius::all(Val::Px(4.0)),
+        justify_content: JustifyContent::Center,
+        align_items: AlignItems::Center,
+        align_self: AlignSelf::Center,
+        flex_shrink: 0.0,
+        ..default()
+    }
+}
+
 /// A key cap: a small bordered box around the name of a key. Display only.
 ///
 /// Immutable: insert a new value to change the key. It cannot be queried mutably:
@@ -38,20 +52,10 @@ impl Plugin for KbdPlugin {
 /// ```
 #[derive(Component, Clone, Debug, Reflect)]
 #[reflect(Component)]
-#[component(immutable, on_insert=Self::on_insert)]
+#[component(immutable, on_insert=Self::on_insert, on_add = Self::on_add)]
 #[require(
     Name::new("Kbd"),
-    Node {
-        min_width: Val::Px(18.0),
-        padding: UiRect::axes(Val::Px(5.0), Val::Px(2.0)),
-        border: UiRect::all(Val::Px(1.0)),
-        border_radius: BorderRadius::all(Val::Px(4.0)),
-        justify_content: JustifyContent::Center,
-        align_items: AlignItems::Center,
-        align_self: AlignSelf::Center,
-        flex_shrink: 0.0,
-        ..default()
-    },
+    Node = own_node(),
     BorderColor,
     Pickable {
         should_block_lower: false,
@@ -61,6 +65,21 @@ impl Plugin for KbdPlugin {
 pub struct Kbd(pub String);
 
 impl Kbd {
+    fn on_add(mut world: DeferredWorld, context: HookContext) {
+        fill_unset_node!(
+            world,
+            context.entity,
+            own_node(),
+            min_width,
+            padding,
+            border,
+            border_radius,
+            justify_content,
+            align_items,
+            flex_shrink
+        );
+    }
+
     /// A key cap showing `key`, such as `"Esc"`.
     pub fn new(key: impl Into<String>) -> Self {
         Self(key.into())

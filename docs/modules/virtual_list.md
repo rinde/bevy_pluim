@@ -13,6 +13,7 @@ Cross-cutting design: [lists and selection](../design/lists-and-selection.md), [
 - A row shows an `Item<String>`'s text, or `List`'s `ItemViewCreator` fills it, running again on the emptied row when it gets another item.
 - `RowHeight::new(f32)` is finite and at least `MIN_ROW_HEIGHT` (10 px), which bounds the pool. The fields are private.
 - Accessibility: `Role::ListBox` with `size_of_set` the item count; each shown row a list item with `position_in_set` (index + 1).
+- It owns these fields of its `Node`, also when the app brings the `Node`: `width`, which is 100% where the app left `Val::Auto` (its rows are placed absolutely and give it none). A value the app gave one at spawn is kept; every other field is the app's.
 - Row names: a default row has its `Item<String>`'s text as its label, updated in the same frame as a hand-over or a text edit, and none when it shows no item or one without a string. The active row (`ActiveDescendant`) is read by that name. An `ItemViewCreator` names its own rows, on `ItemViewSpawner::view` (its `AccessibilityNode`, keeping the node, or an `AccessibleLabel`); both are removed when the row is handed on, before the creator runs again. `sync_accessibility` visits the pooled rows only and writes only on a difference.
 - Look when disabled (see [disabled](disabled.md#look)): Rows of a disabled list look like those of a disabled [`List`](list.md). Disabling a single row is not supported.
 

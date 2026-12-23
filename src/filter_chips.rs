@@ -53,25 +53,44 @@ impl Plugin for FilterChipsPlugin {
     }
 }
 
-/// A wrapping row of pill-shaped options over a [`Selection`] of [`Item<Chip>`]s.
-///
-/// Put it on an entity with a selection of [`Chip`] items, or a [`Selection::Ref`] to one.
-/// Use a `One` selection: activating the active chip changes nothing.
-#[derive(Component, Debug, Copy, Clone, Default, Reflect)]
-#[reflect(Component)]
-#[require(
-    Name::new("FilterChips"),
+fn own_node() -> Node {
     Node {
         flex_wrap: FlexWrap::Wrap,
         align_content: AlignContent::FlexStart,
         column_gap: Val::Px(CHIP_GAP),
         row_gap: Val::Px(CHIP_GAP),
         ..default()
-    },
+    }
+}
+
+/// A wrapping row of pill-shaped options over a [`Selection`] of [`Item<Chip>`]s.
+///
+/// Put it on an entity with a selection of [`Chip`] items, or a [`Selection::Ref`] to one.
+/// Use a `One` selection: activating the active chip changes nothing.
+#[derive(Component, Debug, Copy, Clone, Default, Reflect)]
+#[reflect(Component)]
+#[component(on_add = Self::on_add)]
+#[require(
+    Name::new("FilterChips"),
+    Node = own_node(),
     RovingGroup = RovingGroup::radio(),
     AccessibilityNode = AccessibilityNode::from(accesskit::Node::new(Role::RadioGroup)),
 )]
 pub struct FilterChips;
+
+impl FilterChips {
+    fn on_add(mut world: DeferredWorld, context: HookContext) {
+        fill_unset_node!(
+            world,
+            context.entity,
+            own_node(),
+            flex_wrap,
+            align_content,
+            column_gap,
+            row_gap
+        );
+    }
+}
 
 /// What a chip of [`FilterChips`] shows: a label and an optional count.
 #[derive(Debug, Clone, Eq, PartialEq, Reflect)]
