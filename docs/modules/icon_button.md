@@ -10,6 +10,7 @@ Cross-cutting design: [pointer, touch and buttons](../design/pointer-and-buttons
 
 - `IconButton::new(handle, name, size)`: a borderless `Button` of control radius with an `Icon` child (`IconButtonRefs`). An app observes `Activate`.
 - Sizes: `Regular` 44 px (22 px icon), `Small` 30 px (16 px), `Large` 54 px (24 px). Small icons are secondary text until hovered.
+- A pressed button that is not disabled shows `selected_hovered_item` with a `TextPrimary` icon (`Warning` keeps its own colors).
 - `name` is the accessible label; a system keeps it, as Bevy clears a text-less button's label on add.
 - Inserting `IconButton` again swaps icon, name or size.
 - `IconButton` inserts a `Tooltip` with its name.
@@ -18,7 +19,7 @@ Cross-cutting design: [pointer, touch and buttons](../design/pointer-and-buttons
 
 - An optional immutable `ToggleState(bool)` makes it on/off: `Activate` inserts the flipped value, and an app can insert one too.
 - On: `accent_subtle` background (`hovered_selected_item` hovered, as a `PushButton`), `AccentSubtleText` icon and a 2 px `accent_subtle_bar` child along the bottom edge (spawned with the first `ToggleState`), inset by the control radius to stay on the straight part.
-- A pressed `Neutral` on button shows `selected_hovered_item`, as a `PushButton` does, with a `TextPrimary` icon and the bar kept.
+- A pressed `Neutral` on button keeps the bar, as a `PushButton` does.
 - Removing `ToggleState` restores the resting look and hides the bar.
 - Accessibility: `toggled` follows `ToggleState`; without one there is no `toggled`.
 
@@ -36,4 +37,4 @@ Cross-cutting design: [pointer, touch and buttons](../design/pointer-and-buttons
 
 ## Tests
 
-- `two_inserts_of_*_in_one_command_batch_*` in `tests/headless/`, `icon_button_accessible_toggle.ron`.
+- `two_inserts_of_*_in_one_command_batch_*` in `tests/headless/`, `icon_button_accessible_toggle.ron`, `icon_button_touch_looks.ron`; `theme.rs`'s contrast guard covers every pressed icon.
