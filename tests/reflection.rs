@@ -47,6 +47,7 @@ use bevy_pluim::modal::{Modal, ModalRefs, ModalState};
 use bevy_pluim::numeric_stepper::{NumericStepper, UIntValue, Value, ValueRef, ValueReferrers};
 use bevy_pluim::panel::Panel;
 use bevy_pluim::pill::{Pill, PillTone};
+use bevy_pluim::popover::{Popover, PopoverState};
 use bevy_pluim::push_button::{ButtonSize, IconPlacement, PushButton};
 use bevy_pluim::reveal::{RevealControl, RevealGroup};
 use bevy_pluim::scroll_area::{ClearOfCorners, ScrollArea, ScrollBar, ScrollContents};
@@ -165,6 +166,8 @@ fn the_widget_components_are_in_the_type_registry() {
         assert_component::<IconButton>(registry);
         assert_component::<Panel>(registry);
         assert_component::<Modal>(registry);
+        assert_component::<Popover>(registry);
+        assert_component::<PopoverState>(registry);
         assert_component::<ModalRefs>(registry);
         assert_component::<ModalState>(registry);
         assert_component::<CollapsibleCard>(registry);

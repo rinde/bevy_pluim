@@ -1,0 +1,27 @@
+// Tab past the last control and Shift+Tab before the popover both leave and close it.
+(
+    format_version: 3,
+    name: "Tab and Shift+Tab out of a popover close it and keep the focus where it went",
+    setup: App(Popover),
+    steps: [
+        Wait(2),
+        Tap(key: Tab),
+        Tap(key: Enter),
+        Wait(3),
+        Tap(key: Tab),
+        Tap(key: Tab),
+        Tap(key: Tab),
+        Wait(2),
+        Check(Component(target: Name("filters popover"), path: "PopoverState", is: Eq(Closed))),
+        Check(Not(App(Focused(of: Name("filters"))))),
+        Check(Resource(path: "Clicks.0", is: Eq(1))),
+        Key(key: ShiftLeft),
+        Tap(key: Tab),
+        Tap(key: Tab),
+        Tap(key: Tab),
+        KeyUp(key: ShiftLeft),
+        Wait(2),
+        Check(Component(target: Name("filters popover"), path: "PopoverState", is: Eq(Closed))),
+    ],
+    expect: [],
+)

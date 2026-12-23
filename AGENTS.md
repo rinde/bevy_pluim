@@ -8,7 +8,7 @@ fixed.
 ## What this is
 
 A reusable Bevy UI widget library built on Bevy's native `Node` UI: buttons,
-lists, combos, scroll areas, tabs, breadcrumbs, color palettes, a slider and a
+lists, combos, popovers, scroll areas, tabs, breadcrumbs, color palettes, a slider and a
 numeric stepper, all themed from one `Theme` resource. It is used by nopjes,
 but it is a library in its own right.
 
@@ -60,7 +60,7 @@ which doc to open, and each doc links on to the design notes it relies on.
 | [`docs/design/pointer-and-buttons.md`](docs/design/pointer-and-buttons.md) | pointer and touch input, `MouseEvent`, `Hovered`, `UiRoot`, how buttons activate |
 | [`docs/design/keyboard-focus.md`](docs/design/keyboard-focus.md) | tab stops, the focus ring, arrow keys in composite widgets, directional navigation, hidden nodes |
 | [`docs/design/lists-and-selection.md`](docs/design/lists-and-selection.md) | `ListBox` and `Selection`, custom item views, shared selections and items |
-| [`docs/design/popups.md`](docs/design/popups.md) | combo popups: focus, opening and closing, placement, why a `Float` stays in its window |
+| [`docs/design/popups.md`](docs/design/popups.md) | combo popups and popovers: focus, opening and closing, placement, why a `Float` stays in its window |
 | [`docs/design/scrolling.md`](docs/design/scrolling.md) | scroll areas: wheel, finger pan, clamping, focus-ring room, scroll-into-view |
 | [`docs/examples.md`](docs/examples.md) | the examples, building trees with `bsn!`, the scenario gallery |
 | [`docs/testing.md`](docs/testing.md) | test targets, headless tests, writing a scenario, determinism, recording |
@@ -93,7 +93,8 @@ which doc to open, and each doc links on to the design notes it relies on.
 
 - [`combo.rs`](docs/modules/combo.md): `Combo`: a button that opens a `List` in a popup.
 - [`filter_combo.rs`](docs/modules/filter_combo.md): `FilterCombo`: a `Combo` whose popup has a search box that filters the options.
-- [`popup.rs`](docs/modules/popup.md): Crate-private controller of the combo popups: open state, placement, button look, closing and open/close side effects.
+- [`popup.rs`](docs/modules/popup.md): Crate-private controller of the combo popups and the popover: open state, placement, button look, closing and open/close side effects.
+- [`popover.rs`](docs/modules/popover.md): `Popover`: a popup beside an anchor node that holds the app's own contents.
 - [`float.rs`](docs/modules/float.md): `Float`: the viewport-placed popup layer, and the helpers that keep popups inside the window.
 - [`tooltip.rs`](docs/modules/tooltip.md): `Tooltip`: a popup shown after the pointer rests on a node, or a finger is held on it (a long press: no `Activate` on lift).
 - [`toast.rs`](docs/modules/toast.md): `Toast`: a short-lived message stacked along the bottom of its parent.
@@ -259,8 +260,8 @@ which doc to open, and each doc links on to the design notes it relies on.
   registry knows them by name (Bevy's `reflect_auto_register`). A field that
   cannot be reflected gets `#[reflect(ignore)]` with a comment saying why.
   `tests/reflection.rs` fails when a derive is dropped; add a new widget there.
-  The short type paths `Checkbox`, `Label`, `ScrollArea` and `Slider` are also Bevy's own, so a
-  lookup by short path is ambiguous for those four; use the full path
+  The short type paths `Checkbox`, `Label`, `Popover`, `ScrollArea` and `Slider` are also Bevy's own, so a
+  lookup by short path is ambiguous for those five; use the full path
   (`bevy_pluim::slider::Slider`).
 - **Insert-time configuration is immutable; refs are read-only.** `PushButton`, `IconButton`,
   `Link` and `ColorPushButton` are `#[component(immutable)]`: a live button is changed by building
