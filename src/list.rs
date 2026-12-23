@@ -15,7 +15,7 @@ use bevy::picking::events::PointerClick;
 use bevy::picking::hover::Hovered;
 use bevy::platform::collections::HashSet;
 use bevy::prelude::*;
-use bevy::ui::{Selectable, Selected};
+use bevy::ui::{InteractionDisabled, Selectable, Selected};
 use bevy::ui_widgets::{
     ActiveDescendant, Button, ListBox, ListBoxMultiSelect, ListItem, ReselectListRow, ValueChange,
 };
@@ -873,10 +873,10 @@ fn keep_other_buttons_from_picking(
 ///
 /// `listbox_update_selection` is not registered: it would set [`Selected`] past the rules of the
 /// [`Selection`]. `selection_change` sets it. The `ListBox` also sends this for a click on a
-/// selected row, which deselects it where the selection allows.
+/// selected row, which deselects it where the selection allows. A disabled list picks nothing.
 fn on_value_change(
     t: On<ValueChange<Entity>>,
-    lists: Query<(), With<List>>,
+    lists: Query<(), (With<List>, Without<InteractionDisabled>)>,
     item_views: Query<&ItemView>,
     mut selections: SelectionParam,
 ) {
@@ -911,7 +911,7 @@ fn keep_panned_clicks_from_list(
 /// Toggles the already-selected row the `ListBox` reports as chosen again; a `One` keeps it.
 fn on_reselect_row(
     t: On<ReselectListRow>,
-    lists: Query<(), With<List>>,
+    lists: Query<(), (With<List>, Without<InteractionDisabled>)>,
     item_views: Query<&ItemView>,
     mut selections: SelectionParam,
 ) {
