@@ -13,7 +13,7 @@ Read this before changing `src/theme.rs`. When the module's behavior changes, up
 - Both use a dark `large_shadow` and `small_shadow`, so neither glows. The `SHADOW_*` constants set color only; widgets keep the offsets.
 - `ThemeColors::backdrop` is the translucent layer a `Modal` dims what is behind it with.
 - `Pill` and `Badge` share `pill_background` / `pill_text`.
-- The theme also keeps `ClearColor` in step.
+- While `Theme::drives_clear_color` is on (the default), the theme writes `background_primary` to `ClearColor` on the first frame and at every change of the `Theme`; turning it on writes the current color. An app with its own background turns it off before the first frame.
 
 ## Fonts and sizes
 
@@ -31,4 +31,4 @@ A `TextFont` write makes Bevy lay the whole tree out again. So every `theme_*` s
 
 ## Tests
 
-- `the_default_themes_meet_wcag_aa_contrast` (lists every pair a widget draws), `restyling_text_widgets_*`, `restyling_a_toolbar_*`, `restyling_a_showing_tooltip_popup_*`.
+- `the_default_themes_meet_wcag_aa_contrast` (lists every pair a widget draws), `restyling_text_widgets_*`, `restyling_a_toolbar_*`, `restyling_a_showing_tooltip_popup_*`, `a_theme_that_does_not_drive_the_clear_color_leaves_it_alone`, `turning_on_the_clear_color_drive_writes_the_current_color`; the default is covered by `tests/ron/theme_clear_color_follows_background.ron`.

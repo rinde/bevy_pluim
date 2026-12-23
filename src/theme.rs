@@ -19,10 +19,13 @@ impl Plugin for ThemePlugin {
 }
 
 fn update_theme(mut clear_color: ResMut<ClearColor>, theme: Res<Theme>) {
-    clear_color.0 = theme.colors().background_primary;
+    if theme.drives_clear_color {
+        clear_color.0 = theme.colors().background_primary;
+    }
 }
 
-/// How every widget looks; changing it restyles them all and sets [`ClearColor`].
+/// How every widget looks; changing it restyles them all and, while
+/// [`drives_clear_color`](Self::drives_clear_color) is on, sets [`ClearColor`].
 ///
 /// The `font_size_*` fields are logical pixels at Bevy's default rem size; see [`Theme::font_size`].
 #[derive(Resource, Clone, Debug, Educe, Reflect)]
@@ -48,6 +51,10 @@ pub struct Theme {
     #[educe(Default = DEFAULT_DARK_THEME_COLORS)]
     dark_colors: ThemeColors,
     mode: ThemeMode,
+
+    /// Whether the theme writes its background color to [`ClearColor`]; turn it off to keep the app's own.
+    #[educe(Default = true)]
+    pub drives_clear_color: bool,
 
     /// The width of a scroll bar.
     #[educe(Default = Val::Px(8.0))]

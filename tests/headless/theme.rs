@@ -5,6 +5,7 @@ use crate::helpers::{
     spawn_chips, spawn_combo, spawn_gallery, spawn_segmented_control, spawn_tab_bar, three_chips,
     tick, toggle_theme, tooltip_app,
 };
+use bevy::camera::ClearColor;
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::text::LetterSpacing;
@@ -605,4 +606,49 @@ fn restyling_widgets_with_an_unchanged_theme_marks_no_node_changed() {
         .map(|&e| (e, app.world().get::<Name>(e)))
         .collect();
     assert!(writes.is_empty(), "nodes written again: {names:#?}");
+}
+
+fn app_keeping_a_red_clear_color() -> App {
+    let mut app = headless_app();
+    app.world_mut()
+        .get_resource_mut::<Theme>()
+        .unwrap()
+        .drives_clear_color = false;
+    app.insert_resource(ClearColor(RED));
+    app
+}
+
+#[test]
+fn a_theme_that_does_not_drive_the_clear_color_leaves_it_alone() {
+    let mut app = app_keeping_a_red_clear_color();
+
+    app.update();
+    assert_eq!(app.world().get_resource::<ClearColor>().unwrap().0, RED);
+
+    toggle_theme(&mut app);
+    app.update();
+    assert_eq!(app.world().get_resource::<ClearColor>().unwrap().0, RED);
+}
+
+#[test]
+fn turning_on_the_clear_color_drive_writes_the_current_color() {
+    let mut app = app_keeping_a_red_clear_color();
+    app.update();
+
+    app.world_mut()
+        .get_resource_mut::<Theme>()
+        .unwrap()
+        .drives_clear_color = true;
+    app.update();
+
+    let background = app
+        .world()
+        .get_resource::<Theme>()
+        .unwrap()
+        .colors()
+        .background_primary;
+    assert_eq!(
+        app.world().get_resource::<ClearColor>().unwrap().0,
+        background
+    );
 }
