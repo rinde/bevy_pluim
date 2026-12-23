@@ -22,6 +22,6 @@ Read this before changing `src/line_badge.rs`. When the module's behavior change
 
 ## Tests
 
-- `a_line_badge_is_a_circle_up_to_two_characters_*`, `a_line_badge_text_is_white_or_near_black_*`, `a_line_badge_is_an_image_labeled_*` in `tests/headless.rs`.
+- `a_line_badge_is_a_circle_up_to_two_characters_*`, `a_line_badge_text_is_white_or_near_black_*`, `a_line_badge_is_an_image_labeled_*` in `tests/headless/line_badge.rs`.
 - `a_line_badge_centers_the_glyphs_*`, `a_line_badge_centers_its_ink_at_every_scale_factor`, `a_line_badge_with_a_light_fill_*`, `a_line_badge_keeps_the_ink_*` in `tests/scenarios.rs`.
 - Unit tests in the module; the `LineBadges` screen with `line_badge_is_a_circle_*.ron`.
