@@ -14,7 +14,9 @@ use bevy::ecs::lifecycle::HookContext;
 use bevy::ecs::system::SystemParam;
 use bevy::ecs::world::DeferredWorld;
 use bevy::input::keyboard::KeyboardInput;
-use bevy::input_focus::{FocusCause, FocusLost, FocusedInput, InputFocus, InputFocusVisible};
+use bevy::input_focus::{
+    FocusCause, FocusLost, FocusedInput, InputFocus, InputFocusSystems, InputFocusVisible,
+};
 use bevy::picking::backend::HitData;
 use bevy::picking::hover::{HoverMap, Hovered, PreviousHoverMap};
 use bevy::picking::pointer::{
@@ -72,7 +74,16 @@ impl Plugin for PopupPlugin {
                         .after(VisibilitySystems::VisibilityPropagate),
                 ),
             )
-            .add_systems(PostUpdate, close_hidden_combos.after(collect_hidden_changes))
+            // Before the focus events: their observer needs fresh visibility, and would else
+            // close the combo first, leaving its popup unhidden for a frame. Keep it ordered with
+            // the placing, which could else show a popup closed here.
+            .add_systems(
+                PostUpdate,
+                close_hidden_combos
+                    .after(collect_hidden_changes)
+                    .after(place_opened_popups)
+                    .before(InputFocusSystems::FocusChangeEvents),
+            )
             .add_observer(on_insert_state);
     }
 }

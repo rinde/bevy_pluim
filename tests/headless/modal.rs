@@ -5,8 +5,8 @@ use bevy::a11y::AccessibilityNode;
 use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
-use bevy_pluim::color_palette_combo::ColorPaletteCombo;
-use bevy_pluim::combo::{Combo, ComboState};
+use bevy_pluim::color_palette_combo::{ColorPaletteCombo, ColorPaletteComboRefs};
+use bevy_pluim::combo::{Combo, ComboRefs, ComboState};
 use bevy_pluim::label::Label;
 use bevy_pluim::modal::{Modal, ModalClosed, ModalRefs, ModalState};
 use bevy_pluim::panel::{Panel, PanelRefs};
@@ -194,15 +194,25 @@ fn closing_a_modal_closes_the_popups_inside_it() {
         ))
         .id();
     settle(&mut app);
-    for entity in [combo, palette] {
+    let list = app.world().get::<ComboRefs>(combo).unwrap().list();
+    let popup = app
+        .world()
+        .get::<ColorPaletteComboRefs>(palette)
+        .unwrap()
+        .popup();
+    let visible = |app: &App, popup| app.world().get::<InheritedVisibility>(popup).unwrap().get();
+
+    // One at a time: opening a combo closes the other, which loses the focus.
+    for (entity, popup) in [(combo, list), (palette, popup)] {
+        app.world_mut().entity_mut(modal).insert(ModalState::Open);
+        settle(&mut app);
         app.world_mut().entity_mut(entity).insert(ComboState::Open);
-    }
-    settle(&mut app);
+        settle(&mut app);
+        assert!(visible(&app, popup));
 
-    app.world_mut().entity_mut(modal).insert(ModalState::Closed);
-    settle(&mut app);
-
-    for entity in [combo, palette] {
+        app.world_mut().entity_mut(modal).insert(ModalState::Closed);
+        app.update();
+        assert!(!visible(&app, popup), "the popup hides in the same frame");
         assert_eq!(
             app.world().get::<ComboState>(entity),
             Some(&ComboState::Closed)

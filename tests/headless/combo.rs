@@ -1,10 +1,11 @@
 //! `combo` tests.
 
 use crate::helpers::{
-    accessibility_changed_at, check_that_hiding_a_panel_closes_the_combo, accessibility_node_of, activate, background, click, controls,
-    expanded, headless_app, headless_app_with, hover, item_views, items_of, label_of, mislabel,
-    pointer_location, pointer_over_or_out, press, press_key_on, rename, reset_accessibility_node,
-    row_text, select_by_text, selected_items, selection_labels, set_render_target, settle_frames,
+    accessibility_changed_at, accessibility_node_of, activate, background,
+    check_that_hiding_a_panel_closes_the_combo, click, controls, expanded, headless_app,
+    headless_app_with, hover, item_views, items_of, label_of, mislabel, pointer_location,
+    pointer_over_or_out, press, press_key_on, rename, reset_accessibility_node, row_text,
+    select_by_text, selected_items, selection_labels, set_render_target, settle_frames,
     spawn_combo, toggle_theme, views_of_list, wheel_app,
 };
 use bevy::a11y::AccessibilityNode;
