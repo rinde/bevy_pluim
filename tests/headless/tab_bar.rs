@@ -9,6 +9,7 @@ use crate::helpers::{
 use bevy::a11y::AccessibilityNode;
 use bevy::input_focus::InputFocus;
 use bevy::input_focus::tab_navigation::TabIndex;
+use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::ui::{InteractionDisabled, Selected};
 use bevy::ui_widgets::{SelectedTab, Tab, TabList, ValueChange};
@@ -562,4 +563,89 @@ fn a_tab_bar_over_items_that_are_gone_shows_nothing_and_recovers() {
         ["p", "q", "r", "s"].map(String::from),
         |app, bar| tabs_of(app, bar).len(),
     );
+}
+
+/// Paints every part of `bar` red, so a restyle of it shows.
+fn paint_red(app: &mut App, bar: Entity) -> (Vec<Entity>, Vec<Entity>) {
+    let red = Color::srgb(1.0, 0.0, 0.0);
+    let tabs = tabs_of(app, bar);
+    let mut backgrounds = tabs.clone();
+    backgrounds.extend([bar, child_named(app, bar, "TabIndicator")]);
+    let labels: Vec<_> = tabs
+        .iter()
+        .map(|t| app.world().get::<Children>(*t).unwrap()[0])
+        .collect();
+    for &entity in &backgrounds {
+        app.world_mut()
+            .entity_mut(entity)
+            .insert(BackgroundColor(red));
+    }
+    for &label in &labels {
+        app.world_mut().entity_mut(label).insert(TextColor(red));
+    }
+    (backgrounds, labels)
+}
+
+fn assert_still_red(app: &App, (backgrounds, labels): &(Vec<Entity>, Vec<Entity>)) {
+    let red = Color::srgb(1.0, 0.0, 0.0);
+    for &entity in backgrounds {
+        assert_eq!(background(app, entity), red);
+    }
+    for &label in labels {
+        assert_eq!(app.world().get::<TextColor>(label).unwrap().0, red);
+    }
+}
+
+fn two_tab_bars(app: &mut App) -> (Entity, Entity) {
+    let spawn = |app: &mut App| {
+        spawn_tab_bar(
+            app,
+            Selection::builder()
+                .one()
+                .build_with_items(["General", "Audio"].map(Item::new)),
+        )
+    };
+    let bars = (spawn(app), spawn(app));
+    settle(app);
+    bars
+}
+
+#[test]
+fn replacing_one_bars_selection_restyles_only_that_bar() {
+    let mut app = headless_app();
+    let (first, second) = two_tab_bars(&mut app);
+    let painted_first = paint_red(&mut app, first);
+    let painted_second = paint_red(&mut app, second);
+
+    let tab = tabs_of(&app, first)[1];
+    let wanted = app.world().get::<TabBarTab>(tab).unwrap().item();
+    app.world_mut()
+        .entity_mut(first)
+        .insert(Selection::Value(SelectionValue::One(wanted)));
+    settle(&mut app);
+
+    let colors = DEFAULT_LIGHT_THEME_COLORS;
+    assert_eq!(background(&app, first), colors.segmented_track);
+    let label = painted_first.1[1];
+    assert_eq!(
+        app.world().get::<TextColor>(label).unwrap().0,
+        colors.segmented_selected_text
+    );
+    assert_still_red(&app, &painted_second);
+}
+
+#[test]
+fn hovering_a_tab_restyles_only_its_bar() {
+    let mut app = headless_app();
+    let (first, second) = two_tab_bars(&mut app);
+    paint_red(&mut app, first);
+    let painted_second = paint_red(&mut app, second);
+
+    let tab = tabs_of(&app, first)[1];
+    app.world_mut().entity_mut(tab).insert(Hovered(true));
+    settle(&mut app);
+
+    let colors = DEFAULT_LIGHT_THEME_COLORS;
+    assert_eq!(background(&app, first), colors.segmented_track);
+    assert_still_red(&app, &painted_second);
 }

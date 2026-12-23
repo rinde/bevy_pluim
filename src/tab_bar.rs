@@ -230,12 +230,57 @@ fn on_value_change(
     selections.update_selection(bar, |selection| selection.set_selection([tab.item()]));
 }
 
+fn style_bar(theme: &Theme, mut node: Mut<Node>, mut background: Mut<BackgroundColor>) {
+    let mut styled = node.clone();
+    styled.border_radius = BorderRadius::all(theme.control_radius);
+    // Write only on a difference: any write lays the tree out again.
+    node.set_if_neq(styled);
+    background.set_if_neq(BackgroundColor(theme.colors().segmented_track));
+}
+
+fn style_tab(theme: &Theme, mut node: Mut<Node>, mut background: Mut<BackgroundColor>) {
+    let mut styled = node.clone();
+    styled.height = Val::Px(TAB_HEIGHT);
+    styled.min_width = Val::Px(TAB_MIN_WIDTH);
+    styled.padding = UiRect::axes(Val::Px(TAB_SIDE_PADDING), Val::ZERO);
+    styled.align_items = AlignItems::Center;
+    styled.justify_content = JustifyContent::Center;
+    styled.border_radius = BorderRadius::all(theme.control_radius);
+    node.set_if_neq(styled);
+    background.set_if_neq(BackgroundColor(Color::NONE));
+}
+
+fn style_indicator(theme: &Theme, mut node: Mut<Node>, mut background: Mut<BackgroundColor>) {
+    let mut styled = node.clone();
+    styled.border_radius = BorderRadius::all(theme.control_radius);
+    node.set_if_neq(styled);
+    background.set_if_neq(BackgroundColor(TabIndicator::color(theme)));
+}
+
+fn style_label(
+    theme: &Theme,
+    ink: Color,
+    mut text_color: Mut<TextColor>,
+    mut text_font: Mut<TextFont>,
+) {
+    text_color.set_if_neq(TextColor(ink));
+    // Write only on a difference: any write lays the tree out again.
+    text_font.set_if_neq(TextFont {
+        font: theme.body_font.clone().into(),
+        font_size: Theme::font_size(TAB_FONT_SIZE),
+        weight: FontWeight::SEMIBOLD,
+        ..default()
+    });
+}
+
+/// Themes one bar with `Some(bar)`, or all of them with `None`.
 fn theme_tab_bars(
     bar_id: In<Option<Entity>>,
     theme: Res<Theme>,
     selections: SelectionParam,
+    children: Query<&Children>,
     mut bars: Query<
-        (Entity, &mut Node, &mut BackgroundColor),
+        (&mut Node, &mut BackgroundColor),
         (With<TabBar>, Without<TabBarTab>, Without<TabIndicator>),
     >,
     mut tabs: Query<
@@ -247,62 +292,66 @@ fn theme_tab_bars(
     states: Query<(&TabBarTab, &Hovered)>,
     hover_lock: Res<HoverLock>,
 ) {
-    for (bar, mut node, mut background) in &mut bars {
-        if bar_id.0.is_some_and(|id| id != bar) {
-            continue;
-        }
-        let mut styled = node.clone();
-        styled.border_radius = BorderRadius::all(theme.control_radius);
-        // Write only on a difference: any write lays the tree out again.
-        node.set_if_neq(styled);
-        background.set_if_neq(BackgroundColor(theme.colors().segmented_track));
-    }
-
-    for (tab, mut node, mut background) in &mut tabs {
-        if bar_id.0.is_some_and(|id| id != tab.owner()) {
-            continue;
-        }
-        let mut styled = node.clone();
-        styled.height = Val::Px(TAB_HEIGHT);
-        styled.min_width = Val::Px(TAB_MIN_WIDTH);
-        styled.padding = UiRect::axes(Val::Px(TAB_SIDE_PADDING), Val::ZERO);
-        styled.align_items = AlignItems::Center;
-        styled.justify_content = JustifyContent::Center;
-        styled.border_radius = BorderRadius::all(theme.control_radius);
-        node.set_if_neq(styled);
-        background.set_if_neq(BackgroundColor(Color::NONE));
-    }
-
-    for (indicator, mut node, mut background) in &mut indicators {
-        if bar_id.0.is_some_and(|id| id != indicator.owner) {
-            continue;
-        }
-        let mut styled = node.clone();
-        styled.border_radius = BorderRadius::all(theme.control_radius);
-        node.set_if_neq(styled);
-        background.set_if_neq(BackgroundColor(TabIndicator::color(&theme)));
-    }
-
-    for (child_of, mut text_color, mut text_font) in &mut labels {
-        let Ok((tab, hovered)) = states.get(child_of.parent()) else {
-            continue;
-        };
-        if bar_id.0.is_some_and(|id| id != tab.owner()) {
-            continue;
-        }
+    let ink_of = |tab: &TabBarTab, hovered: &Hovered| {
         let selected = selections
             .get(tab.owner())
             .is_some_and(|selection| selection.is_selected(tab.item()));
-        text_color.set_if_neq(TextColor(
-            segment_colors(theme.colors(), selected, hover_lock.hovered(*hovered)).1,
-        ));
-        // Write only on a difference: any write lays the tree out again.
-        text_font.set_if_neq(TextFont {
-            font: theme.body_font.clone().into(),
-            font_size: Theme::font_size(TAB_FONT_SIZE),
-            weight: FontWeight::SEMIBOLD,
-            ..default()
-        });
+        segment_colors(theme.colors(), selected, hover_lock.hovered(*hovered)).1
+    };
+
+    // One bar is reached through its children: walking every bar costs a hover all of them.
+    if let Some(id) = bar_id.0 {
+        let Ok((node, background)) = bars.get_mut(id) else {
+            return;
+        };
+        style_bar(&theme, node, background);
+        let Ok(kids) = children.get(id) else {
+            return;
+        };
+        for kid in kids.iter() {
+            if let Ok((indicator, node, background)) = indicators.get_mut(kid) {
+                if indicator.owner == id {
+                    style_indicator(&theme, node, background);
+                }
+                continue;
+            }
+            let Ok((tab, node, background)) = tabs.get_mut(kid) else {
+                continue;
+            };
+            if tab.owner() != id {
+                continue;
+            }
+            style_tab(&theme, node, background);
+            let Ok((_, hovered)) = states.get(kid) else {
+                continue;
+            };
+            let ink = ink_of(tab, hovered);
+            let Ok(grandkids) = children.get(kid) else {
+                continue;
+            };
+            for grandkid in grandkids.iter() {
+                if let Ok((_, text_color, text_font)) = labels.get_mut(grandkid) {
+                    style_label(&theme, ink, text_color, text_font);
+                }
+            }
+        }
+        return;
+    }
+
+    for (node, background) in &mut bars {
+        style_bar(&theme, node, background);
+    }
+    for (_, node, background) in &mut tabs {
+        style_tab(&theme, node, background);
+    }
+    for (_, node, background) in &mut indicators {
+        style_indicator(&theme, node, background);
+    }
+    for (child_of, text_color, text_font) in &mut labels {
+        let Ok((tab, hovered)) = states.get(child_of.parent()) else {
+            continue;
+        };
+        style_label(&theme, ink_of(tab, hovered), text_color, text_font);
     }
 }
 
