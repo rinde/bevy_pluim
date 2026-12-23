@@ -478,7 +478,7 @@ The open popup lies over the first row of `palette`: swatch 0 of the popup
 (center 314, 79) is over swatch 7 of `palette`, which is not hovered, pressed
 or selected by a click on it
 (`color_palette_combo_popup_click_does_not_reach_palette`).
-The popup is centerd under its button and pushed in to 10 pixels from the
+The popup is centered under its button and pushed in to 10 pixels from the
 window's left and right edges; the screen has `left edge palette combo` and
 `right edge palette combo`, absolutely placed in the top corners so nothing
 else moves, which open into those margins
