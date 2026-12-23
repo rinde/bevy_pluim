@@ -72,6 +72,7 @@ use bevy_pluim::theme::{
 use bevy_pluim::theme_editor::{ThemeEditor, ThemeEditorRefs};
 use bevy_pluim::toast::{Toast, ToastStack};
 use bevy_pluim::toolbar::{Tool, Toolbar, ToolbarStyle};
+use bevy_pluim::tooltip::{Tooltip, TooltipPopup};
 use bevy_pluim::virtual_list::{
     MIN_ROW_HEIGHT, RowHeight, RowHeightError, ShownItem, VirtualList, VirtualListRow,
 };
@@ -2342,6 +2343,97 @@ fn a_capped_callout_moves_above_once_it_fits_there() {
         (top + height - (point_y - 16.0)).abs() < 1.0,
         "above: {top} + {height}, point {point_y}"
     );
+}
+
+#[test]
+fn a_long_tooltip_wraps_and_stays_inside_the_window() {
+    /// The popup's and its text's rectangles in an app `window` big, for a node at `node_at`.
+    fn show(window: Vec2, node_at: Vec2, text: &str) -> (Rect, Rect) {
+        let mut app = widgets_app();
+        let world = app.world_mut();
+        let (entity, mut primary) = world
+            .query_filtered::<(Entity, &mut Window), With<PrimaryWindow>>()
+            .single_mut(world)
+            .unwrap();
+        primary.resolution.set(window.x, window.y);
+        world.write_message(WindowResized {
+            window: entity,
+            width: window.x,
+            height: window.y,
+        });
+        world.spawn(Camera2d);
+        // A short text first, so the long one replaces it in a showing popup.
+        let node = world
+            .spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px(node_at.x),
+                    top: px(node_at.y),
+                    width: px(20),
+                    height: px(20),
+                    ..default()
+                },
+                Tooltip::new("Tip"),
+            ))
+            .id();
+        app.update();
+        app.world_mut()
+            .insert_resource(InputFocus::from_entity(node));
+        app.world_mut().insert_resource(InputFocusVisible(true));
+        for _ in 0..60 {
+            app.update();
+        }
+        app.world_mut().entity_mut(node).insert(Tooltip::new(text));
+        for _ in 0..8 {
+            app.update();
+        }
+        let world = app.world_mut();
+        let (popup, children) = world
+            .query_filtered::<(Entity, &Children), With<TooltipPopup>>()
+            .single(world)
+            .unwrap();
+        let text = children[0];
+        let rect = |entity| {
+            let computed = world.get::<ComputedNode>(entity).unwrap();
+            let transform = world.get::<UiGlobalTransform>(entity).unwrap();
+            let scale = computed.inverse_scale_factor();
+            Rect::from_center_size(transform.translation * scale, computed.size() * scale)
+        };
+        (rect(popup), rect(text))
+    }
+
+    let words = "word ".repeat(42);
+    let unbroken = "w".repeat(210);
+    let normal = Vec2::new(1280.0, 720.0);
+    let narrow = Vec2::new(200.0, 600.0);
+    for text in [&words, &unbroken] {
+        for (window, node_at, width) in [
+            (normal, Vec2::new(600.0, 100.0), 320.0),
+            (normal, Vec2::new(1250.0, 100.0), 320.0),
+            (narrow, Vec2::new(90.0, 100.0), 188.0),
+            (normal, Vec2::new(600.0, 690.0), 320.0),
+        ] {
+            let (popup, label) = show(window, node_at, text);
+            let case = format!("{window} {node_at}: {popup:?} {label:?}");
+            assert!((popup.width() - width).abs() < 1.0, "{case}");
+            assert!(popup.height() > 3.0 * 16.0, "not wrapped, {case}");
+            assert!(
+                popup.min.x >= 5.5 && popup.max.x <= window.x - 5.5,
+                "{case}"
+            );
+            assert!(
+                popup.min.y >= 5.5 && popup.max.y <= window.y - 5.5,
+                "{case}"
+            );
+            assert!(
+                label.min.x >= popup.min.x && label.max.x <= popup.max.x,
+                "text runs out, {case}"
+            );
+            if node_at.y + 20.0 + popup.height() > window.y {
+                assert!(popup.max.y <= node_at.y, "not above the node, {case}");
+            }
+        }
+    }
 }
 
 #[derive(Resource)]
