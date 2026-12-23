@@ -8,12 +8,14 @@ use crate::helpers::{
 };
 use bevy::input::touch::{TouchInput, TouchPhase};
 use bevy::picking::backend::HitData;
-use bevy::picking::events::{Pointer, PointerCancel, PointerClick, PointerOut, PointerRelease};
+use bevy::picking::events::{
+    Pointer, PointerCancel, PointerClick, PointerDrag, PointerOut, PointerRelease,
+};
 use bevy::picking::pointer::{PointerButton, PointerId};
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
 use bevy::ui::{InteractionDisabled, Pressed};
-use bevy_pluim::numeric_stepper::{NumericStepper, Value, ValueChange};
+use bevy_pluim::numeric_stepper::{NumericStepper, Value, ValueChange, ValueRef};
 use bevy_pluim::tooltip::TooltipPopup;
 
 const FINGER: PointerId = PointerId::Touch(0);
@@ -315,4 +317,75 @@ fn a_press_that_turns_into_a_scrub_stops_repeating() {
     let scrubbed = value(&app);
     frames(&mut app, 60);
     assert_eq!(value(&app), scrubbed);
+}
+
+#[test]
+fn a_scrub_after_some_repeats_goes_on_from_the_repeated_value() {
+    let (mut app, _, stepper, _) = scrub_stepper_app(0);
+    give_width(&mut app, stepper);
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+        10,
+    )));
+    app.world_mut()
+        .get_resource_mut::<ButtonInput<MouseButton>>()
+        .unwrap()
+        .press(MouseButton::Left);
+    let increase = app.world().get::<Children>(stepper).unwrap()[3];
+    press(&mut app, increase);
+    frames(&mut app, 58);
+    let value = |app: &App| app.world().get::<Value>(stepper).unwrap().as_u8();
+    assert_eq!(value(&app), Some(4));
+    app.world_mut().trigger(PointerDrag {
+        entity: increase,
+        pointer: Pointer::new(PointerId::Mouse, pointer_location()),
+        button: PointerButton::Primary,
+        distance: Vec2::new(4.0, 0.0),
+        delta: Vec2::new(4.0, 0.0),
+    });
+    app.update();
+    assert_eq!(value(&app), Some(4));
+}
+
+#[test]
+fn pointing_the_stepper_at_another_value_stops_a_repeat() {
+    let mut held = stepper(100);
+    let [old, new] = [20, 50].map(|initial| {
+        let value = Value::new_u8(initial, 0, 100, 1).unwrap();
+        held.app.world_mut().spawn(value).id()
+    });
+    held.app
+        .world_mut()
+        .entity_mut(held.stepper)
+        .remove::<Value>()
+        .insert(ValueRef(old));
+    held.app.update();
+    let increase = held.increase;
+    held.mouse_down(increase);
+    frames(&mut held.app, 38);
+    held.app
+        .world_mut()
+        .entity_mut(held.stepper)
+        .insert(ValueRef(new));
+    frames(&mut held.app, 40);
+    let value = |entity| held.app.world().get::<Value>(entity).unwrap().as_u8();
+    assert_eq!([value(old), value(new)], [Some(20), Some(50)]);
+}
+
+#[test]
+fn a_long_frame_is_one_step_and_no_burst_follows() {
+    let mut held = stepper(100);
+    let increase = held.increase;
+    held.mouse_down(increase);
+    held.app
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            200,
+        )));
+    frames(&mut held.app, 5);
+    assert_eq!(held.value(), 14);
+    held.app
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            10,
+        )));
+    frames(&mut held.app, 10);
+    assert_eq!(held.value(), 17);
 }
