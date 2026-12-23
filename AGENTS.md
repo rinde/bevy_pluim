@@ -113,7 +113,7 @@ which doc to open, and each doc links on to the design notes it relies on.
 - [`switch.rs`](docs/modules/switch.md): `Switch`: a track with a sliding thumb for an on/off setting, over Bevy's headless checkbox.
 - [`numeric_stepper.rs`](docs/modules/numeric_stepper.md): `NumericStepper` and its validated `Value`: - / + buttons, arrow keys, drag to scrub, click or F2 to type.
 - [`slider.rs`](docs/modules/slider.md): `Slider`: a themed horizontal range control over Bevy's headless slider.
-- [`text_field.rs`](docs/modules/text_field.md): `TextField`: a single-line text input with change and commit events; `TextFieldError` for a wrong value.
+- [`text_field.rs`](docs/modules/text_field.md): `TextField`: a text input of one line or several with change and commit events; `TextFieldError` for a wrong value.
 
 **Composite pickers**
 

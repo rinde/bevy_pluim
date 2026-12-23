@@ -1,20 +1,24 @@
-//! `TextField`: a single line of text a person can type in.
+//! `TextField`: a text a person can type in, on one line or several.
 
+use accesskit::Role;
 use bevy::a11y::AccessibilityNode;
 use bevy::asset::HandleTemplate;
 use bevy::ecs::entity::EntityHashSet;
 use bevy::ecs::lifecycle::HookContext;
+use bevy::ecs::system::SystemParam;
 use bevy::ecs::template::{OptionTemplate, SpecializeFromTemplate, Template, TemplateContext};
 use bevy::ecs::world::DeferredWorld;
-use bevy::input::keyboard::KeyboardInput;
+use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::input_focus::tab_navigation::TabIndex;
 use bevy::input_focus::{
     AcquireFocus, FocusCause, FocusGained, FocusLost, FocusedInput, InputFocus,
 };
+use bevy::picking::events::{PointerDrag, PointerState};
+use bevy::picking::pointer::{PointerButton, PointerId};
 use bevy::prelude::*;
 use bevy::text::{
     EditableText, EditableTextFilter, EditableTextSystems, LineBreak, TextCursorStyle, TextEdit,
-    TextEditChange, TextReadWriteMode,
+    TextEditChange, TextLayoutInfo, TextReadWriteMode, apply_text_edits,
 };
 use bevy::ui::{InteractionDisabled, UiSystems};
 use bevy::ui_widgets::TextInput;
@@ -49,6 +53,14 @@ impl Plugin for TextFieldPlugin {
                 .in_set(AccessibilitySync),
         )
         .add_systems(PostUpdate, keep_error_room.after(UiSystems::Layout))
+        .add_systems(
+            PostUpdate,
+            keep_finger_drags_from_selecting
+                .in_set(EditableTextSystems)
+                .before(apply_text_edits)
+                .run_if(resource_exists::<PointerState>)
+                .run_if(resource_exists::<Messages<PointerDrag>>),
+        )
         .add_observer(on_disabled_added)
         .add_observer(on_disabled_removed);
     }
@@ -109,10 +121,14 @@ fn own_node() -> Node {
     }
 }
 
-/// A single-line text input.
+/// A text input, of one line or, with [`lines`](Self::lines) above one, of several.
 ///
 /// [`TextFieldChange`] fires whenever its text changes and [`TextFieldCommit`] when it gives up
 /// the focus other than by `Escape`. `min_width` and `max_width` are passed to the `Node` as is.
+///
+/// A field of one line gives up the focus on `Enter`. With more, `Enter` starts a new line and
+/// `Ctrl+Enter` or `Command+Enter` gives up the focus; long lines wrap, and a text longer than
+/// the field scrolls inside it.
 ///
 /// Insert [`InteractionDisabled`] on the field to disable it: it cannot be edited or focused by
 /// a click or Tab, and one that has the focus gives it up without a [`TextFieldCommit`].
@@ -164,6 +180,8 @@ pub struct TextField {
     // A function pointer has no reflection.
     #[reflect(ignore)]
     pub filter: Option<fn(char) -> bool>,
+    /// The number of lines of text the field shows; 0 counts as 1.
+    pub lines: u32,
 }
 
 impl Default for TextField {
@@ -191,6 +209,8 @@ pub struct TextFieldTemplate {
     pub max_characters: Option<usize>,
     /// See [`TextField::filter`].
     pub filter: Option<fn(char) -> bool>,
+    /// See [`TextField::lines`].
+    pub lines: u32,
 }
 
 impl core::fmt::Debug for TextFieldTemplate {
@@ -211,6 +231,7 @@ impl Default for TextFieldTemplate {
             icon: field.icon.map(HandleTemplate::Handle).into(),
             max_characters: field.max_characters,
             filter: field.filter,
+            lines: field.lines,
         }
     }
 }
@@ -228,6 +249,7 @@ impl Template for TextFieldTemplate {
             icon: self.icon.build_template(context)?,
             max_characters: self.max_characters,
             filter: self.filter,
+            lines: self.lines,
         })
     }
 
@@ -241,6 +263,7 @@ impl Template for TextFieldTemplate {
             icon: self.icon.clone_template(),
             max_characters: self.max_characters,
             filter: self.filter,
+            lines: self.lines,
         }
     }
 }
@@ -257,7 +280,7 @@ impl FromTemplate for TextField {
 }
 
 impl TextField {
-    /// A field holding `value`, without a placeholder or a name, between
+    /// A field of one line holding `value`, without a placeholder or a name, between
     /// [`DEFAULT_MIN_WIDTH_PX`] and [`DEFAULT_MAX_WIDTH_PX`] wide.
     pub fn new(value: impl Into<String>) -> Self {
         Self {
@@ -269,6 +292,26 @@ impl TextField {
             icon: None,
             max_characters: None,
             filter: None,
+            lines: 1,
+        }
+    }
+
+    /// The same field, showing `lines` lines of text.
+    #[must_use]
+    pub const fn with_lines(mut self, lines: u32) -> Self {
+        self.lines = lines;
+        self
+    }
+
+    const fn multiline(&self) -> bool {
+        self.lines > 1
+    }
+
+    const fn line_break(&self) -> LineBreak {
+        if self.multiline() {
+            LineBreak::WordOrCharacter
+        } else {
+            LineBreak::NoWrap
         }
     }
 
@@ -350,21 +393,39 @@ impl TextField {
             .observe(on_key_input)
             .observe(on_text_edit)
             .id();
+        // Cuts a wrapped placeholder off where the text's lines end.
+        let placeholder_frame = commands
+            .spawn((
+                Name::new("TextFieldPlaceholderFrame"),
+                Node {
+                    position_type: PositionType::Absolute,
+                    flex_direction: FlexDirection::Column,
+                    left: Val::Px(0.0),
+                    right: Val::Px(0.0),
+                    top: PADDING.top,
+                    bottom: PADDING.bottom,
+                    overflow: Overflow::clip_y(),
+                    ..default()
+                },
+                Pickable::IGNORE,
+                ChildOf(field),
+            ))
+            .id();
         let placeholder = commands
             .spawn((
                 Name::new("TextFieldPlaceholder"),
                 Text::default(),
                 TextLayout::no_wrap(),
                 Node {
-                    position_type: PositionType::Absolute,
-                    left: Val::Px(0.0),
-                    right: Val::Px(0.0),
-                    top: Val::Px(0.0),
-                    padding: PADDING,
+                    padding: UiRect {
+                        top: Val::ZERO,
+                        bottom: Val::ZERO,
+                        ..PADDING
+                    },
                     ..default()
                 },
                 Pickable::IGNORE,
-                ChildOf(field),
+                ChildOf(placeholder_frame),
             ))
             .id();
         commands
@@ -608,8 +669,8 @@ pub struct TextFieldChange {
     pub value: String,
 }
 
-/// Triggered on a [`TextField`] when it gives up the focus by `Enter`, Tab or a press
-/// elsewhere (not by `Escape`), with the text it holds then.
+/// Triggered on a [`TextField`] when it gives up the focus by `Enter` (`Ctrl+Enter` or
+/// `Command+Enter` with several lines), Tab or a press elsewhere (not by `Escape`), with the text it holds then.
 #[derive(EntityEvent, Debug, Clone, PartialEq, Eq)]
 pub struct TextFieldCommit {
     /// The [`TextField`].
@@ -633,7 +694,9 @@ fn apply_text_field(
     field: In<Entity>,
     mut fields: Query<(&TextField, &TextFieldRefs, &mut Node)>,
     mut inputs: Query<(&mut TextFieldInput, &mut EditableText)>,
-    mut placeholders: Query<(&mut Text, &mut Node), Without<TextField>>,
+    mut layouts: Query<&mut TextLayout>,
+    mut placeholders: Query<(&mut Text, &mut Node, &ChildOf), Without<TextField>>,
+    mut frames: Query<&mut Node, (Without<TextField>, Without<Text>)>,
     mut icons: Query<&mut ImageNode>,
     mut commands: Commands,
 ) {
@@ -659,19 +722,16 @@ fn apply_text_field(
                     ChildOf(field.0),
                 ))
                 .id();
-            commands.entity(icon).insert(Node {
-                width: Val::Px(ICON_SIZE_PX),
-                height: Val::Px(ICON_SIZE_PX),
-                flex_shrink: 0.0,
-                align_self: AlignSelf::Center,
-                margin: UiRect::left(Val::Px(ICON_INSET_PX)),
-                ..default()
-            });
             commands.entity(field.0).insert_children(0, &[icon]);
             Some(icon)
         }
         (None, None) => None,
     };
+    if let Some(icon) = icon {
+        commands
+            .entity(icon)
+            .insert(icon_node(text_field.multiline()));
+    }
     if icon != refs.icon {
         commands
             .entity(field.0)
@@ -696,15 +756,30 @@ fn apply_text_field(
             editable.queue_edit(TextEdit::TextEnd(false));
         }
         input.value.clone_from(&text_field.value);
+        let multiline = text_field.multiline();
+        let lines = Some(text_field.lines.max(1) as f32);
+        if editable.allow_newlines != multiline || editable.visible_lines != lines {
+            editable.allow_newlines = multiline;
+            editable.visible_lines = lines;
+        }
     }
-    if let Ok((mut text, mut placeholder_node)) = placeholders.get_mut(refs.placeholder) {
+    for part in [refs.input, refs.placeholder] {
+        if let Ok(mut layout) = layouts.get_mut(part)
+            && layout.linebreak != text_field.line_break()
+        {
+            layout.linebreak = text_field.line_break();
+        }
+    }
+    if let Ok((mut text, mut placeholder_node, frame)) = placeholders.get_mut(refs.placeholder) {
         text.0 = text_field.placeholder.clone().unwrap_or_default();
         placeholder_node.display = placeholder_display(&text_field.value);
-        placeholder_node.left = if icon.is_some() {
-            Val::Px(ICON_SIZE_PX + ICON_INSET_PX)
-        } else {
-            Val::Px(0.0)
-        };
+        if let Ok(mut frame) = frames.get_mut(frame.parent()) {
+            frame.left = if icon.is_some() {
+                Val::Px(ICON_SIZE_PX + ICON_INSET_PX)
+            } else {
+                Val::Px(0.0)
+            };
+        }
     }
 }
 
@@ -720,6 +795,119 @@ fn report_broken_limits(field: Entity, text_field: &TextField) {
         && !text_field.value.chars().all(filter)
     {
         error!("the value of TextField {field} holds a character its filter refuses");
+    }
+}
+
+/// The icon is beside the middle of a single line, or beside the first of several.
+fn icon_node(multiline: bool) -> Node {
+    let (align_self, top) = if multiline {
+        (AlignSelf::FlexStart, PADDING.top)
+    } else {
+        (AlignSelf::Center, Val::ZERO)
+    };
+    Node {
+        width: Val::Px(ICON_SIZE_PX),
+        height: Val::Px(ICON_SIZE_PX),
+        flex_shrink: 0.0,
+        align_self,
+        margin: UiRect {
+            left: Val::Px(ICON_INSET_PX),
+            top,
+            ..UiRect::ZERO
+        },
+        ..default()
+    }
+}
+
+/// Scrolls the text of the multi-line fields whose text is longer than they show.
+#[derive(SystemParam)]
+pub(crate) struct TextScroller<'w, 's> {
+    fields: Query<'w, 's, (&'static TextField, &'static TextFieldRefs)>,
+    inputs: Query<
+        'w,
+        's,
+        (
+            &'static mut EditableText,
+            &'static TextLayoutInfo,
+            &'static ComputedNode,
+        ),
+    >,
+}
+
+impl TextScroller<'_, '_> {
+    /// Whether `field` is a multi-line field with a text to scroll.
+    pub(crate) fn overflows(&self, field: Entity) -> bool {
+        self.fields.get(field).is_ok_and(|(text_field, refs)| {
+            text_field.multiline()
+                && self
+                    .inputs
+                    .get(refs.input)
+                    .is_ok_and(|(editable, layout, _)| max_offset(editable, layout) > 0.0)
+        })
+    }
+
+    /// Scrolls the text of `field` down by `distance` logical pixels, as far as the text goes.
+    pub(crate) fn scroll(&mut self, field: Entity, distance: f32) {
+        let Ok((_, refs)) = self.fields.get(field) else {
+            return;
+        };
+        let Ok((mut editable, layout, node)) = self.inputs.get_mut(refs.input) else {
+            return;
+        };
+        let max = max_offset(&editable, layout);
+        let offset = editable.viewport.offset.y;
+        let moved = (offset + distance / node.inverse_scale_factor()).clamp(0.0, max);
+        if moved.to_bits() != offset.to_bits() {
+            editable.viewport.offset.y = moved;
+        }
+    }
+}
+
+/// How far the text can scroll, in physical pixels; less than one is rounding.
+fn max_offset(editable: &EditableText, layout: &TextLayoutInfo) -> f32 {
+    let overflow = layout.size.y - editable.viewport.size.y;
+    if overflow < 1.0 { 0.0 } else { overflow }
+}
+
+/// A finger that drags over a text to scroll must not select in it, as Bevy's drag would.
+fn keep_finger_drags_from_selecting(
+    pointers: Res<PointerState>,
+    mut drags: MessageReader<PointerDrag>,
+    mut inputs: Query<(&TextFieldInput, &mut EditableText, &TextLayoutInfo)>,
+    fields: Query<&TextField>,
+) {
+    let finger = |pointer, button| {
+        matches!(pointer, PointerId::Touch(_)) && button == PointerButton::Primary
+    };
+    // A lift or cancel empties `dragging` in the frame that may still hold the last move's edit.
+    let moved = drags
+        .read()
+        .filter(|drag| finger(drag.pointer.id, drag.button))
+        .map(|drag| drag.entity);
+    // A finger at rest past an edge still autoscrolls.
+    let held = pointers
+        .pointer_buttons
+        .iter()
+        .filter(|&(&(pointer, button), _)| finger(pointer, button))
+        .flat_map(|(_, state)| state.dragging.keys().copied());
+    for dragged in moved.chain(held) {
+        let Ok((input, mut editable, layout)) = inputs.get_mut(dragged) else {
+            continue;
+        };
+        if !fields.get(input.field).is_ok_and(TextField::multiline)
+            || max_offset(&editable, layout) <= 0.0
+        {
+            continue;
+        }
+        let selects = |edit: &TextEdit| {
+            matches!(
+                edit,
+                TextEdit::ExtendSelectionToPoint(_) | TextEdit::ScrollBy(_)
+            )
+        };
+        if editable.pending_edits.iter().any(selects) {
+            editable.pending_edits.retain(|edit| !selects(edit));
+        }
     }
 }
 
@@ -811,7 +999,12 @@ pub(crate) struct OwnKeys;
 
 fn on_key_input(
     mut trigger: On<FocusedInput<KeyboardInput>>,
-    mut inputs: Query<(&mut TextFieldInput, &mut EditableText), Without<OwnKeys>>,
+    mut inputs: Query<
+        (&mut TextFieldInput, &mut EditableText, &TextReadWriteMode),
+        Without<OwnKeys>,
+    >,
+    fields: Query<&TextField>,
+    keys: Res<ButtonInput<Key>>,
     mut focus: ResMut<InputFocus>,
 ) {
     let key = &trigger.event().input;
@@ -819,15 +1012,40 @@ fn on_key_input(
         return;
     }
     let key_code = key.key_code;
-    let Ok((mut input, mut editable)) = inputs.get_mut(trigger.event_target()) else {
+    let Ok((mut input, mut editable, mode)) = inputs.get_mut(trigger.event_target()) else {
         return;
     };
     if editable.is_composing() {
         return;
     }
+    let Ok(field) = fields.get(input.field) else {
+        return;
+    };
+    let shift = keys.pressed(Key::Shift);
+    let command = keys.any_pressed([Key::Control, Key::Super]);
     match key_code {
-        KeyCode::Enter | KeyCode::NumpadEnter => {
+        KeyCode::Enter | KeyCode::NumpadEnter if !field.multiline() || command => {
             focus.clear();
+            trigger.propagate(false);
+        }
+        // Bevy starts the line for a bare `Enter`, but not with `Shift`.
+        KeyCode::Enter | KeyCode::NumpadEnter if shift && !keys.pressed(Key::Alt) => {
+            if *mode == TextReadWriteMode::Editable {
+                editable.queue_edit(TextEdit::Insert("\n".into()));
+            }
+            trigger.propagate(false);
+        }
+        KeyCode::PageUp | KeyCode::PageDown
+            if field.multiline() && !command && !keys.pressed(Key::Alt) =>
+        {
+            let edit = if key_code == KeyCode::PageUp {
+                TextEdit::Up(shift)
+            } else {
+                TextEdit::Down(shift)
+            };
+            for _ in 0..field.lines {
+                editable.queue_edit(edit.clone());
+            }
             trigger.propagate(false);
         }
         KeyCode::Escape => {
@@ -888,6 +1106,16 @@ fn sync_accessibility(
             || removed.contains(&input.field);
         if !(editable.is_changed() || field_changed || node.is_changed()) {
             continue;
+        }
+        let role = if field.as_ref().is_some_and(|field| field.multiline()) {
+            Role::MultilineTextInput
+        } else {
+            Role::TextInput
+        };
+        // A `FilterCombo` gives its search input a role of its own.
+        if node.role() != role && matches!(node.role(), Role::TextInput | Role::MultilineTextInput)
+        {
+            node.set_role(role);
         }
         sync_value(&mut node, &editable.value().to_string());
         match field.as_ref().and_then(|field| field.name.as_deref()) {

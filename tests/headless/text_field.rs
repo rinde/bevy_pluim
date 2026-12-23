@@ -1,10 +1,11 @@
 //! `text_field` tests.
 
 use crate::helpers::{focus_text_input, headless_app_with, input_text, press_text_key};
-use accesskit::Invalid;
+use accesskit::{Invalid, Role};
 use bevy::a11y::AccessibilityNode;
 use bevy::clipboard::Clipboard;
-use bevy::input::keyboard::Key;
+use bevy::input::ButtonState;
+use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::input_focus::InputFocus;
 use bevy::input_focus::tab_navigation::TabIndex;
 use bevy::prelude::*;
@@ -38,7 +39,7 @@ fn text_field_app(value: &str) -> (App, Entity, Entity, Entity) {
         .world_mut()
         .spawn(Node::default())
         .observe(
-            |key: On<bevy::input_focus::FocusedInput<bevy::input::keyboard::KeyboardInput>>,
+            |key: On<bevy::input_focus::FocusedInput<KeyboardInput>>,
              mut log: ResMut<TextFieldLog>| {
                 log.bubbled_keys.push(key.event().input.key_code);
             },
@@ -88,7 +89,6 @@ fn inserting_a_new_text_field_sets_the_text_without_a_change_event() {
 
 #[test]
 fn enter_and_numpad_enter_commit_the_text_and_stop_there() {
-    use bevy::input::keyboard::Key;
     for (key_code, key) in [
         (KeyCode::Enter, Key::Enter),
         (KeyCode::NumpadEnter, Key::Enter),
@@ -169,15 +169,14 @@ fn text_field_colors(app: &App, field: Entity) -> (Color, Color, Color) {
 }
 
 fn type_and_compose(app: &mut App, window: Entity) {
-    app.world_mut()
-        .write_message(bevy::input::keyboard::KeyboardInput {
-            key_code: KeyCode::KeyX,
-            logical_key: Key::Character("x".into()),
-            state: bevy::input::ButtonState::Pressed,
-            text: Some("x".into()),
-            repeat: false,
-            window,
-        });
+    app.world_mut().write_message(KeyboardInput {
+        key_code: KeyCode::KeyX,
+        logical_key: Key::Character("x".into()),
+        state: ButtonState::Pressed,
+        text: Some("x".into()),
+        repeat: false,
+        window,
+    });
     app.world_mut().write_message(Ime::Commit {
         window,
         value: "y".into(),
@@ -313,15 +312,14 @@ fn update_thrice(app: &mut App) {
 
 fn type_text(app: &mut App, window: Entity, text: &str) {
     for c in text.chars() {
-        app.world_mut()
-            .write_message(bevy::input::keyboard::KeyboardInput {
-                key_code: KeyCode::KeyA,
-                logical_key: Key::Character(c.to_string().into()),
-                state: bevy::input::ButtonState::Pressed,
-                text: Some(c.to_string().into()),
-                repeat: false,
-                window,
-            });
+        app.world_mut().write_message(KeyboardInput {
+            key_code: KeyCode::KeyA,
+            logical_key: Key::Character(c.to_string().into()),
+            state: ButtonState::Pressed,
+            text: Some(c.to_string().into()),
+            repeat: false,
+            window,
+        });
         app.update();
     }
     app.update();
@@ -565,4 +563,173 @@ fn a_new_text_field_changes_and_takes_off_the_limits() {
     replace_field(&mut app, field, TextField::new("123a"));
     type_text(&mut app, window, "-b");
     assert_eq!(input_text(&app, input), "123a-b");
+}
+
+fn press_with_held(
+    app: &mut App,
+    window: Entity,
+    held: (KeyCode, Key),
+    key_code: KeyCode,
+    key: Key,
+) {
+    press_text_key(app, window, held.0, held.1.clone());
+    press_text_key(app, window, key_code, key);
+    app.world_mut().write_message(KeyboardInput {
+        key_code: held.0,
+        logical_key: held.1,
+        state: ButtonState::Released,
+        text: None,
+        repeat: false,
+        window,
+    });
+    app.update();
+}
+
+/// A focused four-line field holding `value`.
+fn multi_line_app(value: &str) -> (App, Entity, Entity, Entity) {
+    let (mut app, window, field, input) = text_field_app(value);
+    app.world_mut()
+        .entity_mut(field)
+        .insert(TextField::new(value).with_lines(4));
+    for _ in 0..3 {
+        app.update();
+    }
+    focus_text_input(&mut app, input);
+    (app, window, field, input)
+}
+
+fn type_char(app: &mut App, window: Entity, character: &str) {
+    app.world_mut().write_message(KeyboardInput {
+        key_code: KeyCode::KeyX,
+        logical_key: Key::Character(character.into()),
+        state: ButtonState::Pressed,
+        text: Some(character.into()),
+        repeat: false,
+        window,
+    });
+    for _ in 0..3 {
+        app.update();
+    }
+}
+
+fn log(app: &App) -> &TextFieldLog {
+    app.world().get_resource::<TextFieldLog>().unwrap()
+}
+
+fn focused(app: &App) -> Option<Entity> {
+    app.world().get_resource::<InputFocus>().unwrap().get()
+}
+
+#[test]
+fn enter_with_or_without_shift_starts_a_line_in_a_field_of_several_lines() {
+    for (key_code, shift) in [
+        (KeyCode::Enter, false),
+        (KeyCode::NumpadEnter, false),
+        (KeyCode::Enter, true),
+    ] {
+        let (mut app, window, _, input) = multi_line_app("alpha");
+        if shift {
+            let held = (KeyCode::ShiftLeft, Key::Shift);
+            press_with_held(&mut app, window, held, key_code, Key::Enter);
+        } else {
+            press_text_key(&mut app, window, key_code, Key::Enter);
+        }
+        type_char(&mut app, window, "b");
+        assert_eq!(input_text(&app, input), "alpha\nb", "{key_code:?} {shift}");
+        assert_eq!(log(&app).changes, ["alpha\n", "alpha\nb"]);
+        assert!(log(&app).commits.is_empty());
+        assert_eq!(focused(&app), Some(input));
+    }
+}
+
+#[test]
+fn control_or_command_enter_commits_a_field_of_several_lines_and_stops_there() {
+    for held in [
+        (KeyCode::ControlLeft, Key::Control),
+        (KeyCode::SuperLeft, Key::Super),
+    ] {
+        let (mut app, window, _, input) = multi_line_app("alpha\nbeta");
+        press_with_held(&mut app, window, held, KeyCode::Enter, Key::Enter);
+        assert_eq!(input_text(&app, input), "alpha\nbeta");
+        assert_eq!(log(&app).commits, ["alpha\nbeta"]);
+        assert!(!log(&app).bubbled_keys.contains(&KeyCode::Enter));
+        assert_eq!(focused(&app), None);
+    }
+}
+
+#[test]
+fn pasted_line_breaks_are_kept_and_committed_on_leaving() {
+    let (mut app, window, _, input) = multi_line_app("");
+    app.world_mut()
+        .get_resource_mut::<Clipboard>()
+        .unwrap()
+        .set_text("one\ntwo\nthree")
+        .unwrap();
+    let held = (KeyCode::ControlLeft, Key::Control);
+    press_with_held(
+        &mut app,
+        window,
+        held,
+        KeyCode::KeyV,
+        Key::Character("v".into()),
+    );
+    assert_eq!(input_text(&app, input), "one\ntwo\nthree");
+    assert_eq!(log(&app).changes, ["one\ntwo\nthree"]);
+    app.world_mut()
+        .get_resource_mut::<InputFocus>()
+        .unwrap()
+        .clear();
+    app.update();
+    assert_eq!(log(&app).commits, ["one\ntwo\nthree"]);
+}
+
+#[test]
+fn escape_restores_the_lines_of_a_text_field_without_a_commit() {
+    let (mut app, window, _, input) = multi_line_app("alpha\nbeta");
+    press_text_key(&mut app, window, KeyCode::Enter, Key::Enter);
+    type_char(&mut app, window, "x");
+    assert_eq!(input_text(&app, input), "alpha\nbeta\nx");
+    press_text_key(&mut app, window, KeyCode::Escape, Key::Escape);
+    assert_eq!(input_text(&app, input), "alpha\nbeta");
+    assert!(log(&app).commits.is_empty());
+    assert_eq!(focused(&app), None);
+}
+
+#[test]
+fn a_disabled_text_field_of_several_lines_takes_no_new_line() {
+    let (mut app, window, field, input) = multi_line_app("alpha");
+    app.world_mut()
+        .entity_mut(field)
+        .insert(InteractionDisabled);
+    app.update();
+    focus_text_input(&mut app, input);
+    press_text_key(&mut app, window, KeyCode::Enter, Key::Enter);
+    let held = (KeyCode::ShiftLeft, Key::Shift);
+    press_with_held(&mut app, window, held, KeyCode::Enter, Key::Enter);
+    assert_eq!(input_text(&app, input), "alpha");
+}
+
+#[test]
+fn the_lines_of_a_text_field_set_its_role_and_its_input() {
+    let (mut app, _, field, input) = text_field_app("alpha");
+    let role = |app: &App| app.world().get::<AccessibilityNode>(input).unwrap().role();
+    let shown = |app: &App| {
+        let editable = app.world().get::<EditableText>(input).unwrap();
+        (editable.allow_newlines, editable.visible_lines)
+    };
+    assert_eq!(role(&app), Role::TextInput);
+    assert_eq!(shown(&app), (false, Some(1.0)));
+    for (lines, expected, allows) in [
+        (4, Role::MultilineTextInput, true),
+        (0, Role::TextInput, false),
+    ] {
+        app.world_mut()
+            .entity_mut(field)
+            .insert(TextField::new("alpha").with_lines(lines));
+        for _ in 0..3 {
+            app.update();
+        }
+        assert_eq!(role(&app), expected);
+        assert_eq!(shown(&app), (allows, Some(lines.max(1) as f32)));
+    }
 }
