@@ -2,6 +2,7 @@
 
 mod editor;
 mod parse;
+mod repeat;
 mod scrub;
 mod value;
 
@@ -27,6 +28,7 @@ use crate::glyph_images::{GlyphKey, shared};
 use crate::icon_button::{IconButton, IconButtonSize};
 use crate::scroll_area::OwnsTouchDrag;
 use crate::theme::Theme;
+use crate::tooltip::NoLongPress;
 
 use crate::HoverLock;
 
@@ -34,6 +36,7 @@ use editor::{
     EditorDone, ScrubEditor, finish_editors, focus_new_editors, on_editor_commit,
     on_editor_focus_lost, open_editor,
 };
+use repeat::{HoldRepeat, end_stale_holds, repeat_holds, track_holds};
 use scrub::{SCRUB_CURSOR, Scrub, ScrubFill, end_scrub, on_mouse};
 pub use value::{FloatValue, UInt, UIntValue, Value, ValueChange, ValueError};
 
@@ -50,6 +53,7 @@ impl Plugin for NumericStepperPlugin {
         app.add_observer(on_activate)
             .add_observer(on_key_input)
             .add_observer(on_mouse)
+            .add_observer(track_holds)
             .add_observer(on_editor_commit)
             .add_observer(on_editor_focus_lost)
             .add_observer(on_value_source_insert)
@@ -60,13 +64,14 @@ impl Plugin for NumericStepperPlugin {
                 (
                     finish_editors.in_set(FinishEditors),
                     (end_scrub, crate::restore_hover).chain(),
+                    end_stale_holds,
                 ),
             )
             .add_systems(
                 Update,
                 (
                     focus_new_editors,
-                    on_change,
+                    (repeat_holds, on_change).chain(),
                     (|| None::<Entity>)
                         .pipe(theme_numeric_stepper)
                         .run_if(resource_changed::<Theme>),
@@ -357,6 +362,7 @@ impl NumericStepper {
                     Name::new(stepper.decrease_name.clone()),
                     StepperPart(stepper_entity),
                     Decrease,
+                    NoLongPress,
                     EntityCursor::default(),
                     source,
                 ));
@@ -389,6 +395,7 @@ impl NumericStepper {
                     Name::new(stepper.increase_name.clone()),
                     StepperPart(stepper_entity),
                     Increase,
+                    NoLongPress,
                     EntityCursor::default(),
                     source,
                 ));
@@ -725,6 +732,7 @@ fn on_activate(
     mut values: Query<&mut Value>,
     parents: Query<&ChildOf>,
     scrubs: Query<&Scrub>,
+    holds: Query<&HoldRepeat>,
     disabled: DisabledSteppers,
     mut commands: Commands,
 ) {
@@ -733,6 +741,9 @@ fn on_activate(
         && (disabled.contains(parent.parent())
             || scrubs.get(parent.parent()).is_ok_and(|scrub| scrub.dragged))
     {
+        return;
+    }
+    if holds.get(button).is_ok_and(|hold| hold.repeated) {
         return;
     }
     if let Ok(vr) = decrease.get(button) {

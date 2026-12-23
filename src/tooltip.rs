@@ -25,6 +25,10 @@ const GAP: f32 = 6.0;
 #[derive(Component, Debug, Clone)]
 pub(crate) struct OwnedTooltip(pub String);
 
+/// Keeps a long press from showing the [`Tooltip`]: the node uses the hold itself.
+#[derive(Component, Debug, Clone, Copy)]
+pub(crate) struct NoLongPress;
+
 /// Registers the systems and observers of [`Tooltip`].
 #[derive(Copy, Clone, Debug)]
 pub struct TooltipPlugin;
@@ -60,8 +64,8 @@ impl Plugin for TooltipPlugin {
 /// a finger is held on it that long without moving, or it has had the keyboard focus that long.
 ///
 /// One shows at a time: that of the node hovered, held or focused last. A long press cancels the
-/// press: the lift activates nothing. Empty text shows no popup. Insert a `Tooltip` again to
-/// change the text.
+/// press: the lift activates nothing (a stepper's - and + repeat instead). Empty text shows no
+/// popup. Insert a `Tooltip` again to change the text.
 ///
 /// The text is also the description of the node's accessibility node, unless it repeats the label
 /// or something else has described the node.
@@ -221,7 +225,7 @@ fn dismiss_on_activate(t: On<Activate>, mut nodes: Query<&mut TooltipClock, With
 fn track_touch(
     t: On<MouseEvent>,
     parents: Query<&ChildOf>,
-    tooltips: Query<(), With<Tooltip>>,
+    tooltips: Query<Has<NoLongPress>, With<Tooltip>>,
     mut clocks: ParamSet<(
         Query<&mut TooltipClock>,
         Query<(&mut TooltipClock, Has<TooltipRef>), With<TooltipActive>>,
@@ -239,6 +243,7 @@ fn track_touch(
         })
         .find(|e| tooltips.contains(*e));
         if let Some(node) = node
+            && !tooltips.get(node).unwrap_or_default()
             && let Ok(mut clock) = clocks.p0().get_mut(node)
             && clock.touch.is_none()
         {
