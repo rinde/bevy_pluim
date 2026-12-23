@@ -44,7 +44,7 @@ Changes should be made through pull requests.
 
 When asked to file tickets, follow [`docs/filing-tickets.md`](docs/filing-tickets.md):
 file all of them first, then add the dependencies, and only when that is done
-for the whole set mark them `ready for agent` and `Ready` on the project board.
+for the whole set mark them `ready for agent`.
 
 Run `just ci` locally to check the same lint, test and unused-dependency
 recipes used by CI.

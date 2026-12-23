@@ -30,11 +30,7 @@ A ticket is blocked by another when it needs its result, or when both rewrite th
 
 ## 3. Mark them ready
 
-Only when steps 1 and 2 are done for the whole set:
-
-1. Add each ticket to the [Rails project](https://github.com/users/rinde/projects/2) with the status `Ready`, the board's "todo":
-   `gh project item-add 2 --owner rinde --url ISSUE_URL`, then `gh project item-edit` with the ids from `gh project field-list 2 --owner rinde --format json`.
-2. Add the label `ready for agent`. A blocked ticket gets it too; its `blocked by` relation says that it has to wait.
+Only when steps 1 and 2 are done for the whole set, add the label `ready for agent` to each ticket. A blocked ticket gets it too; its `blocked by` relation says that it has to wait.
 
 Leave these out:
 
