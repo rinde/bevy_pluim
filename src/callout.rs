@@ -3,6 +3,7 @@
 use bevy::ecs::lifecycle::HookContext;
 use bevy::ecs::world::DeferredWorld;
 use bevy::prelude::*;
+use bevy::text::TextLayoutInfo;
 use bevy::ui::ComputedNode;
 use itertools::Either;
 
@@ -254,18 +255,26 @@ fn place_callouts(
         &Callout,
         &CalloutAt,
         &ComputedNode,
+        &TextLayoutInfo,
         &mut Node,
         &mut Visibility,
     )>,
 ) {
-    for (entity, callout, at, computed, mut node, mut visibility) in &mut callouts {
+    for (entity, callout, at, computed, text, mut node, mut visibility) in &mut callouts {
         let Some(window) = viewport.size_of(entity) else {
             continue;
         };
-        let size = computed.size() * computed.inverse_scale_factor();
+        let mut size = computed.size();
         if size == Vec2::ZERO {
             continue;
         }
+        // The laid-out height is capped by the last placement, the text's is not.
+        let insets = computed.border.min_inset
+            + computed.border.max_inset
+            + computed.padding.min_inset
+            + computed.padding.max_inset;
+        size.y = size.y.max(text.size.y + insets.y);
+        size *= computed.inverse_scale_factor();
         let fit = fit_at_point(at.0, callout.offset.abs(), size, window);
         let (left, top) = (Val::Px(fit.left), Val::Px(fit.top));
         let max_width = Val::Px(MAX_WIDTH.min(2.0f32.mul_add(-WINDOW_MARGIN, window.x).max(0.0)));
