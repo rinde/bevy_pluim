@@ -175,6 +175,17 @@ pub fn press(app: &mut App, target: Entity) {
     app.update();
 }
 
+/// A release with no `Click`, which activates nothing.
+pub fn release(app: &mut App, target: Entity) {
+    app.world_mut().trigger(PointerRelease {
+        entity: target,
+        pointer: Pointer::new(PointerId::Mouse, pointer_location()),
+        button: PointerButton::Primary,
+        hit: HitData::new(Entity::PLACEHOLDER, 0.0, None, None),
+    });
+    app.update();
+}
+
 /// Bevy's picking emits `Click` before `Release` when the button comes up.
 pub fn click_and_release(app: &mut App, target: Entity) {
     app.world_mut().trigger(PointerClick {
