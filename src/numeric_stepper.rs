@@ -263,7 +263,7 @@ impl NumericStepper {
                 );
             } else {
                 error!(
-                    "NumericStepper {} has neither a Value nor a ValueRef; insert one with the stepper",
+                    "NumericStepper {} has no Value and no ValueRef to a live entity; insert a Value, or a ValueRef to an entity with one, with the stepper",
                     entity
                 );
             }

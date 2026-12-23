@@ -143,21 +143,32 @@ fn a_stepper_without_a_value_or_with_a_value_ref_to_none_is_not_built_and_gets_n
 
 #[test]
 fn a_stepper_with_a_value_ref_to_a_missing_entity_logs_an_error_and_is_not_built() {
-    use bevy::log::tracing::{self, Level};
+    use bevy::log::tracing::{self, Level, field::Visit};
     use bevy::log::tracing_subscriber::{self, layer::SubscriberExt};
     use std::sync::{Arc, Mutex};
 
-    struct Errors(Arc<Mutex<usize>>);
+    #[derive(Default)]
+    struct Message(String);
+    impl Visit for Message {
+        fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+            if field.name() == "message" {
+                self.0 = format!("{value:?}");
+            }
+        }
+    }
+    struct Errors(Arc<Mutex<Vec<String>>>);
     impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Errors {
         fn on_event(
             &self,
             event: &tracing::Event<'_>,
             _: tracing_subscriber::layer::Context<'_, S>,
         ) {
+            let mut message = Message::default();
+            event.record(&mut message);
             if *event.metadata().level() == Level::ERROR
-                && let Ok(mut count) = self.0.lock()
+                && let Ok(mut seen) = self.0.lock()
             {
-                *count += 1;
+                seen.push(message.0);
             }
         }
     }
@@ -174,8 +185,8 @@ fn a_stepper_with_a_value_ref_to_a_missing_entity_logs_an_error_and_is_not_built
         (placeholder_app, Entity::PLACEHOLDER),
     ] {
         for ref_first in [false, true] {
-            let count = Arc::new(Mutex::new(0));
-            let subscriber = tracing_subscriber::registry().with(Errors(count.clone()));
+            let errors = Arc::new(Mutex::new(Vec::new()));
+            let subscriber = tracing_subscriber::registry().with(Errors(errors.clone()));
             let stepper = tracing::subscriber::with_default(subscriber, || {
                 let world = app.world_mut();
                 if ref_first {
@@ -190,7 +201,15 @@ fn a_stepper_with_a_value_ref_to_a_missing_entity_logs_an_error_and_is_not_built
             });
             app.update();
             assert!(app.world().entity(stepper).get::<Children>().is_none());
-            assert_eq!(*count.lock().unwrap(), 1, "one error should be logged");
+            let errors = errors.lock().unwrap().clone();
+            assert_eq!(errors.len(), 1, "one error should be logged: {errors:#?}");
+            // Bevy removes a despawned target's `ValueRef` before the build only when it comes first.
+            let expected = if ref_first && target != Entity::PLACEHOLDER {
+                "no ValueRef to a live entity".to_string()
+            } else {
+                format!("points to {target} through ValueRef")
+            };
+            assert!(errors[0].contains(&expected), "{errors:#?}");
         }
     }
 }
