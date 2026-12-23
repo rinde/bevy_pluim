@@ -15,13 +15,13 @@ each opening). The items need not be `Item<String>`. Such a view
 is `CustomView`: its children take the pointer, so hover colors come from
 `Hovered` (`custom_view_hover`) and press and release from a global
 `MouseEvent` observer that walks up from the target to the view
-(`custom_view_of`), ignoring a target inside a nested `Button`, `List`, `Combo` or `FilterCombo`
+(`custom_view_of`), ignoring a target inside a nested `Button`, `Checkbox`, `List`, `Combo` or `FilterCombo`
 (which handle their own press; `Combo` and
 `FilterCombo` require the crate-private `OwnsPointer` marker for this). A `Button` stops the click that hits it, but a
 combo's root node and popup let the pointer through, and their click bubbles
 through the row to the outer `ListBox`, which takes any click under a row as a
 pick of that row; so each custom view stops a click whose original target lies
-in a nested `Button`, `List`, `Combo` or `FilterCombo` (`keep_nested_clicks_from_row`,
+in a nested `Button`, `Checkbox`, `List`, `Combo` or `FilterCombo` (`keep_nested_clicks_from_row`,
 `list_combo_in_custom_row_pick_leaves_outer_list.ron` and
 `list_filter_combo_in_custom_row_pick_leaves_outer_list.ron`, the `ComboRows` and
 `FilterComboRows` screens). Selection and `Selected` are as
@@ -56,7 +56,7 @@ on the first selected row, like Enter or Space on an active row that is already
 deselects it as far as the selection allows (`One` keeps its item) and the `ListBox`'s
 events are the only path: no `MouseEvent::Released` deselects, or a click on the first
 selected row would toggle twice (`list_click_deselects_once.ron`,
-`list_keyboard_deselects.ron`, `color_palette_keyboard_deselects.ron`). A tap is a click here: the same path picks and deselects once by touch (`list_touch_taps_pick.ron`, `list_touch_looks.ron`, `list_touch_custom_views.ron`, `virtual_list_touch_taps_pick.ron`, `virtual_list_touch_separated.ron`, `color_palette_touch_taps_pick.ron`), and a tap on a nested button, list, combo or filter combo in a custom row is not the row's. Both ignore a row
+`list_keyboard_deselects.ron`, `color_palette_keyboard_deselects.ron`). A tap is a click here: the same path picks and deselects once by touch (`list_touch_taps_pick.ron`, `list_touch_looks.ron`, `list_touch_custom_views.ron`, `virtual_list_touch_taps_pick.ron`, `virtual_list_touch_separated.ron`, `color_palette_touch_taps_pick.ron`), and a tap on a nested button, checkbox, list, combo or filter combo in a custom row is not the row's. Both ignore a row
 whose `ItemView::list()` is not the event's source list: a nested list (a combo's popup
 in a custom view) reports the row of the list around it, because `listbox_on_row_click`
 searches above the popup when the click's target is the popup itself. Hover and
