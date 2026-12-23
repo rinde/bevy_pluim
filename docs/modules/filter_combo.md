@@ -9,11 +9,12 @@ Cross-cutting design: [popups](../design/popups.md), [keyboard focus and navigat
 ## Behavior
 
 - A sibling of `Combo` (not a mode of it) whose popup has a search box above the options: `FilterCombo::default().with_name("City")`, on a node with a `Selection` (own or `Selection::Ref`), with an optional `ComboPlaceholder`.
+- Built-in texts, each replaced per combo: `with_search_placeholder` ("Search.."), `with_search_name` ("Search") and `with_no_matches_text` ("No matching items"). Inserting a new `FilterCombo` follows them, keeping the query. The button's "Select.." is `ComboPlaceholder`.
 - It owns its `Node`'s `flex_direction` (column), also when the app brings the `Node`. The 200 px width is a default: an app that brings its own `Node` chooses the width.
 - Insert `InteractionDisabled` on the combo (not its button) to disable it, which also closes an open popup ([popup](popup.md)).
 - It reuses `ComboButton`, `ComboList`, `ComboState`, [`popup.rs`](popup.md) and `combo.rs`'s chevron and text helpers.
 - `FilterComboRefs` (`button()`, `popup()`, `field()`, `input()`, `list()`, `empty()`) is built by `finish_setup` once the search `TextField` has its input.
-- The popup is a `Float` card holding the `TextField`, a `List` (`CornerStyle::Separated`, `Unreachable` so Tab skips it, its own `overflow.y` scroll) and a `FilterEmpty` "No matching items" line (`Role::Status`, polite). It closes when an ancestor scrolls ([popups](../design/popups.md)).
+- The popup is a `Float` card holding the `TextField`, a `List` (`CornerStyle::Separated`, `Unreachable` so Tab skips it, its own `overflow.y` scroll) and a `FilterEmpty` "No matching items" (or `no_matches_text`) line (`Role::Status`, polite). It closes when an ancestor scrolls ([popups](../design/popups.md)).
 - The list shows the full items through `Selection::reference` to the combo's selection. Filtering only sets `Node::display` on each `ItemView` (`Display::None` also removes a row from Tab and the accessibility tree). Never replace `ItemsRef` to filter: it could repair a mandatory selection.
 - Matching is a case-insensitive substring of `Item<String>::data`, in source order; notes are not searched.
 - The active row (`ActiveOption`, drawn with a focus-ring `Outline`) stays if it still matches, else the first selected match right after opening, else the first match, else none.
@@ -48,12 +49,13 @@ Cross-cutting design: [popups](../design/popups.md), [keyboard focus and navigat
 
 The combo's name is its `AccessibleLabel` ([popup](popup.md)), else `FilterCombo::name`; it can change while open, keeping the query.
 
-The button is a `Role::ComboBox` (label the name, none without one; value the selection, `controls` the list, `expanded`). The input is a `Role::ComboBox` too: label the name or "Search", value the query, `controls` the list, `expanded`, `active_descendant` the active row (also Bevy's `ActiveDescendant`). Hidden rows, the closed popup and an unshown empty line are hidden nodes.
+The button is a `Role::ComboBox` (label the name, none without one; value the selection, `controls` the list, `expanded`). The input is a `Role::ComboBox` too: label the name, else `search_name` or "Search", value the query, `controls` the list, `expanded`, `active_descendant` the active row (also Bevy's `ActiveDescendant`). Hidden rows, the closed popup and an unshown empty line are hidden nodes.
 
 `sync_accessibility` looks only at a combo that is new, whose button or search box node changed, whose `ComboState`, `FilterState`, `FilterCombo` or `AccessibleLabel` changed, or whose selection or a selected item changed or went (`popup.rs`'s `ValueChanges`).
 
 ## Tests
 
+- `a_filter_combo_shows_the_english_texts_without_a_setting`, `a_filter_combo_shows_the_apps_texts_and_follows_their_change`, `the_name_of_a_filter_combo_wins_over_its_search_name`.
 - `a_filter_combo_takes_its_accessible_name_from_its_accessible_label`, `an_accessible_label_wins_over_the_name_of_a_filter_combo_and_keeps_its_query`.
 - `renaming_an_item_updates_a_filter_combos_button_rows_and_matches`, `renaming_an_item_of_another_source_does_not_rematch_an_open_filter_combo`, `a_filter_combo_never_activates_or_picks_a_header_and_hides_it_while_typing`, `a_filter_combo_with_a_view_creator_draws_its_options_and_its_button_through_it`, `filter_combo_nodes_follow_renames_and_resets_and_idle_frames_do_not_visit_them`.
 - `filter_combo_scroll_closes.ron`, `filter_combo_follows_a_rename.ron` (the `FilterCombos` screen has a "Rename Delft" button, absolute and spawned last), `filter_combo_drag_out_keeps_popup_open.ron`, `filter_combo_keyboard_press_slid_off_keeps_escape.ron`, `filter_combo_touch_types.ron`.

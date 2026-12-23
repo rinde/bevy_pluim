@@ -30,6 +30,7 @@ const OPTION_GAP: f32 = 2.0;
 const ICON_GAP: f32 = 6.0;
 const ICON_SIZE: u32 = 16;
 const OPTION_FONT_SIZE: f32 = 13.0;
+const DEFAULT_NAME: &str = "Theme";
 
 /// Registers the systems and observers of [`LightDarkToggle`].
 #[derive(Debug, Copy, Clone)]
@@ -50,6 +51,8 @@ impl Plugin for LightDarkTogglePlugin {
         }
         app.init_resource::<SystemTheme>()
             .add_observer(mark_preset_window_theme)
+            .add_observer(on_insert_labels)
+            .add_observer(on_remove_labels)
             .add_message::<WindowThemeChanged>()
             .add_systems(PreUpdate, track_system_theme)
             .add_systems(
@@ -71,6 +74,7 @@ impl Plugin for LightDarkTogglePlugin {
         restyle_on::<LightDarkOption, InteractionDisabled, _>(app, restyle_toggle_of);
         app.register_type::<LightDarkToggle>()
             .register_type::<LightDarkOption>()
+            .register_type::<LightDarkLabels>()
             .register_type::<ThemePreference>()
             .register_type::<SystemTheme>();
     }
@@ -92,13 +96,95 @@ pub enum ThemePreference {
 }
 
 impl ThemePreference {
-    /// The label of its option in a [`LightDarkToggle`].
+    /// The label of its option in a [`LightDarkToggle`] without [`LightDarkLabels`].
     const fn label(self) -> &'static str {
         match self {
             Self::Light => "Light",
             Self::System => "System",
             Self::Dark => "Dark",
         }
+    }
+}
+
+/// The texts of a [`LightDarkToggle`], put beside it.
+///
+/// Without it, or once it is removed, they are those of [`LightDarkLabels::default`].
+#[derive(Component, Debug, Clone, PartialEq, Eq, Reflect)]
+#[reflect(Component)]
+#[component(immutable)]
+pub struct LightDarkLabels {
+    /// The label of the light option.
+    pub light: String,
+    /// The label of the option that follows the system.
+    pub system: String,
+    /// The label of the dark option.
+    pub dark: String,
+    /// The accessible name of the toggle.
+    pub name: String,
+}
+
+impl Default for LightDarkLabels {
+    fn default() -> Self {
+        Self {
+            light: ThemePreference::Light.label().to_owned(),
+            system: ThemePreference::System.label().to_owned(),
+            dark: ThemePreference::Dark.label().to_owned(),
+            name: DEFAULT_NAME.to_owned(),
+        }
+    }
+}
+
+fn option_text(labels: Option<&LightDarkLabels>, preference: ThemePreference) -> &str {
+    labels.map_or_else(
+        || preference.label(),
+        |labels| match preference {
+            ThemePreference::Light => &labels.light,
+            ThemePreference::System => &labels.system,
+            ThemePreference::Dark => &labels.dark,
+        },
+    )
+}
+
+fn toggle_name(labels: Option<&LightDarkLabels>) -> &str {
+    labels.map_or(DEFAULT_NAME, |labels| &labels.name)
+}
+
+fn on_insert_labels(insert: On<Insert<LightDarkLabels>>, mut commands: Commands) {
+    commands.run_system_cached_with(apply_labels, insert.entity);
+}
+
+fn on_remove_labels(remove: On<Remove<LightDarkLabels>>, mut commands: Commands) {
+    commands.run_system_cached_with(apply_labels, remove.entity);
+}
+
+fn apply_labels(
+    toggle: In<Entity>,
+    mut toggles: Query<
+        (Option<&LightDarkLabels>, &mut AccessibilityNode),
+        (With<LightDarkToggle>, Without<LightDarkOption>),
+    >,
+    mut options: Query<
+        (&LightDarkOption, &ChildOf, &mut AccessibilityNode),
+        Without<LightDarkToggle>,
+    >,
+    mut texts: Query<(&ChildOf, &mut Text), With<OptionLabel>>,
+) {
+    let Ok((labels, mut node)) = toggles.get_mut(toggle.0) else {
+        return;
+    };
+    sync_label(&mut node, toggle_name(labels));
+    for (child_of, mut text) in &mut texts {
+        let Ok((option, parent, mut node)) = options.get_mut(child_of.parent()) else {
+            continue;
+        };
+        if parent.parent() != toggle.0 {
+            continue;
+        }
+        let wanted = option_text(labels, option.preference);
+        if text.0 != wanted {
+            wanted.clone_into(&mut text.0);
+        }
+        sync_label(&mut node, wanted);
     }
 }
 
@@ -205,6 +291,7 @@ fn own_node() -> Node {
 /// A switch between light, the system's setting and dark, with an icon and a label on each.
 ///
 /// Spawn it and nothing else: it sets the [`ThemePreference`], which sets the [`Theme`]'s mode.
+/// Put [`LightDarkLabels`] beside it to change its texts.
 #[derive(Component, Debug, Copy, Clone, Default, Reflect)]
 #[reflect(Component)]
 #[component(on_add = Self::on_add)]
@@ -286,6 +373,7 @@ impl LightDarkToggle {
             [None, None, None]
         };
         let toggle = context.entity;
+        let labels = world.get::<LightDarkLabels>(toggle).cloned();
         let mut commands = world.commands();
         for (preference, icon) in [
             ThemePreference::Light,
@@ -321,7 +409,11 @@ impl LightDarkToggle {
                         },
                         Pickable::IGNORE,
                     ));
-                    parent.spawn((Text::new(preference.label()), OptionLabel, Pickable::IGNORE));
+                    parent.spawn((
+                        Text::new(option_text(labels.as_ref(), preference)),
+                        OptionLabel,
+                        Pickable::IGNORE,
+                    ));
                 });
             if preference == current {
                 option.insert(Selected);
@@ -533,7 +625,7 @@ fn theme_toggles(
 /// Keeps the toggle a radio group and each option a radio button. Run after Bevy's button sync.
 fn sync_accessibility(
     mut toggles: Query<
-        &mut AccessibilityNode,
+        (Option<&LightDarkLabels>, &mut AccessibilityNode),
         (
             With<LightDarkToggle>,
             Without<LightDarkOption>,
@@ -542,37 +634,41 @@ fn sync_accessibility(
     >,
     mut options: ParamSet<(
         Query<
-            (&LightDarkOption, &mut AccessibilityNode),
+            (&LightDarkOption, &ChildOf, &mut AccessibilityNode),
             (
                 Without<LightDarkToggle>,
                 Or<(Changed<AccessibilityNode>, Changed<LightDarkOption>)>,
             ),
         >,
-        Query<(&LightDarkOption, &mut AccessibilityNode), Without<LightDarkToggle>>,
+        Query<(&LightDarkOption, &ChildOf, &mut AccessibilityNode), Without<LightDarkToggle>>,
     )>,
+    labels: Query<&LightDarkLabels>,
     preference: Option<Res<ThemePreference>>,
 ) {
-    for mut node in &mut toggles {
+    for (labels, mut node) in &mut toggles {
         sync_role(&mut node, Role::RadioGroup);
-        sync_label(&mut node, "Theme");
+        sync_label(&mut node, toggle_name(labels));
     }
     let current = preference.as_deref().copied();
-    for (option, mut node) in &mut options.p0() {
-        sync_option(*option, &mut node, current);
+    for (option, child_of, mut node) in &mut options.p0() {
+        let labels = labels.get(child_of.parent()).ok();
+        sync_option(*option, labels, &mut node, current);
     }
     if preference.as_ref().is_some_and(DetectChanges::is_changed) {
-        for (option, mut node) in &mut options.p1() {
-            sync_option(*option, &mut node, current);
+        for (option, child_of, mut node) in &mut options.p1() {
+            let labels = labels.get(child_of.parent()).ok();
+            sync_option(*option, labels, &mut node, current);
         }
     }
 }
 
 fn sync_option(
     option: LightDarkOption,
+    labels: Option<&LightDarkLabels>,
     node: &mut Mut<AccessibilityNode>,
     current: Option<ThemePreference>,
 ) {
-    sync_label(node, option.preference.label());
+    sync_label(node, option_text(labels, option.preference));
     sync_role(node, Role::RadioButton);
     sync_toggled(node, Some(current == Some(option.preference)));
 }

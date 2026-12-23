@@ -51,6 +51,7 @@ pub(super) fn on_mouse(
     trigger: On<MouseEvent>,
     parents: Query<&ChildOf>,
     steppers: Query<(), With<NumericStepper>>,
+    configs: Query<&NumericStepper>,
     disabled: DisabledSteppers,
     computed: Query<(&ComputedNode, Option<&ValueRef>)>,
     mut scrubs: Query<&mut Scrub>,
@@ -147,6 +148,7 @@ pub(super) fn on_mouse(
                 value_entity,
                 &children,
                 &values,
+                &configs,
                 &mut nodes,
                 &mut commands,
             );

@@ -8,10 +8,13 @@ use bevy::window::SystemCursorIcon;
 
 use super::parse::parse_number;
 use super::{
-    DEFAULT_LABEL_MIN_WIDTH_PX, DisabledSteppers, NumericStepperLabel, Value, ValueChange,
-    ValueRef, value_entity,
+    DEFAULT_LABEL_MIN_WIDTH_PX, DisabledSteppers, NumericStepper, NumericStepperLabel, Value,
+    ValueChange, ValueRef, value_entity,
 };
 use crate::text_field::{TextField, TextFieldCommit, TextFieldRefs};
+
+/// The accessible name of the editor of a stepper without a `name`.
+const DEFAULT_EDITOR_NAME: &str = "Value";
 
 #[derive(Component, Clone, Copy, Debug)]
 pub(super) struct ScrubEditor {
@@ -28,6 +31,7 @@ pub(super) fn open_editor(
     value_entity: Entity,
     children: &Query<&Children>,
     values: &Query<&mut Value>,
+    steppers: &Query<&NumericStepper>,
     nodes: &mut Query<&mut Node>,
     commands: &mut Commands,
 ) {
@@ -44,6 +48,11 @@ pub(super) fn open_editor(
     let Ok(mut label_node) = nodes.get_mut(label) else {
         return;
     };
+    let name = steppers
+        .get(stepper)
+        .ok()
+        .and_then(|config| config.name.as_deref())
+        .unwrap_or(DEFAULT_EDITOR_NAME);
     let width = match label_node.min_width {
         Val::Px(px) => Val::Px(px),
         _ => Val::Px(DEFAULT_LABEL_MIN_WIDTH_PX),
@@ -53,7 +62,7 @@ pub(super) fn open_editor(
         .spawn((
             TextField::new("")
                 .with_placeholder(value.edit_text())
-                .with_name("Value")
+                .with_name(name)
                 .with_min_width(width)
                 .with_max_width(width),
             ScrubEditor {

@@ -20,7 +20,7 @@ use crate::combo::{
 use crate::float::Float;
 use crate::focus::{
     AccessibilitySync, FOCUS_RING_OFFSET, FOCUS_RING_REACH, FOCUS_RING_WIDTH, Unreachable, node_id,
-    sync_controls, sync_role, sync_value,
+    sync_controls, sync_label, sync_role, sync_value,
 };
 use crate::glyph_images::{GlyphKey, shared};
 use crate::icon::Icon;
@@ -82,7 +82,7 @@ const SETTLE_FRAMES: u8 = 3;
 /// A button that opens a popup with a search box and a [`List`] of the options it filters.
 ///
 /// Used like a [`Combo`](crate::combo::Combo). Filtering hides rows only: the [`Selection`] and
-/// its items are never changed.
+/// its items are never changed. Insert a new value to change its texts.
 ///
 /// # Custom views
 ///
@@ -112,10 +112,16 @@ const SETTLE_FRAMES: u8 = 3;
     OwnsPointer,
 )]
 pub struct FilterCombo {
-    /// The accessible name of the combo; the search box is named "Search" without one.
+    /// The accessible name of the combo and of its search box.
     ///
     /// An [`AccessibleLabel`] on the combo takes precedence.
     pub name: Option<String>,
+    /// The text of the empty search box, "Search.." by default.
+    pub search_placeholder: Option<String>,
+    /// The accessible name of the search box of a combo without a name, "Search" by default.
+    pub search_name: Option<String>,
+    /// The text shown when no option matches, "No matching items" by default.
+    pub no_matches_text: Option<String>,
 }
 
 impl FilterCombo {
@@ -126,10 +132,35 @@ impl FilterCombo {
         self
     }
 
+    /// The same combo with `placeholder` in its empty search box.
+    #[must_use]
+    pub fn with_search_placeholder(mut self, placeholder: impl Into<String>) -> Self {
+        self.search_placeholder = Some(placeholder.into());
+        self
+    }
+
+    /// The same combo with `name` as the accessible name of its search box while it has no name.
+    #[must_use]
+    pub fn with_search_name(mut self, name: impl Into<String>) -> Self {
+        self.search_name = Some(name.into());
+        self
+    }
+
+    /// The same combo with `text` shown when no option matches.
+    #[must_use]
+    pub fn with_no_matches_text(mut self, text: impl Into<String>) -> Self {
+        self.no_matches_text = Some(text.into());
+        self
+    }
+
+    fn no_matches(&self) -> &str {
+        self.no_matches_text.as_deref().unwrap_or(NO_MATCHES_TEXT)
+    }
+
     fn on_add(mut world: DeferredWorld, context: HookContext) {
         let root = context.entity;
         stack_in_column(&mut world, root);
-        let combo_name = world.get::<Self>(root).and_then(|combo| combo.name.clone());
+        let config = world.get::<Self>(root).cloned().unwrap_or_default();
         let placeholder = world
             .get::<ComboPlaceholder>(root)
             .map_or_else(|| PLACEHOLDER_TEXT.to_string(), |p| p.0.clone());
@@ -193,7 +224,7 @@ impl FilterCombo {
             .id();
         let field = commands
             .spawn((
-                search_field(combo_name.as_deref()),
+                search_field(&config, None),
                 FilterPart(root),
                 ChildOf(popup),
             ))
@@ -222,7 +253,7 @@ impl FilterCombo {
         let empty = commands
             .spawn((
                 Name::new("FilterComboEmpty"),
-                Text::new(NO_MATCHES_TEXT),
+                Text::new(config.no_matches()),
                 FilterEmpty,
                 FilterPart(root),
                 Node {
@@ -230,7 +261,7 @@ impl FilterCombo {
                     padding: UiRect::axes(Val::Px(12.0), Val::Px(10.0)),
                     ..default()
                 },
-                empty_accessibility(),
+                empty_accessibility(config.no_matches()),
                 ChildOf(popup),
             ))
             .id();
@@ -251,7 +282,7 @@ impl FilterCombo {
     fn on_insert(mut world: DeferredWorld, context: HookContext) {
         world
             .commands()
-            .run_system_cached_with(apply_name, context.entity);
+            .run_system_cached_with(apply_texts, context.entity);
     }
 }
 
@@ -347,17 +378,26 @@ struct Parts {
     value: Option<Entity>,
 }
 
-fn search_field(name: Option<&str>) -> TextField {
+fn search_field(combo: &FilterCombo, label: Option<&AccessibleLabel>) -> TextField {
+    let name = label
+        .map(|label| label.0.as_str())
+        .or(combo.name.as_deref())
+        .or(combo.search_name.as_deref());
     TextField::new("")
-        .with_placeholder(SEARCH_PLACEHOLDER)
+        .with_placeholder(
+            combo
+                .search_placeholder
+                .as_deref()
+                .unwrap_or(SEARCH_PLACEHOLDER),
+        )
         .with_name(name.unwrap_or(SEARCH_NAME))
         .with_min_width(Val::Px(0.0))
         .with_max_width(Val::Auto)
 }
 
-fn empty_accessibility() -> AccessibilityNode {
+fn empty_accessibility(text: &str) -> AccessibilityNode {
     let mut node = AccessNode::new(Role::Status);
-    node.set_label(NO_MATCHES_TEXT);
+    node.set_label(text);
     node.set_live(Live::Polite);
     AccessibilityNode::from(node)
 }
@@ -412,7 +452,7 @@ fn finish_setup(parts: In<Parts>, fields: Query<&TextFieldRefs>, mut commands: C
     commands.run_system_cached_with(theme_filter_combos, Some(root));
 }
 
-fn apply_name(
+fn apply_texts(
     root: In<Entity>,
     combos: Query<(
         &FilterCombo,
@@ -420,24 +460,22 @@ fn apply_name(
         &FilterState,
         Option<&AccessibleLabel>,
     )>,
+    mut empties: Query<(&mut Text, &mut AccessibilityNode), With<FilterEmpty>>,
     mut commands: Commands,
 ) {
     let Ok((combo, refs, filter, label)) = combos.get(root.0) else {
         return;
     };
-    let mut field = search_field(effective_name(combo, label));
+    let mut field = search_field(combo, label);
     // A new field sets its text, so hand it the query to keep it.
     field.value.clone_from(&filter.query);
     commands.entity(refs.field).insert(field);
-}
-
-fn effective_name<'a>(
-    combo: &'a FilterCombo,
-    label: Option<&'a AccessibleLabel>,
-) -> Option<&'a str> {
-    label
-        .map(|label| label.0.as_str())
-        .or(combo.name.as_deref())
+    if let Ok((mut text, mut node)) = empties.get_mut(refs.empty) {
+        if text.0 != combo.no_matches() {
+            combo.no_matches().clone_into(&mut text.0);
+        }
+        sync_label(&mut node, combo.no_matches());
+    }
 }
 
 fn on_insert_label(
@@ -447,7 +485,7 @@ fn on_insert_label(
 ) {
     let root = t.event().event_target();
     if combos.contains(root) {
-        commands.run_system_cached_with(apply_name, root);
+        commands.run_system_cached_with(apply_texts, root);
     }
 }
 
@@ -458,7 +496,7 @@ fn on_remove_label(
 ) {
     let root = t.event().event_target();
     if combos.contains(root) {
-        commands.run_system_cached_with(apply_name, root);
+        commands.run_system_cached_with(apply_texts, root);
     }
 }
 
@@ -495,7 +533,7 @@ fn on_state(
         };
         commands
             .entity(refs.field)
-            .insert(search_field(effective_name(combo, label)));
+            .insert(search_field(combo, label));
         commands.entity(root).insert(FilterDirty);
     } else {
         set_active(&mut commands, &mut filter, refs.input, None);

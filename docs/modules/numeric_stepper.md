@@ -62,7 +62,7 @@ Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.m
 
 ## Typing
 
-- A click or tap on the value, or F2 on a focused button (not a repeat; Enter is that button's `Activate`), opens a `TextField` `ScrubEditor` named "Value", empty with the value as placeholder, in place of the label.
+- A click or tap on the value, or F2 on a focused button (not a repeat; Enter is that button's `Activate`), opens a `TextField` `ScrubEditor` named by the stepper's `name`, else "Value", empty with the value as placeholder, in place of the label.
 - Enter, or a press or tap elsewhere, sets the leading number of the text (`parse_number`; `set_number` clamps and rounds integers, no snapping; no number changes nothing). Escape leaves the value.
 - Closing with the focus unclaimed returns it to the part that had it (`ScrubEditor::restore_focus`).
 - While the editor is open, the keys above and scrubbing leave the stepper alone. It is closed in `Last`, after the focus-loss commit.
@@ -82,6 +82,7 @@ The stepper node is one `Role::SpinButton` with numeric value, minimum, maximum 
 ## Tests and benchmarks
 
 - Values and steps: unit tests of `fraction`, `set_fraction`, `set_number`, `parse_number`; `a_primary_drag_scrubs_but_a_right_button_drag_does_not`, `scrubbing_a_mirror_stepper_changes_the_shared_value`, `home_end_and_page_keys_move_an_integer_stepper_within_its_bounds`, `home_end_and_page_keys_move_a_float_stepper_that_is_off_its_steps`, `the_scrub_fill_follows_the_value`, `a_numeric_stepper_shows_a_resize_cursor_and_a_text_cursor_on_its_value`.
+- `the_number_editor_of_a_stepper_takes_its_name_and_follows_a_change`.
 - Sharing and reinsertion: `an_external_value_change_updates_only_the_steppers_that_show_that_value`, `a_stepper_with_its_own_value_and_a_value_ref_changes_only_its_own_value`, `a_value_or_value_ref_inserted_later_leaves_the_stepper_on_its_own_value`, `a_stepper_whose_target_was_despawned_moves_to_the_next_value`, `a_value_ref_replaced_on_a_built_stepper_moves_every_input_and_the_display`, `replacing_a_value_ref_drops_an_open_number_editor`, `a_stepper_with_a_value_ref_to_a_missing_entity_logs_an_error_and_is_not_built`, `inserting_a_numeric_stepper_keeps_app_children_at_first_and_every_later_insert`, `two_inserts_of_a_numeric_stepper_in_one_command_batch_build_one_set_of_parts_and_the_last_wins`, `reinserting_a_numeric_stepper_while_its_number_editor_is_open_keeps_app_children_and_leaves_no_stale_editor`.
 - Scenarios `numeric_stepper_drag_scrubs.ron`, `_type_number.ron`, `_keyboard_editor.ron`, `_touch_scrub.ron`, `_touch_tap.ron`, `_touch_second_finger.ron`, `_touch_releases_hover_lock.ron`, `_touch_editor.ron`, `_scrub_lift_restores_hover.ron`; `disabling_a_scrubbed_stepper_shows_hover_under_the_mouse`.
 - Holding: `tests/headless/stepper_repeat.rs`; `numeric_stepper_hold_repeats.ron`.
