@@ -245,6 +245,15 @@ pub(super) fn text_fields(
                         }
                     })
                     --
+                    @variant("Several lines", bsn! {
+                        TextField {
+                            value: {"Change at Utrecht.\nThe bicycle stays in the rear carriage, next to the door with the blue sign.\nCall on arrival.\nBring the signed form.".to_string()},
+                            placeholder: {Some("Notes".to_string())},
+                            name: {Some("Notes".to_string())},
+                            lines: 3_u32,
+                        }
+                    })
+                    --
                     @variant("Disabled", bsn! {
                         TextField {
                             placeholder: {Some("Unavailable".to_string())},

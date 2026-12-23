@@ -25,6 +25,7 @@ use bevy::ui_widgets::{
 use itertools::Either;
 
 use crate::focus::FOCUS_RING_REACH;
+use crate::text_field::TextScroller;
 use crate::theme::{Theme, ThemeColors};
 use crate::{HoverLock, MouseEvent, MouseKind};
 
@@ -483,8 +484,9 @@ fn scroll_into_view(
 
 /// Scrolls the nodes under the pointer by the mouse wheel.
 ///
-/// Moves any [`ScrollPosition`] under the pointer, not only a [`ScrollContents`]. Nested areas
-/// scroll only the innermost, even at its limit; fixed nodes stop the ancestor search.
+/// Moves any [`ScrollPosition`] under the pointer, not only a [`ScrollContents`], and the text of
+/// a multi-line field that has more than it shows. Nested areas scroll only the innermost, even
+/// at its limit; fixed nodes stop the ancestor search.
 pub(crate) fn update_scroll_position(
     mut mouse_wheel_events: MessageReader<MouseWheel>,
     pixels_per_line: Option<Res<MouseScrollPixelsPerLine>>,
@@ -495,6 +497,7 @@ pub(crate) fn update_scroll_position(
     flinging: Query<(), With<Fling>>,
     mut commands: Commands,
     mut scratch: Local<WheelScratch>,
+    mut texts: TextScroller,
 ) {
     if mouse_wheel_events.is_empty() {
         return;
@@ -510,9 +513,11 @@ pub(crate) fn update_scroll_position(
         for entity in pointer_map.keys() {
             let mut current = Some(*entity);
             while let Some(entity) = current {
-                if let Ok((_, _, node)) = scrolled_node_query.get(entity)
-                    && (node.overflow.x == OverflowAxis::Scroll
-                        || node.overflow.y == OverflowAxis::Scroll)
+                if texts.overflows(entity)
+                    || scrolled_node_query.get(entity).is_ok_and(|(_, _, node)| {
+                        node.overflow.x == OverflowAxis::Scroll
+                            || node.overflow.y == OverflowAxis::Scroll
+                    })
                 {
                     targets.insert(entity);
                     break;
@@ -568,6 +573,10 @@ pub(crate) fn update_scroll_position(
         }
 
         for entity in resolved.iter() {
+            if texts.overflows(*entity) {
+                texts.scroll(*entity, -dy);
+                continue;
+            }
             let Ok((mut scroll_position, computed, node)) = scrolled_node_query.get_mut(*entity)
             else {
                 continue;
