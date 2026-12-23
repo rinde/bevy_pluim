@@ -1335,6 +1335,91 @@ fn a_new_touch_stops_a_fling_and_taps_nothing() {
 }
 
 #[test]
+fn a_finger_catches_only_the_fling_of_the_area_its_press_resolves_to() {
+    for reversed in [false, true] {
+        for flinging_is_front in [false, true] {
+            let case = format!("reversed: {reversed}, flinging is front: {flinging_is_front}");
+            let (mut app, flinging, row) = fling_app();
+            app.init_resource::<PanActivations>();
+            let (other, _) = unrelated_area(&mut app);
+            let [in_flinging, in_other] = [flinging, other].map(|area| {
+                app.world_mut()
+                    .spawn((PushButton::from_label("tap me"), ChildOf(area)))
+                    .id()
+            });
+            app.update();
+            app.update();
+            fling_gesture(
+                &mut app,
+                row,
+                &steady_moves(5, Vec2::new(0.0, -5.0)),
+                1,
+                0.2,
+            );
+            let (front, back) = if flinging_is_front {
+                (in_flinging, in_other)
+            } else {
+                (in_other, in_flinging)
+            };
+            app.world_mut()
+                .entity_mut(front)
+                .observe(|_: On<Activate>, mut count: ResMut<PanActivations>| count.0 += 1);
+            let mut under = [(front, 0.0), (back, 0.000_01)];
+            if reversed {
+                under.reverse();
+            }
+            let before = scroll_of(&app, flinging).y;
+            tap_hits(&mut app, &under);
+            let after = scroll_of(&app, flinging).y;
+            fling_gesture_settle(&mut app, 0.5);
+            let moved_on = scroll_of(&app, flinging).y > after;
+            let taps = app.world().get_resource::<PanActivations>().unwrap().0;
+            if flinging_is_front {
+                assert_eq!(after, before, "{case}");
+                assert!(!moved_on, "{case}");
+                assert_eq!(taps, 0, "{case}");
+            } else {
+                assert!(moved_on, "{case}");
+                assert_eq!(taps, 1, "{case}");
+            }
+        }
+    }
+}
+
+/// One finger tap that lands on all of `under` (node and hit depth), in that order.
+fn tap_hits(app: &mut App, under: &[(Entity, f32)]) {
+    let pointer = || Pointer::new(PointerId::Touch(1), pointer_location());
+    let hit = |depth| HitData::new(Entity::PLACEHOLDER, depth, None, None);
+    for &(entity, depth) in under {
+        app.world_mut().trigger(PointerPress {
+            entity,
+            pointer: pointer(),
+            count: 1,
+            button: PointerButton::Primary,
+            hit: hit(depth),
+        });
+    }
+    app.update();
+    for &(entity, depth) in under {
+        app.world_mut().trigger(PointerClick {
+            entity,
+            pointer: pointer(),
+            count: 1,
+            button: PointerButton::Primary,
+            hit: hit(depth),
+            duration: std::time::Duration::ZERO,
+        });
+        app.world_mut().trigger(PointerRelease {
+            entity,
+            pointer: pointer(),
+            button: PointerButton::Primary,
+            hit: hit(depth),
+        });
+    }
+    app.update();
+}
+
+#[test]
 fn a_wheel_turn_stops_a_fling() {
     use bevy::input::mouse::MouseScrollUnit::Pixel;
     let (mut app, area, target) = fling_app();
