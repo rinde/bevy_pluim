@@ -17,6 +17,7 @@ use bevy_pluim::badge::{Badge, BadgeRef, BadgeTone};
 use bevy_pluim::breadcrumbs::{BreadCrumb, BreadCrumbs};
 use bevy_pluim::callout::{Callout, CalloutAt};
 use bevy_pluim::card::Card;
+use bevy_pluim::checkbox::{Checkbox, CheckboxRefs};
 use bevy_pluim::collapsible_card::{CollapsibleCard, FoldEdge, FoldState};
 use bevy_pluim::color_palette::{ColorName, ColorPalette};
 use bevy_pluim::color_palette_combo::{
@@ -136,6 +137,8 @@ fn the_widget_components_are_in_the_type_registry() {
         assert_component::<NumericStepper>(registry);
         assert_component::<Slider>(registry);
         assert_component::<SliderRefs>(registry);
+        assert_component::<Checkbox>(registry);
+        assert_component::<CheckboxRefs>(registry);
         assert_component::<ValueRef>(registry);
         assert_component::<ValueReferrers>(registry);
         assert_component::<ScrollArea>(registry);

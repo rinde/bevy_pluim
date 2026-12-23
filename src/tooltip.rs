@@ -1,15 +1,20 @@
-//! `Tooltip`: a small popup with a short text after the pointer rests on a node.
+//! `Tooltip`: a small popup with a short text on a node that is hovered, held or keyboard-focused.
 
+use bevy::a11y::{AccessibilityNode, AccessibilitySystems};
+use bevy::ecs::entity::EntityHashSet;
+use bevy::input_focus::{InputFocus, InputFocusVisible};
 use bevy::picking::hover::Hovered;
 use bevy::picking::pointer::PointerId;
 use bevy::prelude::*;
-use bevy::ui::{ComputedNode, Pressed, UiGlobalTransform};
+use bevy::ui::{ComputedNode, Pressed, UiGlobalTransform, UiSystems};
+use bevy::ui_widgets::Activate;
 
 use crate::float::{Float, UiViewport, below_or_above, keep_in_window_x};
+use crate::focus::AccessibilitySync;
 use crate::theme::Theme;
 use crate::{CancelCause, DRAG_THRESHOLD, HoverLock, MouseEvent, MouseKind, end_press};
 
-/// Seconds the pointer must rest on a [`Tooltip`] node before the popup shows.
+/// Seconds a [`Tooltip`] node must be hovered, held or keyboard-focused before the popup shows.
 pub const TOOLTIP_DELAY_SECS: f32 = 0.5;
 
 const MARGIN: f32 = 6.0;
@@ -25,8 +30,10 @@ pub struct TooltipPlugin;
 
 impl Plugin for TooltipPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(despawn_popup_with_owner)
+        app.init_resource::<TooltipClaims>()
+            .add_observer(despawn_popup_with_owner)
             .add_observer(track_touch)
+            .add_observer(dismiss_on_activate)
             .add_systems(
                 Update,
                 (
@@ -36,15 +43,27 @@ impl Plugin for TooltipPlugin {
                     restyle_popups.run_if(resource_changed::<Theme>),
                 )
                     .chain(),
+            )
+            // After the widgets' labels, which decide whether the text says anything new.
+            .add_systems(
+                PostUpdate,
+                sync_accessibility
+                    .after(UiSystems::PostLayout)
+                    .after(AccessibilitySync)
+                    .before(AccessibilitySystems::Update),
             );
     }
 }
 
 /// A short text shown in a popup after the pointer rests on the node for [`TOOLTIP_DELAY_SECS`],
-/// or a finger is held on it that long without moving.
+/// a finger is held on it that long without moving, or it has had the keyboard focus that long.
 ///
-/// A long press cancels the press: the lift activates nothing. Empty text shows no popup. Insert
-/// a `Tooltip` again to change the text.
+/// One shows at a time: that of the node hovered, held or focused last. A long press cancels the
+/// press: the lift activates nothing. Empty text shows no popup. Insert a `Tooltip` again to
+/// change the text.
+///
+/// The text is also the description of the node's accessibility node, unless it repeats the label
+/// or something else has described the node.
 #[derive(Component, Clone, Debug, PartialEq, Eq, Reflect)]
 #[reflect(Component)]
 #[require(Hovered, TooltipClock)]
@@ -60,11 +79,41 @@ impl Tooltip {
     }
 }
 
+/// The description [`sync_accessibility`] wrote; any other one is not ours to change.
+#[derive(Component, Debug)]
+struct TooltipDescription(String);
+
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
 struct TooltipClock {
     elapsed: f32,
     suppressed: bool,
     touch: Option<TouchPress>,
+    hovering: bool,
+    claim: u64,
+}
+
+impl TooltipClock {
+    /// Puts this node ahead of those hovered, held or focused before.
+    const fn claim(&mut self, claims: &mut TooltipClaims) {
+        claims.0 += 1;
+        self.claim = claims.0;
+        self.suppressed = false;
+    }
+}
+
+/// The number of the newest claim on the one showing tooltip.
+#[derive(Resource, Debug, Default)]
+struct TooltipClaims(u64);
+
+/// The node with the focus while the keyboard's focus indicator is on.
+fn keyboard_focus(
+    focus: Option<&InputFocus>,
+    visible: Option<&InputFocusVisible>,
+) -> Option<Entity> {
+    visible
+        .is_some_and(|visible| visible.0)
+        .then(|| focus.and_then(InputFocus::get))
+        .flatten()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -121,20 +170,49 @@ fn text_font(theme: &Theme) -> TextFont {
 }
 
 fn track_active_tooltips(
-    changed: Query<
-        (Entity, &Hovered),
-        (
-            With<Tooltip>,
-            Without<TooltipActive>,
-            Or<(Changed<Hovered>, Changed<Tooltip>)>,
-        ),
-    >,
+    changed: Query<Entity, (With<Tooltip>, Or<(Changed<Hovered>, Changed<Tooltip>)>)>,
+    fresh: Query<(), (Changed<Tooltip>, Without<TooltipActive>)>,
+    mut nodes: Query<(&Hovered, &mut TooltipClock), With<Tooltip>>,
+    parents: Query<&ChildOf>,
+    focus: Option<Res<InputFocus>>,
+    visible: Option<Res<InputFocusVisible>>,
+    mut claims: ResMut<TooltipClaims>,
+    mut last_focus: Local<Option<Entity>>,
     mut commands: Commands,
 ) {
-    for (entity, hovered) in &changed {
-        if hovered.get() {
+    let mut entered: Vec<Entity> = changed
+        .iter()
+        .filter(|&entity| {
+            nodes
+                .get(entity)
+                .is_ok_and(|(hovered, clock)| hovered.get() && !clock.hovering)
+        })
+        .collect();
+    // The pointer enters a node and one inside it at once: the inner one claims last.
+    entered.sort_by_cached_key(|&entity| parents.iter_ancestors(entity).count());
+    for entity in entered {
+        if let Ok((_, mut clock)) = nodes.get_mut(entity) {
+            clock.hovering = true;
+            clock.claim(&mut claims);
             commands.entity(entity).insert(TooltipActive);
         }
+    }
+    let focused = keyboard_focus(focus.as_deref(), visible.as_deref());
+    let moved = *last_focus != focused;
+    *last_focus = focused;
+    if let Some(entity) = focused.filter(|&entity| moved || fresh.contains(entity))
+        && let Ok((_, mut clock)) = nodes.get_mut(entity)
+    {
+        clock.claim(&mut claims);
+        commands.entity(entity).insert(TooltipActive);
+    }
+}
+
+/// Hides the tooltip of an activated node until it is hovered or focused anew.
+fn dismiss_on_activate(t: On<Activate>, mut nodes: Query<&mut TooltipClock, With<TooltipActive>>) {
+    if let Ok(mut clock) = nodes.get_mut(t.event().entity) {
+        clock.suppressed = true;
+        clock.elapsed = 0.0;
     }
 }
 
@@ -146,6 +224,7 @@ fn track_touch(
         Query<&mut TooltipClock>,
         Query<(&mut TooltipClock, Has<TooltipRef>), With<TooltipActive>>,
     )>,
+    mut claims: ResMut<TooltipClaims>,
     mut commands: Commands,
 ) {
     let event = t.event();
@@ -166,6 +245,7 @@ fn track_touch(
                 target: event.entity,
                 elapsed: 0.0,
             });
+            clock.claim(&mut claims);
             commands.entity(node).insert(TooltipActive);
         }
         return;
@@ -207,11 +287,28 @@ fn update_tooltips(
     theme: Res<Theme>,
     hover_lock: Option<Res<HoverLock>>,
     parents: Query<&ChildOf>,
+    focus: Option<Res<InputFocus>>,
+    visible: Option<Res<InputFocusVisible>>,
     mut commands: Commands,
 ) {
     let locked = hover_lock.is_some_and(|lock| lock.0);
+    let focused = keyboard_focus(focus.as_deref(), visible.as_deref());
+    let latest = nodes
+        .iter()
+        .filter(|(entity, tooltip, hovered, _, clock, _)| {
+            !tooltip.text.is_empty()
+                && (hovered.get() || focused == Some(*entity) || clock.touch.is_some())
+        })
+        .map(|(_, _, _, _, clock, _)| clock.claim)
+        .max();
     for (entity, tooltip, hovered, pressed, mut clock, popup) in &mut nodes {
-        if !hovered.get() {
+        let focused = focused == Some(entity);
+        let engaged = hovered.get() || focused;
+        let superseded = latest.is_some_and(|latest| clock.claim < latest);
+        if !hovered.get() && clock.hovering {
+            clock.hovering = false;
+        }
+        if !engaged {
             if clock.elapsed != 0.0 || clock.suppressed {
                 clock.elapsed = 0.0;
                 clock.suppressed = false;
@@ -221,11 +318,15 @@ fn update_tooltips(
         } else if pressed {
             clock.suppressed = true;
             clock.elapsed = 0.0;
+        } else if superseded {
+            if clock.elapsed != 0.0 {
+                clock.elapsed = 0.0;
+            }
         } else if !clock.suppressed {
             clock.elapsed += time.delta_secs();
         }
         if let Some(touch) = clock.touch.as_mut() {
-            touch.elapsed = if locked {
+            touch.elapsed = if locked || superseded {
                 0.0
             } else {
                 touch.elapsed + time.delta_secs()
@@ -235,9 +336,9 @@ fn update_tooltips(
             .touch
             .is_some_and(|touch| touch.elapsed >= TOOLTIP_DELAY_SECS);
         let wanted = !locked
+            && !superseded
             && !tooltip.text.is_empty()
-            && (touched
-                || (hovered.get() && !clock.suppressed && clock.elapsed >= TOOLTIP_DELAY_SECS));
+            && (touched || (engaged && !clock.suppressed && clock.elapsed >= TOOLTIP_DELAY_SECS));
         match (wanted, popup) {
             (true, None) => {
                 let popup = spawn_popup(&mut commands, &theme, entity, &tooltip.text);
@@ -270,7 +371,7 @@ fn update_tooltips(
             }
             (false, None) => {}
         }
-        if !hovered.get() && clock.touch.is_none() && !wanted && popup.is_none() {
+        if !engaged && clock.touch.is_none() && !wanted && popup.is_none() {
             commands.entity(entity).remove::<TooltipActive>();
         }
     }
@@ -388,6 +489,59 @@ fn restyle_popups(
     }
 }
 
+fn sync_accessibility(
+    mut removed: RemovedComponents<Tooltip>,
+    mut nodes: ParamSet<(
+        Query<
+            Entity,
+            (
+                With<Tooltip>,
+                Or<(Changed<Tooltip>, Changed<AccessibilityNode>)>,
+            ),
+        >,
+        Query<(
+            Option<&Tooltip>,
+            Option<&TooltipDescription>,
+            &mut AccessibilityNode,
+        )>,
+    )>,
+    mut commands: Commands,
+) {
+    let mut affected: EntityHashSet = removed.read().collect();
+    affected.extend(nodes.p0().iter());
+    let mut nodes = nodes.p1();
+    for entity in affected {
+        let Ok((tooltip, written, mut node)) = nodes.get_mut(entity) else {
+            continue;
+        };
+        let current = node.description();
+        let ours = written.is_some_and(|written| current == Some(written.0.as_str()));
+        let wanted = tooltip
+            .map(|tooltip| tooltip.text.as_str())
+            .filter(|text| !text.is_empty() && node.label() != Some(*text));
+        match wanted {
+            Some(text) if current.is_none() || ours => {
+                if current != Some(text) {
+                    node.set_description(text);
+                }
+                if written.is_none_or(|written| written.0 != text) {
+                    commands
+                        .entity(entity)
+                        .insert(TooltipDescription(text.to_owned()));
+                }
+            }
+            _ => {
+                if wanted.is_none() && ours {
+                    node.clear_description();
+                }
+                if written.is_some() {
+                    commands.entity(entity).remove::<TooltipDescription>();
+                }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 #[expect(
     clippy::unwrap_used,
@@ -403,6 +557,7 @@ mod tests {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
             .init_resource::<Theme>()
+            .init_resource::<TooltipClaims>()
             .add_observer(despawn_popup_with_owner)
             .add_observer(track_touch)
             .add_systems(Update, (track_active_tooltips, update_tooltips).chain());
@@ -459,7 +614,7 @@ mod tests {
         let stale = TooltipClock {
             elapsed: 0.3,
             suppressed: true,
-            touch: None,
+            ..default()
         };
         let node = app.world_mut().spawn((Tooltip::new("Tip"), stale)).id();
         tick(&mut app);

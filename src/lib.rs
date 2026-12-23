@@ -21,6 +21,7 @@ pub mod breadcrumbs;
 mod button;
 pub mod callout;
 pub mod card;
+pub mod checkbox;
 pub mod collapsible_card;
 pub mod color_palette;
 pub mod color_palette_combo;
@@ -80,13 +81,15 @@ use bevy::picking::pointer::PointerId;
 use bevy::prelude::*;
 use bevy::ui::Pressed;
 use bevy::ui_widgets::{
-    ButtonPlugin, ListBoxPlugin, ScrollbarPlugin, SliderPlugin as HeadlessSliderPlugin, TabPlugin,
+    ButtonPlugin, CheckboxPlugin as HeadlessCheckboxPlugin, ListBoxPlugin, ScrollbarPlugin,
+    SliderPlugin as HeadlessSliderPlugin, TabPlugin,
 };
 
 use crate::badge::BadgePlugin;
 use crate::breadcrumbs::BreadCrumbsPlugin;
 use crate::callout::CalloutPlugin;
 use crate::card::CardPlugin;
+use crate::checkbox::CheckboxPlugin;
 use crate::collapsible_card::CollapsibleCardPlugin;
 use crate::color_palette::ColorPalettePlugin;
 use crate::color_palette_combo::ColorPaletteComboPlugin;
@@ -167,6 +170,7 @@ impl Plugin for WidgetsPlugin {
             .add_plugins(ItemsPlugin)
             .add_plugins(LabelPlugin)
             .add_plugins(CardPlugin)
+            .add_plugins(CheckboxPlugin)
             .add_plugins(DividerPlugin)
             .add_plugins(IconPlugin)
             .add_plugins(IconButtonPlugin)
@@ -205,6 +209,9 @@ impl Plugin for WidgetsPlugin {
     fn finish(&self, app: &mut App) {
         if !app.is_plugin_added::<ButtonPlugin>() {
             app.add_plugins(ButtonPlugin);
+        }
+        if !app.is_plugin_added::<HeadlessCheckboxPlugin>() {
+            app.add_plugins(HeadlessCheckboxPlugin);
         }
         if !app.is_plugin_added::<ListBoxPlugin>() {
             app.add_plugins(ListBoxPlugin);
@@ -511,6 +518,7 @@ fn end_press(
     let mut entity = pressed;
     loop {
         commands.entity(entity).try_remove::<Pressed>();
+        primary_press::mute(commands, entity);
         commands.trigger(MouseEvent {
             entity,
             kind: MouseKind::Cancel(CancelCause::Widget),

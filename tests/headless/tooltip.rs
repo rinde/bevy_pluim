@@ -1,16 +1,29 @@
 //! `tooltip` tests.
 
 use crate::helpers::{
-    NodeWrites, give_width, headless_app, node_writes, press_and_drag, record_node_writes,
-    scrub_stepper_app, set_render_target, spawn_toolbar, tick, toolbar_buttons, tooltip_app,
+    NodeWrites, access_of, give_width, headless_app, headless_app_with, node_writes,
+    pointer_location, press_and_drag, press_key_on, press_with, record_node_writes,
+    reset_accessibility_node, scrub_stepper_app, segments_of, set_render_target, settle,
+    spawn_segmented_control, spawn_toolbar, tick, toolbar_buttons, tooltip_app,
 };
+use bevy::a11y::AccessibilityNode;
+use bevy::input_focus::pointer_focus::PointerFocusPlugin;
+use bevy::input_focus::{FocusCause, InputFocus, InputFocusVisible};
+use bevy::picking::backend::HitData;
+use bevy::picking::events::{Pointer, PointerRelease};
 use bevy::picking::hover::Hovered;
-use bevy::picking::pointer::PointerButton;
+use bevy::picking::pointer::{PointerButton, PointerId};
 use bevy::prelude::*;
 use bevy::ui::{ComputedNode, FixedNode, Pressed, UiGlobalTransform};
 use bevy::window::{PrimaryWindow, Window};
-use bevy_pluim::icon_button::IconButton;
+use bevy_pluim::UiRoot;
+use bevy_pluim::badge::Badge;
+use bevy_pluim::icon_button::{IconButton, IconButtonSize};
+use bevy_pluim::modal::{Modal, ModalRefs, ModalState};
+use bevy_pluim::panel::Panel;
+use bevy_pluim::segmented_control::SegmentLabels;
 use bevy_pluim::select::Selection;
+use bevy_pluim::setting_row::SettingRow;
 use bevy_pluim::toolbar::ToolbarStyle;
 use bevy_pluim::tooltip::{Tooltip, TooltipPopup};
 
@@ -379,4 +392,426 @@ fn a_resting_tooltip_marks_no_node_changed() {
         }
     });
     assert!(writes.is_empty(), "written while resting: {writes:?}");
+}
+
+fn description(app: &App, node: Entity) -> Option<String> {
+    access_of(app, node).3
+}
+
+fn described_node(app: &mut App, text: &str) -> Entity {
+    let mut node = accesskit::Node::new(accesskit::Role::Button);
+    node.set_label("Delete");
+    let node = app
+        .world_mut()
+        .spawn((
+            Node::default(),
+            AccessibilityNode::from(node),
+            Tooltip::new(text),
+        ))
+        .id();
+    app.update();
+    node
+}
+
+#[test]
+fn a_tooltip_describes_its_node_and_follows_a_changed_or_removed_tooltip() {
+    let mut app = headless_app();
+    let node = described_node(&mut app, "Pause the game first");
+    assert_eq!(
+        description(&app, node).as_deref(),
+        Some("Pause the game first")
+    );
+    assert!(tooltip_popups(&mut app).is_empty());
+
+    app.world_mut()
+        .entity_mut(node)
+        .insert(Tooltip::new("Removes the line"));
+    app.update();
+    assert_eq!(description(&app, node).as_deref(), Some("Removes the line"));
+
+    app.world_mut().get_mut::<Tooltip>(node).unwrap().text = String::new();
+    app.update();
+    assert_eq!(description(&app, node), None);
+
+    app.world_mut()
+        .entity_mut(node)
+        .insert(Tooltip::new("Back"));
+    app.update();
+    app.world_mut().entity_mut(node).remove::<Tooltip>();
+    app.update();
+    assert_eq!(description(&app, node), None);
+}
+
+#[test]
+fn a_tooltip_that_repeats_the_label_describes_nothing() {
+    let mut app = headless_app();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let button = app
+        .world_mut()
+        .spawn((
+            IconButton::new(Handle::default(), "Pause", IconButtonSize::Regular),
+            ChildOf(root),
+        ))
+        .id();
+    app.update();
+    app.update();
+    assert_eq!(access_of(&app, button).1.as_deref(), Some("Pause"));
+    assert_eq!(description(&app, button), None);
+
+    app.world_mut()
+        .entity_mut(button)
+        .insert(Tooltip::new("Pause the trains"));
+    app.update();
+    assert_eq!(
+        description(&app, button).as_deref(),
+        Some("Pause the trains")
+    );
+
+    app.world_mut().entity_mut(button).insert(IconButton::new(
+        Handle::default(),
+        "Resume",
+        IconButtonSize::Regular,
+    ));
+    app.update();
+    assert_eq!(access_of(&app, button).1.as_deref(), Some("Resume"));
+    assert_eq!(description(&app, button), None);
+}
+
+#[test]
+fn a_reset_accessibility_node_is_described_again_and_an_idle_frame_writes_none() {
+    let mut app = headless_app();
+    let node = described_node(&mut app, "Pause the game first");
+    reset_accessibility_node(&mut app, node);
+    app.update();
+    assert_eq!(
+        description(&app, node).as_deref(),
+        Some("Pause the game first")
+    );
+
+    app.update();
+    let written = |app: &App| {
+        app.world()
+            .entity(node)
+            .get_ref::<AccessibilityNode>()
+            .unwrap()
+            .last_changed()
+    };
+    let before = written(&app);
+    for _ in 0..3 {
+        app.update();
+    }
+    assert_eq!(written(&app), before);
+}
+
+#[test]
+fn a_description_the_app_set_stays_beside_a_tooltip() {
+    let mut app = headless_app();
+    let node = described_node(&mut app, "Tip");
+    app.world_mut()
+        .get_mut::<AccessibilityNode>(node)
+        .unwrap()
+        .set_description("From the app");
+    app.update();
+    assert_eq!(description(&app, node).as_deref(), Some("From the app"));
+
+    app.world_mut()
+        .entity_mut(node)
+        .insert(Tooltip::new("Other tip"));
+    app.update();
+    assert_eq!(description(&app, node).as_deref(), Some("From the app"));
+
+    app.world_mut().entity_mut(node).remove::<Tooltip>();
+    app.update();
+    assert_eq!(description(&app, node).as_deref(), Some("From the app"));
+}
+
+#[test]
+fn a_setting_row_keeps_its_description_beside_a_tooltip() {
+    let mut app = headless_app();
+    let row = app
+        .world_mut()
+        .spawn((
+            SettingRow::new("Theme", "Light or dark"),
+            Tooltip::new("Tip"),
+        ))
+        .id();
+    app.update();
+    app.update();
+    assert_eq!(description(&app, row).as_deref(), Some("Light or dark"));
+    app.world_mut().entity_mut(row).remove::<Tooltip>();
+    app.update();
+    assert_eq!(description(&app, row).as_deref(), Some("Light or dark"));
+}
+
+#[test]
+fn a_badge_describes_its_button_before_the_tooltip_does() {
+    let mut app = headless_app();
+    let node = described_node(&mut app, "Tip");
+    let settle = |app: &mut App| {
+        app.update();
+        app.update();
+    };
+
+    app.world_mut().entity_mut(node).insert(Badge::count(3));
+    settle(&mut app);
+    assert_eq!(description(&app, node).as_deref(), Some("3"));
+
+    for empty in [true, false] {
+        if empty {
+            app.world_mut().entity_mut(node).insert(Badge::new(""));
+        } else {
+            app.world_mut().entity_mut(node).remove::<Badge>();
+        }
+        settle(&mut app);
+        assert_eq!(description(&app, node).as_deref(), Some("Tip"));
+    }
+
+    app.world_mut().entity_mut(node).insert(Badge::new(""));
+    settle(&mut app);
+    let written = |app: &App| {
+        app.world()
+            .entity(node)
+            .get_ref::<AccessibilityNode>()
+            .unwrap()
+            .last_changed()
+    };
+    let before = written(&app);
+    for _ in 0..3 {
+        app.update();
+    }
+    assert_eq!(written(&app), before, "an empty badge rewrites the node");
+}
+
+fn focus_app() -> (App, Entity, Vec<Entity>) {
+    let mut app = headless_app_with(|app| {
+        app.add_plugins(PointerFocusPlugin);
+    });
+    app.world_mut().spawn((Window::default(), PrimaryWindow));
+    app.update();
+    let root = app.world_mut().spawn((UiRoot, Node::default())).id();
+    let buttons = ["Back", "Pause", "Next"]
+        .map(|name| {
+            app.world_mut()
+                .spawn((
+                    IconButton::new(Handle::default(), name, IconButtonSize::Regular),
+                    ChildOf(root),
+                ))
+                .id()
+        })
+        .to_vec();
+    settle(&mut app);
+    (app, root, buttons)
+}
+
+fn wait(app: &mut App) {
+    for _ in 0..6 {
+        tick(app);
+    }
+}
+
+fn focus_of(app: &App) -> Option<Entity> {
+    app.world().get_resource::<InputFocus>().unwrap().get()
+}
+
+#[test]
+fn tab_shows_the_tooltip_of_the_focused_node_after_the_delay_and_moves_it_with_the_focus() {
+    let (mut app, _, buttons) = focus_app();
+    press_key_on(&mut app, KeyCode::Tab);
+    assert_eq!(focus_of(&app), Some(buttons[0]));
+    tick(&mut app);
+    assert!(
+        tooltip_popups(&mut app).is_empty(),
+        "shown before the delay"
+    );
+    wait(&mut app);
+    assert_eq!(tooltip_popups(&mut app), ["Back"]);
+
+    press_key_on(&mut app, KeyCode::Tab);
+    wait(&mut app);
+    assert_eq!(tooltip_popups(&mut app), ["Pause"]);
+
+    app.world_mut()
+        .get_resource_mut::<InputFocus>()
+        .unwrap()
+        .clear();
+    wait(&mut app);
+    assert!(tooltip_popups(&mut app).is_empty(), "outlived the focus");
+}
+
+#[test]
+fn activating_a_focused_node_hides_its_tooltip_until_it_is_focused_again() {
+    let (mut app, _, buttons) = focus_app();
+    press_key_on(&mut app, KeyCode::Tab);
+    wait(&mut app);
+    assert_eq!(tooltip_popups(&mut app), ["Back"]);
+
+    press_key_on(&mut app, KeyCode::Enter);
+    wait(&mut app);
+    assert_eq!(focus_of(&app), Some(buttons[0]));
+    assert!(
+        tooltip_popups(&mut app).is_empty(),
+        "shown after activation"
+    );
+
+    press_key_on(&mut app, KeyCode::Tab);
+    wait(&mut app);
+    assert_eq!(tooltip_popups(&mut app), ["Pause"]);
+}
+
+#[test]
+fn a_click_or_a_tap_that_focuses_a_node_shows_no_tooltip() {
+    let (mut app, _, buttons) = focus_app();
+    for pointer in [PointerId::Mouse, PointerId::Touch(0)] {
+        press_key_on(&mut app, KeyCode::Tab);
+        wait(&mut app);
+        assert_eq!(tooltip_popups(&mut app).len(), 1);
+
+        press_with(&mut app, buttons[2], PointerButton::Primary, pointer);
+        app.world_mut().trigger(PointerRelease {
+            entity: buttons[2],
+            pointer: Pointer::new(pointer, pointer_location()),
+            button: PointerButton::Primary,
+            hit: HitData::new(Entity::PLACEHOLDER, 0.0, None, None),
+        });
+        wait(&mut app);
+        assert_eq!(focus_of(&app), Some(buttons[2]));
+        assert!(tooltip_popups(&mut app).is_empty(), "{pointer:?}");
+        app.world_mut()
+            .get_resource_mut::<InputFocus>()
+            .unwrap()
+            .clear();
+        tick(&mut app);
+    }
+}
+
+#[test]
+fn only_the_node_hovered_or_focused_last_shows_its_tooltip() {
+    let (mut app, _, buttons) = focus_app();
+    app.world_mut().entity_mut(buttons[2]).insert(Hovered(true));
+    wait(&mut app);
+    assert_eq!(tooltip_popups(&mut app), ["Next"]);
+
+    press_key_on(&mut app, KeyCode::Tab);
+    tick(&mut app);
+    tick(&mut app);
+    assert!(
+        tooltip_popups(&mut app).is_empty(),
+        "the hovered one stayed"
+    );
+    wait(&mut app);
+    assert_eq!(tooltip_popups(&mut app), ["Back"]);
+
+    app.world_mut().entity_mut(buttons[1]).insert(Hovered(true));
+    wait(&mut app);
+    assert_eq!(tooltip_popups(&mut app), ["Pause"]);
+
+    app.world_mut()
+        .entity_mut(buttons[1])
+        .insert(Hovered(false));
+    wait(&mut app);
+    assert_eq!(
+        tooltip_popups(&mut app),
+        ["Back"],
+        "the next newest returns"
+    );
+}
+
+#[test]
+fn of_nested_tooltips_the_inner_one_shows() {
+    let mut app = headless_app();
+    let outer = app.world_mut().spawn(Tooltip::new("Outer")).id();
+    let inner = app
+        .world_mut()
+        .spawn((Tooltip::new("Inner"), ChildOf(outer)))
+        .id();
+    for node in [inner, outer] {
+        app.world_mut().entity_mut(node).insert(Hovered(true));
+    }
+    wait(&mut app);
+    assert_eq!(tooltip_popups(&mut app), ["Inner"]);
+}
+
+#[test]
+fn arrow_keys_in_a_toolbar_show_the_tooltip_of_the_focused_tool() {
+    let mut app = headless_app();
+    app.world_mut().spawn((Window::default(), PrimaryWindow));
+    let toolbar = spawn_toolbar(
+        &mut app,
+        ToolbarStyle::Underlined,
+        Selection::builder().zero_or_one(),
+    );
+    let tools = toolbar_buttons(&app, toolbar);
+    app.world_mut()
+        .get_resource_mut::<InputFocus>()
+        .unwrap()
+        .set(tools[0], FocusCause::Navigated);
+    for tool in &tools[1..3] {
+        press_key_on(&mut app, KeyCode::ArrowRight);
+        assert_eq!(focus_of(&app), Some(*tool));
+        wait(&mut app);
+        let name = app.world().get::<Tooltip>(*tool).unwrap().text.clone();
+        assert_eq!(tooltip_popups(&mut app), [name]);
+    }
+}
+
+#[test]
+fn arrow_keys_in_a_segmented_control_show_the_tooltip_of_the_focused_segment() {
+    let mut app = headless_app();
+    app.world_mut().spawn((Window::default(), PrimaryWindow));
+    let control = spawn_segmented_control(&mut app);
+    app.world_mut()
+        .entity_mut(control)
+        .insert(SegmentLabels::Hidden);
+    let segments = segments_of(&app, control);
+    for (segment, name) in segments.iter().zip(["First", "Second", "Third"]) {
+        app.world_mut()
+            .entity_mut(*segment)
+            .insert(Tooltip::new(name));
+    }
+    settle(&mut app);
+    app.world_mut()
+        .get_resource_mut::<InputFocus>()
+        .unwrap()
+        .set(segments[0], FocusCause::Navigated);
+    press_key_on(&mut app, KeyCode::ArrowRight);
+    wait(&mut app);
+    assert_eq!(focus_of(&app), Some(segments[1]));
+    assert_eq!(tooltip_popups(&mut app), ["Second"]);
+}
+
+#[test]
+fn escape_closes_a_modal_while_a_tooltip_shows_in_it() {
+    let (mut app, root, _) = focus_app();
+    let modal = app
+        .world_mut()
+        .spawn((Modal::new(Panel::new("Dialog")), ChildOf(root)))
+        .id();
+    settle(&mut app);
+    let panel = app.world().get::<ModalRefs>(modal).unwrap().panel();
+    let button = app
+        .world_mut()
+        .spawn((
+            IconButton::new(Handle::default(), "Help", IconButtonSize::Regular),
+            ChildOf(panel),
+        ))
+        .id();
+    settle(&mut app);
+    app.world_mut()
+        .get_resource_mut::<InputFocus>()
+        .unwrap()
+        .set(button, FocusCause::Navigated);
+    app.world_mut()
+        .get_resource_mut::<InputFocusVisible>()
+        .unwrap()
+        .0 = true;
+    wait(&mut app);
+    assert_eq!(tooltip_popups(&mut app), ["Help"]);
+
+    press_key_on(&mut app, KeyCode::Escape);
+    wait(&mut app);
+    assert_eq!(
+        app.world().get::<ModalState>(modal),
+        Some(&ModalState::Closed)
+    );
+    assert!(tooltip_popups(&mut app).is_empty());
 }

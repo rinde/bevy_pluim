@@ -102,7 +102,7 @@ headless `bevy_ui_widgets` button, and nothing uses the deprecated `bevy::ui`
 `ScrollbarThumb` without a `Node` of ours, sized and placed by its `Scrollbar`,
 that requires `Pickable::default()` so it blocks the pointer and gets the
 `MouseEvent`s of its hover color.
-**Secondary and middle buttons.** Bevy's headless `Button`, `Slider` and `Scrollbar` take any
+**Secondary and middle buttons.** Bevy's headless `Button`, `Checkbox`, `Slider` and `Scrollbar` take any
 pointer button, so [`primary_press.rs`](../modules/primary_press.md) holds the others back, on
 every one of the app: a secondary or middle press leaves no `Pressed`, fires no `Activate` (with
 or without `ActivateOnPress`), moves no slider and pages or drags no scroll bar. The same goes
@@ -112,7 +112,7 @@ starts to drag during a primary drag ends that drag.
 A button: `Pressed` while held, `Activate`
 on release over the button and on Enter / Space for a focused one, never while
 `InteractionDisabled`. **Only a primary button or a finger** presses or activates one.
-`WidgetsPlugin` adds `ButtonPlugin` (and `ListBoxPlugin`, `ScrollbarPlugin`, `SliderPlugin` and `TabPlugin`) in
+`WidgetsPlugin` adds `ButtonPlugin` (and `CheckboxPlugin`, `ListBoxPlugin`, `ScrollbarPlugin`, `SliderPlugin` and `TabPlugin`) in
 its `Plugin::finish`, unless the app has it by then (`DefaultPlugins` and the
 tester's `HeadlessPlugins` add all of `UiWidgetsPlugins`; adding twice panics),
 so the order of `WidgetsPlugin` and `UiWidgetsPlugins` does not matter; an app

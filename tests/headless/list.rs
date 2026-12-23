@@ -3,8 +3,8 @@
 use crate::helpers::{
     CreatedViews, Drawn, NodeWrites, RowButton, RowText, accessible_label,
     assert_views_follow_item_order, background, children_of, click_and_release, click_row,
-    click_with, despawns_the_source_of_a_widget, headless_app, hover_and_toggle_theme, item_label,
-    item_views, items_of, label_of, mislabel, node_writes, pointer_over_or_out,
+    click_with, despawns_the_source_of_a_widget, headless_app, hold_key_on, hover_and_toggle_theme,
+    item_label, item_views, items_of, label_of, mislabel, node_writes, pointer_over_or_out,
     points_a_live_selection_at_items_that_are_gone, press, press_key_on, press_with,
     record_node_writes, rename, reset_accessibility_node, row_text, selected_colors,
     selected_items, selection_labels, settle, settle_frames, spawn_drawn, spawn_item_source,
@@ -12,7 +12,7 @@ use crate::helpers::{
 };
 use bevy::a11y::AccessibilityNode;
 use bevy::ecs::system::RunSystemOnce;
-use bevy::input_focus::InputFocus;
+use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::picking::hover::Hovered;
 use bevy::picking::pointer::{PointerButton, PointerId};
 use bevy::prelude::*;
@@ -20,6 +20,7 @@ use bevy::ui::{InteractionDisabled, Selected};
 use bevy::ui_widgets::{ActiveDescendant, ListBox, ListBoxMultiSelect, ListItem, ValueChange};
 use bevy::window::{PrimaryWindow, Window};
 use bevy_pluim::UiRoot;
+use bevy_pluim::checkbox::Checkbox;
 use bevy_pluim::color_palette::ColorPalette;
 use bevy_pluim::combo::Combo;
 use bevy_pluim::filter_combo::FilterCombo;
@@ -698,6 +699,21 @@ fn a_press_on_a_nested_button_leaves_the_custom_view_and_the_selection_alone() {
     assert_eq!(selection_labels(&app, selection_ref), ["a"]);
     assert!(!app.world().entity(views[1]).contains::<Selected>());
     assert_eq!(background(&app, views[1]), colors.background_primary);
+}
+
+#[test]
+fn a_press_on_a_nested_checkbox_leaves_the_custom_view_alone() {
+    let mut app = headless_app();
+    let (list, _) = spawn_custom_list(&mut app, Selection::builder().one());
+    let view = views_of_list(&mut app, list)[1];
+    let checkbox = app
+        .world_mut()
+        .spawn((Checkbox::new("Shown"), ChildOf(view)))
+        .id();
+    app.update();
+    let before = background(&app, view);
+    press(&mut app, checkbox);
+    assert_eq!(background(&app, view), before);
 }
 
 #[test]
@@ -1572,7 +1588,7 @@ fn a_header_item_is_a_heading_row_that_keys_and_clicks_skip_and_that_follows_the
     app.world_mut()
         .get_resource_mut::<InputFocus>()
         .unwrap()
-        .set(list, bevy::input_focus::FocusCause::Navigated);
+        .set(list, FocusCause::Navigated);
     settle_frames(&mut app);
     let active = |app: &App| app.world().get::<ActiveDescendant>(list).unwrap().0;
     assert_eq!(active(&app), Some(first));
@@ -1822,7 +1838,7 @@ fn a_disabled_list_or_color_palette_changes_no_selection_until_it_is_enabled_aga
         app.world_mut()
             .get_resource_mut::<InputFocus>()
             .unwrap()
-            .set(list, bevy::input_focus::FocusCause::Navigated);
+            .set(list, FocusCause::Navigated);
         app.update();
         app.world_mut().entity_mut(list).insert(InteractionDisabled);
         app.update();
@@ -1864,4 +1880,72 @@ fn a_disabled_list_or_color_palette_changes_no_selection_until_it_is_enabled_aga
         press_key_on(&mut app, KeyCode::Enter);
         assert_eq!(selected_items(&app, selection), items);
     }
+}
+
+/// A focused grid of `columns` over `count` items, and its rows in order.
+fn focused_grid(columns: u16, count: usize) -> (App, Entity, Vec<Entity>) {
+    let mut app = headless_app();
+    app.world_mut().spawn((Window::default(), PrimaryWindow));
+    let root = app.world_mut().spawn(Node::default()).id();
+    let list = app
+        .world_mut()
+        .spawn((
+            List,
+            ListLayout::VerticalGrid { columns },
+            Selection::builder()
+                .zero_or_one()
+                .build_with_items((0..count).map(|n| Item::new(n.to_string()))),
+            ChildOf(root),
+        ))
+        .id();
+    settle(&mut app);
+    app.world_mut()
+        .get_resource_mut::<InputFocus>()
+        .unwrap()
+        .set(list, FocusCause::Navigated);
+    settle(&mut app);
+    let rows = item_views(&app, list);
+    (app, list, rows)
+}
+
+fn active_cell(app: &App, list: Entity, rows: &[Entity]) -> usize {
+    let active = app.world().get::<ActiveDescendant>(list).unwrap().0;
+    rows.iter().position(|row| Some(*row) == active).unwrap()
+}
+
+#[test]
+fn up_and_down_move_by_a_row_of_a_grid_and_stop_at_the_first_and_last() {
+    for (count, column, bottom) in [(12, 1, 10), (10, 2, 9)] {
+        let (mut app, list, rows) = focused_grid(3, count);
+        for _ in 0..column {
+            press_key_on(&mut app, KeyCode::ArrowRight);
+        }
+        for expected in [column + 3, column + 6, bottom, bottom] {
+            press_key_on(&mut app, KeyCode::ArrowDown);
+            assert_eq!(active_cell(&app, list, &rows), expected, "{count} items");
+        }
+        let column = bottom % 3;
+        for expected in [column + 6, column + 3, column, column] {
+            press_key_on(&mut app, KeyCode::ArrowUp);
+            assert_eq!(active_cell(&app, list, &rows), expected, "{count} items");
+        }
+    }
+}
+
+#[test]
+fn a_held_up_or_down_arrow_moves_by_rows_of_a_grid_and_left_and_right_still_wrap() {
+    let (mut app, list, rows) = focused_grid(3, 10);
+    press_key_on(&mut app, KeyCode::ArrowRight);
+    for expected in [4, 7, 9, 9] {
+        hold_key_on(&mut app, KeyCode::ArrowDown);
+        assert_eq!(active_cell(&app, list, &rows), expected);
+    }
+    for expected in [6, 3, 0, 0] {
+        hold_key_on(&mut app, KeyCode::ArrowUp);
+        assert_eq!(active_cell(&app, list, &rows), expected);
+    }
+    press_key_on(&mut app, KeyCode::ArrowLeft);
+    assert_eq!(active_cell(&app, list, &rows), 9);
+    hold_key_on(&mut app, KeyCode::ArrowRight);
+    assert_eq!(active_cell(&app, list, &rows), 0);
 }

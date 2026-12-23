@@ -17,8 +17,8 @@ use bevy::platform::collections::HashSet;
 use bevy::prelude::*;
 use bevy::ui::{InteractionDisabled, Selectable, Selected};
 use bevy::ui_widgets::{
-    ActiveDescendant, Button, ListBox, ListBoxMultiSelect, ListItem, ReselectListRow,
-    ScrollIntoView, ValueChange,
+    ActiveDescendant, Button, Checkbox as HeadlessCheckbox, ListBox, ListBoxMultiSelect, ListItem,
+    ReselectListRow, ScrollIntoView, ValueChange,
 };
 use bevy::window::PrimaryWindow;
 use itertools::Either;
@@ -103,7 +103,7 @@ impl Plugin for ListPlugin {
 /// entities per item, so use a [`VirtualList`] for thousands.
 #[derive(Component, Debug, Copy, Clone, Default, Reflect)]
 #[reflect(Component)]
-#[component(on_insert = Self::on_insert)]
+#[component(on_add = Self::on_add, on_insert = Self::on_insert)]
 #[require(
     Name::new("List"),
     ListBox,
@@ -224,7 +224,12 @@ fn restyle(world: &mut DeferredWorld, entity: Entity) {
 pub(crate) struct OwnsPointer;
 
 /// What keeps the pointer from the row of the custom view it is in.
-type NestedWidget = Or<(With<Button>, With<List>, With<OwnsPointer>)>;
+type NestedWidget = Or<(
+    With<Button>,
+    With<HeadlessCheckbox>,
+    With<List>,
+    With<OwnsPointer>,
+)>;
 
 /// Makes a [`List`] build the contents of its item views with a system of the app's own.
 ///
@@ -300,6 +305,14 @@ pub(crate) fn sleep(
 pub struct NoDefaultItems;
 
 impl List {
+    fn on_add(mut world: DeferredWorld, context: HookContext) {
+        // Has to be the list's own observer: see `move_by_grid_row`.
+        world
+            .commands()
+            .entity(context.entity)
+            .observe(move_by_grid_row);
+    }
+
     fn on_insert(mut world: DeferredWorld, context: HookContext) {
         apply_layout(&mut world, context.entity);
         world
@@ -850,7 +863,7 @@ fn custom_view_of(
     }
 }
 
-/// Stops a click that began inside a button, list, combo or filter combo in a custom view from
+/// Stops a click that began inside a button, checkbox, list, combo or filter combo in a custom view from
 /// reaching the outer list.
 ///
 /// The `ListBox` finds a row from any ancestor of the original target, so a click on a nested
@@ -1099,7 +1112,7 @@ fn keep_navigation_keys(
 }
 
 /// Moves the active row of a focused [`List`] for what the `ListBox` leaves out: held arrow
-/// keys, Page Up and Page Down.
+/// keys (but for up and down a grid), Page Up and Page Down.
 fn move_by_repeat_or_page(
     input: On<FocusedInput<KeyboardInput>>,
     focus: Res<InputFocus>,
@@ -1118,6 +1131,12 @@ fn move_by_repeat_or_page(
         return;
     };
     let key = &input.event().input;
+    // `move_by_grid_row` moves up and down a grid.
+    if matches!(layout, ListLayout::VerticalGrid { .. })
+        && matches!(key.key_code, KeyCode::ArrowUp | KeyCode::ArrowDown)
+    {
+        return;
+    }
     let (forward, page) = match key.key_code {
         KeyCode::ArrowUp | KeyCode::ArrowLeft if key.repeat => (false, false),
         KeyCode::ArrowDown | KeyCode::ArrowRight if key.repeat => (true, false),
@@ -1154,6 +1173,104 @@ fn move_by_repeat_or_page(
     focus_visible.0 = true;
     commands.entity(list).insert(ActiveDescendant(Some(row)));
     commands.trigger(ScrollIntoView { entity: row });
+}
+
+/// Moves the active row of a focused grid [`List`] one row up or down, keeping the column.
+///
+/// The `ListBox` also steps to a neighbor on a first press, from a global observer. An entity's
+/// own observer runs after those, so what this one queues replaces that step and its scrolling.
+fn move_by_grid_row(
+    input: On<FocusedInput<KeyboardInput>>,
+    focus: Res<InputFocus>,
+    mut focus_visible: ResMut<InputFocusVisible>,
+    lists: Query<(&ActiveDescendant, &ListLayout), With<List>>,
+    children: Query<&Children>,
+    views: Query<(Has<ListItem>, Has<Selected>), With<ItemView>>,
+    parents: Query<&ChildOf>,
+    scrolled: Query<&ScrollPosition>,
+    mut commands: Commands,
+) {
+    let list = input.event_target();
+    let key = &input.event().input;
+    let forward = match key.key_code {
+        KeyCode::ArrowUp => false,
+        KeyCode::ArrowDown => true,
+        _ => return,
+    };
+    if key.state != ButtonState::Pressed || focus.get() != Some(list) {
+        return;
+    }
+    let Ok((active, &ListLayout::VerticalGrid { columns })) = lists.get(list) else {
+        return;
+    };
+    // Every view takes a cell, but only a `ListItem` can be the active row.
+    let cells: Vec<(Entity, bool, bool)> = children
+        .get(list)
+        .into_iter()
+        .flatten()
+        .filter_map(|&view| {
+            let (pickable, selected) = views.get(view).ok()?;
+            Some((view, pickable, selected))
+        })
+        .collect();
+    let pickable: Vec<bool> = cells.iter().map(|&(_, pickable, _)| pickable).collect();
+    let current = cells
+        .iter()
+        .position(|&(view, ..)| Some(view) == active.0)
+        .or_else(|| cells.iter().position(|&(.., selected)| selected));
+    let next = match current {
+        Some(current) => {
+            row_step(&pickable, usize::from(columns.max(1)), current, forward).unwrap_or(current)
+        }
+        None if forward => pickable.iter().position(|&it| it).unwrap_or(0),
+        None => pickable.iter().rposition(|&it| it).unwrap_or(0),
+    };
+    let Some(&(row, true, _)) = cells.get(next) else {
+        return;
+    };
+
+    let positions: Vec<(Entity, Vec2)> = std::iter::once(list)
+        .chain(parents.iter_ancestors(list))
+        .filter_map(|entity| Some((entity, scrolled.get(entity).ok()?.0)))
+        .collect();
+    commands.queue(move |world: &mut World| {
+        for (entity, position) in positions {
+            if let Some(mut scroll) = world.get_mut::<ScrollPosition>(entity)
+                && scroll.0 != position
+            {
+                scroll.0 = position;
+            }
+        }
+    });
+    if current != Some(next) {
+        focus_visible.0 = true;
+    }
+    commands.entity(list).insert(ActiveDescendant(Some(row)));
+    commands.trigger(ScrollIntoView { entity: row });
+}
+
+/// The cell of a grid of `columns` in the nearest row past the one of `from` that has a pickable
+/// cell, as near to the column of `from` as that row has one.
+fn row_step(pickable: &[bool], columns: usize, from: usize, forward: bool) -> Option<usize> {
+    let column = from % columns;
+    let mut row = from / columns;
+    loop {
+        row = if forward {
+            row + 1
+        } else {
+            row.checked_sub(1)?
+        };
+        let start = row * columns;
+        if start >= pickable.len() {
+            return None;
+        }
+        let nearest = (start..pickable.len().min(start + columns))
+            .filter(|&cell| pickable.get(cell) == Some(&true))
+            .min_by_key(|&cell| (cell % columns).abs_diff(column));
+        if nearest.is_some() {
+            return nearest;
+        }
+    }
 }
 
 /// Measures how far Page Up and Page Down move in a [`List`], from the last layout.
@@ -1901,6 +2018,20 @@ mod tests {
                 c.text_primary
             );
         }
+    }
+
+    #[test]
+    fn a_row_step_keeps_the_column_and_skips_rows_without_a_pickable_cell() {
+        // Two full rows, a row of headers and a short last row.
+        let cells = [
+            true, true, true, true, true, true, false, false, false, true,
+        ];
+
+        assert_eq!(row_step(&cells, 3, 1, true), Some(4));
+        assert_eq!(row_step(&cells, 3, 4, true), Some(9));
+        assert_eq!(row_step(&cells, 3, 9, false), Some(3));
+        assert_eq!(row_step(&cells, 3, 9, true), None);
+        assert_eq!(row_step(&cells, 3, 2, false), None);
     }
 
     #[test]

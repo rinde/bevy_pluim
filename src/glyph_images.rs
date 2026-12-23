@@ -9,6 +9,8 @@ use bevy::prelude::*;
 /// Which generated image a widget wants.
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 pub(crate) enum GlyphKey {
+    /// The tick of a `Checkbox`.
+    Check,
     /// The triangle of `Combo` and `FilterCombo`.
     Chevron,
     /// The `NumericStepper`'s default minus.

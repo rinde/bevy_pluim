@@ -15,7 +15,10 @@ use bevy::ui_widgets::{ActiveDescendant, Button, ListItem};
 use itertools::Either;
 
 use crate::float::UiViewport;
-use crate::focus::{AccessibilitySync, DrawFocusRing, FOCUS_RING_REACH, TabStop, tab_just_pressed};
+use crate::focus::{
+    AccessibilitySync, DrawFocusRing, FOCUS_RING_REACH, TabStop, clear_label, sync_label,
+    tab_just_pressed,
+};
 use crate::list::{
     CornerStyle, ItemLabel, ItemViewCreator, ItemViewSpawner, SEPARATED_ITEM_PADDING,
     SEPARATED_LIST_PADDING, SEPARATED_RING_WIDTH, SEPARATED_ROW_GAP, item_border, row_background,
@@ -631,6 +634,8 @@ fn show_rows(
             &Hovered,
             Has<Selected>,
             Option<&RowLabel>,
+            &mut AccessibilityNode,
+            Has<AccessibleLabel>,
         ),
         Without<VirtualList>,
     >,
@@ -677,8 +682,17 @@ fn show_rows(
             // Item `i` is shown by row `i % pool`, so a scroll hands on only the rows that move.
             let index = Some(range.start + (slot + pool - range.start % pool) % pool)
                 .filter(|index| *index < range.end);
-            let Ok((current, mut node, mut background, mut border, hovered, was_selected, label)) =
-                rows.get_mut(row)
+            let Ok((
+                current,
+                mut node,
+                mut background,
+                mut border,
+                hovered,
+                was_selected,
+                label,
+                mut accessibility,
+                has_accessible_label,
+            )) = rows.get_mut(row)
             else {
                 continue;
             };
@@ -690,6 +704,13 @@ fn show_rows(
             if handed_on {
                 if *current != wanted {
                     commands.entity(row).insert(wanted);
+                }
+                if creator.is_some() {
+                    // The app's name is for the old contents; clear it before the creator runs.
+                    clear_label(&mut accessibility);
+                    if has_accessible_label {
+                        commands.entity(row).remove::<AccessibleLabel>();
+                    }
                 }
                 if let (Some(creator), Some(item)) = (creator, item) {
                     commands.entity(row).despawn_related::<Children>();
@@ -982,10 +1003,12 @@ fn deactivate_on_focus_lost(
     }
 }
 
-/// Sets each row's position in the set among all items, not among the pooled rows.
+/// Sets each pooled row's position in the set among all items, and names a row that shows an
+/// `Item<String>`.
 fn sync_accessibility(
     mut lists: Query<(Entity, &VirtualListState, &mut AccessibilityNode), With<VirtualList>>,
-    mut rows: Query<(&VirtualListRow, &mut AccessibilityNode), Without<VirtualList>>,
+    mut rows: Query<(&VirtualListRow, &mut AccessibilityNode, Has<RowLabel>), Without<VirtualList>>,
+    texts: Query<&Item<String>>,
     selections: SelectionParam,
 ) {
     for (list, state, mut node) in &mut lists {
@@ -996,9 +1019,15 @@ fn sync_accessibility(
             node.set_size_of_set(count);
         }
         for &row in &state.rows {
-            let Ok((row, mut node)) = rows.get_mut(row) else {
+            let Ok((row, mut node, has_default_view)) = rows.get_mut(row) else {
                 continue;
             };
+            if has_default_view {
+                match row.shown.and_then(|shown| texts.get(shown.item).ok()) {
+                    Some(text) => sync_label(&mut node, &text.data),
+                    None => clear_label(&mut node),
+                }
+            }
             let position = row.shown.map(|shown| shown.index + 1);
             match position {
                 Some(position) if node.position_in_set() != Some(position) => {

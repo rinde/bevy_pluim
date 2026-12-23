@@ -1,6 +1,6 @@
 # `tooltip.rs`
 
-`Tooltip`: a popup shown after the pointer rests on a node, or on a long press.
+`Tooltip`: a popup shown after the pointer rests on a node, on a long press, or on keyboard focus.
 
 Read this before changing `src/tooltip.rs`. When the module's behavior changes, update this file in the same PR.
 
@@ -10,9 +10,29 @@ Cross-cutting design: [popups](../design/popups.md).
 
 - `Tooltip { text }`: after the pointer rests on the node for `TOOLTIP_DELAY_SECS` (0.5 s) a `TooltipPopup` `Float` (`card_surface`, `border`, small text) is spawned as a child, hidden until laid out, then centered under the node.
 - It stays 6 px inside the window and goes above when it would run off the bottom. It never takes the pointer.
-- Leaving the node or pressing hides it; after a press it stays hidden until the pointer leaves and returns.
+- Leaving the node, pressing it or its `Activate` hides it; after a press or `Activate` it stays hidden until the node is hovered or focused anew.
 - While a `NumericStepper` scrub holds `HoverLock`, none shows or counts its delay.
 - `IconButton` and underlined `Toolbar` buttons get one.
+
+## Accessibility
+
+- The text is the `description` of the node's `AccessibilityNode`, whether the popup shows or not. A node without one is not given one; it is described once it has one.
+- A text that is empty or equals the label is left out, since an `IconButton` uses its name for both.
+- A description from elsewhere (the app, `Badge`, `SettingRow`) stays. `TooltipDescription` records what the tooltip wrote, and only that is updated or cleared; when the other description is cleared, the tooltip's returns.
+- `sync_accessibility` runs after `AccessibilitySync`, where the labels are set, and visits only changed `Tooltip`s and `AccessibilityNode`s and removed `Tooltip`s.
+
+## Keyboard focus
+
+- The keyboard focus is `InputFocus` while `InputFocusVisible` is set. The focused node (not one of its descendants) shows its popup after the same delay; it goes when the focus leaves, the node is activated or a press clears `InputFocusVisible`.
+- Focus from a click or a tap shows none, since the press clears `InputFocusVisible`.
+- Arrow keys in a `Toolbar` or `SegmentedControl` move the focus, so the popup follows the entry.
+- The popup takes neither focus nor keys.
+
+## One at a time
+
+- Each hover start, touch press and keyboard focus claims the popup for its node (`TooltipClock::claim`); of the hovered, held and focused nodes only the newest claim shows, so a resting pointer does not compete with Tab.
+- When that node is left, the next newest still hovered or focused one shows after the delay.
+- Of nested nodes entered in one frame, the inner one claims last.
 
 ## Touch (long press)
 
@@ -24,7 +44,7 @@ Cross-cutting design: [popups](../design/popups.md).
 
 ## Edge cases
 
-- Only nodes marked `TooltipActive` (changed and hovered, or touched) are visited, so a hover counts from the next frame.
+- Only nodes marked `TooltipActive` (hovered, touched or keyboard-focused) are visited, so a hover counts from the next frame.
 - An empty text shows no popup, and emptying it hides a showing one.
 - `place_popups` writes `left` / `top` only on a difference.
 
@@ -32,5 +52,7 @@ Cross-cutting design: [popups](../design/popups.md).
 
 - Unit tests in `tooltip.rs`: `only_a_hovered_or_showing_tooltip_is_visited`, `an_unmarked_tooltip_is_not_visited_in_a_quiet_frame`, `a_touch_is_visited_only_while_it_is_down_or_its_popup_shows`, `a_short_tap_or_a_moving_touch_shows_no_popup`, `only_the_first_finger_counts_and_a_cancel_ends_it`.
 - `a_tooltip_stays_hidden_while_a_numeric_stepper_is_scrubbed`, `a_resting_tooltip_marks_no_node_changed`.
+- `a_tooltip_describes_its_node_and_follows_a_changed_or_removed_tooltip`, `a_tooltip_that_repeats_the_label_describes_nothing`, `a_reset_accessibility_node_is_described_again_and_an_idle_frame_writes_none`, `a_description_the_app_set_stays_beside_a_tooltip`, `a_setting_row_keeps_its_description_beside_a_tooltip`, `a_badge_describes_its_button_before_the_tooltip_does`.
+- Keyboard focus and claims, in `tests/headless/tooltip.rs`: `tab_shows_*`, `activating_a_focused_node_*`, `a_click_or_a_tap_*`, `only_the_node_hovered_or_focused_last_*`, `of_nested_tooltips_*`, `arrow_keys_in_a_*`, `escape_closes_a_modal_*`.
 - `tooltip_touch_long_press.ron`, `_toolbar.ron`, `_segmented_control.ron`.
 - Workloads `tooltips-hovering`, `tooltips-scrubbing`.
