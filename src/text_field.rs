@@ -12,7 +12,7 @@ use bevy::input_focus::tab_navigation::TabIndex;
 use bevy::input_focus::{
     AcquireFocus, FocusCause, FocusGained, FocusLost, FocusedInput, InputFocus,
 };
-use bevy::picking::events::PointerState;
+use bevy::picking::events::{PointerDrag, PointerState};
 use bevy::picking::pointer::{PointerButton, PointerId};
 use bevy::prelude::*;
 use bevy::text::{
@@ -55,7 +55,8 @@ impl Plugin for TextFieldPlugin {
             keep_finger_drags_from_selecting
                 .in_set(EditableTextSystems)
                 .before(apply_text_edits)
-                .run_if(resource_exists::<PointerState>),
+                .run_if(resource_exists::<PointerState>)
+                .run_if(resource_exists::<Messages<PointerDrag>>),
         )
         .add_observer(on_disabled_added)
         .add_observer(on_disabled_removed);
@@ -385,21 +386,39 @@ impl TextField {
             .observe(on_key_input)
             .observe(on_text_edit)
             .id();
+        // Cuts a wrapped placeholder off where the text's lines end.
+        let placeholder_frame = commands
+            .spawn((
+                Name::new("TextFieldPlaceholderFrame"),
+                Node {
+                    position_type: PositionType::Absolute,
+                    flex_direction: FlexDirection::Column,
+                    left: Val::Px(0.0),
+                    right: Val::Px(0.0),
+                    top: PADDING.top,
+                    bottom: PADDING.bottom,
+                    overflow: Overflow::clip_y(),
+                    ..default()
+                },
+                Pickable::IGNORE,
+                ChildOf(field),
+            ))
+            .id();
         let placeholder = commands
             .spawn((
                 Name::new("TextFieldPlaceholder"),
                 Text::default(),
                 TextLayout::no_wrap(),
                 Node {
-                    position_type: PositionType::Absolute,
-                    left: Val::Px(0.0),
-                    right: Val::Px(0.0),
-                    top: Val::Px(0.0),
-                    padding: PADDING,
+                    padding: UiRect {
+                        top: Val::ZERO,
+                        bottom: Val::ZERO,
+                        ..PADDING
+                    },
                     ..default()
                 },
                 Pickable::IGNORE,
-                ChildOf(field),
+                ChildOf(placeholder_frame),
             ))
             .id();
         commands
@@ -519,7 +538,8 @@ fn apply_text_field(
     mut fields: Query<(&TextField, &TextFieldRefs, &mut Node)>,
     mut inputs: Query<(&mut TextFieldInput, &mut EditableText)>,
     mut layouts: Query<&mut TextLayout>,
-    mut placeholders: Query<(&mut Text, &mut Node), Without<TextField>>,
+    mut placeholders: Query<(&mut Text, &mut Node, &ChildOf), Without<TextField>>,
+    mut frames: Query<&mut Node, (Without<TextField>, Without<Text>)>,
     mut icons: Query<&mut ImageNode>,
     mut commands: Commands,
 ) {
@@ -593,14 +613,16 @@ fn apply_text_field(
             layout.linebreak = text_field.line_break();
         }
     }
-    if let Ok((mut text, mut placeholder_node)) = placeholders.get_mut(refs.placeholder) {
+    if let Ok((mut text, mut placeholder_node, frame)) = placeholders.get_mut(refs.placeholder) {
         text.0 = text_field.placeholder.clone().unwrap_or_default();
         placeholder_node.display = placeholder_display(&text_field.value);
-        placeholder_node.left = if icon.is_some() {
-            Val::Px(ICON_SIZE_PX + ICON_INSET_PX)
-        } else {
-            Val::Px(0.0)
-        };
+        if let Ok(mut frame) = frames.get_mut(frame.parent()) {
+            frame.left = if icon.is_some() {
+                Val::Px(ICON_SIZE_PX + ICON_INSET_PX)
+            } else {
+                Val::Px(0.0)
+            };
+        }
     }
 }
 
@@ -693,31 +715,41 @@ fn max_offset(editable: &EditableText, layout: &TextLayoutInfo) -> f32 {
 /// A finger that drags over a text to scroll must not select in it, as Bevy's drag would.
 fn keep_finger_drags_from_selecting(
     pointers: Res<PointerState>,
+    mut drags: MessageReader<PointerDrag>,
     mut inputs: Query<(&TextFieldInput, &mut EditableText, &TextLayoutInfo)>,
     fields: Query<&TextField>,
 ) {
-    for ((pointer, button), state) in &pointers.pointer_buttons {
-        if !matches!(pointer, PointerId::Touch(_)) || *button != PointerButton::Primary {
+    let finger = |pointer, button| {
+        matches!(pointer, PointerId::Touch(_)) && button == PointerButton::Primary
+    };
+    // A lift or cancel empties `dragging` in the frame that may still hold the last move's edit.
+    let moved = drags
+        .read()
+        .filter(|drag| finger(drag.pointer.id, drag.button))
+        .map(|drag| drag.entity);
+    // A finger at rest past an edge still autoscrolls.
+    let held = pointers
+        .pointer_buttons
+        .iter()
+        .filter(|&(&(pointer, button), _)| finger(pointer, button))
+        .flat_map(|(_, state)| state.dragging.keys().copied());
+    for dragged in moved.chain(held) {
+        let Ok((input, mut editable, layout)) = inputs.get_mut(dragged) else {
+            continue;
+        };
+        if !fields.get(input.field).is_ok_and(TextField::multiline)
+            || max_offset(&editable, layout) <= 0.0
+        {
             continue;
         }
-        for &dragged in state.dragging.keys() {
-            let Ok((input, mut editable, layout)) = inputs.get_mut(dragged) else {
-                continue;
-            };
-            if !fields.get(input.field).is_ok_and(TextField::multiline)
-                || max_offset(&editable, layout) <= 0.0
-            {
-                continue;
-            }
-            let selects = |edit: &TextEdit| {
-                matches!(
-                    edit,
-                    TextEdit::ExtendSelectionToPoint(_) | TextEdit::ScrollBy(_)
-                )
-            };
-            if editable.pending_edits.iter().any(selects) {
-                editable.pending_edits.retain(|edit| !selects(edit));
-            }
+        let selects = |edit: &TextEdit| {
+            matches!(
+                edit,
+                TextEdit::ExtendSelectionToPoint(_) | TextEdit::ScrollBy(_)
+            )
+        };
+        if editable.pending_edits.iter().any(selects) {
+            editable.pending_edits.retain(|edit| !selects(edit));
         }
     }
 }

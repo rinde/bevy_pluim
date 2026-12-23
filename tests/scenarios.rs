@@ -27,11 +27,15 @@ use bevy::input_focus::tab_navigation::TabIndex;
 use bevy::input_focus::{FocusCause, FocusedInput, InputFocus, InputFocusVisible};
 use bevy::math::CompassOctant;
 use bevy::picking::input::PointerInputSettings;
+use bevy::picking::pointer::{
+    Location, PointerAction, PointerButton, PointerId, PointerInput, PointerLocation,
+};
 use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
 use bevy::ui::auto_directional_navigation::{AutoDirectionalNavigation, AutoDirectionalNavigator};
 use bevy::ui::{
-    ComputedNode, InteractionDisabled, IsDefaultUiCamera, Selected, UiGlobalTransform, UiSystems,
+    CalculatedClip, ComputedNode, InteractionDisabled, IsDefaultUiCamera, Selected,
+    UiGlobalTransform, UiSystems,
 };
 use bevy::ui_widgets::{Activate, ActiveDescendant, Button, ListItem, Tab};
 use bevy::window::{PrimaryWindow, WindowResized};
@@ -4678,7 +4682,7 @@ fn a_text_field_from_a_scene_takes_limits() {
     settle(&mut app);
 
     let input = app.world().get::<TextFieldRefs>(field).unwrap().input();
-    let editable = app.world().get::<bevy::text::EditableText>(input).unwrap();
+    let editable = app.world().get::<EditableText>(input).unwrap();
     assert_eq!(editable.max_characters, Some(6));
     assert!(
         app.world()
@@ -6950,4 +6954,133 @@ fn a_long_line_wraps_in_a_text_field_of_several_lines_only() {
     };
     assert_eq!(lines(&app, single), 1);
     assert!(lines(&app, multi) > 1);
+}
+
+/// Drags a finger on the notes field and lifts or cancels it in the frame of its last move, past
+/// the end of the text it scrolls, and returns what is selected.
+fn swipe_and_lift(from_the_end: bool, end: PointerAction) -> Option<String> {
+    let mut app = notes_app();
+    let wheel = if from_the_end { -1000.0 } else { 1000.0 };
+    run_notes(
+        &mut app,
+        [
+            Step::move_to(Target::name("notes")),
+            Step::wheel(0.0, wheel),
+            Step::wait(2),
+        ],
+    );
+    let notes = entity_named(&mut app, "notes");
+    let center = app
+        .world()
+        .get::<UiGlobalTransform>(notes)
+        .unwrap()
+        .translation;
+    let step = Vec2::new(0.0, if from_the_end { -25.0 } else { 25.0 });
+    run_notes(
+        &mut app,
+        [
+            Step::touch_down(Target::screen(center)),
+            Step::wait(2),
+            Step::touch_move(Target::screen(center + step)),
+            Step::wait(2),
+        ],
+    );
+    let world = app.world_mut();
+    let (id, location) = world
+        .query::<(&PointerId, &PointerLocation)>()
+        .iter(world)
+        .find_map(|(id, pointer)| {
+            matches!(id, PointerId::Touch(_)).then(|| (*id, pointer.location.clone()))
+        })
+        .unwrap();
+    let location = location.unwrap();
+    let last = Location {
+        position: center + step * 2.0,
+        ..location.clone()
+    };
+    world.write_message(PointerInput::new(
+        id,
+        last.clone(),
+        PointerAction::Move {
+            delta: last.position - location.position,
+        },
+    ));
+    world.write_message(PointerInput::new(id, last, end));
+    for _ in 0..3 {
+        app.update();
+    }
+    let input = notes_input(&mut app, "notes");
+    app.world()
+        .get::<EditableText>(input)
+        .unwrap()
+        .editor
+        .selected_text()
+        .map(str::to_owned)
+}
+
+#[test]
+fn a_finger_that_lifts_in_the_frame_of_its_last_move_selects_nothing() {
+    for from_the_end in [false, true] {
+        for end in [
+            PointerAction::Release(PointerButton::Primary),
+            PointerAction::Cancel,
+        ] {
+            assert_eq!(
+                swipe_and_lift(from_the_end, end),
+                None,
+                "from the end: {from_the_end}, {end:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_long_placeholder_and_the_icon_keep_to_the_lines_of_a_text_field() {
+    let image: Handle<Image> = bevy::asset::uuid_handle!("3e9f4051-6273-4d84-8eb5-a0b6fc718b29");
+    let mut app = widgets_app();
+    let field = spawn_icon_field(
+        &mut app,
+        TextField::new("")
+            .with_placeholder("a long placeholder ".repeat(12))
+            .with_icon(image)
+            .with_lines(3),
+    );
+    let world = app.world();
+    let refs = *world.get::<TextFieldRefs>(field).unwrap();
+    // The top and bottom of a node's content box, or of the whole node.
+    let edges = |entity, content: bool| {
+        let node = world.get::<ComputedNode>(entity).unwrap();
+        let center = world
+            .get::<UiGlobalTransform>(entity)
+            .unwrap()
+            .translation
+            .y;
+        let rect = if content {
+            node.content_box()
+        } else {
+            node.border_box()
+        };
+        (center + rect.min.y, center + rect.max.y)
+    };
+    let (lines_top, lines_bottom) = edges(refs.input(), true);
+    assert!(
+        edges(refs.placeholder(), false).1 > lines_bottom,
+        "the placeholder is longer than the field"
+    );
+    let frame = world.get::<ChildOf>(refs.placeholder()).unwrap().parent();
+    let (top, bottom) = edges(frame, false);
+    assert!((top - lines_top).abs() <= 1.0, "{top} {lines_top}");
+    assert!(
+        (bottom - lines_bottom).abs() <= 1.0,
+        "{bottom} {lines_bottom}"
+    );
+    let clip = world.get::<CalculatedClip>(refs.placeholder());
+    assert!(
+        matches!(clip, Some(CalculatedClip::Rects(clips)) if clips
+            .iter()
+            .any(|clip| (clip.rect.height() - (bottom - top)).abs() <= 1.0)),
+        "cut off at the frame: {clip:?}"
+    );
+    let icon = edges(refs.icon().unwrap(), false);
+    assert!((icon.0 - lines_top).abs() <= 1.0, "{icon:?} {lines_top}");
 }
