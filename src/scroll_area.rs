@@ -33,6 +33,9 @@ use pan::{catch_flings, close_presses, forget_pointer, pan_with_finger};
 pub(crate) use popup_bar::{PopupScrollBar, popup_scroll_bar};
 use popup_bar::{place_popup_scroll_bars, theme_new_popup_scroll_bars, theme_popup_scroll_bars};
 
+/// The shortest a scroll thumb gets on a track at least this long, so it can still be grabbed.
+const MIN_THUMB_LENGTH: f32 = 24.0;
+
 /// Registers the systems and observers of [`ScrollArea`].
 #[derive(Copy, Clone, Debug)]
 pub struct ScrollAreaPlugin;
@@ -208,8 +211,11 @@ impl ScrollArea {
                     .id();
 
                 let mut spawn_bar = |orientation| {
-                    s.spawn((ScrollBar, Scrollbar::new(contents_ref, orientation, 0.0)))
-                        .id()
+                    s.spawn((
+                        ScrollBar,
+                        Scrollbar::new(contents_ref, orientation, MIN_THUMB_LENGTH),
+                    ))
+                    .id()
                 };
                 let refs = ScrollAreaRefs {
                     v_scrollbar: v_scroll.then(|| spawn_bar(ControlOrientation::Vertical)),

@@ -10,7 +10,7 @@ use bevy::prelude::*;
 use bevy::ui_widgets::{ControlOrientation, Scrollbar};
 use itertools::Either;
 
-use super::{ScrollBar, ScrollContents, ThumbData, ThumbFilter, theme_bar};
+use super::{MIN_THUMB_LENGTH, ScrollBar, ScrollContents, ThumbData, ThumbFilter, theme_bar};
 use crate::HoverLock;
 use crate::theme::Theme;
 
@@ -34,7 +34,7 @@ impl PopupScrollBar {
 pub(crate) fn popup_scroll_bar(list: Entity) -> impl Bundle {
     (
         ScrollBar,
-        Scrollbar::new(list, ControlOrientation::Vertical, 0.0),
+        Scrollbar::new(list, ControlOrientation::Vertical, MIN_THUMB_LENGTH),
         PopupScrollBar { list },
         Hovered::default(),
         Pickable::default(),
