@@ -13,7 +13,11 @@ left alone. The camera is read when the `Node` is added, so a
 `UiTargetCamera` inserted later is not seen: spawn it in the same bundle. An
 observer of `Insert, ChildOf` removes `UiRoot` again from a node parented
 after its `Node` was added (a scene writes `ChildOf` last), so the marker
-follows the hierarchy. A `PostStartup` system logs an `error!` (it does not
+follows the hierarchy. The `Name` "UiRoot" and the `TabGroup` that came with the
+marker go with it: a tab group directly inside the root's would make Bevy list
+its controls twice and leave others out of Tab navigation. A `Name` or
+`TabGroup` the app put on the node stays (so `remove_with_requires` is not
+used). A `PostStartup` system logs an `error!` (it does not
 panic) unless there is exactly one `UiRoot`; an app should spawn one. Two
 roots both get `UiRoot`, so a widget must not take `Single<.., With<UiRoot>>`;
 a popup is a `Float` child of its widget instead, which needs no root at all.
