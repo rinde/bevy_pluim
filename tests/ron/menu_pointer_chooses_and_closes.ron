@@ -1,0 +1,28 @@
+// A click opens a menu; choosing an entry reports it and closes, and a disabled entry does nothing.
+(
+    format_version: 3,
+    name: "a click opens a menu and a click on an entry chooses it and closes it",
+    setup: App(Menu),
+    steps: [
+        Wait(2),
+        MoveTo(Name("more")),
+        Click(Left),
+        Wait(3),
+        Check(Component(target: Name("more popover"), path: "PopoverState", is: Eq(Open))),
+        Check(Visible(Name("more menu"))),
+        // The disabled third entry, where it is at every text size; a click on it is refused by name.
+        MoveTo(Screen((330.0, 250.0))),
+        Click(Left),
+        Wait(2),
+        Check(Component(target: Name("more popover"), path: "PopoverState", is: Eq(Open))),
+        Check(Shows("Nothing chosen")),
+        MoveTo(Nth(3, Within(Name("more menu"), Component("MenuEntryView")))),
+        Click(Left),
+        Wait(2),
+        Check(Component(target: Name("more popover"), path: "PopoverState", is: Eq(Closed))),
+        Check(Not(Visible(Name("more menu")))),
+        Check(Shows("Chose Delete")),
+        Check(Resource(path: "Clicks.0", is: Eq(1))),
+    ],
+    expect: [],
+)

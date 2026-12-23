@@ -1630,6 +1630,7 @@ fn every_widgets_setup_screen_builds_and_shows_its_theme_button() {
         WidgetsSetup::Reveal,
         WidgetsSetup::Modal,
         WidgetsSetup::Popover,
+        WidgetsSetup::Menu,
     ];
     for screen in screens {
         let scenario = Scenario::new(format!("{screen:?}"))

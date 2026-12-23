@@ -8,7 +8,7 @@ fixed.
 ## What this is
 
 A reusable Bevy UI widget library built on Bevy's native `Node` UI: buttons,
-lists, combos, popovers, scroll areas, tabs, breadcrumbs, color palettes, a slider and a
+lists, combos, popovers, menus, scroll areas, tabs, breadcrumbs, color palettes, a slider and a
 numeric stepper, all themed from one `Theme` resource. It is used by nopjes,
 but it is a library in its own right.
 
@@ -95,6 +95,7 @@ which doc to open, and each doc links on to the design notes it relies on.
 - [`filter_combo.rs`](docs/modules/filter_combo.md): `FilterCombo`: a `Combo` whose popup has a search box that filters the options.
 - [`popup.rs`](docs/modules/popup.md): Crate-private controller of the combo popups and the popover: open state, placement, button look, closing and open/close side effects.
 - [`popover.rs`](docs/modules/popover.md): `Popover`: a popup beside an anchor node that holds the app's own contents.
+- [`menu.rs`](docs/modules/menu.md): `Menu`: a list of actions in a popover, one entry per `Item<MenuEntry>`.
 - [`float.rs`](docs/modules/float.md): `Float`: the viewport-placed popup layer, and the helpers that keep popups inside the window.
 - [`tooltip.rs`](docs/modules/tooltip.md): `Tooltip`: a popup shown after the pointer rests on a node, or a finger is held on it (a long press: no `Activate` on lift).
 - [`toast.rs`](docs/modules/toast.md): `Toast`: a short-lived message stacked along the bottom of its parent.

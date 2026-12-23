@@ -11,7 +11,7 @@ Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.m
 `FocusPlugin` is added by `WidgetsPlugin`. Design: [keyboard focus](../design/keyboard-focus.md).
 
 - `TabStop` marker (requires `TabIndex`) and `sync_tab_index`.
-- `RovingItem` / `RovingGroup` and `sync_roving_groups` for [composite widgets](../design/keyboard-focus.md#composite-widgets-are-one-tab-stop-with-arrow-keys).
+- `RovingItem` / `RovingGroup` (the `Vertical` keys are the menu's) and `sync_roving_groups` for [composite widgets](../design/keyboard-focus.md#composite-widgets-are-one-tab-stop-with-arrow-keys).
 - The focus ring: `draw_focus_ring`, in the set `DrawFocusRing` (`PostUpdate`, before layout). It touches only the entity that should have the ring and the one that had it.
 - `scroll_to_tabbed_focus` (`PostUpdate`, after layout and the focus events): in a frame with a Tab press, triggers `ScrollIntoView` on the entity the ring goes to, leaving a `VirtualList` to `virtual_list.rs` ([scrolling](../design/scrolling.md#a-scroll-area-scrolls-what-the-keys-focus-into-view)).
 - `AccessibilitySync` (`PostUpdate`, after `UiSystems::PostLayout`, where Bevy's `button_changed` sets `Role::Button`, and before `AccessibilitySystems::Update`): widgets set roles, toggled states and labels here so Bevy does not undo them. Helpers `sync_role`, `sync_toggled`, `sync_label`, `sync_value`, `clear_label`, `sync_controls`, `sync_labeled_by` write only on a difference; `node_id` maps an entity to its `accesskit::NodeId`.

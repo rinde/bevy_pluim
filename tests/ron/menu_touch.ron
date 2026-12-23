@@ -1,0 +1,38 @@
+// A finger opens a menu, chooses with a tap, pans a tall one without choosing and taps outside.
+(
+    format_version: 3,
+    name: "a finger opens a menu, chooses an entry and pans a tall menu without choosing",
+    setup: App(Menu),
+    steps: [
+        Wait(2),
+        TouchTap(Name("more")),
+        Wait(3),
+        Check(Component(target: Name("more popover"), path: "PopoverState", is: Eq(Open))),
+        // The disabled third entry, where it is at every text size; a tap on it is refused by name.
+        TouchTap(Screen((330.0, 250.0))),
+        Wait(2),
+        Check(Component(target: Name("more popover"), path: "PopoverState", is: Eq(Open))),
+        Check(Shows("Nothing chosen")),
+        TouchTap(Nth(1, Within(Name("more menu"), Component("MenuEntryView")))),
+        Wait(2),
+        Check(Component(target: Name("more popover"), path: "PopoverState", is: Eq(Closed))),
+        Check(Shows("Chose Duplicate")),
+        TouchTap(Name("tall")),
+        Wait(4),
+        TouchDown(at: Screen((640.0, 400.0)), finger: 0),
+        TouchMove(to: Screen((640.0, 380.0)), finger: 0),
+        TouchMove(to: Screen((640.0, 360.0)), finger: 0),
+        TouchMove(to: Screen((640.0, 340.0)), finger: 0),
+        TouchUp(finger: 0),
+        Wait(2),
+        Check(Component(target: Name("tall popover"), path: "ScrollPosition.0.y", is: Gt(40.0))),
+        Check(Component(target: Name("tall popover"), path: "PopoverState", is: Eq(Open))),
+        Check(Shows("Chose Duplicate")),
+        // The fling runs out before the next tap.
+        Wait(240),
+        TouchTap(Screen((100.0, 400.0))),
+        Wait(2),
+        Check(Component(target: Name("tall popover"), path: "PopoverState", is: Eq(Closed))),
+    ],
+    expect: [],
+)

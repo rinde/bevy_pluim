@@ -52,6 +52,7 @@ use bevy_pluim::light_dark_toggle::LightDarkToggle;
 use bevy_pluim::line_badge::{LineBadge, LineBadgeSize};
 use bevy_pluim::link::Link;
 use bevy_pluim::list::{CornerStyle, ItemHeader, ItemNote, List, ListLayout};
+use bevy_pluim::menu::{Menu, MenuActivated, MenuEntry};
 use bevy_pluim::modal::{Modal, ModalClosed, ModalRefs};
 use bevy_pluim::numeric_stepper::{NumericStepper, Value};
 use bevy_pluim::panel::{Panel, PanelRefs};

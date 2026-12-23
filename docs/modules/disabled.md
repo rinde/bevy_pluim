@@ -8,8 +8,9 @@ Cross-cutting design: [disabled widgets](../design/keyboard-focus.md#disabled-wi
 
 ## Behavior
 
-- Covers every widget with a `RovingGroup`: `SegmentedControl`, `FilterChips`, `Toolbar`, `Gallery` and `LightDarkToggle`. A new one is covered without code of its own. `TabBar` has no `RovingGroup`, see [tab bar](tab_bar.md).
+- Covers every widget with a `RovingGroup`: `SegmentedControl`, `FilterChips`, `Toolbar`, `Gallery`, `LightDarkToggle` and `Menu`. A new one is covered without code of its own. `TabBar` has no `RovingGroup`, see [tab bar](tab_bar.md).
 - Observers only, so nothing runs per frame: the group gaining or losing `InteractionDisabled`, and an item (`RovingItem`) being added.
+- A `Menu` also disables the entries whose `MenuEntry::disabled` is set, see [menu](menu.md).
 - An item it disabled carries `DisabledByOwner`, and only such an item is enabled again. Without the marker the component is the app's.
 
 ## Look
