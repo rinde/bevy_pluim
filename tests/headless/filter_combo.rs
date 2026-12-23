@@ -1,10 +1,10 @@
 //! `filter_combo` tests.
 
 use crate::helpers::{
-    CreatedViews, accessibility_node_of, check_that_hiding_a_panel_closes_the_combo, click_row,
-    headless_app, headless_app_with, input_text, item_views, items_of, label_of, mislabel,
-    pointer_location, rename, reset_accessibility_node, row_text, select_by_text, settle_frames,
-    spawn_row,
+    CreatedViews, accessibility_node_of, check_naming_a_combo,
+    check_that_hiding_a_panel_closes_the_combo, click_row, headless_app, headless_app_with,
+    input_text, item_views, items_of, label_of, mislabel, pointer_location, rename,
+    reset_accessibility_node, row_text, select_by_text, settle_frames, spawn_row,
 };
 use bevy::a11y::AccessibilityNode;
 use bevy::ecs::system::RunSystemOnce;
@@ -1267,4 +1267,63 @@ fn hiding_the_panel_of_an_open_filter_combo_closes_it() {
     settle_frames(&mut app);
     let refs = *app.world().get::<FilterComboRefs>(combo).unwrap();
     check_that_hiding_a_panel_closes_the_combo(&mut app, panel, combo, refs.button(), refs.popup());
+}
+
+#[test]
+fn a_filter_combo_takes_its_accessible_name_from_its_accessible_label() {
+    let mut app = headless_app();
+    let spawn = |app: &mut App| {
+        app.world_mut()
+            .spawn((
+                FilterCombo::default(),
+                Selection::builder()
+                    .zero_or_one()
+                    .build_with_items(["a", "b"].map(Item::new)),
+            ))
+            .id()
+    };
+    let combo = spawn(&mut app);
+    let named = spawn(&mut app);
+    app.world_mut()
+        .entity_mut(named)
+        .insert(AccessibleLabel::new("Speed"));
+    settle_frames(&mut app);
+    let refs = *app.world().get::<FilterComboRefs>(named).unwrap();
+    for node in [refs.button(), refs.input()] {
+        assert_eq!(label_of(&app, node), Some("Speed"));
+    }
+    assert!(app.world().get::<AccessibilityNode>(named).is_none());
+
+    let refs = *app.world().get::<FilterComboRefs>(combo).unwrap();
+    check_naming_a_combo(&mut app, combo, refs.button());
+    settle_frames(&mut app);
+    assert_eq!(label_of(&app, refs.input()), Some("Search"));
+}
+
+#[test]
+fn an_accessible_label_wins_over_the_name_of_a_filter_combo_and_keeps_its_query() {
+    let mut fa = filter_app();
+    let labels = |fa: &FilterApp| {
+        [fa.refs.button(), fa.refs.input()].map(|node| label_of(&fa.app, node).map(str::to_string))
+    };
+    let both = |name: &str| [name, name].map(|name| Some(name.to_string()));
+    assert_eq!(labels(&fa), both("City"));
+
+    fa.open();
+    fa.type_text("del");
+    for (label, name) in [
+        (Some("Town"), "Town"),
+        (Some("Place"), "Place"),
+        (None, "City"),
+    ] {
+        let mut combo = fa.app.world_mut().entity_mut(fa.combo);
+        match label {
+            Some(label) => combo.insert(AccessibleLabel::new(label)),
+            None => combo.remove::<AccessibleLabel>(),
+        };
+        fa.settle();
+        assert_eq!(labels(&fa), both(name));
+        assert_eq!(fa.query_text(), "del");
+        assert_eq!(fa.shown(), ["Delft"]);
+    }
 }

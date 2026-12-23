@@ -250,18 +250,22 @@ fn tab_palettes(spawner: In<StackChildSpawner>, mut commands: Commands) {
             Node { flex_direction: FlexDirection::Row, flex_wrap: FlexWrap::Wrap, align_items: AlignItems::FlexStart, column_gap: px(10.0), row_gap: px(10.0) }
             Children [
                 ColorPaletteCombo
+                ~{AccessibleLabel::new("Color")}
                 ~{ListLayout::VerticalGrid { columns: 11 }}
                 ~{Selection::reference(shared)}
                 --
                 ColorPaletteCombo
+                ~{AccessibleLabel::new("Color")}
                 ~{ListLayout::VerticalGrid { columns: 11 }}
                 ~{Selection::reference(shared)}
                 --
                 ColorPaletteCombo
+                ~{AccessibleLabel::new("Color")}
                 ~{ListLayout::VerticalGrid { columns: 11 }}
                 ~{Selection::reference(shared)}
                 --
                 ColorPaletteCombo
+                ~{AccessibleLabel::new("Color")}
                 ~{ListLayout::VerticalGrid { columns: 11 }}
                 @{Selection::builder().zero_or_one().scene_with_items_ref(colors)}
                 --
@@ -273,6 +277,7 @@ fn tab_palettes(spawner: In<StackChildSpawner>, mut commands: Commands) {
                 }
                 Children [
                     ~{Combo}
+                    ~{AccessibleLabel::new("Country")}
                     @{Selection::builder().zero_or_one().scene_with_items(countries())}
                     --
                     ~{PushButton::from_label("Button on a card")}

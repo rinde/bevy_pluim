@@ -107,6 +107,7 @@ pub(super) fn fill_modals(
         ));
         commands.spawn((
             Combo,
+            AccessibleLabel::new("Track"),
             Selection::builder()
                 .one()
                 .build_with_items(["Keep the track", "Remove the track"].map(Item::new)),
