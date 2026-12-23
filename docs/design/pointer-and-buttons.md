@@ -77,7 +77,9 @@ reads `MouseEvent`, which is sent on the node under the pointer before any `Poin
 stopped on the way up, so a `List` row is heard while `keep_other_buttons_from_picking` still
 keeps the click from the `ListBox`. When the long press opens, the press is canceled up to the
 root (`end_press`) and the finger is claimed (`TouchPans::claim`), so it counts as panned: its
-lift picks, activates and closes nothing, and its drag scrolls nothing. A pan therefore opens no
+lift picks, activates and closes nothing, and its drag scrolls nothing. Bevy's `ListBox` and
+tab list pick on `PointerClick` itself, so `List` rows and `TabBar` tabs each stop that click for
+a finger that panned or was claimed. A pan therefore opens no
 menu, and neither does a touch that stops a fling. A `Tooltip` under the same finger stays away:
 the menu wins. `MouseEvent` carries the pointer's position, which `UiViewport::ui_point` turns
 into the UI coordinates the menu is placed at.

@@ -1916,6 +1916,15 @@ fn context_menu(world: &mut World) {
             .build_with_items(countries()),
         ChildOf(root),
     ));
+    world.spawn((
+        Name::new("context tabs"),
+        TabBar,
+        ContextMenu::new(menu),
+        Selection::builder()
+            .one()
+            .build_with_items(["First", "Second"].map(|s| Item::new(s.to_string()))),
+        ChildOf(root),
+    ));
     let rows = (1..=100).map(|row| Item::new(format!("Row {row}")));
     world.entity_mut(root).with_children(|root| {
         root.spawn((

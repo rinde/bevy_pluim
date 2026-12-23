@@ -2,7 +2,9 @@
 
 use std::time::Duration;
 
-use crate::helpers::{headless_app, lay_out, press_key_on, selected_items, settle};
+use crate::helpers::{
+    headless_app, lay_out, press_key_on, selected_items, settle, spawn_tab_bar, tabs_of,
+};
 use bevy::camera::NormalizedRenderTarget;
 use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::picking::backend::HitData;
@@ -263,6 +265,19 @@ fn a_node_inside_opens_it_and_a_disabled_one_does_not() {
         .insert(InteractionDisabled);
     secondary_click(&mut screen.app, button);
     assert_eq!(screen.state(), PopoverState::Closed);
+
+    let outer = screen.plain_node();
+    screen
+        .app
+        .world_mut()
+        .entity_mut(node)
+        .insert(ChildOf(outer));
+    secondary_click(&mut screen.app, button);
+    assert_eq!(
+        screen.state(),
+        PopoverState::Closed,
+        "no outer menu instead"
+    );
 }
 
 #[test]
@@ -488,6 +503,46 @@ fn a_row_of_a_scrolled_virtual_list_gives_its_own_item() {
     settle(&mut screen.app);
     assert_eq!(screen.target(), Some((list, item)));
     assert!(selected_items(&screen.app, list).is_empty());
+}
+
+#[test]
+fn a_held_finger_on_a_tab_opens_the_menu_and_selects_no_tab() {
+    let mut screen = screen();
+    let bar = spawn_tab_bar(
+        &mut screen.app,
+        Selection::builder()
+            .one()
+            .build_with_items(["First", "Second"].map(|s| Item::new(s.to_string()))),
+    );
+    screen
+        .app
+        .world_mut()
+        .entity_mut(bar)
+        .insert(ContextMenu::new(screen.menu));
+    settle(&mut screen.app);
+    let second = tabs_of(&screen.app, bar)[1];
+    hold(&mut screen.app, second);
+    lift(&mut screen.app, second, FINGER, PointerButton::Primary);
+    settle(&mut screen.app);
+    assert_eq!(screen.state(), PopoverState::Open);
+    let first = selected_items(&screen.app, bar);
+    assert_eq!(
+        first,
+        [screen
+            .app
+            .world()
+            .get::<ItemValues>(bar)
+            .unwrap()
+            .iter()
+            .next()
+            .unwrap()]
+    );
+
+    screen.close();
+    press(&mut screen.app, second, FINGER, PointerButton::Primary);
+    lift(&mut screen.app, second, FINGER, PointerButton::Primary);
+    settle(&mut screen.app);
+    assert_ne!(selected_items(&screen.app, bar), first, "a tap selects");
 }
 
 /// Picking sends an event to each node under the pointer, a row and its list, in either order.

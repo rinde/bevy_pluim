@@ -25,6 +25,12 @@
         Check(Component(target: Name("context popover"), path: "PopoverState", is: Eq(Closed))),
         Check(Component(target: Within(Name("context scroll area"), Component("ScrollContents")), path: "ScrollPosition.0.y", is: Gt(40.0))),
         Check(App(Selected(of: Name("context virtual list"), items: []))),
+        TouchDown(at: Role(role: Tab, label: "Second"), finger: 0),
+        Wait(60),
+        TouchUp(finger: 0),
+        Wait(3),
+        Check(Component(target: Name("context popover"), path: "PopoverState", is: Eq(Open))),
+        Check(App(Selected(of: Name("context tabs"), items: ["First"]))),
     ],
     expect: [],
 )

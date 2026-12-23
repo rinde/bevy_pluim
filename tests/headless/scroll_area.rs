@@ -1,8 +1,8 @@
 //! `scroll_area` tests.
 
 use crate::helpers::{
-    headless_app, hover, item_views, lay_out, pointer_location, real_input, settle_frames, tick,
-    wheel_app,
+    headless_app, hover, item_views, lay_out, pointer_location, real_input, selected_items,
+    settle_frames, tabs_of, tick, wheel_app,
 };
 use bevy::MinimalPlugins;
 use bevy::asset::AssetPlugin;
@@ -29,6 +29,7 @@ use bevy_pluim::push_button::PushButton;
 use bevy_pluim::scroll_area::{ClearOfCorners, ScrollArea, ScrollBar, ScrollContents};
 use bevy_pluim::select::{Item, Selection};
 use bevy_pluim::slider::Slider;
+use bevy_pluim::tab_bar::TabBar;
 use bevy_pluim::theme::{Theme, ThemeMode};
 use bevy_pluim::virtual_list::{RowHeight, VirtualList, VirtualListRow};
 
@@ -937,6 +938,30 @@ fn touch_gesture(app: &mut App, target: Entity, moves: &[Vec2]) {
         hit: hit(),
     });
     app.update();
+}
+
+#[test]
+fn a_finger_that_pans_from_a_tab_and_lifts_on_it_selects_nothing() {
+    let (mut app, area, _) = fling_app();
+    let bar = app
+        .world_mut()
+        .spawn((
+            TabBar,
+            Selection::builder()
+                .one()
+                .build_with_items(["First", "Second"].map(|s| Item::new(s.to_string()))),
+            ChildOf(area),
+        ))
+        .id();
+    app.update();
+    app.update();
+    let second = tabs_of(&app, bar)[1];
+    let before = selected_items(&app, bar);
+
+    touch_gesture(&mut app, second, &[Vec2::new(0.0, -20.0)]);
+    assert_eq!(selected_items(&app, bar), before, "a pan");
+    touch_gesture(&mut app, second, &[]);
+    assert_ne!(selected_items(&app, bar), before, "a tap");
 }
 
 #[expect(clippy::cast_sign_loss, reason = "a settle time is not negative")]

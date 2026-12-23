@@ -51,7 +51,7 @@ impl Plugin for ContextMenuPlugin {
 /// A secondary click opens it at the pointer, a finger held for
 /// [`TOOLTIP_DELAY_SECS`] without moving where the finger is, and the menu key or Shift+F10 at
 /// the focused node, or the active row of a focused list. The nearest `ContextMenu` around what
-/// was pointed at counts. It does not open with [`InteractionDisabled`] on its node.
+/// was pointed at counts: with [`InteractionDisabled`] on its node, no menu opens.
 ///
 /// The [`Menu`] is a child of a [`Popover`] that starts closed, spawned as any popover is: not
 /// inside this node. Many nodes may name one menu; [`ContextTarget`] on it says which one opened
@@ -128,7 +128,7 @@ pub(crate) struct Found {
 /// Finds the [`ContextMenu`] that a node belongs to.
 #[derive(SystemParam)]
 pub(crate) struct ContextNodes<'w, 's> {
-    contexts: Query<'w, 's, &'static ContextMenu, Without<InteractionDisabled>>,
+    contexts: Query<'w, 's, (&'static ContextMenu, Has<InteractionDisabled>)>,
     parents: Query<'w, 's, &'static ChildOf>,
     menus: Query<'w, 's, (), With<Menu>>,
     popovers: Query<'w, 's, (), With<Popover>>,
@@ -141,9 +141,12 @@ impl ContextNodes<'_, '_> {
 
     /// The nearest context menu at or around `target`, unless `target` is in that menu's popover.
     pub(crate) fn at(&self, target: Entity) -> Option<Found> {
-        let (node, &ContextMenu { menu }) = self
+        let (node, (&ContextMenu { menu }, disabled)) = self
             .chain(target)
             .find_map(|node| Some((node, self.contexts.get(node).ok()?)))?;
+        if disabled {
+            return None;
+        }
         let popover = self
             .menus
             .contains(menu)

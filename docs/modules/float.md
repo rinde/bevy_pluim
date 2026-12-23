@@ -11,7 +11,8 @@ Cross-cutting design: [popups](../design/popups.md).
 - `Float` requires Bevy's `FixedNode`: it stays a child of its widget but is placed by `left` / `top` in the viewport (logical pixels) and takes no layout, clipping or transform from ancestors, so a surrounding `ScrollArea` does not clip it.
 - A theme restyle rounds a `Float` by `panel_radius`, except one that is also a `List`, whose corners the list sets.
 - `GlobalZIndex(1000)` and large shadow. It is the popup layer of `Combo`, `FilterCombo`, `ColorPaletteCombo`, `Popover`, `Tooltip` and `Callout`; a `Popover` sets its own `GlobalZIndex`.
-- Placement math (crate-private): the combos and `Popover` ([`popup.rs`](popup.md)) use `keep_in_window_x` and `fit_vertically`, `Tooltip` `keep_in_window_x` and `below_or_above` (never capped), [`Callout`](callout.md) `fit_at_point` (`offset` below and right of a point, flipping left or above at the edges).
+- Placement math (crate-private): the combos and `Popover` ([`popup.rs`](popup.md)) use `keep_in_window_x` and `fit_vertically`, `Tooltip` `keep_in_window_x` and `below_or_above` (never capped), [`Callout`](callout.md) and a popover opened by a [context menu](context_menu.md) `fit_at_point` (`offset` below and right of a point, flipping left or above at the edges; no offset for the menu).
+- `UiViewport::ui_point` (crate-private) turns a pointer position, in logical pixels of the render target, into the UI coordinates of a node (camera viewport and UI scale); it is unchanged where the camera is unknown.
 - `fit_vertically` returns `top` and `max_height`, with a 10 px `WINDOW_MARGIN`: below the button, or above when it would run off the bottom.
 
 ## Edge cases

@@ -173,7 +173,8 @@ refuses to click a disabled target, so the scenarios hit `Archive` by position.
 ### The `ContextMenu` screen
 
 `context area` (200 by 120 px, with the tooltip `Area tip`), `context list` (five countries, pick
-zero or one) and `context virtual list` (100 rows in `context scroll area`) all open the one menu
+zero or one), `context tabs` (`First`, `Second`) and `context virtual list` (100 rows in
+`context scroll area`) all open the one menu
 `context menu` (`Rename`, `Delete`) in `context popover`. A label reads `Nothing chosen`, then
 `Chose ENTRY on ITEM`, or `on the area`.
 

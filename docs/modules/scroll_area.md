@@ -49,6 +49,7 @@ An area clips to a rectangle. One at the bottom of a rounded `Card` needs the op
 - **Pan:** a one-finger drag over contents scrolls (`pan_with_finger`, through `scroll_by`, shared with the wheel). Each node under the finger names an area as the wheel would; the one of the front-most hit (camera order, then depth, never event order) wins, or the innermost one nested in it. A sideways-only area takes a mostly vertical drag as horizontal. A press on a node with the crate-private `OwnsTouchDrag` marker (required by `Slider`, `NumericStepper` and `ScrollBar`) inside that area or in front of it keeps its own drag; one behind it and outside it does not stop the pan.
 - `TouchPans` forgets a finger when its pointer entity is despawned.
 - It is a pan once the finger moves more than `DRAG_THRESHOLD` (3 px). Then the content follows the whole travel, and the press is ended up to the area (`end_press`, `Cancel(CancelCause::Widget)`), so buttons do not activate. `TouchPans` remembers it, `lib.rs` sends no `Click`, and combos ignore the lift. A shorter drag is a tap.
+- A long press can claim a finger (`TouchPans::claim`, from [`ContextMenu`](context_menu.md)): it then counts as panned, and its drag scrolls nothing and flings nothing.
 
 ## Fling
 
