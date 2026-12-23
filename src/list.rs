@@ -6,22 +6,24 @@ use accesskit::Role;
 use bevy::a11y::AccessibilityNode;
 use bevy::ecs::entity::EntityHashSet;
 use bevy::ecs::lifecycle::HookContext;
-use bevy::ecs::system::SystemId;
+use bevy::ecs::system::{SystemId, SystemParam};
 use bevy::ecs::world::DeferredWorld;
 use bevy::input::ButtonState;
 use bevy::input::keyboard::KeyboardInput;
-use bevy::input_focus::{FocusedInput, InputFocus};
+use bevy::input_focus::{FocusedInput, InputFocus, InputFocusVisible};
 use bevy::picking::events::PointerClick;
 use bevy::picking::hover::Hovered;
 use bevy::platform::collections::HashSet;
 use bevy::prelude::*;
 use bevy::ui::{Selectable, Selected};
 use bevy::ui_widgets::{
-    ActiveDescendant, Button, ListBox, ListBoxMultiSelect, ListItem, ReselectListRow, ValueChange,
+    ActiveDescendant, Button, ListBox, ListBoxMultiSelect, ListItem, ReselectListRow,
+    ScrollIntoView, ValueChange,
 };
 use bevy::window::PrimaryWindow;
 use itertools::Either;
 
+use crate::float::UiViewport;
 use crate::focus::{AccessibilitySync, TabStop, sync_label, sync_role};
 use crate::scroll_area::TouchPans;
 use crate::select::{
@@ -76,6 +78,7 @@ impl Plugin for ListPlugin {
             .add_observer(keep_panned_clicks_from_list)
             .add_observer(keep_other_buttons_from_picking)
             .add_observer(keep_navigation_keys)
+            .add_observer(move_by_repeat_or_page)
             .add_observer(pass_first_presses_from_descendants)
             .add_observer(handle_custom_view_mouse_events)
             .add_observer(handle_mouse_events)
@@ -932,8 +935,8 @@ fn on_reselect_row(
 
 /// Keeps the keys a focused [`List`] navigates with from bubbling past it.
 ///
-/// The `ListBox` stops a first press itself but lets repeats and the release bubble to the
-/// window, where directional navigation would move the focus out. Keys from a focused
+/// The `ListBox` stops a first press of its own keys but lets repeats, releases and the page
+/// keys bubble to the window, where directional navigation would move the focus out. Keys from a focused
 /// descendant go on: see [`pass_first_presses_from_descendants`].
 fn keep_navigation_keys(
     mut input: On<FocusedInput<KeyboardInput>>,
@@ -944,8 +947,157 @@ fn keep_navigation_keys(
     if focus.get() != Some(list) || !lists.contains(list) {
         return;
     }
-    if is_navigation_key(input.event().input.key_code) {
+    let key_code = input.event().input.key_code;
+    if is_navigation_key(key_code) || matches!(key_code, KeyCode::PageUp | KeyCode::PageDown) {
         input.propagate(false);
+    }
+}
+
+/// Moves the active row of a focused [`List`] for what the `ListBox` leaves out: held arrow
+/// keys, Page Up and Page Down.
+fn move_by_repeat_or_page(
+    input: On<FocusedInput<KeyboardInput>>,
+    focus: Res<InputFocus>,
+    mut focus_visible: ResMut<InputFocusVisible>,
+    lists: Query<(&ActiveDescendant, &ListLayout), With<List>>,
+    children: Query<&Children>,
+    items: Query<Has<Selected>, With<ListItem>>,
+    pages: Pages,
+    mut commands: Commands,
+) {
+    let list = input.event_target();
+    if focus.get() != Some(list) {
+        return;
+    }
+    let Ok((active, &layout)) = lists.get(list) else {
+        return;
+    };
+    let key = &input.event().input;
+    let (forward, page) = match key.key_code {
+        KeyCode::ArrowUp | KeyCode::ArrowLeft if key.repeat => (false, false),
+        KeyCode::ArrowDown | KeyCode::ArrowRight if key.repeat => (true, false),
+        KeyCode::PageUp => (false, true),
+        KeyCode::PageDown => (true, true),
+        _ => return,
+    };
+    if key.state != ButtonState::Pressed {
+        return;
+    }
+    // The rows the `ListBox` itself steps through.
+    let rows: Vec<Entity> = children
+        .iter_descendants(list)
+        .filter(|row| items.contains(*row))
+        .collect();
+    let Some(bottom) = rows.len().checked_sub(1) else {
+        return;
+    };
+    let current = rows
+        .iter()
+        .position(|row| Some(*row) == active.0)
+        .or_else(|| rows.iter().position(|row| items.get(*row) == Ok(true)));
+    let next = match (current, page) {
+        (Some(current), true) => pages.from(list, layout, &rows, current, forward),
+        (None, true) => 0,
+        (Some(current), false) if forward && current < bottom => current + 1,
+        (Some(current), false) if !forward && current > 0 => current - 1,
+        (_, false) if forward => 0,
+        (_, false) => bottom,
+    };
+    let Some(&row) = rows.get(next) else {
+        return;
+    };
+    focus_visible.0 = true;
+    commands.entity(list).insert(ActiveDescendant(Some(row)));
+    commands.trigger(ScrollIntoView { entity: row });
+}
+
+/// Measures how far Page Up and Page Down move in a [`List`], from the last layout.
+#[derive(SystemParam)]
+struct Pages<'w, 's> {
+    nodes: Query<'w, 's, (&'static ComputedNode, &'static UiGlobalTransform)>,
+    areas: Query<'w, 's, (&'static Node, Has<FixedNode>)>,
+    parents: Query<'w, 's, &'static ChildOf>,
+    viewport: UiViewport<'w, 's>,
+}
+
+impl Pages<'_, '_> {
+    /// The index in `rows` a page on from `current`: the furthest row within the length of
+    /// the view, one row on at least, and the end of the list when there is none.
+    fn from(
+        &self,
+        list: Entity,
+        layout: ListLayout,
+        rows: &[Entity],
+        current: usize,
+        forward: bool,
+    ) -> usize {
+        let horizontal = matches!(layout, ListLayout::Horizontal);
+        // Where a row is along the paging axis and across it.
+        let spot = |row: Entity| {
+            let (computed, transform) = self.nodes.get(row).ok()?;
+            let center = transform.translation * computed.inverse_scale_factor();
+            let spot = if horizontal { center } else { center.yx() };
+            (computed.size() != Vec2::ZERO).then_some(spot)
+        };
+        let end = if forward {
+            rows.len().saturating_sub(1)
+        } else {
+            0
+        };
+        let Some(from) = rows.get(current).and_then(|row| spot(*row)) else {
+            return current;
+        };
+        let sign = if forward { 1.0 } else { -1.0 };
+        // Each row further on: its index, how far on it is and how far to the side.
+        let further: Vec<(usize, f32, f32)> = rows
+            .iter()
+            .enumerate()
+            .filter_map(|(index, row)| {
+                let to = spot(*row)?;
+                let on = (to.x - from.x) * sign;
+                (on > 0.5).then(|| (index, on, (to.y - from.y).abs()))
+            })
+            .collect();
+        let length = self.view_length(list, horizontal) + 0.5;
+        let reach = further
+            .iter()
+            .map(|&(_, on, _)| on)
+            .filter(|on| *on <= length)
+            .max_by(f32::total_cmp)
+            .or_else(|| further.iter().map(|&(_, on, _)| on).min_by(f32::total_cmp));
+        let Some(reach) = reach else {
+            return end;
+        };
+        further
+            .iter()
+            .filter(|(_, on, _)| (on - reach).abs() <= 0.5)
+            .min_by(|a, b| a.2.total_cmp(&b.2))
+            .map_or(end, |&(index, ..)| index)
+    }
+
+    /// The length of what `list` scrolls in, itself or around it, else of the window.
+    fn view_length(&self, list: Entity, horizontal: bool) -> f32 {
+        let along = |size: Vec2| if horizontal { size.x } else { size.y };
+        for entity in std::iter::once(list).chain(self.parents.iter_ancestors(list)) {
+            let Ok((node, fixed)) = self.areas.get(entity) else {
+                continue;
+            };
+            let overflow = if horizontal {
+                node.overflow.x
+            } else {
+                node.overflow.y
+            };
+            if overflow == OverflowAxis::Scroll
+                && let Ok((computed, _)) = self.nodes.get(entity)
+            {
+                return along(computed.size() * computed.inverse_scale_factor());
+            }
+            // A popup is not clipped by what is around it.
+            if fixed {
+                break;
+            }
+        }
+        self.viewport.size_of(list).map_or(0.0, along)
     }
 }
 
