@@ -26,6 +26,11 @@ pub(super) fn feedback(spawner: In<StackChildSpawner>, icon: Res<Icon>, mut comm
                         ~{Tooltip::new("A tooltip appears after half a second")}
                     })
                     --
+                    @variant("Tooltip with a long text", bsn! {
+                        ~{PushButton::from_label("Why is this closed?")}
+                        ~{Tooltip::new("The line is closed because the signal box at the junction is being replaced, so trains are diverted over the branch until the new one has been tested")}
+                    })
+                    --
                     @variant("The tooltip an icon button carries", bsn! {
                         IconButton { icon: {icon}, name: "Hover me too", size: IconButtonSize::Regular }
                     })

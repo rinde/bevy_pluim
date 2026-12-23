@@ -17,6 +17,7 @@ use crate::{CancelCause, DRAG_THRESHOLD, HoverLock, MouseEvent, MouseKind, end_p
 /// Seconds a [`Tooltip`] node must be hovered, held or keyboard-focused before the popup shows.
 pub const TOOLTIP_DELAY_SECS: f32 = 0.5;
 
+const MAX_WIDTH: f32 = 320.0;
 const MARGIN: f32 = 6.0;
 const GAP: f32 = 6.0;
 
@@ -155,6 +156,7 @@ struct TooltipRef(Entity);
 fn popup_node(theme: &Theme) -> Node {
     Node {
         position_type: PositionType::Absolute,
+        max_width: Val::Px(MAX_WIDTH),
         padding: UiRect::axes(Val::Px(8.0), Val::Px(4.0)),
         border: UiRect::all(theme.border_thickness),
         ..default()
@@ -394,6 +396,7 @@ fn spawn_popup(commands: &mut Commands, theme: &Theme, owner: Entity, text: &str
     commands.spawn((
         TooltipText,
         Text::new(text),
+        TextLayout::linebreak(LineBreak::WordOrCharacter),
         text_font(theme),
         TextColor(theme.colors().text_primary),
         Pickable::IGNORE,
@@ -439,9 +442,17 @@ fn place_popups(
         if popup_size == Vec2::ZERO {
             continue;
         }
+        let target = viewport.size_of(popup.owner());
+        let max_width = Val::Px(target.map_or(MAX_WIDTH, |target| {
+            MAX_WIDTH.min(2.0f32.mul_add(-MARGIN, target.x).max(0.0))
+        }));
+        // The size is of the old width: place it once laid out at the new one.
+        if node.max_width != max_width {
+            node.max_width = max_width;
+            continue;
+        }
         let center = owner_transform.translation * scale;
         let mut left = center.x - popup_size.x / 2.0;
-        let target = viewport.size_of(popup.owner());
         if let Some(target) = target {
             left = keep_in_window_x(left, popup_size.x, target.x, MARGIN);
         }
