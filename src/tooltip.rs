@@ -1,11 +1,14 @@
 //! `Tooltip`: a small popup with a short text after the pointer rests on a node.
 
+use bevy::a11y::{AccessibilityNode, AccessibilitySystems};
+use bevy::ecs::entity::EntityHashSet;
 use bevy::picking::hover::Hovered;
 use bevy::picking::pointer::PointerId;
 use bevy::prelude::*;
-use bevy::ui::{ComputedNode, Pressed, UiGlobalTransform};
+use bevy::ui::{ComputedNode, Pressed, UiGlobalTransform, UiSystems};
 
 use crate::float::{Float, UiViewport, below_or_above, keep_in_window_x};
+use crate::focus::AccessibilitySync;
 use crate::theme::Theme;
 use crate::{CancelCause, DRAG_THRESHOLD, HoverLock, MouseEvent, MouseKind, end_press};
 
@@ -36,6 +39,14 @@ impl Plugin for TooltipPlugin {
                     restyle_popups.run_if(resource_changed::<Theme>),
                 )
                     .chain(),
+            )
+            // After the widgets' labels, which decide whether the text says anything new.
+            .add_systems(
+                PostUpdate,
+                sync_accessibility
+                    .after(UiSystems::PostLayout)
+                    .after(AccessibilitySync)
+                    .before(AccessibilitySystems::Update),
             );
     }
 }
@@ -45,6 +56,9 @@ impl Plugin for TooltipPlugin {
 ///
 /// A long press cancels the press: the lift activates nothing. Empty text shows no popup. Insert
 /// a `Tooltip` again to change the text.
+///
+/// The text is also the description of the node's accessibility node, unless it repeats the label
+/// or something else has described the node.
 #[derive(Component, Clone, Debug, PartialEq, Eq, Reflect)]
 #[reflect(Component)]
 #[require(Hovered, TooltipClock)]
@@ -59,6 +73,10 @@ impl Tooltip {
         Self { text: text.into() }
     }
 }
+
+/// The description [`sync_accessibility`] wrote; any other one is not ours to change.
+#[derive(Component, Debug)]
+struct TooltipDescription(String);
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
 struct TooltipClock {
@@ -383,6 +401,59 @@ fn restyle_popups(
             if let Ok((mut font, mut color)) = texts.get_mut(*child) {
                 font.set_if_neq(text_font(&theme));
                 color.set_if_neq(TextColor(theme.colors().text_primary));
+            }
+        }
+    }
+}
+
+fn sync_accessibility(
+    mut removed: RemovedComponents<Tooltip>,
+    mut nodes: ParamSet<(
+        Query<
+            Entity,
+            (
+                With<Tooltip>,
+                Or<(Changed<Tooltip>, Changed<AccessibilityNode>)>,
+            ),
+        >,
+        Query<(
+            Option<&Tooltip>,
+            Option<&TooltipDescription>,
+            &mut AccessibilityNode,
+        )>,
+    )>,
+    mut commands: Commands,
+) {
+    let mut affected: EntityHashSet = removed.read().collect();
+    affected.extend(nodes.p0().iter());
+    let mut nodes = nodes.p1();
+    for entity in affected {
+        let Ok((tooltip, written, mut node)) = nodes.get_mut(entity) else {
+            continue;
+        };
+        let current = node.description();
+        let ours = written.is_some_and(|written| current == Some(written.0.as_str()));
+        let wanted = tooltip
+            .map(|tooltip| tooltip.text.as_str())
+            .filter(|text| !text.is_empty() && node.label() != Some(*text));
+        match wanted {
+            Some(text) if current.is_none() || ours => {
+                if current != Some(text) {
+                    node.set_description(text);
+                }
+                if written.is_none_or(|written| written.0 != text) {
+                    commands
+                        .entity(entity)
+                        .insert(TooltipDescription(text.to_owned()));
+                }
+            }
+            _ => {
+                if wanted.is_none() && ours {
+                    node.clear_description();
+                }
+                if written.is_some() {
+                    commands.entity(entity).remove::<TooltipDescription>();
+                }
             }
         }
     }

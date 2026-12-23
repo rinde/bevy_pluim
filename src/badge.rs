@@ -253,7 +253,13 @@ fn sync_badges(
                 Some(badge) if access.description() != Some(badge.text.as_str()) => {
                     access.set_description(badge.text.as_str());
                 }
-                None if access.description().is_some() => access.clear_description(),
+                // Clear only the badge's own text: a `Tooltip` or the app may describe the host.
+                None if badge_ref
+                    .and_then(|r| labels.get(r.0).ok())
+                    .is_some_and(|(text, ..)| access.description() == Some(text.0.as_str())) =>
+                {
+                    access.clear_description();
+                }
                 _ => {}
             }
         }
