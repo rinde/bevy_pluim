@@ -24,9 +24,9 @@ use crate::{DRAG_THRESHOLD, MouseEvent, MouseKind, end_press};
 #[derive(Resource, Debug, Default)]
 pub(crate) struct TouchPans {
     pans: HashMap<PointerId, Pan>,
-    /// Presses that landed on a flinging area, as the finger, the node pressed and the area,
-    /// whose pressed look is ended by [`end_caught_presses`] once the press has been delivered.
-    pub(super) caught: Vec<(PointerId, Entity, Entity)>,
+    /// Fingers whose press reached a flinging area, for [`catch_flings`] to resolve once the
+    /// whole press has been delivered.
+    pub(super) on_fling: Vec<PointerId>,
 }
 
 impl TouchPans {
@@ -35,7 +35,7 @@ impl TouchPans {
     pub(crate) fn panned(&self, pointer: PointerId) -> bool {
         self.pans
             .get(&pointer)
-            .is_some_and(|pan| pan.panning || pan.caught)
+            .is_some_and(|pan| pan.panning || pan.caught().is_some())
     }
 }
 
@@ -63,9 +63,6 @@ struct Pan {
     /// How much of the finger's travel since the press has been scrolled.
     applied: Vec2,
     panning: bool,
-    /// The finger went down on an area that was flinging and stopped it: like a pan, its lift
-    /// is not a tap.
-    caught: bool,
     /// The finger's travel since the press at the times it was seen (seconds of [`Time`]),
     /// the last ~[`VELOCITY_WINDOW`] of it, from which the fling starts.
     samples: VecDeque<(f32, Vec2)>,
@@ -80,21 +77,40 @@ struct UnderFinger {
     node: Entity,
     area: Entity,
     rank: HitRank,
+    /// The area was flinging when the finger went down.
+    flinging: bool,
 }
 
 impl Pan {
+    /// The flinging area the press resolves to: the finger stops it, and its lift is not a tap.
+    fn caught(&self) -> Option<Entity> {
+        let PanTarget::Area(target) = self.target else {
+            return None;
+        };
+        self.under
+            .iter()
+            .any(|hit| hit.area == target && hit.flinging)
+            .then_some(target)
+    }
+
     /// Takes in one node of the press. The nodes arrive in no particular order.
     fn add(
         &mut self,
         node: Entity,
         found: PanTarget,
         rank: HitRank,
+        flinging: bool,
         hierarchy: &Query<(Option<&ChildOf>, Has<FixedNode>)>,
     ) {
         match found {
             PanTarget::Nothing => return,
             PanTarget::OwnDrag => self.own_drags.push((node, rank)),
-            PanTarget::Area(area) => self.under.push(UnderFinger { node, area, rank }),
+            PanTarget::Area(area) => self.under.push(UnderFinger {
+                node,
+                area,
+                rank,
+                flinging,
+            }),
         }
         self.target = self.resolve(hierarchy);
     }
@@ -105,15 +121,19 @@ impl Pan {
         let PanTarget::Area(area) = target_area(&self.under, hierarchy) else {
             return PanTarget::Nothing;
         };
-        let front = self
+        let Some(front) = self
             .under
             .iter()
             .filter(|hit| hit.area == area)
             .map(|hit| hit.rank)
-            .min();
-        let kept = self.own_drags.iter().any(|&(node, rank)| {
-            front.is_none_or(|front| rank <= front) || inside(hierarchy, node, area)
-        });
+            .min()
+        else {
+            return PanTarget::Nothing;
+        };
+        let kept = self
+            .own_drags
+            .iter()
+            .any(|&(node, rank)| rank <= front || inside(hierarchy, node, area));
         if kept {
             PanTarget::OwnDrag
         } else {
@@ -201,15 +221,9 @@ pub(super) fn pan_with_finger(
     match event.kind {
         MouseKind::Pressed(PointerButton::Primary) => {
             let found = find_pan_target(event.entity, &hierarchy, &own_drag, &scrolled);
-            let area = match found {
-                PanTarget::Area(area) => Some(area),
-                PanTarget::Nothing | PanTarget::OwnDrag => None,
-            };
-            // As on iOS, a finger landing on a flinging area stops it and is not a tap.
-            let caught = area.is_some_and(|area| flinging.contains(area));
-            if let Some(area) = area.filter(|_| caught) {
-                commands.entity(area).try_remove::<Fling>();
-                pans.caught.push((event.pointer, event.entity, area));
+            let on_flinging = matches!(found, PanTarget::Area(area) if flinging.contains(area));
+            if on_flinging {
+                pans.on_fling.push(event.pointer);
             }
             let pan = pans.pans.entry(event.pointer).or_default();
             if !pan.pressing {
@@ -219,13 +233,13 @@ pub(super) fn pan_with_finger(
                     ..default()
                 };
             }
-            pan.caught |= caught;
             let (camera, depth) = event.press_hit.unwrap_or((Entity::PLACEHOLDER, 0.0));
             let order = cameras.get(camera).map_or(0, |camera| camera.order);
             pan.add(
                 event.entity,
                 found,
                 (Reverse(order), FloatOrd(depth)),
+                on_flinging,
                 &hierarchy,
             );
         }
@@ -426,17 +440,28 @@ pub(crate) fn step_flings(
     }
 }
 
-/// Ends the pressed look of the nodes a finger landed on while their area was flinging, so its
-/// lift activates nothing. Runs after the frame's pointer events, which may press the node late.
-pub(super) fn end_caught_presses(
+/// Stops the fling of the area a finger's press resolves to and ends the press there, so its
+/// lift activates nothing; as on iOS. Runs after the frame's pointer events, so the whole press is
+/// gathered and `Pressed` is inserted.
+pub(super) fn catch_flings(
     mut pans: ResMut<TouchPans>,
     hierarchy: Query<(Option<&ChildOf>, Has<FixedNode>)>,
     mut commands: Commands,
 ) {
-    for (pointer, started_on, area) in std::mem::take(&mut pans.caught) {
-        end_press(&mut commands, pointer, started_on, area, |child| {
-            parent_in(&hierarchy, child)
-        });
+    let TouchPans { pans, on_fling } = &mut *pans;
+    for pointer in on_fling.drain(..) {
+        let Some(pan) = pans.get(&pointer) else {
+            continue;
+        };
+        let Some(area) = pan.caught() else {
+            continue;
+        };
+        commands.entity(area).try_remove::<Fling>();
+        for hit in pan.under.iter().filter(|hit| hit.area == area) {
+            end_press(&mut commands, pointer, hit.node, area, |child| {
+                parent_in(&hierarchy, child)
+            });
+        }
     }
 }
 
