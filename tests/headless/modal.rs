@@ -1,6 +1,6 @@
 //! `modal` tests.
 
-use crate::helpers::{headless_app, settle};
+use crate::helpers::{headless_app, press_key_on, settle};
 use bevy::a11y::AccessibilityNode;
 use bevy::input_focus::InputFocus;
 use bevy::prelude::*;
@@ -207,4 +207,43 @@ fn closing_a_modal_closes_the_popups_inside_it() {
             Some(&ComboState::Closed)
         );
     }
+}
+
+#[test]
+fn an_escape_on_the_dialog_closes_a_popup_the_focus_has_left_before_the_modal() {
+    let mut app = headless_app();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let modal = app
+        .world_mut()
+        .spawn((Modal::new(Panel::new("Trains")), ChildOf(root)))
+        .id();
+    settle(&mut app);
+    let panel = app.world().get::<ModalRefs>(modal).unwrap().panel();
+    let body = app.world().get::<PanelRefs>(panel).unwrap().body();
+    let combo = app
+        .world_mut()
+        .spawn((
+            Combo,
+            Selection::builder()
+                .zero_or_one()
+                .build_with_items(["One", "Two"].map(Item::new)),
+            ChildOf(body),
+        ))
+        .id();
+    settle(&mut app);
+    app.world_mut().entity_mut(combo).insert(ComboState::Open);
+    settle(&mut app);
+
+    // Sent before the list learns that it lost the focus.
+    app.world_mut()
+        .get_resource_mut::<InputFocus>()
+        .unwrap()
+        .set(panel, bevy::input_focus::FocusCause::Navigated);
+    press_key_on(&mut app, KeyCode::Escape);
+
+    assert_eq!(
+        app.world().get::<ComboState>(combo),
+        Some(&ComboState::Closed)
+    );
+    assert_eq!(app.world().get::<ModalState>(modal), Some(&ModalState::Open));
 }

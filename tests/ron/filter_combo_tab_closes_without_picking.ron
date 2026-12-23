@@ -36,6 +36,14 @@
         Check(Component(target: Name("filter combo"), path: "ComboState", is: Eq(Closed))),
         Check(App(Selected(of: Name("filter combo"), items: []))),
         Check(App(Focused(of: Within(Name("filter combo"), Component("ComboButton"))))),
+        // A pointer resting on the popup does not hold it open.
+        Tap(key: Enter),
+        Wait(2),
+        MoveTo(Within(Name("filter combo"), Component("TextInput"))),
+        Tap(key: Tab),
+        Wait(2),
+        Check(Component(target: Name("filter combo"), path: "ComboState", is: Eq(Closed))),
+        Check(Not(App(Focused(of: Within(Name("filter combo"), Component("TextInput")))))),
     ],
     expect: [],
 )

@@ -13,7 +13,7 @@ use bevy::ecs::lifecycle::HookContext;
 use bevy::ecs::system::SystemParam;
 use bevy::ecs::world::DeferredWorld;
 use bevy::input::keyboard::KeyboardInput;
-use bevy::input_focus::{FocusCause, FocusLost, FocusedInput, InputFocus};
+use bevy::input_focus::{FocusCause, FocusLost, FocusedInput, InputFocus, InputFocusVisible};
 use bevy::picking::backend::HitData;
 use bevy::picking::hover::{HoverMap, Hovered, PreviousHoverMap};
 use bevy::picking::pointer::{
@@ -178,12 +178,19 @@ fn key_closes(input: &KeyboardInput, selection: Option<&SelectionValue>) -> bool
 /// Closes `combo` when the focus leaves its focus target for something outside the popup.
 ///
 /// A click inside the popup or a press on the button keeps it open and returns the focus; focus
-/// nobody took otherwise goes back to the button.
+/// nobody took otherwise goes back to the button. A resting pointer does not keep it open when the
+/// focus moves elsewhere.
 pub(crate) fn close_on_focus_lost(
     combo: Entity,
-) -> impl Fn(On<FocusLost>, Query<(&ComboState, &PopupParts)>, PopupPointers, ResMut<InputFocus>, Commands)
-{
-    move |lost, combos, pointers, mut focus, mut commands| {
+) -> impl Fn(
+    On<FocusLost>,
+    Query<(&ComboState, &PopupParts)>,
+    PopupPointers,
+    Res<InputFocusVisible>,
+    ResMut<InputFocus>,
+    Commands,
+) {
+    move |lost, combos, pointers, focus_visible, mut focus, mut commands| {
         let Ok((&state, &parts)) = combos.get(combo) else {
             return;
         };
@@ -214,7 +221,14 @@ pub(crate) fn close_on_focus_lost(
             {
                 return;
             }
-            if pointers.over(None, parts.popup) {
+            // A click in the popup clears the focus or hands it to what holds or is in the popup.
+            // A press can focus an ancestor, and so can Tab by wrapping, which shows the focus.
+            if pointers.over(None, parts.popup)
+                && focus.get().is_none_or(|new| {
+                    pointers.inside(new, parts.popup)
+                        || (!focus_visible.0 && pointers.inside(parts.popup, new))
+                })
+            {
                 if focus
                     .get()
                     .is_none_or(|new| new == parts.list && new != parts.focus)
@@ -380,6 +394,11 @@ impl PopupPointers<'_, '_> {
 
     fn within(&self, hit: Entity, test: &impl Fn(Entity) -> bool) -> bool {
         test(hit) || self.parents.iter_ancestors(hit).any(test)
+    }
+
+    /// Whether `entity` is `ancestor` or inside it.
+    fn inside(&self, entity: Entity, ancestor: Entity) -> bool {
+        self.within(entity, &|e| e == ancestor)
     }
 
     /// Whether the press or the lift of `release` was on `entity` or inside it.

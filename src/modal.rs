@@ -367,8 +367,7 @@ fn close_on_escape(
     if !close {
         return;
     }
-    // An open popup goes first, also when the focus has left it, as after a
-    // Tab away with the pointer on it.
+    // An open popup goes first, also when the focus has left it.
     let mut popup_closed = false;
     for combo in open_combos(&combos, &parents, modal, true) {
         commands.entity(combo).insert(ComboState::Closed);

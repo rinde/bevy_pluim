@@ -8,7 +8,7 @@ use crate::helpers::{
     spawn_combo, toggle_theme, views_of_list, wheel_app,
 };
 use bevy::a11y::AccessibilityNode;
-use bevy::input_focus::InputFocus;
+use bevy::input_focus::{FocusCause, InputFocus, InputFocusVisible};
 use bevy::input_focus::tab_navigation::TabIndex;
 use bevy::picking::hover::Hovered;
 use bevy::picking::pointer::{PointerButton, PointerId};
@@ -754,4 +754,40 @@ fn combo_values_follow_renames_and_resets_and_idle_frames_do_not_visit_them() {
     app.update();
     app.update();
     assert_eq!(accessibility_node_of(&app, button).value(), Some(""));
+}
+
+#[test]
+fn a_focus_on_an_ancestor_keeps_a_hovered_popup_open_only_while_it_is_not_shown() {
+    let mut app = wheel_app();
+    let ancestor = app.world_mut().spawn((Node::default(), TabIndex(0))).id();
+    let combo = app
+        .world_mut()
+        .spawn((
+            Combo,
+            Selection::builder()
+                .zero_or_one()
+                .build_with_items(["a", "b"].map(|s| Item::new(s.to_string()))),
+            ChildOf(ancestor),
+        ))
+        .id();
+    app.update();
+    app.update();
+    let list = app.world().get::<ComboRefs>(combo).unwrap().list();
+    // A press hides the focus, Tab shows it.
+    for (shown, expected) in [(false, ComboState::Open), (true, ComboState::Closed)] {
+        app.world_mut().entity_mut(combo).insert(ComboState::Open);
+        app.update();
+        hover(&mut app, &[(PointerId::Mouse, list)]);
+        app.world_mut()
+            .get_resource_mut::<InputFocusVisible>()
+            .unwrap()
+            .0 = shown;
+        app.world_mut()
+            .get_resource_mut::<InputFocus>()
+            .unwrap()
+            .set(ancestor, FocusCause::Navigated);
+        app.update();
+        app.update();
+        assert_eq!(app.world().get::<ComboState>(combo), Some(&expected));
+    }
 }

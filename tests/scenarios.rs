@@ -1339,6 +1339,7 @@ fn every_widgets_setup_screen_builds_and_shows_its_theme_button() {
         WidgetsSetup::GroupedVirtualList,
         WidgetsSetup::ComboRows,
         WidgetsSetup::FilterComboRows,
+        WidgetsSetup::ComboInGroup,
         WidgetsSetup::FilterCombos,
         WidgetsSetup::ThemeEditor,
         WidgetsSetup::Reveal,
