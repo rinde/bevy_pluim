@@ -7,6 +7,7 @@ Read this before changing `src/theme_editor.rs`. When the module's behavior chan
 ## Behavior
 
 - A `Card` (440 px wide by default) that edits the `Theme` in use while the widgets follow: a mode label over a scroll area (up to 520 px) with one column of rows.
+- It owns its `Node`'s `flex_direction` (column), also when the app brings the `Node`, and the [`Card`](card.md) fields `border` and `border_radius`. The 440 px width, 12 px padding and 10 px row gap are defaults: an app that brings its own `Node` chooses them.
 - "Colors": a row per color slot opaque in both default themes (`editable_color_slots`, reflected from `ThemeColors`), with a `ThemeColorSwatch` and a `ColorPaletteCombo` (`ThemeColorSlot`) over `tailwind::COLORS`. A pick sets the slot of the mode in use.
 - Numbers: a `NumericStepper` (`ThemeParameterEditor(name)`) per entry of `theme_parameters()`, in sections Shapes, Text sizes, Padding and Shadow. A `ThemeParameter { name, label, section, min, max }` reads and writes one number (`value` / `apply`, a `Val` in px).
 - `show_theme` brings swatches, steppers, label and combo selections back in step after any theme change; a color not in the palette selects nothing. `on_pick` does not touch an unchanged slot, and selects the slot's color again after a click on the selected swatch deselects it.

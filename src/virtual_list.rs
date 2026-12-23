@@ -10,7 +10,7 @@ use bevy::input::keyboard::KeyboardInput;
 use bevy::input_focus::{FocusLost, FocusedInput, InputFocus, InputFocusVisible};
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
-use bevy::ui::{Selected, UiSystems};
+use bevy::ui::{InteractionDisabled, Selected, UiSystems};
 use bevy::ui_widgets::{ActiveDescendant, Button, ListItem};
 use itertools::Either;
 
@@ -740,6 +740,7 @@ fn pick_on_click(
     rows: Query<&VirtualListRow>,
     buttons: Query<(), With<Button>>,
     mut states: Query<&mut VirtualListState>,
+    disabled: Query<(), With<InteractionDisabled>>,
     mut selections: SelectionParam,
 ) {
     if !matches!(t.event().kind, MouseKind::Click(PointerButton::Primary)) {
@@ -761,6 +762,9 @@ fn pick_on_click(
     let Some(ShownItem { index, item }) = row.shown else {
         return;
     };
+    if disabled.contains(row.list) {
+        return;
+    }
     if let Ok(mut state) = states.get_mut(row.list) {
         state.active = Some(index);
     }
@@ -778,6 +782,7 @@ fn navigate(
         &mut VirtualListState,
     )>,
     views: Views,
+    disabled: Query<(), With<InteractionDisabled>>,
     mut selections: SelectionParam,
     mut commands: Commands,
 ) {
@@ -827,6 +832,9 @@ fn navigate(
     });
 
     if is_pick {
+        if disabled.contains(list) {
+            return;
+        }
         let Some(item) = current.and_then(|index| items.get(index).copied()) else {
             return;
         };

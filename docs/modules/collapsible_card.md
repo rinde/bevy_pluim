@@ -7,6 +7,7 @@ Read this before changing `src/collapsible_card.rs`. When the module's behavior 
 ## Behavior
 
 - `CollapsibleCard { anchor: FoldEdge, folded: bool }` is immutable and requires `Card`, a column `Node`, `FoldState` and a `Name`.
+- It owns its `Node`'s `flex_direction` (column), also when the app brings the `Node`, and the [`Card`](card.md) fields `border` and `border_radius`; every other field is the app's.
 - The app spawns contents as children of the entities in `CollapsibleCardRefs` (`header()`, `body()`).
 - The app folds or opens it by inserting a new value (`CollapsibleCard::new(anchor).with_folded(true)`). The parts are built once, so two inserts in one flush build one set.
 - `anchor` is where the header stays. `FoldEdge::Bottom` puts the body above the header, so a card at the bottom of the window keeps its header there while the body folds down into it (clip `JustifyContent::Start`); `Top` mirrors that (`End`). Inserting another anchor reorders the children.
