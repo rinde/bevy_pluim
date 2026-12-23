@@ -2662,6 +2662,16 @@ mod tests {
         let _ = world.modify_component(loose, |item: &mut Item<String>| item.data = "C".into());
         assert_eq!(world.run_system(changed).ok(), Some(vec![(loose, None)]));
 
+        // An edit that moves before it is read lands in the destination table's summary tick.
+        if let Some(mut item) = world.get_mut::<Item<String>>(b) {
+            item.data = "b".into();
+        }
+        world.entity_mut(b).insert(Widget);
+        assert_eq!(
+            world.run_system(changed).ok(),
+            Some(vec![(b, Some(source))])
+        );
+
         // Without it, an idle frame walks every item again.
         let info = world
             .component_id::<Item<String>>()

@@ -810,6 +810,7 @@ fn sync_accessibility(
         )>,
     >,
     mut changes: ValueChanges<Item<String>>,
+    edited: ChangedItems<String>,
     combos: Query<(
         Entity,
         &FilterComboRefs,
@@ -820,7 +821,11 @@ fn sync_accessibility(
     selections: SelectionParam,
     items: Query<&Item<String>>,
 ) {
-    let mut affected = changes.affected(combos.iter().map(|(combo, ..)| combo), &selections);
+    let mut affected = changes.affected(
+        combos.iter().map(|(combo, ..)| combo),
+        &selections,
+        edited.iter().map(|(item, _)| item),
+    );
     affected.extend(nodes.p0().iter().map(|part| part.0));
     affected.extend(updated_combos.iter());
     let mut nodes = nodes.p1();

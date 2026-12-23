@@ -301,11 +301,16 @@ fn sync_accessibility(
     )>,
     built: Query<Entity, Changed<ComboRefs>>,
     mut changes: ValueChanges<Item<String>>,
+    edited: ChangedItems<String>,
     combos: Query<(Entity, &ComboRefs), With<Combo>>,
     selections: SelectionParam,
     items: Query<&Item<String>>,
 ) {
-    let mut affected = changes.affected(combos.iter().map(|(combo, _)| combo), &selections);
+    let mut affected = changes.affected(
+        combos.iter().map(|(combo, _)| combo),
+        &selections,
+        edited.iter().map(|(item, _)| item),
+    );
     affected.extend(nodes.p0().iter().map(|part| part.0));
     affected.extend(built.iter());
     let mut nodes = nodes.p1();

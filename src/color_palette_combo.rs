@@ -568,6 +568,8 @@ fn sync_accessibility(
     mut removed_defaults: RemovedComponents<ColorPaletteDefault>,
     mut changes: ValueChanges<Item<Color>>,
     mut name_changes: ValueChanges<ColorName>,
+    edited: ChangedItems<Color>,
+    renamed: Query<Entity, Changed<ColorName>>,
     combos: Query<
         (Entity, &ColorPaletteComboRefs, Option<&ColorPaletteDefault>),
         With<ColorPaletteCombo>,
@@ -575,8 +577,16 @@ fn sync_accessibility(
     selections: SelectionParam,
     items: Query<(&Item<Color>, Option<&ColorName>)>,
 ) {
-    let mut affected = changes.affected(combos.iter().map(|(combo, ..)| combo), &selections);
-    affected.extend(name_changes.affected(combos.iter().map(|(combo, ..)| combo), &selections));
+    let mut affected = changes.affected(
+        combos.iter().map(|(combo, ..)| combo),
+        &selections,
+        edited.iter().map(|(item, _)| item),
+    );
+    affected.extend(name_changes.affected(
+        combos.iter().map(|(combo, ..)| combo),
+        &selections,
+        renamed.iter(),
+    ));
     affected.extend(nodes.p0().iter().map(|part| part.0));
     affected.extend(updated_combos.iter());
     affected.extend(removed_defaults.read());
