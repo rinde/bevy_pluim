@@ -6019,3 +6019,54 @@ fn a_widget_keeps_the_padding_and_gaps_the_app_chose() {
         assert_eq!(node.column_gap, px(7.0));
     }
 }
+
+#[test]
+fn a_toast_stack_the_app_anchors_on_the_right_stays_there() {
+    let mut app = widgets_app();
+    let root = spawn_camera_and_root(app.world_mut());
+    let stacks = [px(300.0), Val::Auto].map(|width| {
+        let stack = app
+            .world_mut()
+            .spawn((
+                ToastStack,
+                Node {
+                    position_type: PositionType::Absolute,
+                    right: px(16.0),
+                    width,
+                    ..default()
+                },
+                ChildOf(root),
+            ))
+            .id();
+        let toast = app
+            .world_mut()
+            .spawn((
+                Node {
+                    width: px(50.0),
+                    height: px(20.0),
+                    ..default()
+                },
+                ChildOf(stack),
+            ))
+            .id();
+        (stack, toast)
+    });
+    for _ in 0..3 {
+        app.update();
+    }
+
+    let edge = laid_out(&app, root).max.x - 16.0;
+    for (stack, _) in stacks {
+        let right = laid_out(&app, stack).max.x;
+        assert!(
+            (right - edge).abs() < 0.5,
+            "stack ends at {right}, not {edge}"
+        );
+    }
+    // A stack as wide as its toasts ends where they do.
+    let right = laid_out(&app, stacks[1].1).max.x;
+    assert!(
+        (right - edge).abs() < 0.5,
+        "toast ends at {right}, not {edge}"
+    );
+}

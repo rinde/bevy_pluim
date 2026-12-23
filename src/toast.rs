@@ -160,12 +160,17 @@ impl ToastStack {
             context.entity,
             stack_node(),
             position_type,
-            left,
-            right,
             flex_direction,
             align_items,
             row_gap
         );
+        // Fill both sides or neither: a filled `left` overrides the app's `right`.
+        if let Some(node) = world.get::<Node>(context.entity)
+            && node.left == Val::Auto
+            && node.right == Val::Auto
+        {
+            fill_unset_node!(world, context.entity, stack_node(), left, right);
+        }
     }
 }
 

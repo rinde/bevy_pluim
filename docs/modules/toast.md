@@ -12,7 +12,7 @@ Read this before changing `src/toast.rs`. When the module's behavior changes, up
 - Re-inserting a `Toast` updates its text and label and restarts its timer, keeping entity and position.
 - `ToastPlacement { bottom }` (resource, 24 px) lifts the stacks above an app's dock.
 - `Pickable::IGNORE`, no tab stop, `Role::Status` (polite) labeled with the text.
-- `ToastStack` owns these fields of its `Node`, also when the app brings the `Node`: `position_type`, `left`, `right`, `flex_direction`, `align_items` and `row_gap`. A value the app gave one at spawn is kept; every other field is the app's. `ToastPlacement` sets `bottom`.
+- `ToastStack` owns these fields of its `Node`, also when the app brings the `Node`: `position_type`, `left`, `right`, `flex_direction`, `align_items` and `row_gap`. A value the app gave one at spawn is kept; `left` and `right` are filled only when the app set neither, so that a stack anchored on one side stays there. Every other field is the app's. `ToastPlacement` sets `bottom`.
 
 ## Edge cases
 
