@@ -4,6 +4,8 @@ use crate::helpers::{
     access_of, accessible_label, activate, children_of, count_toasts, headless_app,
     headless_app_with, hover, press_key_on, settle, text_of, wheel_app,
 };
+use accesskit::{Live, Role};
+use bevy::a11y::AccessibilityNode;
 use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::picking::pointer::PointerId;
 use bevy::prelude::*;
@@ -11,9 +13,23 @@ use bevy::time::TimeUpdateStrategy;
 use bevy::ui_widgets::Activate;
 use bevy::window::PrimaryWindow;
 use bevy_pluim::card::Card;
+use bevy_pluim::icon::{Icon, IconColor};
 use bevy_pluim::push_button::PushButton;
-use bevy_pluim::toast::{Toast, ToastAction, ToastRefs};
+use bevy_pluim::theme::{Theme, ThemeMode};
+use bevy_pluim::toast::{Toast, ToastAction, ToastRefs, ToastTone};
 use std::time::Duration;
+
+fn refs_of(app: &App, toast: Entity) -> ToastRefs {
+    *app.world().get::<ToastRefs>(toast).unwrap()
+}
+
+fn message(app: &App, toast: Entity) -> String {
+    app.world()
+        .get::<Text>(refs_of(app, toast).text())
+        .unwrap()
+        .0
+        .clone()
+}
 
 #[test]
 fn reinserting_a_toast_on_a_live_entity_restarts_its_timer() {
@@ -321,7 +337,7 @@ fn reinserting_a_shown_toast_after_idle_frames_updates_it_in_its_stack() {
     for _ in 0..3 {
         app.update();
     }
-    assert_eq!(text_of(&app, refs(&app, toast).label()), "After");
+    assert_eq!(message(&app, toast), "After");
     assert_eq!(app.world().get::<ChildOf>(toast).unwrap().parent(), stack);
     assert_eq!(toast_stacks(&mut app), vec![stack], "no second stack");
 }
@@ -434,7 +450,7 @@ fn replacing_a_toast_updates_its_text_and_label_and_keeps_one_entity_in_its_plac
         .entity_mut(first)
         .insert(Toast::new("Uno").with_duration(2.0));
     app.update();
-    assert_eq!(text_of(&app, refs(&app, first).label()), "Uno");
+    assert_eq!(message(&app, first), "Uno");
     assert_eq!(access_of(&app, first).1.as_deref(), Some("Uno"));
     assert_eq!(order(&app), [first, second]);
     assert_eq!(count_toasts(&mut app), 2);
@@ -452,18 +468,189 @@ fn replacing_a_toast_updates_its_text_and_label_and_keeps_one_entity_in_its_plac
         .entity_mut(second)
         .insert(Toast::new("").with_duration(1.0));
     app.update();
-    assert_eq!(text_of(&app, refs(&app, second).label()), "");
+    assert_eq!(message(&app, second), "");
     assert!(app.world().get::<Card>(second).is_some());
     assert_eq!(access_of(&app, second).1.as_deref(), Some(""));
     app.world_mut()
         .entity_mut(second)
         .insert(Toast::new("Back").with_duration(1.0));
     app.update();
-    assert_eq!(text_of(&app, refs(&app, second).label()), "Back");
+    assert_eq!(message(&app, second), "Back");
     for _ in 0..6 {
         app.update();
     }
     assert!(app.world().get_entity(second).is_err());
+}
+
+const TONES: [ToastTone; 4] = [
+    ToastTone::Neutral,
+    ToastTone::Info,
+    ToastTone::Warning,
+    ToastTone::Problem,
+];
+
+fn spawn_toned(app: &mut App, root: Entity, tone: ToastTone) -> Entity {
+    let toast = app
+        .world_mut()
+        .spawn((
+            Toast::new("Saved").with_duration(1000.0).with_tone(tone),
+            ChildOf(root),
+        ))
+        .id();
+    settle(app);
+    toast
+}
+
+fn assert_look(app: &App, toast: Entity, tone: ToastTone) {
+    let theme = app.world().get_resource::<Theme>().unwrap();
+    let colors = theme.colors();
+    let (border, icon) = match tone {
+        ToastTone::Neutral => (colors.border, None),
+        ToastTone::Info => (colors.info_text, Some(IconColor::InfoText)),
+        ToastTone::Warning => (colors.wait_text, Some(IconColor::WaitText)),
+        ToastTone::Problem => (colors.warning_text, Some(IconColor::WarningText)),
+    };
+    assert_eq!(
+        app.world().get::<BorderColor>(toast),
+        Some(&BorderColor::all(border)),
+        "{tone:?}"
+    );
+    let refs = refs_of(app, toast);
+    assert_eq!(
+        app.world().get::<TextColor>(refs.text()),
+        Some(&TextColor(colors.text_primary))
+    );
+    let children: Vec<Entity> = app.world().get::<Children>(toast).unwrap().to_vec();
+    let expected: Vec<Entity> = refs.icon().into_iter().chain([refs.text()]).collect();
+    assert_eq!(children, expected, "{tone:?}: the icon, then the text");
+    assert_eq!(refs.icon().is_some(), icon.is_some(), "{tone:?}");
+    if let (Some(entity), Some(role)) = (refs.icon(), icon) {
+        assert_eq!(app.world().get::<Icon>(entity).unwrap().color, role);
+        assert_eq!(
+            app.world().get::<ImageNode>(entity).unwrap().color,
+            role.color(colors),
+            "{tone:?}"
+        );
+    }
+}
+
+fn icon_image(app: &App, toast: Entity) -> Handle<Image> {
+    let icon = refs_of(app, toast).icon().unwrap();
+    app.world().get::<ImageNode>(icon).unwrap().image.clone()
+}
+
+#[test]
+fn a_toast_is_neutral_unless_given_a_tone() {
+    assert_eq!(Toast::new("Saved").tone, ToastTone::Neutral);
+}
+
+#[test]
+fn each_toast_tone_has_its_look_and_follows_a_change_of_the_theme() {
+    let (mut app, root) = toast_app();
+    let toasts: Vec<(Entity, ToastTone)> = TONES
+        .map(|tone| (spawn_toned(&mut app, root, tone), tone))
+        .into();
+    for &(toast, tone) in &toasts {
+        assert_look(&app, toast, tone);
+    }
+    app.world_mut()
+        .get_resource_mut::<Theme>()
+        .unwrap()
+        .set_mode(ThemeMode::Dark);
+    settle(&mut app);
+    for &(toast, tone) in &toasts {
+        assert_look(&app, toast, tone);
+    }
+}
+
+#[test]
+fn each_toned_toast_has_an_icon_of_its_own_shape() {
+    let mut app = headless_app_with(|app| {
+        app.init_asset::<Image>();
+    });
+    let root = app.world_mut().spawn(Node::default()).id();
+    let images = [ToastTone::Info, ToastTone::Warning, ToastTone::Problem].map(|tone| {
+        let toast = spawn_toned(&mut app, root, tone);
+        let handle = icon_image(&app, toast);
+        let images = app.world().get_resource::<Assets<Image>>().unwrap();
+        images.get(&handle).unwrap().data.clone().unwrap()
+    });
+    assert_ne!(images[0], images[1]);
+    assert_ne!(images[0], images[2]);
+    assert_ne!(images[1], images[2]);
+}
+
+#[test]
+fn reinserting_a_toast_with_another_tone_changes_its_look_and_announcement() {
+    let (mut app, root) = toast_app();
+    let toast = spawn_toned(&mut app, root, ToastTone::Neutral);
+    let text = refs_of(&app, toast).text();
+    for tone in [
+        ToastTone::Info,
+        ToastTone::Problem,
+        ToastTone::Neutral,
+        ToastTone::Warning,
+    ] {
+        app.world_mut()
+            .entity_mut(toast)
+            .insert(Toast::new("Saved").with_duration(1000.0).with_tone(tone));
+        settle(&mut app);
+        assert_look(&app, toast, tone);
+        assert_eq!(refs_of(&app, toast).text(), text, "the text stays");
+    }
+    assert_eq!(access_of(&app, toast).0, Role::Alert);
+}
+
+#[test]
+fn a_warning_and_a_problem_toast_are_alerts_and_the_others_polite_statuses() {
+    let (mut app, root) = toast_app();
+    for (tone, role, live) in [
+        (ToastTone::Neutral, Role::Status, Live::Polite),
+        (ToastTone::Info, Role::Status, Live::Polite),
+        (ToastTone::Warning, Role::Alert, Live::Assertive),
+        (ToastTone::Problem, Role::Alert, Live::Assertive),
+    ] {
+        let toast = spawn_toned(&mut app, root, tone);
+        let node = app.world().get::<AccessibilityNode>(toast).unwrap();
+        assert_eq!(node.role(), role, "{tone:?}");
+        assert_eq!(node.live(), Some(live), "{tone:?}");
+        assert_eq!(node.label(), Some("Saved"));
+    }
+}
+
+#[test]
+fn toasts_with_one_text_and_other_tones_are_two_toasts() {
+    let (mut app, root) = toast_app();
+    let spawn = |app: &mut App, tone| {
+        app.world_mut()
+            .spawn((Toast::new("Saved").with_tone(tone), ChildOf(root)))
+            .id()
+    };
+    // In one frame, then against toasts that already show.
+    let info = spawn(&mut app, ToastTone::Info);
+    let problem = spawn(&mut app, ToastTone::Problem);
+    settle(&mut app);
+    let neutral = spawn(&mut app, ToastTone::Neutral);
+    let again = spawn(&mut app, ToastTone::Info);
+    settle(&mut app);
+    for toast in [info, problem, neutral] {
+        assert!(app.world().get_entity(toast).is_ok());
+    }
+    assert!(app.world().get_entity(again).is_err());
+    assert_eq!(count_toasts(&mut app), 3);
+}
+
+#[test]
+fn a_toast_brought_with_its_own_node_still_keeps_its_icon_apart_from_its_text() {
+    let (mut app, root) = toast_app();
+    let toast = app
+        .world_mut()
+        .spawn((Node::default(), Toast::new("Saved"), ChildOf(root)))
+        .id();
+    settle(&mut app);
+    let node = app.world().get::<Node>(toast).unwrap();
+    assert_eq!(node.column_gap, Val::Px(8.0));
+    assert_eq!(node.align_items, AlignItems::Center);
 }
 
 fn answer_app() -> (App, Entity) {
@@ -490,10 +677,6 @@ fn raise(app: &mut App, root: Entity, toast: Toast) -> Entity {
         .id();
     settle(app);
     toast
-}
-
-fn refs(app: &App, toast: Entity) -> ToastRefs {
-    *app.world().get::<ToastRefs>(toast).unwrap()
 }
 
 fn alive(app: &App, entity: Entity) -> bool {
@@ -531,10 +714,10 @@ fn app_button(app: &mut App, root: Entity) -> Entity {
 fn a_toast_without_an_action_or_close_button_has_only_its_text_and_takes_no_pointer() {
     let (mut app, root) = answer_app();
     let toast = raise(&mut app, root, Toast::new("Saved"));
-    let parts = refs(&app, toast);
+    let parts = refs_of(&app, toast);
     assert_eq!((parts.action(), parts.close()), (None, None));
-    assert_eq!(text_of(&app, parts.label()), "Saved");
-    assert_eq!(children_of(&app, toast), [parts.label()]);
+    assert_eq!(text_of(&app, parts.text()), "Saved");
+    assert_eq!(children_of(&app, toast), [parts.text()]);
     assert_eq!(app.world().get::<Pickable>(toast), Some(&Pickable::IGNORE));
 }
 
@@ -548,7 +731,7 @@ fn the_action_sends_one_event_on_its_toast_and_closes_only_that_one() {
         alive(&app, first) && alive(&app, second),
         "toasts with an action do not merge"
     );
-    let button = refs(&app, second).action().unwrap();
+    let button = refs_of(&app, second).action().unwrap();
     activate(&mut app, button);
     settle(&mut app);
     assert_eq!(app.world().get_resource::<Answers>().unwrap().0, [second]);
@@ -559,7 +742,7 @@ fn the_action_sends_one_event_on_its_toast_and_closes_only_that_one() {
 fn two_activations_before_the_toast_is_gone_send_one_event() {
     let (mut app, root) = answer_app();
     let toast = raise(&mut app, root, Toast::new("Gone").with_action("Undo"));
-    let button = refs(&app, toast).action().unwrap();
+    let button = refs_of(&app, toast).action().unwrap();
     app.world_mut().trigger(Activate { entity: button });
     app.world_mut().trigger(Activate { entity: button });
     settle(&mut app);
@@ -578,15 +761,15 @@ fn the_close_button_closes_without_an_action_and_is_named_by_the_app() {
             .dismissible()
             .with_close_name("Sluiten"),
     );
-    let close = refs(&app, plain).close().unwrap();
+    let close = refs_of(&app, plain).close().unwrap();
     assert_eq!(accessible_label(&app, close).as_deref(), Some("Close"));
-    let other = refs(&app, named).close().unwrap();
+    let other = refs_of(&app, named).close().unwrap();
     assert_eq!(accessible_label(&app, other).as_deref(), Some("Sluiten"));
     assert_eq!(
         children_of(&app, named),
         [
-            refs(&app, named).label(),
-            refs(&app, named).action().unwrap(),
+            refs_of(&app, named).text(),
+            refs_of(&app, named).action().unwrap(),
             other
         ]
     );
@@ -609,12 +792,12 @@ fn dismissible_toasts_with_one_text_merge_but_not_with_a_plain_one() {
 fn inserting_a_toast_again_adds_and_removes_its_buttons() {
     let (mut app, root) = answer_app();
     let toast = raise(&mut app, root, Toast::new("Saved"));
-    let label = refs(&app, toast).label();
+    let label = refs_of(&app, toast).text();
     app.world_mut()
         .entity_mut(toast)
         .insert(Toast::new("Deleted").with_action("Undo").dismissible());
     settle(&mut app);
-    let parts = refs(&app, toast);
+    let parts = refs_of(&app, toast);
     let (action, close) = (parts.action().unwrap(), parts.close().unwrap());
     assert_eq!(children_of(&app, toast), [label, action, close]);
     assert_eq!(text_of(&app, label), "Deleted");
@@ -653,8 +836,8 @@ fn the_time_stops_while_a_pointer_is_on_a_toast_with_a_button() {
                 .dismissible()
                 .with_duration(1.0),
         );
-        let parts = refs(&app, toast);
-        let on = [toast, parts.label(), parts.action().unwrap()][part];
+        let parts = refs_of(&app, toast);
+        let on = [toast, parts.text(), parts.action().unwrap()][part];
         let pointer = if part == 1 {
             PointerId::Touch(1)
         } else {
@@ -687,7 +870,7 @@ fn the_time_stops_while_the_focus_is_in_a_toast() {
         root,
         Toast::new("Gone").with_action("Undo").with_duration(1.0),
     );
-    let action = refs(&app, toast).action().unwrap();
+    let action = refs_of(&app, toast).action().unwrap();
     focus_on(&mut app, action);
     frames(&mut app, 20);
     assert!(alive(&app, toast), "gone with the focus in it");
@@ -711,7 +894,7 @@ fn tab_reaches_the_buttons_and_goes_on_and_a_closed_toast_gives_the_focus_back()
         root,
         Toast::new("Gone").with_action("Undo").dismissible(),
     );
-    let parts = refs(&app, toast);
+    let parts = refs_of(&app, toast);
     focus_on(&mut app, opener);
     let mut order = Vec::new();
     for _ in 0..3 {
@@ -738,8 +921,8 @@ fn closing_one_of_two_toasts_leaves_the_focus_in_the_other_and_the_last_gives_it
     let opener = app_button(&mut app, root);
     let first = raise(&mut app, root, Toast::new("A").with_action("Undo"));
     let second = raise(&mut app, root, Toast::new("B").with_action("Undo"));
-    let in_first = refs(&app, first).action().unwrap();
-    let in_second = refs(&app, second).action().unwrap();
+    let in_first = refs_of(&app, first).action().unwrap();
+    let in_second = refs_of(&app, second).action().unwrap();
     focus_on(&mut app, opener);
     focus_on(&mut app, in_first);
     focus_on(&mut app, in_second);
@@ -757,7 +940,7 @@ fn a_focus_that_arrives_and_activates_in_one_frame_still_goes_back() {
     let (mut app, root) = answer_app();
     let opener = app_button(&mut app, root);
     let toast = raise(&mut app, root, Toast::new("Gone").dismissible());
-    let close = refs(&app, toast).close().unwrap();
+    let close = refs_of(&app, toast).close().unwrap();
     focus_on(&mut app, opener);
     app.world_mut()
         .get_resource_mut::<InputFocus>()
@@ -778,7 +961,7 @@ fn a_focus_cleared_after_leaving_a_toast_stays_cleared_when_it_goes() {
         root,
         Toast::new("Gone").with_action("Undo").with_duration(1.0),
     );
-    let action = refs(&app, toast).action().unwrap();
+    let action = refs_of(&app, toast).action().unwrap();
     focus_on(&mut app, opener);
     focus_on(&mut app, action);
     app.world_mut()
@@ -795,7 +978,7 @@ fn a_focused_button_that_a_new_toast_takes_away_gives_the_focus_back() {
     let (mut app, root) = answer_app();
     let opener = app_button(&mut app, root);
     let toast = raise(&mut app, root, Toast::new("Gone").with_action("Undo"));
-    let action = refs(&app, toast).action().unwrap();
+    let action = refs_of(&app, toast).action().unwrap();
     focus_on(&mut app, opener);
     focus_on(&mut app, action);
     app.world_mut()
@@ -803,4 +986,58 @@ fn a_focused_button_that_a_new_toast_takes_away_gives_the_focus_back() {
         .insert(Toast::new("Restored"));
     settle(&mut app);
     assert_eq!(focused(&app), Some(opener));
+}
+
+#[test]
+fn a_toned_toast_keeps_icon_text_action_and_close_in_order_as_parts_come_and_go() {
+    let (mut app, root) = answer_app();
+    let toast = raise(&mut app, root, Toast::new("Gone").with_action("Undo"));
+    for (tone, action, close) in [
+        (ToastTone::Warning, true, true),
+        (ToastTone::Neutral, true, true),
+        (ToastTone::Problem, false, true),
+        (ToastTone::Info, true, true),
+        (ToastTone::Info, true, false),
+    ] {
+        let mut config = Toast::new("Gone").with_tone(tone);
+        if action {
+            config = config.with_action("Undo");
+        }
+        if close {
+            config = config.dismissible();
+        }
+        app.world_mut().entity_mut(toast).insert(config);
+        settle(&mut app);
+        let parts = refs_of(&app, toast);
+        assert_eq!(parts.icon().is_some(), tone != ToastTone::Neutral);
+        assert_eq!(parts.action().is_some(), action);
+        assert_eq!(parts.close().is_some(), close);
+        let expected: Vec<Entity> = [
+            parts.icon(),
+            Some(parts.text()),
+            parts.action(),
+            parts.close(),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        assert_eq!(children_of(&app, toast), expected, "{tone:?}");
+    }
+    assert_eq!(access_of(&app, toast).0, Role::Status);
+}
+
+#[test]
+fn an_answerable_warning_toast_is_still_an_alert() {
+    let (mut app, root) = answer_app();
+    let toast = raise(
+        &mut app,
+        root,
+        Toast::new("Full")
+            .with_tone(ToastTone::Warning)
+            .with_action("Undo")
+            .dismissible(),
+    );
+    assert_eq!(access_of(&app, toast).0, Role::Alert);
+    let other = raise(&mut app, root, Toast::new("Full").dismissible());
+    assert!(alive(&app, toast) && alive(&app, other));
 }

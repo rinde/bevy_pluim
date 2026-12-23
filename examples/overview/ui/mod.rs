@@ -74,7 +74,7 @@ use bevy_pluim::switch::Switch;
 use bevy_pluim::tab_bar::TabBar;
 use bevy_pluim::tailwind::COLORS;
 use bevy_pluim::text_field::TextField;
-use bevy_pluim::toast::{Toast, ToastAction};
+use bevy_pluim::toast::{Toast, ToastAction, ToastTone};
 use bevy_pluim::toolbar::{Tool, Toolbar, ToolbarLabels, ToolbarStyle};
 use bevy_pluim::tooltip::Tooltip;
 use bevy_pluim::virtual_list::{RowHeight, VirtualList};

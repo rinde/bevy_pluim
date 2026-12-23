@@ -68,7 +68,7 @@ use bevy_pluim::theme::{Theme, ThemeColors};
 use bevy_pluim::theme_editor::{
     ThemeColorSlot, ThemeColorSwatch, ThemeEditor, ThemeEditorRefs, ThemeParameterEditor,
 };
-use bevy_pluim::toast::{Toast, ToastPlacement, ToastStack};
+use bevy_pluim::toast::{Toast, ToastPlacement, ToastRefs, ToastStack, ToastTone};
 use bevy_pluim::toolbar::{Toolbar, ToolbarButton, ToolbarButtonRefs, ToolbarLabels};
 use bevy_pluim::tooltip::{Tooltip, TooltipPopup};
 use bevy_pluim::virtual_list::{VirtualList, VirtualListHeaders, VirtualListRow};
@@ -198,6 +198,7 @@ fn the_widget_components_are_in_the_type_registry() {
         assert_component::<BadgeRef>(registry);
         assert_registered::<BadgeTone>(registry);
         assert_registered::<PillTone>(registry);
+        assert_registered::<ToastTone>(registry);
         assert_component::<LineBadge>(registry);
         assert_registered::<LineBadgeSize>(registry);
         assert_component::<FilterChips>(registry);
@@ -222,6 +223,7 @@ fn the_widget_components_are_in_the_type_registry() {
         assert_component::<TooltipPopup>(registry);
         assert_component::<Toast>(registry);
         assert_component::<ToastStack>(registry);
+        assert_component::<ToastRefs>(registry);
         assert_component::<Callout>(registry);
         assert_component::<CalloutAt>(registry);
         assert_component::<TextField>(registry);

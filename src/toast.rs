@@ -1,4 +1,4 @@
-//! `Toast`: a transient status message at the bottom center of the window, with an optional
+//! `Toast`: a transient message with a tone at the bottom center of the window, with an optional
 //! action and close button.
 
 use accesskit::{Live, Node as AccessNode, Role};
@@ -17,18 +17,19 @@ use bevy::ui_widgets::Activate;
 use itertools::Either;
 
 use crate::card::Card;
-use crate::glyph_images::{GlyphKey, shared};
+use crate::glyph_images::{self, GlyphKey};
+use crate::icon::{Icon, IconColor};
 use crate::icon_button::{IconButton, IconButtonSize};
 use crate::popup::FocusReturn;
 use crate::push_button::{ButtonSize, PushButton};
-use crate::theme::Theme;
+use crate::theme::{Theme, ThemeColors};
 
 const DEFAULT_DURATION_SECS: f32 = 3.0;
 /// One day: `Duration` cannot hold longer or infinite values, so durations are capped to it.
 const MAX_DURATION_SECS: f32 = 86_400.0;
 const MAX_WIDTH: f32 = 480.0;
 const GAP: f32 = 8.0;
-const PART_GAP: f32 = 12.0;
+const ICON_SIZE: f32 = 16.0;
 
 /// Registers the systems of [`Toast`].
 #[derive(Copy, Clone, Debug)]
@@ -71,14 +72,116 @@ impl Default for ToastPlacement {
     }
 }
 
+/// What a [`Toast`] says: each tone but `Neutral` colors the border and adds an icon of its own shape.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Reflect)]
+pub enum ToastTone {
+    /// Nothing in particular.
+    #[default]
+    Neutral,
+    /// Information, shown with a circle.
+    Info,
+    /// A warning, shown with a triangle and announced at once.
+    Warning,
+    /// Something is wrong, shown with an octagon and announced at once.
+    Problem,
+}
+
+impl ToastTone {
+    /// The color of the icon and border, none for `Neutral`.
+    pub(crate) const fn accent(self) -> Option<IconColor> {
+        match self {
+            Self::Neutral => None,
+            Self::Info => Some(IconColor::InfoText),
+            Self::Warning => Some(IconColor::WaitText),
+            Self::Problem => Some(IconColor::WarningText),
+        }
+    }
+
+    fn border(self, colors: &ThemeColors) -> Color {
+        self.accent()
+            .map_or(colors.border, |accent| accent.color(colors))
+    }
+
+    const fn glyph(self) -> Option<GlyphKey> {
+        match self {
+            Self::Neutral => None,
+            Self::Info => Some(GlyphKey::ToastInfo),
+            Self::Warning => Some(GlyphKey::ToastWarning),
+            Self::Problem => Some(GlyphKey::ToastProblem),
+        }
+    }
+
+    fn access_node(self, text: &str) -> AccessNode {
+        let (role, live) = match self {
+            Self::Neutral | Self::Info => (Role::Status, Live::Polite),
+            Self::Warning | Self::Problem => (Role::Alert, Live::Assertive),
+        };
+        let mut node = AccessNode::new(role);
+        node.set_label(text);
+        node.set_live(live);
+        node
+    }
+}
+
+/// The children of a [`Toast`], for reading.
+///
+/// ```compile_fail
+/// # use bevy::prelude::*;
+/// # use bevy_pluim::toast::ToastRefs;
+/// let _ = ToastRefs { text: Entity::PLACEHOLDER, icon: None, action: None, close: None };
+/// ```
+#[derive(Component, Copy, Clone, Debug, PartialEq, Eq, Reflect)]
+#[reflect(Component)]
+#[component(immutable)]
+pub struct ToastRefs {
+    text: Entity,
+    icon: Option<Entity>,
+    action: Option<Entity>,
+    close: Option<Entity>,
+}
+
+impl ToastRefs {
+    /// The message text.
+    #[must_use]
+    pub const fn text(&self) -> Entity {
+        self.text
+    }
+
+    /// The icon, if the tone has one.
+    #[must_use]
+    pub const fn icon(&self) -> Option<Entity> {
+        self.icon
+    }
+
+    /// The action [`PushButton`], if the toast has an action.
+    #[must_use]
+    pub const fn action(&self) -> Option<Entity> {
+        self.action
+    }
+
+    /// The close [`IconButton`], if the toast is dismissible.
+    #[must_use]
+    pub const fn close(&self) -> Option<Entity> {
+        self.close
+    }
+}
+
+/// Triggered on a [`Toast`] when its action button is activated, just before it despawns.
+#[derive(EntityEvent, Debug, Clone, Copy)]
+pub struct ToastAction {
+    /// The answered toast.
+    pub entity: Entity,
+}
+
 /// A transient message shown bottom center for `duration` seconds, then despawned.
 ///
 /// Spawn it as a child of the UI root: it moves into that parent's [`ToastStack`], and a toast
-/// with the same text and close button restarts the one showing; one with an action never merges.
-/// Without a parent it is logged and despawned.
+/// with the same text, tone and close button restarts the one showing; one with an action never
+/// merges. Without a parent it is logged and despawned. The message, icon and buttons are its
+/// children, see [`ToastRefs`].
 ///
-/// A plain toast takes no pointer and no focus. With an [action](Toast::with_action) or a
-/// [close button](Toast::dismissible) its time stops while a pointer is on it or the focus is in
+/// A toast without buttons takes no pointer and no focus. With an [action](Toast::with_action) or
+/// a [close button](Toast::dismissible) its time stops while a pointer is on it or the focus is in
 /// it, and the focus goes back to where it was when it goes. The pointer still reaches what lies
 /// beneath, except through the buttons.
 ///
@@ -95,15 +198,15 @@ impl Default for ToastPlacement {
 /// ```
 #[derive(Component, Clone, Debug, PartialEq, Reflect)]
 #[reflect(Component)]
-#[component(immutable, on_insert=Self::on_insert)]
+#[component(immutable, on_add = Self::on_add, on_insert=Self::on_insert)]
 #[require(
     Name::new("Toast"),
     Card = Card,
     Node {
         padding: UiRect::axes(px(16), px(10)),
         max_width: px(MAX_WIDTH),
+        column_gap: px(GAP),
         align_items: AlignItems::Center,
-        column_gap: px(PART_GAP),
         ..default()
     },
     ToastTimer,
@@ -114,6 +217,8 @@ pub struct Toast {
     pub text: String,
     /// How long it shows, in seconds. Negative and NaN mean zero; above one day is capped.
     pub duration: f32,
+    /// What the message is about.
+    pub tone: ToastTone,
     /// The label of the action button; with `None` the toast has no action.
     pub action: Option<String>,
     /// Whether the toast has a close button.
@@ -121,55 +226,6 @@ pub struct Toast {
     /// The accessible name (and tooltip) of the close button, `"Close"` by default.
     pub close_name: String,
 }
-
-/// Triggered on a [`Toast`] when its action button is activated, just before it despawns.
-#[derive(EntityEvent, Debug, Clone, Copy)]
-pub struct ToastAction {
-    /// The answered toast.
-    pub entity: Entity,
-}
-
-/// The entities of a [`Toast`], for reading. The refs exist once the commands are applied.
-///
-/// ```compile_fail
-/// # use bevy::prelude::*;
-/// # use bevy_pluim::toast::ToastRefs;
-/// fn edit(mut refs: Query<&mut ToastRefs>) {}
-/// # let mut app = App::new();
-/// # app.add_systems(Update, edit);
-/// # app.update();
-/// ```
-#[derive(Component, Clone, Copy, Debug, Eq, PartialEq)]
-#[component(immutable)]
-pub struct ToastRefs {
-    label: Entity,
-    action: Option<Entity>,
-    close: Option<Entity>,
-}
-
-impl ToastRefs {
-    /// The message text.
-    #[must_use]
-    pub const fn label(&self) -> Entity {
-        self.label
-    }
-
-    /// The action [`PushButton`], if the toast has an action.
-    #[must_use]
-    pub const fn action(&self) -> Option<Entity> {
-        self.action
-    }
-
-    /// The close [`IconButton`], if the toast is dismissible.
-    #[must_use]
-    pub const fn close(&self) -> Option<Entity> {
-        self.close
-    }
-}
-
-/// Marks the message text of a [`Toast`].
-#[derive(Component, Clone, Copy, Debug)]
-struct ToastLabel;
 
 /// Marks a [`Toast`] with a button.
 #[derive(Component, Clone, Copy, Debug)]
@@ -180,15 +236,30 @@ struct Answerable;
 struct FocusOrigin(Option<Entity>);
 
 impl Toast {
-    /// A toast showing `text` for three seconds.
+    /// A neutral toast showing `text` for three seconds.
     pub fn new(text: impl Into<String>) -> Self {
         Self {
             text: text.into(),
             duration: DEFAULT_DURATION_SECS,
+            tone: ToastTone::Neutral,
             action: None,
             dismissible: false,
             close_name: "Close".to_owned(),
         }
+    }
+
+    /// The same toast shown for `seconds`, see [`Toast::duration`].
+    #[must_use]
+    pub const fn with_duration(mut self, seconds: f32) -> Self {
+        self.duration = seconds;
+        self
+    }
+
+    /// The same toast with `tone`.
+    #[must_use]
+    pub const fn with_tone(mut self, tone: ToastTone) -> Self {
+        self.tone = tone;
+        self
     }
 
     /// The same toast with a button labeled `label`, which triggers [`ToastAction`] and closes it.
@@ -217,29 +288,32 @@ impl Toast {
         self.action.is_none()
             && other.action.is_none()
             && self.text == other.text
+            && self.tone == other.tone
             && self.dismissible == other.dismissible
             && (!self.dismissible || self.close_name == other.close_name)
     }
 
-    /// The same toast shown for `seconds`, see [`Toast::duration`].
-    #[must_use]
-    pub const fn with_duration(mut self, seconds: f32) -> Self {
-        self.duration = seconds;
-        self
+    fn on_add(mut world: DeferredWorld, context: HookContext) {
+        fill_unset_node!(
+            world,
+            context.entity,
+            Node {
+                column_gap: px(GAP),
+                align_items: AlignItems::Center,
+                ..default()
+            },
+            column_gap,
+            align_items
+        );
     }
 
     fn on_insert(mut world: DeferredWorld, context: HookContext) {
         let entity = context.entity;
-        let Some(this) = world.get::<Self>(entity).cloned() else {
+        let Some(this) = world.entity(entity).get::<Self>() else {
             return;
         };
         let timer = ToastTimer::for_duration(this.duration);
-        let mut node = AccessNode::new(Role::Status);
-        node.set_label(this.text.as_str());
-        node.set_live(Live::Polite);
-        let cross = this
-            .dismissible
-            .then(|| shared(&mut world, GlyphKey::Cross, cross_image));
+        let node = this.tone.access_node(&this.text);
         let answerable = this.action.is_some() || this.dismissible;
         let mut commands = world.commands();
         let mut toast = commands.entity(entity);
@@ -256,108 +330,145 @@ impl Toast {
         } else {
             toast.remove::<Answerable>().insert(Pickable::IGNORE);
         }
-        commands.queue(move |world: &mut World| sync_parts(world, entity, &this, cross));
+        commands.queue(move |world: &mut World| build_parts(world, entity));
         commands.run_system_cached_with(theme_toasts, Some(entity));
     }
 }
 
-/// Builds the children of a toast, or brings them in step with `config`.
-fn sync_parts(world: &mut World, toast: Entity, config: &Toast, cross: Option<Handle<Image>>) {
-    if world.get_entity(toast).is_err() {
+/// Spawns the children of a toast, or updates the ones it has.
+fn build_parts(world: &mut World, toast: Entity) {
+    let Some((config, refs)) = world.get_entity(toast).ok().and_then(|entity| {
+        let this = entity.get::<Toast>()?;
+        Some((this.clone(), entity.get::<ToastRefs>().copied()))
+    }) else {
         return;
-    }
-    // Looked up here: two inserts before a flush build one set of parts.
-    let refs = world.get::<ToastRefs>(toast).copied();
-    let label = refs.map_or_else(
+    };
+    let text = refs.map_or_else(
         || {
             world
-                .spawn((
-                    ToastLabel,
-                    Text::default(),
-                    Pickable::IGNORE,
-                    ChildOf(toast),
-                ))
+                .spawn((Name::new("ToastText"), Pickable::IGNORE, ChildOf(toast)))
                 .id()
         },
-        |refs| refs.label,
+        |refs| refs.text,
     );
-    if let Some(mut text) = world.get_mut::<Text>(label)
-        && text.0 != config.text
-    {
-        text.0.clone_from(&config.text);
-    }
-
-    let action = match (refs.and_then(|refs| refs.action), &config.action) {
-        (Some(button), Some(name)) => {
-            world
-                .entity_mut(button)
-                .insert(PushButton::from_label(name.clone()));
-            Some(button)
-        }
-        (Some(button), None) => {
-            drop_button(world, toast, button);
-            None
-        }
-        (None, Some(name)) => Some(
-            world
-                .spawn((
-                    PushButton::from_label(name.clone()),
-                    ButtonSize::Compact,
-                    ChildOf(toast),
-                ))
-                .observe(move |_: On<Activate>, mut commands: Commands| {
-                    commands.queue(move |world: &mut World| close(world, toast, true));
-                })
-                .id(),
-        ),
-        (None, None) => None,
-    };
-
-    let close_button = match (refs.and_then(|refs| refs.close), cross) {
-        (Some(button), Some(cross)) => {
-            world.entity_mut(button).insert(IconButton::new(
-                cross,
-                config.close_name.clone(),
-                IconButtonSize::Small,
-            ));
-            Some(button)
-        }
-        (Some(button), None) => {
-            drop_button(world, toast, button);
-            None
-        }
-        (None, Some(cross)) => Some(
-            world
-                .spawn((
-                    IconButton::new(cross, config.close_name.clone(), IconButtonSize::Small),
-                    ChildOf(toast),
-                ))
-                .observe(move |_: On<Activate>, mut commands: Commands| {
-                    commands.queue(move |world: &mut World| close(world, toast, false));
-                })
-                .id(),
-        ),
-        (None, None) => None,
-    };
-
-    if !world.entity(toast).contains::<Answerable>() {
-        world.entity_mut(toast).remove::<FocusReturn>();
+    if let Ok(mut entity) = world.get_entity_mut(text) {
+        entity.insert(Text(config.text));
     }
 
     let wanted = ToastRefs {
-        label,
-        action,
-        close: close_button,
+        text,
+        icon: sync_icon(world, config.tone, refs.and_then(|refs| refs.icon)),
+        action: sync_action(
+            world,
+            toast,
+            config.action,
+            refs.and_then(|refs| refs.action),
+        ),
+        close: sync_close(
+            world,
+            toast,
+            config.dismissible.then_some(config.close_name),
+            refs.and_then(|refs| refs.close),
+        ),
     };
+    if !world.entity(toast).contains::<Answerable>() {
+        world.entity_mut(toast).remove::<FocusReturn>();
+    }
     if refs != Some(wanted) {
-        world.entity_mut(toast).insert(wanted);
-        // The action goes before the close button, also when it was added later.
-        let parts: Vec<Entity> = [Some(label), action, close_button]
+        // A part added later still takes its place.
+        let parts: Vec<Entity> = [wanted.icon, Some(text), wanted.action, wanted.close]
             .into_iter()
             .flatten()
             .collect();
-        world.entity_mut(toast).insert_children(0, &parts);
+        world
+            .entity_mut(toast)
+            .insert_children(0, &parts)
+            .insert(wanted);
     }
+}
+
+fn sync_icon(world: &mut World, tone: ToastTone, icon: Option<Entity>) -> Option<Entity> {
+    let (Some(key), Some(accent)) = (tone.glyph(), tone.accent()) else {
+        if let Some(icon) = icon {
+            world.despawn(icon);
+        }
+        return None;
+    };
+    let image = glyph_images::shared(&mut DeferredWorld::from(&mut *world), key, || {
+        tone_image(tone)
+    });
+    let bundle = Icon::bundle_with_color(image, ICON_SIZE, accent);
+    if let Some(icon) = icon
+        && let Ok(mut entity) = world.get_entity_mut(icon)
+    {
+        entity.insert(bundle);
+        return Some(icon);
+    }
+    Some(
+        world
+            .spawn((bundle, Name::new("ToastIcon"), Pickable::IGNORE))
+            .id(),
+    )
+}
+
+fn sync_action(
+    world: &mut World,
+    toast: Entity,
+    label: Option<String>,
+    button: Option<Entity>,
+) -> Option<Entity> {
+    let Some(label) = label else {
+        if let Some(button) = button {
+            drop_button(world, toast, button);
+        }
+        return None;
+    };
+    let config = PushButton::from_label(label);
+    if let Some(button) = button {
+        world.entity_mut(button).insert(config);
+        return Some(button);
+    }
+    Some(
+        world
+            .spawn((config, ButtonSize::Compact, ChildOf(toast)))
+            .observe(move |_: On<Activate>, mut commands: Commands| {
+                commands.queue(move |world: &mut World| close(world, toast, true));
+            })
+            .id(),
+    )
+}
+
+/// `name` is `None` for a toast without a close button.
+fn sync_close(
+    world: &mut World,
+    toast: Entity,
+    name: Option<String>,
+    button: Option<Entity>,
+) -> Option<Entity> {
+    let Some(name) = name else {
+        if let Some(button) = button {
+            drop_button(world, toast, button);
+        }
+        return None;
+    };
+    let cross = glyph_images::shared(
+        &mut DeferredWorld::from(&mut *world),
+        GlyphKey::Cross,
+        cross_image,
+    );
+    let config = IconButton::new(cross, name, IconButtonSize::Small);
+    if let Some(button) = button {
+        world.entity_mut(button).insert(config);
+        return Some(button);
+    }
+    Some(
+        world
+            .spawn((config, ChildOf(toast)))
+            .observe(move |_: On<Activate>, mut commands: Commands| {
+                commands.queue(move |world: &mut World| close(world, toast, false));
+            })
+            .id(),
+    )
 }
 
 /// Despawns a button the toast no longer has, giving back a focus it held.
@@ -442,11 +553,68 @@ fn track_focus(
     *within = toast;
 }
 
-/// A press on the message of a toast leaves the focus where it is.
+/// Keeps a press on a toast from clearing the focus by itself; what lies beneath handles the press
+/// as usual.
 fn keep_focus_on_press(mut acquire: On<AcquireFocus>, toasts: Query<(), With<Answerable>>) {
     if toasts.contains(acquire.focused_entity) {
         acquire.propagate(false);
     }
+}
+
+/// A white shape on transparent with its mark cut out: an "i" in a circle, a "!" in a triangle
+/// or a cross in an octagon.
+#[expect(
+    clippy::cast_sign_loss,
+    reason = "the covered share is between 0 and 1"
+)]
+fn tone_image(tone: ToastTone) -> Image {
+    const SIZE: u16 = 32;
+    const SAMPLES: u16 = 4;
+    let covered = |p: Vec2| {
+        // Relative to the center, y down.
+        let p = p - Vec2::splat(f32::from(SIZE) / 2.0);
+        let a = p.abs();
+        let stem = |top: f32, bottom: f32| a.x <= 2.0 && p.y >= top && p.y <= bottom;
+        match tone {
+            ToastTone::Neutral => false,
+            ToastTone::Info => {
+                p.length() <= 15.0 && !stem(-2.0, 9.0) && p.distance(vec2(0.0, -7.0)) > 2.5
+            }
+            ToastTone::Warning => {
+                p.y <= 13.0
+                    && a.x <= (p.y + 15.0) * 0.57
+                    && !stem(-5.0, 4.0)
+                    && p.distance(vec2(0.0, 8.5)) > 2.3
+            }
+            ToastTone::Problem => {
+                let cross = a.max_element() <= 7.0 && (a.x - a.y).abs() <= 2.8;
+                a.max_element() <= 15.0 && a.x + a.y <= 21.0 && !cross
+            }
+        }
+    };
+    let mut data = Vec::with_capacity(usize::from(SIZE) * usize::from(SIZE) * 4);
+    for y in 0..SIZE {
+        for x in 0..SIZE {
+            let mut hits = 0u16;
+            for (i, j) in (0..SAMPLES).flat_map(|i| (0..SAMPLES).map(move |j| (i, j))) {
+                let offset = (vec2(f32::from(i), f32::from(j)) + 0.5) / f32::from(SAMPLES);
+                hits += u16::from(covered(vec2(f32::from(x), f32::from(y)) + offset));
+            }
+            let alpha = f32::from(hits) / f32::from(SAMPLES * SAMPLES);
+            data.extend([255, 255, 255, (alpha * 255.0) as u8]);
+        }
+    }
+    Image::new(
+        Extent3d {
+            width: u32::from(SIZE),
+            height: u32::from(SIZE),
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        data,
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::default(),
+    )
 }
 
 fn stack_node() -> Node {
@@ -609,16 +777,18 @@ fn tick_toasts(
 fn theme_toasts(
     toast: In<Option<Entity>>,
     theme: Res<Theme>,
-    toasts: Query<&ToastRefs>,
-    mut labels: Query<(&mut TextColor, &mut TextFont), With<ToastLabel>>,
+    mut toasts: Query<(&Toast, &ToastRefs, &mut BorderColor)>,
+    mut texts: Query<(&mut TextColor, &mut TextFont)>,
 ) {
-    let iter = toast.0.map_or_else(
-        || Either::Right(toasts.iter()),
-        |toast| Either::Left(toasts.get(toast).into_iter()),
-    );
+    let iter = if let Some(toast) = toast.0 {
+        Either::Left(toasts.get_mut(toast).into_iter())
+    } else {
+        Either::Right(toasts.iter_mut())
+    };
 
-    for refs in iter {
-        let Ok((mut color, mut font)) = labels.get_mut(refs.label) else {
+    for (toast, refs, mut border) in iter {
+        border.set_if_neq(BorderColor::all(toast.tone.border(theme.colors())));
+        let Ok((mut color, mut font)) = texts.get_mut(refs.text) else {
             continue;
         };
         color.set_if_neq(TextColor(theme.colors().text_primary));
