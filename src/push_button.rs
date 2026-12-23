@@ -256,7 +256,7 @@ fn set_text(world: &mut World, entity: Entity, value: &str) {
     }
 }
 
-const fn background_for(colors: &ThemeColors, state: ButtonState) -> Color {
+pub(crate) const fn background_for(colors: &ThemeColors, state: ButtonState) -> Color {
     let ButtonState {
         disabled,
         pressed,
