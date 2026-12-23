@@ -67,6 +67,7 @@ use bevy::ui_widgets::{
 
 use crate::badge::BadgePlugin;
 use crate::breadcrumbs::BreadCrumbsPlugin;
+use crate::button::PrimaryPressPlugin;
 use crate::callout::CalloutPlugin;
 use crate::card::CardPlugin;
 use crate::collapsible_card::CollapsibleCardPlugin;
@@ -123,6 +124,7 @@ impl Plugin for WidgetsPlugin {
             .init_resource::<HoverLock>()
             .init_resource::<glyph_images::GlyphImages>()
             .add_plugins(FocusPlugin)
+            .add_plugins(PrimaryPressPlugin)
             .add_plugins(ListPlugin)
             .add_plugins(VirtualListPlugin)
             .add_plugins(PushButtonPlugin)
@@ -265,7 +267,7 @@ enum MouseKind {
 
 impl MouseKind {
     const fn pressed(self) -> bool {
-        matches!(self, Self::Pressed(_))
+        matches!(self, Self::Pressed(PointerButton::Primary))
     }
 }
 

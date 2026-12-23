@@ -188,7 +188,8 @@ which doc to open, and each doc links on to the design notes it relies on.
   `lib.rs`. Downstream apps add only `WidgetsPlugin`.
 - **Widgets observe `MouseEvent`, not raw pointer events (`PointerPress` and
   friends).** The only observers of them in the library are the producer in
-  `lib.rs`; do not add more. `MouseKind` says `Over`, `Pressed`, `Released`, `Click`, `Drag`, `Out` and `Cancel`,
+  `lib.rs` and the guards that hold back a Bevy headless observer (`list.rs`, `button.rs`); do
+  not add others. `MouseKind` says `Over`, `Pressed`, `Released`, `Click`, `Drag`, `Out` and `Cancel`,
   so a widget can tell a click (a press and a release on the same node) from a
   release that ends a press begun elsewhere.
 - **Styling comes from `Res<Theme>`.** Each widget has a `theme_*` system

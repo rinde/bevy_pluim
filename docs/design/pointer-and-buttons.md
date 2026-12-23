@@ -52,7 +52,7 @@ picking's `PointerCancel` (sent to every hovered node, nothing follows it);
 `Tooltip` long press takes a press over, with the finger still down. A finger does not
 hover: **`MouseEvent::hovered()` is the one place that tells touch from mouse**
 (false for a touch `Over`, and for `Out` and `Cancel`), `pressed()` is true for a
-`Pressed`, and the shared look functions (`background_for`, `item_background`,
+primary `Pressed`, and the shared look functions (`background_for`, `item_background`,
 `popup.rs`'s `button_look` for the combos, and the link, thumb and swatch handlers) use
 them, never a per-widget `touch` test. So a finger down shows the pressed look, and after
 a lift, slide off or cancel no hover look stays. Picking's `Hovered` follows
@@ -100,7 +100,11 @@ that requires `Pickable::default()` so it blocks the pointer and gets the
 `MouseEvent`s of its hover color.
 A button: `Pressed` while held, `Activate`
 on release over the button and on Enter / Space for a focused one, never while
-`InteractionDisabled`. `WidgetsPlugin` adds `ButtonPlugin` (and `ListBoxPlugin`, `ScrollbarPlugin`, `SliderPlugin` and `TabPlugin`) in
+`InteractionDisabled`. **Only a primary button or a finger** presses or activates one, although
+Bevy's `Button` takes any: `button.rs` removes the `Pressed` a secondary or middle press would
+leave, on every `Button` of the app. A primary and another button held on one button together
+activate nothing. A button with `ActivateOnPress` activates on the press itself and is not
+covered. `WidgetsPlugin` adds `ButtonPlugin` (and `ListBoxPlugin`, `ScrollbarPlugin`, `SliderPlugin` and `TabPlugin`) in
 its `Plugin::finish`, unless the app has it by then (`DefaultPlugins` and the
 tester's `HeadlessPlugins` add all of `UiWidgetsPlugins`; adding twice panics),
 so the order of `WidgetsPlugin` and `UiWidgetsPlugins` does not matter; an app
