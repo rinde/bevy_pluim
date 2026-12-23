@@ -385,13 +385,13 @@ fn sync_accessibility(
     }
 }
 
-/// Sets the [`TabIndex`] of every tab to -1 while its bar is hidden, so Tab skips it.
+/// Sets the [`TabIndex`] of every tab to -1 while its bar is hidden or disabled, so Tab skips it.
 ///
 /// The tab list's roving index is written only on a selection or focus change, so it
-/// never hides or restores a bar.
+/// never hides, disables or restores a bar.
 fn sync_tab_index(
     hidden: Res<HiddenDirty>,
-    bars: Query<(&SelectedTab, &Children), With<TabBar>>,
+    bars: Query<(&SelectedTab, &Children, Has<InteractionDisabled>), With<TabBar>>,
     mut tabs: ParamSet<(
         Query<
             &TabBarTab,
@@ -403,10 +403,20 @@ fn sync_tab_index(
         >,
         Query<(&mut TabIndex, Has<InteractionDisabled>), With<TabBarTab>>,
     )>,
-    focus: Res<InputFocus>,
+    mut focus: ResMut<InputFocus>,
     mut previous_focus: Local<Option<Entity>>,
     new_bars: Query<Entity, Added<TabBar>>,
-    changed_bars: Query<Entity, (With<TabBar>, Or<(Changed<SelectedTab>, Changed<Children>)>)>,
+    changed_bars: Query<
+        Entity,
+        (
+            With<TabBar>,
+            Or<(
+                Changed<SelectedTab>,
+                Changed<Children>,
+                Added<InteractionDisabled>,
+            )>,
+        ),
+    >,
     tab_owners: Query<&TabBarTab>,
     mut disabled_removed: RemovedComponents<InteractionDisabled>,
     shown: Query<(Option<&Node>, Option<&InheritedVisibility>)>,
@@ -416,11 +426,13 @@ fn sync_tab_index(
     dirty.extend(new_bars.iter());
     dirty.extend(changed_bars.iter());
     dirty.extend(tabs.p0().iter().map(TabBarTab::owner));
-    dirty.extend(
-        disabled_removed
-            .read()
-            .filter_map(|tab| tab_owners.get(tab).ok().map(TabBarTab::owner)),
-    );
+    for entity in disabled_removed.read() {
+        if let Ok(tab) = tab_owners.get(entity) {
+            dirty.insert(tab.owner());
+        } else if bars.contains(entity) {
+            dirty.insert(entity);
+        }
+    }
     if focus.is_changed() || *previous_focus != focus.get() {
         dirty.extend(
             [*previous_focus, focus.get()]
@@ -431,12 +443,16 @@ fn sync_tab_index(
         *previous_focus = focus.get();
     }
     for bar in hidden.iter_with(&dirty) {
-        let Ok((selected_tab, children)) = bars.get(bar) else {
+        let Ok((selected_tab, children, bar_disabled)) = bars.get(bar) else {
             continue;
         };
+        // Tabs keep no `InteractionDisabled` of their bar's: Bevy would unselect them.
+        if bar_disabled && focus.get().is_some_and(|tab| children.contains(&tab)) {
+            focus.clear();
+        }
         let mut tabs = tabs.p1();
         let enabled = |tab: &Entity| tabs.get(*tab).is_ok_and(|(_, disabled)| !disabled);
-        let roving = if is_hidden(bar, &shown, &parents) {
+        let roving = if bar_disabled || is_hidden(bar, &shown, &parents) {
             None
         } else {
             focus

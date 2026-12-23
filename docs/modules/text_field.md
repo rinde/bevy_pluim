@@ -25,7 +25,7 @@ Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.m
 
 - `with_icon(image)` (white on transparent): a 16 px `Icon` first in the box, 10 px in, `text_secondary`; input and placeholder start after it. `TextFieldRefs::icon()`.
 - It is decoration: its `AccessibilityNode` is removed, and a press on it focuses the input.
-- `TextField` derives `FromTemplate`, so `bsn!` writes `TextField { icon: {Some(HandleTemplate::Handle(h))} }`; `~{TextField::new(..)}` does not compile as `Handle` is not `Unpin`.
+- In `bsn!`, `TextField { .. }` patches `TextFieldTemplate`, written by hand so that fields not written are those of `TextField::default()` (a derive would give `Auto` widths). The icon is `icon: {Some(HandleTemplate::Handle(h))}`; `~{TextField::new(..)}` does not compile as `TextField` is not `Unpin`.
 
 ## Disabled
 
@@ -47,5 +47,6 @@ Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.m
 
 - `enter_and_numpad_enter_commit_the_text_and_stop_there`, `escape_puts_the_text_back_without_a_commit_and_stops_like_enter`, `tab_commits_the_text_even_when_it_did_not_change`, `inserting_a_new_text_field_sets_the_text_without_a_change_event` in `tests/headless/text_field.rs` (with `TextPlugin` so edits apply).
 - `a_text_field_with_a_minimum_above_its_maximum_is_as_wide_as_the_minimum`, `a_text_field_icon_sits_at_the_left_edge_and_the_text_and_placeholder_start_after_it`, `clicking_the_icon_of_a_text_field_focuses_its_input` in `tests/scenarios.rs`.
+- `a_text_field_from_a_scene_keeps_its_default_widths` in `tests/scenarios.rs`.
 - `text_field_accessible_text_input.ron`, `text_field_border_click_focuses.ron`, `text_field_touch_border_tap_focuses.ron`, `text_field_touch_tap_elsewhere_commits.ron`.
 - `a_disabled_text_field_*`, `a_text_field_disabled_*` and `enabling_a_text_field_*` in `tests/headless/text_field.rs`; `text_field_disabled_ignores_the_pointer.ron`, `text_field_disabled_is_skipped_by_tab.ron`.

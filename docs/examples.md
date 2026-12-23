@@ -33,12 +33,12 @@ has a way of its own:
   handle as `icon: {icon.clone()}` (a field value that is a method call or a cast
   goes in braces):
   `IconButton { icon: {icon.clone()}, name: "Pause", size: IconButtonSize::Regular }`
-  (derived), `Panel { title: "Trains", close_icon: {HandleTemplate::Handle(close.clone())} }`
-  and `NumericStepper { decrease_name: "Lower" }`, written by hand as
-  `PanelTemplate` and `NumericStepperTemplate`: their defaults are those of
-  `Panel::new("")` and `NumericStepper::default()`, which a derive would not give
-  (a `format` function is `{level as ValueFormat}`). A new widget holding a handle
-  gets one too.
+  (derived), `Panel { title: "Trains", close_icon: {HandleTemplate::Handle(close.clone())} }`,
+  `NumericStepper { decrease_name: "Lower" }` and `TextField { value: "Delft" }`, written by hand as
+  `PanelTemplate`, `NumericStepperTemplate` and `TextFieldTemplate`: their defaults are those of
+  `Panel::new("")`, `NumericStepper::default()` and `TextField::default()`, which a derive would not
+  give (a `format` function is `{level as ValueFormat}`). A new widget holding a handle
+  gets one too if its defaults are not those of its field types.
 - `Selection::builder()` and `Divider` have scene constructors, written with
   `@{..}`: `@{Selection::builder().one().scene_with_items(items)}` (the items are
   cloned for each spawn), `scene_with_items_ref(entity)`,

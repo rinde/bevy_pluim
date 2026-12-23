@@ -262,6 +262,8 @@ enum Workload {
     ListItemsGridAdding,
     PaletteCombosIdle,
     CombosIdle,
+    /// `CombosIdle` with `LONG_COMBO_ITEMS` options each.
+    LongCombosIdle,
     FilterCombosIdle,
     PalettesIdle,
     ThemeEditorsIdle,
@@ -338,7 +340,7 @@ enum Workload {
 }
 
 impl Workload {
-    const ALL: [Self; 75] = [
+    const ALL: [Self; 76] = [
         Self::BevyTexts,
         Self::BevyTextChildren,
         Self::PushButtons,
@@ -365,6 +367,7 @@ impl Workload {
         Self::SteppersIdle,
         Self::PaletteCombosIdle,
         Self::CombosIdle,
+        Self::LongCombosIdle,
         Self::FilterCombosIdle,
         Self::PalettesIdle,
         Self::ThemeEditorsIdle,
@@ -452,6 +455,7 @@ impl Workload {
             Self::SteppersIdle => "steppers-idle",
             Self::PaletteCombosIdle => "palette-combos-idle",
             Self::CombosIdle => "combos-idle",
+            Self::LongCombosIdle => "long-combos-idle",
             Self::FilterCombosIdle => "filter-combos-idle",
             Self::PalettesIdle => "palettes-idle",
             Self::ThemeEditorsIdle => "theme-editors-idle",
@@ -557,7 +561,7 @@ impl Workload {
             | Self::SteppersSharedChanging
             | Self::SlidersIdle
             | Self::SlidersPressing => 2_000,
-            Self::PaletteCombosIdle => 50,
+            Self::PaletteCombosIdle | Self::LongCombosIdle => 50,
             Self::PalettesIdle => 10,
             Self::ThemeEditorsIdle => 1,
             Self::VirtualList
@@ -1580,6 +1584,11 @@ fn spawn(world: &mut World, run: Run) {
                     root.spawn((Combo, list_of_three(row)));
                 }
             }
+            Workload::LongCombosIdle => {
+                for row in 0..run.size {
+                    root.spawn((Combo, list_of(row, LONG_COMBO_ITEMS)));
+                }
+            }
             Workload::FilterCombosIdle => {
                 for row in 0..run.size {
                     root.spawn((FilterCombo::default(), list_of_three(row)));
@@ -1757,10 +1766,16 @@ fn spawn(world: &mut World, run: Run) {
     }
 }
 
+const LONG_COMBO_ITEMS: usize = 200;
+
 fn list_of_three(row: usize) -> impl Bundle {
+    list_of(row, 3)
+}
+
+fn list_of(row: usize, items: usize) -> impl Bundle {
     Selection::builder()
         .one()
-        .build_with_items((0..3).map(move |item| Item::new(format!("Item {row}.{item}"))))
+        .build_with_items((0..items).map(move |item| Item::new(format!("Item {row}.{item}"))))
 }
 
 fn deep_trees(world: &mut World, root: Entity, chains: usize) {

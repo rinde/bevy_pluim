@@ -14,6 +14,7 @@ Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.m
 - Look: `card_surface`, 1 px `border`, control radius, a 72 x 30 `Icon` image over a wrapping 12 px semibold label. Hover is `hovered_item`; picked is a 2 px `selection_ring` border on `hovered_selected_item`.
 - The gallery does not shrink: put it in a horizontal `ScrollArea` to scroll it.
 - Editing a `GalleryCard` updates in place. Changing items or groups rebuilds dividers, headings and rows but re-parents the cards that stay, keeping entity, focus and hover.
+- `InteractionDisabled` goes on the widget: it is passed on to every card, also one added later, so no click, tap or key picks and there is no tab stop. A gallery that acts then triggers no `GalleryActivated`. An entry can also be disabled by itself, and stays so ([disabled widgets](../design/keyboard-focus.md#disabled-widgets)).
 - Touch: a tap picks, a finger that slides off picks nothing, no hover look stays, and the roving stop follows the tap.
 - Accessibility: `Role::RadioGroup`; each card a `Role::RadioButton` labeled with its item's label, toggled while picked.
 

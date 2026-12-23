@@ -3,7 +3,7 @@
 use bevy::a11y::AccessibilityNode;
 use bevy::asset::HandleTemplate;
 use bevy::ecs::lifecycle::HookContext;
-use bevy::ecs::template::OptionTemplate;
+use bevy::ecs::template::{OptionTemplate, SpecializeFromTemplate, Template, TemplateContext};
 use bevy::ecs::world::DeferredWorld;
 use bevy::input::keyboard::KeyboardInput;
 use bevy::input_focus::tab_navigation::TabIndex;
@@ -114,7 +114,7 @@ pub const DEFAULT_MAX_WIDTH_PX: f32 = 320.0;
 ///     }
 /// }
 /// ```
-#[derive(Component, Clone, Debug, Reflect, FromTemplate)]
+#[derive(Component, Clone, Debug, Reflect)]
 #[reflect(Component)]
 #[component(immutable, on_add = Self::on_add, on_insert = Self::on_insert)]
 #[require(
@@ -141,7 +141,6 @@ pub struct TextField {
     pub max_width: Val,
     /// A decorative image inside the left edge, white on transparent (see [`Icon`]), drawn in
     /// `text_secondary`; the text and placeholder start after it and a click on it focuses the field.
-    #[template(OptionTemplate<HandleTemplate<Image>>)]
     pub icon: Option<Handle<Image>>,
 }
 
@@ -149,6 +148,80 @@ impl Default for TextField {
     fn default() -> Self {
         Self::new("")
     }
+}
+
+/// What `bsn!` patches when a scene writes `TextField { .. }`: a [`TextField`] whose fields
+/// not written are those of [`TextField::default`], and whose icon is a [`HandleTemplate`].
+pub struct TextFieldTemplate {
+    /// See [`TextField::value`].
+    pub value: String,
+    /// See [`TextField::placeholder`].
+    pub placeholder: Option<String>,
+    /// See [`TextField::name`].
+    pub name: Option<String>,
+    /// See [`TextField::min_width`].
+    pub min_width: Val,
+    /// See [`TextField::max_width`].
+    pub max_width: Val,
+    /// See [`TextField::icon`].
+    pub icon: OptionTemplate<HandleTemplate<Image>>,
+}
+
+impl core::fmt::Debug for TextFieldTemplate {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("TextFieldTemplate").finish_non_exhaustive()
+    }
+}
+
+impl Default for TextFieldTemplate {
+    fn default() -> Self {
+        let field = TextField::default();
+        Self {
+            value: field.value,
+            placeholder: field.placeholder,
+            name: field.name,
+            min_width: field.min_width,
+            max_width: field.max_width,
+            icon: field.icon.map(HandleTemplate::Handle).into(),
+        }
+    }
+}
+
+impl Template for TextFieldTemplate {
+    type Output = TextField;
+
+    fn build_template(&self, context: &mut TemplateContext) -> Result<TextField> {
+        Ok(TextField {
+            value: self.value.clone(),
+            placeholder: self.placeholder.clone(),
+            name: self.name.clone(),
+            min_width: self.min_width,
+            max_width: self.max_width,
+            icon: self.icon.build_template(context)?,
+        })
+    }
+
+    fn clone_template(&self) -> Self {
+        Self {
+            value: self.value.clone(),
+            placeholder: self.placeholder.clone(),
+            name: self.name.clone(),
+            min_width: self.min_width,
+            max_width: self.max_width,
+            icon: self.icon.clone_template(),
+        }
+    }
+}
+
+// Keeps the blanket `FromTemplate` for `Default + Clone` types from conflicting with the impl below.
+#[expect(
+    unused_lifetimes,
+    reason = "the higher-ranked bound is what keeps this impl from applying generally"
+)]
+impl Unpin for TextField where for<'a> [()]: SpecializeFromTemplate {}
+
+impl FromTemplate for TextField {
+    type Template = TextFieldTemplate;
 }
 
 impl TextField {

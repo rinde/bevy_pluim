@@ -15,7 +15,7 @@ use crate::float::Float;
 use crate::focus::AccessibilitySync;
 use crate::glyph_images::{GlyphKey, shared};
 use crate::icon::Icon;
-use crate::list::{ItemView, List, NoDefaultItems, OwnsPointer};
+use crate::list::{ItemView, List, ListDormant, NoDefaultItems, OwnsPointer};
 pub use crate::popup::ComboState;
 use crate::popup::{self, ComboPartOf, PopupKind, PopupParts, ValueChanges};
 use crate::push_button::{NoDefaultHover, PushButton, PushButtonLabel, PushButtonRefs};
@@ -38,7 +38,8 @@ impl Plugin for ComboPlugin {
 
 /// A button that opens a [`List`] in a [`Float`].
 ///
-/// The popup closes on an outside click, Escape, lost focus or an ancestor scrolling.
+/// The popup closes on an outside click, Escape, lost focus or an ancestor scrolling. Its rows
+/// exist only while it is open, and it shows one frame after opening, once laid out.
 #[derive(Component, Debug, Clone, Copy, Reflect)]
 #[reflect(Component)]
 #[component(on_add=Self::on_add)]
@@ -171,6 +172,7 @@ impl Combo {
                         Pickable::default(),
                         Visibility::Hidden,
                         ComboList,
+                        ListDormant,
                     ))
                     .id();
             });

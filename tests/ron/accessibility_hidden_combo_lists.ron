@@ -1,10 +1,10 @@
 (
     format_version: 3,
-    name: "the items of a closed combo are hidden from the accessibility tree",
+    name: "a closed combo has no rows, and its options are shown to the accessibility tree once open",
     setup: App(Combos),
     steps: [
         Wait(2),
-        Check(App(Accessible(of: Within(Name("first combo"), Role(role: ListItem, label: "Canada")), role: None, label: None, value: None, states: [Hidden]))),
+        Check(Not(Exists(Within(Name("first combo"), Component("ItemView"))))),
         MoveTo(Within(Name("first combo"), Component("ComboButton"))),
         Click(Left),
         Wait(2),

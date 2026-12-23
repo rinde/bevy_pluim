@@ -8,21 +8,22 @@ use crate::helpers::{
     spawn_combo, toggle_theme, views_of_list, wheel_app,
 };
 use bevy::a11y::AccessibilityNode;
+use bevy::ecs::system::RunSystemOnce;
 use bevy::input_focus::tab_navigation::TabIndex;
 use bevy::input_focus::{FocusCause, InputFocus, InputFocusVisible};
 use bevy::picking::hover::Hovered;
 use bevy::picking::pointer::{PointerButton, PointerId};
 use bevy::prelude::*;
-use bevy::ui::{ComputedNode, InteractionDisabled, Pressed, UiGlobalTransform};
+use bevy::ui::{ComputedNode, InteractionDisabled, Pressed, Selected, UiGlobalTransform};
 use bevy::ui_widgets::{ActiveDescendant, ListItem};
 use bevy::window::{PrimaryWindow, Window};
 use bevy_pluim::color_palette_combo::{ColorPaletteCombo, ColorPaletteComboRefs};
 use bevy_pluim::combo::{Combo, ComboButton, ComboList, ComboPlaceholder, ComboRefs, ComboState};
 use bevy_pluim::filter_combo::{FilterCombo, FilterComboRefs};
 use bevy_pluim::icon::Icon;
-use bevy_pluim::list::{ItemHeader, ItemNote, ItemView};
+use bevy_pluim::list::{ItemHeader, ItemNote, ItemView, ItemViewCreator, ItemViewSpawner};
 use bevy_pluim::push_button::PushButtonRefs;
-use bevy_pluim::select::{Item, Selection, SelectionValue};
+use bevy_pluim::select::{Item, Selection, SelectionParam, SelectionValue};
 use bevy_pluim::theme::{DEFAULT_DARK_THEME_COLORS, DEFAULT_LIGHT_THEME_COLORS, Theme, ThemeMode};
 
 #[test]
@@ -410,6 +411,8 @@ fn renaming_the_selected_item_updates_a_combos_button_and_popup_but_not_its_plac
     let (combo, button) = spawn_combo(&mut app);
     let list = app.world().get::<ComboRefs>(combo).unwrap().list();
     assert_eq!(combo_label(&app, button), "Select..");
+    app.world_mut().entity_mut(combo).insert(ComboState::Open);
+    settle_frames(&mut app);
     let views = views_of_list(&mut app, list);
     let a = app.world().get::<ItemView>(views[0]).unwrap().item();
     let b = app.world().get::<ItemView>(views[1]).unwrap().item();
@@ -510,15 +513,21 @@ fn a_combo_popup_skips_a_header_for_keys_and_clicks_and_follows_the_theme() {
         Some(&ComboState::Open),
         "a click on the header leaves the popup open"
     );
+    let ordinary_item = app.world().get::<ItemView>(ordinary).unwrap().item();
     real_click(&mut app, ordinary);
     assert_eq!(
         app.world().get::<ComboState>(combo),
         Some(&ComboState::Closed),
         "picking an item closes the popup"
     );
-    let ordinary_item = app.world().get::<ItemView>(ordinary).unwrap().item();
     assert_eq!(selected_items(&app, combo), vec![ordinary_item]);
 
+    app.world_mut().entity_mut(combo).insert(ComboState::Open);
+    settle_frames(&mut app);
+    let title = views_of_list(&mut app, list)
+        .into_iter()
+        .find(|&view| !app.world().entity(view).contains::<ListItem>())
+        .unwrap();
     let label = app.world().get::<Children>(title).unwrap()[0];
     for (mode, colors) in [
         (ThemeMode::Light, DEFAULT_LIGHT_THEME_COLORS),
@@ -789,5 +798,89 @@ fn a_focus_on_an_ancestor_keeps_a_hovered_popup_open_only_while_it_is_not_shown(
         app.update();
         app.update();
         assert_eq!(app.world().get::<ComboState>(combo), Some(&expected));
+    }
+}
+
+#[test]
+fn a_combo_builds_its_rows_at_each_opening_from_what_changed_while_closed() {
+    #[derive(Resource, Default)]
+    struct Created(usize);
+    fn create(row: In<ItemViewSpawner>, mut created: ResMut<Created>, mut commands: Commands) {
+        created.0 += 1;
+        commands.spawn((Node::default(), ChildOf(row.view)));
+    }
+
+    let mut app = headless_app();
+    app.init_resource::<Created>();
+    app.world_mut().spawn((Window::default(), PrimaryWindow));
+    let create = app.world_mut().register_system(create);
+    let (plain, plain_button) = spawn_combo(&mut app);
+    let (custom, _) = spawn_combo(&mut app);
+    let refs = |app: &App, combo| *app.world().get::<ComboRefs>(combo).unwrap();
+    let list = refs(&app, plain).list();
+    let custom_list = refs(&app, custom).list();
+    app.world_mut()
+        .entity_mut(custom_list)
+        .insert(ItemViewCreator::new(create));
+    settle_frames(&mut app);
+    assert!(item_views(&app, list).is_empty());
+    assert_eq!(app.world().get_resource::<Created>().unwrap().0, 0);
+
+    let source = app
+        .world_mut()
+        .spawn(
+            Selection::builder()
+                .zero_or_one()
+                .build_with_items(["x", "y", "z"].map(|s| Item::new(s.to_string()))),
+        )
+        .id();
+    settle_frames(&mut app);
+    let items = items_of(&app, source);
+    app.world_mut()
+        .entity_mut(items[2])
+        .insert(ItemNote::new("last"));
+    app.world_mut()
+        .entity_mut(plain)
+        .insert(Selection::reference(source));
+    app.world_mut()
+        .run_system_once(move |mut selections: SelectionParam| {
+            selections.update_selection(source, |selection| selection.set_selection([items[1]]));
+        })
+        .unwrap();
+    settle_frames(&mut app);
+    assert!(item_views(&app, list).is_empty());
+
+    activate(&mut app, plain_button);
+    app.update();
+    let rows = item_views(&app, list);
+    assert_eq!(rows.len(), 3);
+    assert_eq!(row_text(&app, rows[2]), "z");
+    assert!(app.world().entity(rows[1]).contains::<Selected>());
+    assert_eq!(
+        app.world()
+            .get::<AccessibilityNode>(rows[2])
+            .unwrap()
+            .label(),
+        Some("z last")
+    );
+    press_key_on(&mut app, KeyCode::ArrowDown);
+    assert_eq!(
+        app.world().get::<ActiveDescendant>(list).unwrap().0,
+        Some(rows[2]),
+        "the first key moves from the selected row"
+    );
+
+    for opening in 1..=2 {
+        app.world_mut().entity_mut(custom).insert(ComboState::Open);
+        settle_frames(&mut app);
+        assert_eq!(
+            app.world().get_resource::<Created>().unwrap().0,
+            2 * opening
+        );
+        app.world_mut()
+            .entity_mut(custom)
+            .insert(ComboState::Closed);
+        settle_frames(&mut app);
+        assert!(item_views(&app, custom_list).is_empty());
     }
 }

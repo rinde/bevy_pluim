@@ -61,7 +61,10 @@ use bevy_pluim::select::{Item, ItemOf, ItemValues, Selection, SelectionParam, Se
 use bevy_pluim::setting_row::{SettingRow, SettingRows};
 use bevy_pluim::slider::Slider;
 use bevy_pluim::tab_bar::{TabBar, TabBarTab};
-use bevy_pluim::text_field::{TextField, TextFieldChange, TextFieldCommit, TextFieldRefs};
+use bevy_pluim::text_field::{
+    DEFAULT_MAX_WIDTH_PX, DEFAULT_MIN_WIDTH_PX, TextField, TextFieldChange, TextFieldCommit,
+    TextFieldRefs,
+};
 use bevy_pluim::theme::{
     DEFAULT_DARK_THEME_COLORS, DEFAULT_LIGHT_THEME_COLORS, Theme, ThemeColors, ThemeMode,
 };
@@ -4242,6 +4245,44 @@ fn a_text_field_with_a_minimum_above_its_maximum_is_as_wide_as_the_minimum() {
 }
 
 #[test]
+fn a_text_field_from_a_scene_keeps_its_default_widths() {
+    let mut app = App::new();
+    app.add_plugins(bevy_stagecraft::HeadlessPlugins::default());
+    app.init_resource::<ClearColor>();
+    app.add_plugins((bevy::scene::ScenePlugin, bevy_pluim::WidgetsPlugin));
+    app.finish();
+    app.cleanup();
+    app.world_mut().spawn(Camera2d);
+    let [hugging, stretching] = [AlignItems::FlexStart, AlignItems::Stretch].map(|align_items| {
+        let parent = app
+            .world_mut()
+            .spawn(Node {
+                width: px(1000),
+                flex_direction: FlexDirection::Column,
+                align_items,
+                ..default()
+            })
+            .id();
+        let mut field = app.world_mut().spawn(ChildOf(parent));
+        field
+            .apply_scene(bsn! { TextField { value: "Amsterdam Centraal" } })
+            .unwrap();
+        field.id()
+    });
+    settle(&mut app);
+
+    for (field, width) in [
+        (hugging, DEFAULT_MIN_WIDTH_PX),
+        (stretching, DEFAULT_MAX_WIDTH_PX),
+    ] {
+        let component = app.world().get::<TextField>(field).unwrap();
+        assert_eq!(component.min_width, px(DEFAULT_MIN_WIDTH_PX));
+        assert_eq!(component.max_width, px(DEFAULT_MAX_WIDTH_PX));
+        assert_width(logical_width(&app, field), width);
+    }
+}
+
+#[test]
 fn a_horizontal_list_in_a_narrow_parent_keeps_the_content_width_of_its_rows() {
     let mut app = widgets_app();
     app.world_mut().spawn(Camera2d);
@@ -5498,6 +5539,140 @@ fn the_default_entry_of_a_palette_taller_than_the_popup_stays_in_view() {
         entry_edges.0 >= popup.0 && entry_edges.1 <= popup.1,
         "{entry_edges:?} in {popup:?}"
     );
+}
+
+/// A combo of 200 options whose option 150 was selected while it was closed.
+fn long_combo_app() -> (App, Entity) {
+    let mut app = widgets_app();
+    let root = spawn_camera_and_root(app.world_mut());
+    let combo = app
+        .world_mut()
+        .spawn((
+            Combo,
+            Node {
+                margin: UiRect::top(px(300)),
+                width: px(200),
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+            Selection::builder()
+                .zero_or_one()
+                .build_with_items((0..200).map(|n| Item::new(format!("Option {n}")))),
+            ChildOf(root),
+        ))
+        .id();
+    settle(&mut app);
+
+    // Picked while closed, far below the first page of the popup.
+    let item = app
+        .world()
+        .get::<ItemValues>(combo)
+        .unwrap()
+        .iter()
+        .nth(150)
+        .unwrap();
+    app.world_mut()
+        .run_system_once(move |mut selections: SelectionParam| {
+            selections.update_selection(combo, |selection| selection.set_selection([item]));
+        })
+        .unwrap();
+    (app, combo)
+}
+
+/// The top and bottom of a node in logical pixels.
+fn edges(app: &App, node: Entity) -> (f32, f32) {
+    let computed = app.world().get::<ComputedNode>(node).unwrap();
+    let center = app
+        .world()
+        .get::<UiGlobalTransform>(node)
+        .unwrap()
+        .translation
+        .y;
+    let scale = computed.inverse_scale_factor();
+    let half = computed.size().y / 2.0;
+    ((center - half) * scale, (center + half) * scale)
+}
+
+#[test]
+fn a_long_combo_first_shows_its_popup_in_place_with_the_selected_row_in_view() {
+    let (mut app, combo) = long_combo_app();
+    let list = app.world().get::<ComboRefs>(combo).unwrap().list();
+    assert!(item_views(&app, list).is_empty());
+    for opening in 0..2 {
+        app.world_mut().entity_mut(combo).insert(ComboState::Open);
+        let shown = |app: &App| app.world().get::<InheritedVisibility>(list).unwrap().get();
+        let mut frames = 0;
+        while !shown(&app) {
+            frames += 1;
+            assert!(frames <= 3, "the popup never showed");
+            app.update();
+        }
+        let rows = item_views(&app, list);
+        assert_eq!(rows.len(), 200, "opening {opening}");
+        assert!(app.world().entity(rows[150]).contains::<Selected>());
+        let (popup, row) = (edges(&app, list), edges(&app, rows[150]));
+        assert!(
+            popup.0 >= 9.0 && popup.1 <= DEFAULT_WINDOW_SIZE.1 as f32 - 9.0,
+            "in the window: {popup:?}"
+        );
+        assert!(
+            row.0 >= popup.0 && row.1 <= popup.1,
+            "in view: {row:?} {popup:?}"
+        );
+        settle(&mut app);
+        assert_eq!(edges(&app, list), popup, "it moved after showing");
+        assert_eq!(edges(&app, rows[150]), row, "it scrolled after showing");
+
+        app.world_mut().entity_mut(combo).insert(ComboState::Closed);
+        settle(&mut app);
+        assert!(item_views(&app, list).is_empty());
+    }
+}
+
+fn item_views(app: &App, list: Entity) -> Vec<Entity> {
+    app.world()
+        .get::<Children>(list)
+        .map_or_default(|children| {
+            children
+                .iter()
+                .filter(|child| {
+                    app.world()
+                        .entity(*child)
+                        .contains::<bevy_pluim::list::ItemView>()
+                })
+                .collect()
+        })
+}
+
+#[test]
+fn a_key_right_after_opening_a_long_combo_keeps_the_active_row_in_view() {
+    // The key arrives in the frame of the opening, and in each of the two after it.
+    for frames_before_key in 0..3 {
+        let (mut app, combo) = long_combo_app();
+        let list = app.world().get::<ComboRefs>(combo).unwrap().list();
+        for opening in 0..2 {
+            app.world_mut().entity_mut(combo).insert(ComboState::Open);
+            for _ in 0..frames_before_key {
+                app.update();
+            }
+            send_key(&mut app, KeyCode::ArrowDown, ButtonState::Pressed, false);
+            send_key(&mut app, KeyCode::ArrowDown, ButtonState::Released, false);
+            settle(&mut app);
+            let rows = item_views(&app, list);
+            assert_eq!(
+                app.world().get::<ActiveDescendant>(list).unwrap().0,
+                Some(rows[151]),
+                "{frames_before_key} {opening}"
+            );
+            let (popup, row) = (edges(&app, list), edges(&app, rows[151]));
+            assert!(
+                row.0 >= popup.0 && row.1 <= popup.1,
+                "{frames_before_key} {opening}: {row:?} {popup:?}"
+            );
+            app.world_mut().entity_mut(combo).insert(ComboState::Closed);
+            settle(&mut app);
+        }
+    }
 }
 
 /// The rectangle of a laid-out node, in logical pixels.
