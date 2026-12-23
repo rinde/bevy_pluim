@@ -16,6 +16,7 @@ Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.m
 - `ToolbarLabels::{Shown (default), Hidden}` (immutable) hides the labels of a `Filled` toolbar (56 x 52 px), without respawning.
 - `Tool::with_key_hint("1")` draws a small hint in the top-right corner; the app binds the key.
 - `ToolbarButtonRefs` is a read-only record: `icon()`, `hint()`, `style()`, and `label()` (`Filled` only) or `bar()` (`Underlined` only).
+- `InteractionDisabled` goes on the widget: it is passed on to every button, also one added later, so no click, tap or key picks and there is no tab stop. An entry can also be disabled by itself, and stays so ([disabled widgets](../design/keyboard-focus.md#disabled-widgets)).
 - Touch: a tap picks, a finger that slides off picks nothing, no hover look stays, and the roving stop follows the tap.
 - Accessibility: `Role::Toolbar` of `Role::Button`s labeled with the tool's label, `toggled` while active.
 

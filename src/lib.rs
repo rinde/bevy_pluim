@@ -12,6 +12,7 @@ pub mod color_palette;
 pub mod color_palette_combo;
 pub mod color_push_button;
 pub mod combo;
+pub(crate) mod disabled;
 pub mod divider;
 pub mod filter_chips;
 pub mod filter_combo;
@@ -75,6 +76,7 @@ use crate::color_palette::ColorPalettePlugin;
 use crate::color_palette_combo::ColorPaletteComboPlugin;
 use crate::color_push_button::ColorPushButtonPlugin;
 use crate::combo::ComboPlugin;
+use crate::disabled::DisabledPlugin;
 use crate::divider::DividerPlugin;
 use crate::filter_chips::FilterChipsPlugin;
 use crate::filter_combo::FilterComboPlugin;
@@ -125,6 +127,7 @@ impl Plugin for WidgetsPlugin {
             .init_resource::<HoverLock>()
             .init_resource::<glyph_images::GlyphImages>()
             .add_plugins(FocusPlugin)
+            .add_plugins(DisabledPlugin)
             .add_plugins(PrimaryPressPlugin)
             .add_plugins(ListPlugin)
             .add_plugins(VirtualListPlugin)

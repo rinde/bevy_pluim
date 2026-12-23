@@ -173,6 +173,11 @@ impl RovingItem {
     pub(crate) const fn new(owner: Entity, item: Entity) -> Self {
         Self { owner, item }
     }
+
+    /// The group this item belongs to.
+    pub(crate) const fn owner(self) -> Entity {
+        self.owner
+    }
 }
 
 /// Which item a [`RovingGroup`] offers to Tab when the focus is not in it.
@@ -789,7 +794,7 @@ fn replacement_for(
 /// Moves the focus between the items of a [`RovingGroup`] with its keys and stops those keys bubbling.
 fn navigate_roving_group(
     mut input: On<FocusedInput<KeyboardInput>>,
-    items: Query<&RovingItem>,
+    items: Query<&RovingItem, Without<InteractionDisabled>>,
     groups: Query<&RovingGroup>,
     mut focus: ResMut<InputFocus>,
     mut visible: ResMut<InputFocusVisible>,

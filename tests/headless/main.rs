@@ -17,6 +17,7 @@ mod color_palette;
 mod color_palette_combo;
 mod color_push_button;
 mod combo;
+mod disabled;
 mod divider;
 mod examples;
 mod filter_chips;

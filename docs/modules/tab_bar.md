@@ -14,6 +14,7 @@ Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.m
 - Tabs are not `Button`s (a `Button` would stop the click before the list sees it) nor `TabStop`s. Bevy's `TabPlugin` (added by `WidgetsPlugin` unless present) gives the selected or focused tab `TabIndex` 0, so the bar is one tab stop with arrows, Home and End.
 - A changed item text updates in place; inserted or reordered items are ordered without respawning; a second tab of one item is despawned.
 - The bar can be inserted before or after its `Selection`.
+- `InteractionDisabled` goes on the bar: no click, tap or key picks, also not on a tab added later, and there is no tab stop. It is not passed on to the tabs, as Bevy unselects a disabled tab. A tab can be disabled by itself ([disabled widgets](../design/keyboard-focus.md#disabled-widgets)).
 - Touch: a tap picks, a finger that slides off picks nothing, no hover look stays, and the roving stop follows the tap.
 - Accessibility: `Role::TabList`; each `Role::Tab` labeled with its text, `selected` while it is `SelectedTab`.
 

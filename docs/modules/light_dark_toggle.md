@@ -13,6 +13,7 @@ Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.m
 - The `OptionIndicator` ([indicator](indicator.md)) slides to the preference, also when it changes elsewhere. An option's `TextFont` is written only on a difference.
 - The app only spawns it: it inserts the `ThemePreference` resource (`Light`, `System` by default, `Dark`) when missing, and an option's `Activate` sets it. An app may set it itself, before or after the toggle. Without a toggle nothing inserts it, and the systems do not run.
 - The preference sets `Theme::set_mode` and the primary window's `window_theme` (`Some` when fixed, `None` for `System`). `System` before the system theme is known is light.
+- `InteractionDisabled` goes on the widget: it is passed on to every option, also one added later, so no click, tap or key picks and there is no tab stop. The app can still set `ThemePreference`, and the indicator follows. An entry can also be disabled by itself, and stays so ([disabled widgets](../design/keyboard-focus.md#disabled-widgets)).
 - Touch: a tap picks, a finger that slides off picks nothing, no hover look stays, and the roving stop follows the tap.
 - Accessibility: `Role::RadioGroup` labeled "Theme"; each option a `Role::RadioButton`, `toggled` while it is the preference.
 

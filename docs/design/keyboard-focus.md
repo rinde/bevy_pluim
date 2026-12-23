@@ -77,6 +77,16 @@ already selected item, shared selections). The keyboard
 behavior of these four widgets changed in #493; nopjes tabs once into each and uses the
 arrows inside.
 
+## Disabled widgets
+
+`InteractionDisabled` goes on the widget the app spawned. A `NumericStepper` and a `TextField`
+pass it on to their parts. So do the widgets with a `RovingGroup` (`disabled.rs`), to every
+item button, also one spawned later: Bevy's `Button` then ignores clicks and keys, the group
+has no tab stop, and the focus leaves it. A button the app disabled itself, before or while
+the widget is disabled, stays disabled when the widget is enabled. A `TabBar` passes nothing
+on, because Bevy unselects a disabled tab: its `TabList` ignores clicks and keys itself, and
+`tab_bar.rs` gives every tab -1 and clears a focus on one. Tests: `tests/headless/disabled.rs`.
+
 ## Directional navigation is the app's
 
 The library adds none: an app that wants the
