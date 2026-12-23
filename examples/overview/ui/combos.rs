@@ -29,36 +29,43 @@ pub(super) fn combos(spawner: In<StackChildSpawner>, mut commands: Commands) {
                 Children [
                     @variant("None or one, with a placeholder", bsn! {
                         ~{Combo}
+                        ~{AccessibleLabel::new("Country")}
                         ~{ComboPlaceholder("Pick a country".to_string())}
                         @{Selection::builder().zero_or_one().scene_with_items(countries())}
                     })
                     --
                     @variant("Exactly one", bsn! {
                         ~{Combo}
+                        ~{AccessibleLabel::new("Country")}
                         @{Selection::builder().one().scene_with_items(countries())}
                     })
                     --
                     @variant("A long list: 100 options, the popup scrolls", bsn! {
                         ~{Combo}
+                        ~{AccessibleLabel::new("Option")}
                         @{Selection::builder().zero_or_one().scene_with_items((1..=100).map(|n| Item::new(format!("Option {n}"))))}
                     })
                     --
                     @variant("Options with a note", bsn! {
                         ~{Combo}
+                        ~{AccessibleLabel::new("Station")}
                         @{Selection::builder().zero_or_one().scene_with_items(stations())}
                     })
                     @variant("Options under headers", bsn! {
                         ~{Combo}
+                        ~{AccessibleLabel::new("Country")}
                         @{Selection::builder().zero_or_one().scene_with_items(grouped_countries())}
                     })
                     --
                     @variant("One or more", bsn! {
                         ~{Combo}
+                        ~{AccessibleLabel::new("Countries")}
                         @{Selection::builder().one_or_more().scene_with_items(countries())}
                     })
                     --
                     @variant("None or more", bsn! {
                         ~{Combo}
+                        ~{AccessibleLabel::new("Countries")}
                         @{Selection::builder().zero_or_more().scene_with_items(countries())}
                     })
                     --
@@ -76,9 +83,11 @@ pub(super) fn combos(spawner: In<StackChildSpawner>, mut commands: Commands) {
                             ~{Selection::reference(shared)}
                             --
                             ~{Combo}
+                            ~{AccessibleLabel::new("Country")}
                             ~{Selection::reference(shared)}
                             --
                             ~{Combo}
+                            ~{AccessibleLabel::new("Country")}
                             ~{Selection::reference(shared)}
                             --
                             ~{PushButton::from_label("Add List")}
@@ -95,7 +104,11 @@ pub(super) fn combos(spawner: In<StackChildSpawner>, mut commands: Commands) {
                                 if let Ok(parent) = parents.get(activate.event_target()) {
                                     commands
                                         .entity(parent.parent())
-                                        .with_child((Combo, Selection::reference(shared)));
+                                        .with_child((
+                                            Combo,
+                                            AccessibleLabel::new("Country"),
+                                            Selection::reference(shared),
+                                        ));
                                 }
                             })
                             --
@@ -142,6 +155,7 @@ pub(super) fn filter_combos(spawner: In<StackChildSpawner>, mut commands: Comman
                             ~{Selection::reference(shared)}
                             --
                             ~{Combo}
+                            ~{AccessibleLabel::new("Country")}
                             ~{Selection::reference(shared)}
                         ]
                     })

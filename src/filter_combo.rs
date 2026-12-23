@@ -20,14 +20,14 @@ use crate::combo::{
 use crate::float::Float;
 use crate::focus::{
     AccessibilitySync, FOCUS_RING_OFFSET, FOCUS_RING_REACH, FOCUS_RING_WIDTH, Unreachable, node_id,
-    sync_controls, sync_label, sync_role, sync_value,
+    sync_controls, sync_role, sync_value,
 };
 use crate::glyph_images::{GlyphKey, shared};
 use crate::icon::Icon;
 use crate::list::{
     CornerStyle, HeaderRow, ItemView, ItemViewCreator, ItemViewSpawner, List, OwnsPointer,
 };
-use crate::popup::{self, PopupKind, PopupParts, ValueChanges};
+use crate::popup::{self, ComboNames, PopupKind, PopupParts, ValueChanges};
 use crate::push_button::{NoDefaultHover, PushButton, PushButtonLabel, PushButtonRefs};
 use crate::scroll_area::popup_scroll_bar;
 use crate::select::{ChangedItems, Item, PickedFor, Selection, SelectionParam, SelectionValue};
@@ -61,7 +61,9 @@ impl Plugin for FilterComboPlugin {
         )
         .add_observer(on_state)
         .add_observer(on_field_change)
-        .add_observer(on_insert_filter_combo);
+        .add_observer(on_insert_filter_combo)
+        .add_observer(on_insert_label)
+        .add_observer(on_remove_label);
     }
 }
 
@@ -111,6 +113,8 @@ const SETTLE_FRAMES: u8 = 3;
 )]
 pub struct FilterCombo {
     /// The accessible name of the combo; the search box is named "Search" without one.
+    ///
+    /// An [`AccessibleLabel`] on the combo takes precedence.
     pub name: Option<String>,
 }
 
@@ -410,15 +414,52 @@ fn finish_setup(parts: In<Parts>, fields: Query<&TextFieldRefs>, mut commands: C
 
 fn apply_name(
     root: In<Entity>,
-    combos: Query<(&FilterCombo, &FilterComboRefs)>,
+    combos: Query<(
+        &FilterCombo,
+        &FilterComboRefs,
+        &FilterState,
+        Option<&AccessibleLabel>,
+    )>,
     mut commands: Commands,
 ) {
-    let Ok((combo, refs)) = combos.get(root.0) else {
+    let Ok((combo, refs, filter, label)) = combos.get(root.0) else {
         return;
     };
-    commands
-        .entity(refs.field)
-        .insert(search_field(combo.name.as_deref()));
+    let mut field = search_field(effective_name(combo, label));
+    // A new field sets its text, so hand it the query to keep it.
+    field.value.clone_from(&filter.query);
+    commands.entity(refs.field).insert(field);
+}
+
+fn effective_name<'a>(
+    combo: &'a FilterCombo,
+    label: Option<&'a AccessibleLabel>,
+) -> Option<&'a str> {
+    label
+        .map(|label| label.0.as_str())
+        .or(combo.name.as_deref())
+}
+
+fn on_insert_label(
+    t: On<Insert<AccessibleLabel>>,
+    combos: Query<(), With<FilterComboRefs>>,
+    mut commands: Commands,
+) {
+    let root = t.event().event_target();
+    if combos.contains(root) {
+        commands.run_system_cached_with(apply_name, root);
+    }
+}
+
+fn on_remove_label(
+    t: On<Remove<AccessibleLabel>>,
+    combos: Query<(), With<FilterComboRefs>>,
+    mut commands: Commands,
+) {
+    let root = t.event().event_target();
+    if combos.contains(root) {
+        commands.run_system_cached_with(apply_name, root);
+    }
 }
 
 fn on_insert_filter_combo(
@@ -439,11 +480,12 @@ fn on_state(
         &ComboState,
         &mut FilterState,
         &FilterCombo,
+        Option<&AccessibleLabel>,
     )>,
     mut commands: Commands,
 ) {
     let root = t.event().event_target();
-    let Ok((refs, &state, mut filter, combo)) = combos.get_mut(root) else {
+    let Ok((refs, &state, mut filter, combo, label)) = combos.get_mut(root) else {
         return;
     };
     if state == ComboState::Open {
@@ -453,7 +495,7 @@ fn on_state(
         };
         commands
             .entity(refs.field)
-            .insert(search_field(combo.name.as_deref()));
+            .insert(search_field(effective_name(combo, label)));
         commands.entity(root).insert(FilterDirty);
     } else {
         set_active(&mut commands, &mut filter, refs.input, None);
@@ -814,6 +856,7 @@ fn sync_accessibility(
     >,
     mut changes: ValueChanges<Item<String>>,
     edited: ChangedItems<String>,
+    mut names: ComboNames,
     combos: Query<(
         Entity,
         &FilterComboRefs,
@@ -831,6 +874,7 @@ fn sync_accessibility(
     );
     affected.extend(nodes.p0().iter().map(|part| part.0));
     affected.extend(updated_combos.iter());
+    affected.extend(names.affected());
     let mut nodes = nodes.p1();
     for combo in affected {
         let Ok((_, refs, &state, filter, config)) = combos.get(combo) else {
@@ -841,10 +885,8 @@ fn sync_accessibility(
             let value = selections
                 .get(combo)
                 .map_or_else(String::new, |selection| selected_text(selection, &items));
-            sync_role(&mut node, Role::ComboBox);
-            sync_value(&mut node, &value);
-            sync_controls(&mut node, refs.list);
-            sync_name(&mut node, config.name.as_deref());
+            let name = names.get(combo).or(config.name.as_deref());
+            popup::sync_combo_box(&mut node, name, &value, refs.list);
         }
         if let Ok(mut node) = nodes.get_mut(refs.input) {
             sync_role(&mut node, Role::ComboBox);
@@ -863,17 +905,6 @@ fn sync_accessibility(
                     Some(id) => node.set_active_descendant(id),
                     None => node.clear_active_descendant(),
                 }
-            }
-        }
-    }
-}
-
-fn sync_name(node: &mut Mut<AccessibilityNode>, name: Option<&str>) {
-    match name {
-        Some(name) => sync_label(node, name),
-        None => {
-            if node.label().is_some() {
-                node.clear_label();
             }
         }
     }

@@ -18,8 +18,8 @@ Cross-cutting design: [popups](../design/popups.md), [lists and selection](../de
 - Insert `InteractionDisabled` on the combo (not its button) to disable it, which also closes an open popup ([popup](popup.md)).
 - State and parts: `ColorPaletteComboState` (alias of `combo::ComboState`, reflected as `ComboState`), `ColorPaletteComboRefs` (`button()`, `popup()`, `palette()`; immutable, built by the widget), markers `ColorPaletteComboButton` and `ColorPaletteComboFloat` (the popup, named `<combo name> popup`).
 - Button colors, placement, open/close side effects and ways of closing come from [`popup.rs`](popup.md). A disabled button keeps the `text_disabled` border of a `ColorPushButton`.
-- Accessibility: `Role::ComboBox` without a label, value the names (the item's `ColorName`, else `tailwind::color_name`, see [`color_palette.rs`](color_palette.md)) of the selected items that have an `Item<Color>`, joined with ", " in selection order (empty for none or a pending selection; the `ColorPaletteDefault` label when the entry is offered and nothing is selected), `controls` the palette.
-- `sync_accessibility` looks only at a combo that is new, whose button node changed (a reset), whose `ColorPaletteDefault` was inserted, replaced or removed, or whose selection, or the `Item<Color>` or `ColorName` of a selected item, changed or went (`popup.rs`'s `ValueChanges`, one for each).
+- Accessibility: `Role::ComboBox`, label the combo's `AccessibleLabel` ([popup](popup.md); none without one), value the names (the item's `ColorName`, else `tailwind::color_name`, see [`color_palette.rs`](color_palette.md)) of the selected items that have an `Item<Color>`, joined with ", " in selection order (empty for none or a pending selection; the `ColorPaletteDefault` label when the entry is offered and nothing is selected), `controls` the palette.
+- `sync_accessibility` looks only at a combo that is new, whose button node changed (a reset), whose `AccessibleLabel` was inserted or removed, whose `ColorPaletteDefault` was inserted, replaced or removed, or whose selection, or the `Item<Color>` or `ColorName` of a selected item, changed or went (`popup.rs`'s `ValueChanges`, one for each).
 - A pick in the popup triggers [`SelectionPicked`](../design/lists-and-selection.md#the-users-picks) on the combo, with `item: None` for the default entry.
 
 ## Edge cases
@@ -28,6 +28,7 @@ Cross-cutting design: [popups](../design/popups.md), [lists and selection](../de
 
 ## Tests
 
+- `a_color_palette_combo_takes_its_accessible_name_from_its_accessible_label`.
 - `a_closed_color_palette_combo_builds_no_swatches_until_it_opens`, `despawning_color_palette_combos_open_or_dormant_leaves_no_swatches_behind`, `editing_an_item_color_in_place_updates_its_swatch_highlight_combo_preview_and_name`, `a_swatch_and_the_combo_button_use_the_name_of_an_item_and_follow_its_changes`, `a_palette_combo_value_returns_after_a_reset_and_follows_an_edited_color`.
 - `color_palette_combo_scroll_closes.ron`, `color_palette_combo_keyboard_press_slid_off_keeps_escape.ron`, `color_palette_combo_drag_out_keeps_popup_open.ron`, `color_palette_named_swatch.ron`, `color_palette_combo_default_entry_*.ron`, `color_palette_combo_popup_fits_its_content.ron`, `the_default_entry_of_a_palette_taller_than_the_popup_stays_in_view`.
 - Workload `palette-combos-idle`.

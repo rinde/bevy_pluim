@@ -47,18 +47,21 @@ pub(super) fn colors(spawner: In<StackChildSpawner>, mut commands: Commands) {
                     --
                     @variant("Palette combo, none or one", bsn! {
                         ColorPaletteCombo
+                        ~{AccessibleLabel::new("Color")}
                         ~{ListLayout::VerticalGrid { columns: 11 }}
                         @{Selection::builder().zero_or_one().scene_with_items(swatches())}
                     })
                     --
                     @variant("Palette combo with a default entry", bsn! {
                         ColorPaletteCombo
+                        ~{AccessibleLabel::new("Color")}
                         ~{ColorPaletteDefault::default()}
                         @{Selection::builder().zero_or_one().scene_with_items(swatches())}
                     })
                     --
                     @variant("Palette combo, exactly one", bsn! {
                         ColorPaletteCombo
+                        ~{AccessibleLabel::new("Color")}
                         ~{ListLayout::VerticalGrid { columns: 11 }}
                         @{Selection::builder().one().scene_with_items(swatches())}
                     })
@@ -105,6 +108,7 @@ fn add_combo(
     commands.entity(*area).with_children(|parent| {
         parent.spawn((
             ColorPaletteCombo,
+            AccessibleLabel::new("Color"),
             ListLayout::VerticalGrid { columns: 11 },
             Selection::builder()
                 .zero_or_one()
@@ -129,6 +133,7 @@ fn combo_scroll_area(swatches: Vec<Item<Color>>) -> impl Scene {
         move || {
             bsn_list! {
                 ColorPaletteCombo
+                ~{AccessibleLabel::new("Color")}
                 ~{ListLayout::VerticalGrid { columns: 11 }}
                 @{Selection::builder().zero_or_one().scene_with_items(swatches.clone())}
                 --
