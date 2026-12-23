@@ -41,7 +41,7 @@ use bevy_pluim::scroll_area::ScrollArea;
 use bevy_pluim::select::{Item, Selection};
 use bevy_pluim::setting_row::SettingRow;
 use bevy_pluim::slider::Slider;
-use bevy_pluim::text_field::TextField;
+use bevy_pluim::text_field::{TextField, TextFieldError};
 use bevy_pluim::theme::{DEFAULT_DARK_THEME_COLORS, DEFAULT_LIGHT_THEME_COLORS, Theme, ThemeMode};
 use bevy_pluim::theme_editor::ThemeEditor;
 use bevy_pluim::toast::Toast;
@@ -587,6 +587,11 @@ fn spawn_boxed_widgets(app: &mut App) {
         ChildOf(root),
     ));
     world.spawn((ThemeEditor, ChildOf(root)));
+    world.spawn((
+        TextField::new(""),
+        TextFieldError::new("Enter a name"),
+        ChildOf(root),
+    ));
     settle(app);
 }
 

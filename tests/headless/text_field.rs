@@ -1,13 +1,19 @@
 //! `text_field` tests.
 
 use crate::helpers::{focus_text_input, headless_app_with, input_text, press_text_key};
+use accesskit::Invalid;
+use bevy::a11y::AccessibilityNode;
+use bevy::input::keyboard::Key;
 use bevy::input_focus::InputFocus;
 use bevy::input_focus::tab_navigation::TabIndex;
 use bevy::prelude::*;
+use bevy::text::EditableText;
 use bevy::ui::InteractionDisabled;
 use bevy::ui_widgets::Button;
 use bevy::window::{Ime, PrimaryWindow, Window};
-use bevy_pluim::text_field::{TextField, TextFieldChange, TextFieldCommit, TextFieldRefs};
+use bevy_pluim::text_field::{
+    TextField, TextFieldChange, TextFieldCommit, TextFieldError, TextFieldRefs,
+};
 use bevy_pluim::theme::Theme;
 
 #[derive(Resource, Default)]
@@ -123,7 +129,7 @@ fn escape_puts_the_text_back_without_a_commit_and_stops_like_enter() {
     focus_text_input(&mut app, input);
     app.world_mut()
         .entity_mut(input)
-        .get_mut::<bevy::text::EditableText>()
+        .get_mut::<EditableText>()
         .unwrap()
         .queue_edit(bevy::text::TextEdit::Insert("!".into()));
     for _ in 0..3 {
@@ -167,7 +173,7 @@ fn type_and_compose(app: &mut App, window: Entity) {
     app.world_mut()
         .write_message(bevy::input::keyboard::KeyboardInput {
             key_code: KeyCode::KeyX,
-            logical_key: bevy::input::keyboard::Key::Character("x".into()),
+            logical_key: Key::Character("x".into()),
             state: bevy::input::ButtonState::Pressed,
             text: Some("x".into()),
             repeat: false,
@@ -284,4 +290,152 @@ fn enabling_a_text_field_that_was_never_disabled_leaves_its_input_alone() {
         app.world().get::<bevy::text::TextReadWriteMode>(input),
         Some(&bevy::text::TextReadWriteMode::ReadOnly)
     );
+}
+
+fn error_message(app: &App, field: Entity) -> Option<Entity> {
+    app.world().get::<TextFieldRefs>(field).unwrap().error()
+}
+
+fn shown_error(app: &App, field: Entity) -> Option<String> {
+    let message = error_message(app, field)?;
+    Some(app.world().get::<Text>(message).unwrap().0.clone())
+}
+
+fn invalid_and_description(app: &App, input: Entity) -> (Option<Invalid>, Option<String>) {
+    let node = app.world().get::<AccessibilityNode>(input).unwrap();
+    (node.invalid(), node.description().map(str::to_owned))
+}
+
+fn update_thrice(app: &mut App) {
+    for _ in 0..3 {
+        app.update();
+    }
+}
+
+#[test]
+fn a_text_field_error_is_shown_changed_and_removed_without_touching_text_caret_or_focus() {
+    let (mut app, window, field, input) = text_field_app("alpha");
+    focus_text_input(&mut app, input);
+    press_text_key(&mut app, window, KeyCode::ArrowLeft, Key::ArrowLeft);
+    let caret = |app: &App| {
+        let editable = app.world().get::<EditableText>(input).unwrap();
+        format!("{:?}", editable.editor.raw_selection())
+    };
+    let before = caret(&app);
+    let colors = *app.world().get_resource::<Theme>().unwrap().colors();
+
+    for message in [Some("Enter a name"), Some("Enter another name"), None] {
+        match message {
+            Some(message) => {
+                app.world_mut()
+                    .entity_mut(field)
+                    .insert(TextFieldError::new(message));
+            }
+            None => {
+                app.world_mut().entity_mut(field).remove::<TextFieldError>();
+            }
+        }
+        update_thrice(&mut app);
+
+        assert_eq!(shown_error(&app, field).as_deref(), message);
+        assert_eq!(
+            invalid_and_description(&app, input),
+            (message.map(|_| Invalid::True), message.map(str::to_owned))
+        );
+        let border = app.world().get::<BorderColor>(field).unwrap();
+        let wanted = if message.is_some() {
+            colors.warning_border
+        } else {
+            colors.border
+        };
+        assert_eq!(*border, BorderColor::all(wanted));
+        assert_eq!(input_text(&app, input), "alpha");
+        assert_eq!(caret(&app), before);
+        assert_eq!(
+            app.world().get_resource::<InputFocus>().unwrap().get(),
+            Some(input)
+        );
+    }
+    let log = app.world().get_resource::<TextFieldLog>().unwrap();
+    assert!(log.changes.is_empty() && log.commits.is_empty());
+}
+
+#[test]
+fn a_text_field_error_takes_one_message_and_gives_back_the_margin_of_the_app() {
+    let (mut app, _, field, _) = text_field_app("");
+    app.world_mut()
+        .get_mut::<Node>(field)
+        .unwrap()
+        .margin
+        .bottom = Val::Px(7.0);
+    for message in ["One", "Two"] {
+        app.world_mut()
+            .entity_mut(field)
+            .insert(TextFieldError::new(message));
+        update_thrice(&mut app);
+    }
+    let messages = app
+        .world()
+        .get::<Children>(field)
+        .unwrap()
+        .iter()
+        .filter(|&child| {
+            app.world().get::<Name>(child).map(Name::as_str) == Some("TextFieldErrorMessage")
+        })
+        .count();
+    assert_eq!(messages, 1);
+    let message = error_message(&app, field).unwrap();
+
+    app.world_mut().entity_mut(field).remove::<TextFieldError>();
+    update_thrice(&mut app);
+    assert!(app.world().get_entity(message).is_err());
+    assert_eq!(
+        app.world().get::<Node>(field).unwrap().margin.bottom,
+        Val::Px(7.0)
+    );
+}
+
+#[test]
+fn a_text_field_error_inserted_with_its_field_is_shown_in_either_order() {
+    let (mut app, _, _, _) = text_field_app("");
+    let fields = [
+        app.world_mut()
+            .spawn((TextField::new(""), TextFieldError::new("Wrong")))
+            .id(),
+        app.world_mut()
+            .spawn((TextFieldError::new("Wrong"), TextField::new("")))
+            .id(),
+    ];
+    let before_the_field = app.world_mut().spawn(TextFieldError::new("Wrong")).id();
+    app.world_mut()
+        .entity_mut(before_the_field)
+        .insert(TextField::new(""));
+    update_thrice(&mut app);
+    for field in fields.into_iter().chain([before_the_field]) {
+        assert_eq!(shown_error(&app, field).as_deref(), Some("Wrong"));
+        let input = app.world().get::<TextFieldRefs>(field).unwrap().input();
+        assert_eq!(
+            invalid_and_description(&app, input),
+            (Some(Invalid::True), Some("Wrong".to_owned()))
+        );
+    }
+}
+
+#[test]
+fn a_text_field_error_stays_through_a_new_text_field_and_despawns_with_the_field() {
+    let (mut app, _, field, _) = text_field_app("alpha");
+    app.world_mut()
+        .entity_mut(field)
+        .insert(TextFieldError::new("Wrong"));
+    update_thrice(&mut app);
+    let message = error_message(&app, field).unwrap();
+    app.world_mut()
+        .entity_mut(field)
+        .insert(TextField::new("beta"));
+    update_thrice(&mut app);
+    assert_eq!(error_message(&app, field), Some(message));
+
+    app.world_mut().entity_mut(field).despawn();
+    update_thrice(&mut app);
+    assert!(app.world().get_entity(message).is_err());
 }
