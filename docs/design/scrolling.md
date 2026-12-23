@@ -55,8 +55,11 @@ ours rather than `bevy_ui_widgets`' `ScrollArea`:
 picking sends a `PointerScroll` to every hovered entity and each bubbles up to
 the area, and an `ItemView`, its `List` and the `ScrollContents` are all
 hovered (`should_block_lower: false`), so one turn would scroll two or three
-times; it also scrolls by `MouseScrollPixelsPerLine` (100 px a line, not our
-21) and has no Ctrl axis swap.
+times; it also has no Ctrl axis swap. A line turn (a mouse wheel) moves by
+Bevy's `MouseScrollPixelsPerLine` resource, as Bevy's own area does (100 px by
+default, also used when the resource is missing), so an app changes it for all
+scrolling in one place. A pixel turn (a touchpad) moves by the pixels it
+reports.
 
 A one-finger pan (`pan_with_finger`, #800) moves the same `ScrollPosition` through
 the same `scroll_by`, so it is clamped to `[0, max]` per scrolling axis alike and writes
