@@ -1,6 +1,7 @@
 //! A Bevy UI widget library on native `Node` UI, themed from one [`Theme`] resource.
 //!
-//! Add [`WidgetsPlugin`] to an app and spawn exactly one root [`Node`] for the app's UI.
+//! Add [`WidgetsPlugin`] to an app and spawn one root [`Node`] for the app's UI, at startup
+//! or later.
 
 pub mod badge;
 pub mod breadcrumbs;

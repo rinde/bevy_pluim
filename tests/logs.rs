@@ -379,11 +379,20 @@ fn a_node_attached_in_the_frame_it_was_spawned_is_not_reported_as_a_root() {
     let root = spawn_camera_and_root(app.world_mut());
     app.update();
     let errors = ui_root_errors(&mut app, |app| {
+        #[derive(Component)]
+        struct Loose;
         app.add_systems(
-            Update,
-            move |mut commands: Commands, mut done: Local<bool>| {
+            PreUpdate,
+            |mut commands: Commands, mut done: Local<bool>| {
                 if !std::mem::replace(&mut *done, true) {
-                    let node = commands.spawn(Node::default()).id();
+                    commands.spawn((Node::default(), Loose));
+                }
+            },
+        );
+        app.add_systems(
+            PostUpdate,
+            move |mut commands: Commands, loose: Query<Entity, (With<Loose>, Without<ChildOf>)>| {
+                for node in &loose {
                     commands.entity(node).insert(ChildOf(root));
                 }
             },
