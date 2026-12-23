@@ -1,5 +1,7 @@
 //! `ColorPalette`: a grid of color swatches over a selection of [`Item<Color>`](crate::select::Item).
 
+use std::borrow::Cow;
+
 use bevy::a11y::AccessibilityNode;
 use bevy::ecs::entity::EntityHashSet;
 use bevy::picking::hover::Hovered;
@@ -44,7 +46,8 @@ impl Plugin for ColorPalettePlugin {
         )
         .add_observer(on_insert_selection)
         .add_observer(on_insert_palette)
-        .register_type::<Item<Color>>();
+        .register_type::<Item<Color>>()
+        .register_type::<ColorName>();
     }
 }
 
@@ -62,6 +65,18 @@ impl Plugin for ColorPalettePlugin {
     Name::new("ColorPalette")
 )]
 pub struct ColorPalette;
+
+/// A name of its own for the color of an [`Item<Color>`], put on the item entity.
+///
+/// Its swatch and a [`ColorPaletteCombo`](crate::color_palette_combo::ColorPaletteCombo)
+/// use it as the accessible name, in place of [`color_name`].
+#[derive(Component, Debug, Clone, PartialEq, Eq, Reflect)]
+#[reflect(Component)]
+pub struct ColorName(pub String);
+
+pub(crate) fn item_color_name(color: Color, own: Option<&ColorName>) -> Cow<'_, str> {
+    own.map_or_else(|| color_name(color).into(), |name| name.0.as_str().into())
+}
 
 /// Marks a palette that builds no swatches until [`wake`] runs.
 #[derive(Component, Debug, Clone, Copy)]
@@ -242,19 +257,20 @@ fn sync_item_colors(
 fn sync_accessible_names(
     swatches: Query<(Entity, &ItemView)>,
     palettes: Query<(), With<ColorPalette>>,
-    items: Query<&Item<Color>>,
+    items: Query<(&Item<Color>, Option<&ColorName>)>,
     mut nodes: Query<&mut AccessibilityNode>,
 ) {
     for (entity, view) in &swatches {
         if !palettes.contains(view.list()) {
             continue;
         }
-        let (Ok(Item { data }), Ok(mut node)) = (items.get(view.item()), nodes.get_mut(entity))
+        let (Ok((Item { data }, own)), Ok(mut node)) =
+            (items.get(view.item()), nodes.get_mut(entity))
         else {
             continue;
         };
-        let name = color_name(*data);
-        if node.label() != Some(name.as_str()) {
+        let name = item_color_name(*data, own);
+        if node.label() != Some(&*name) {
             node.set_label(name);
         }
     }

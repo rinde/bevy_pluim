@@ -1,0 +1,26 @@
+(
+    format_version: 3,
+    name: "a swatch is picked by the name of its own, which the combo shows",
+    setup: App(NamedSwatches),
+    steps: [
+        Wait(2),
+        MoveTo(App(Labeled(of: Name("named palette"), label: "Bright Light Orange"))),
+        Click(Left),
+        Wait(2),
+        Check(App(Selected(of: Name("named palette"), items: ["Bright Light Orange"]))),
+        Check(App(Accessible(
+            of: Within(Name("named palette combo"), Component("ColorPushButton")),
+            role: Some("ComboBox"),
+            label: None,
+            value: Some("Bright Light Orange"),
+            states: [Collapsed],
+        ))),
+        MoveTo(App(Labeled(of: Name("named palette"), label: "#0057a6"))),
+        Click(Left),
+        Wait(2),
+        Check(App(Selected(of: Name("named palette"), items: ["#0057a6"]))),
+    ],
+    expect: [
+        App(Selected(of: Name("named palette"), items: ["#0057a6"])),
+    ],
+)

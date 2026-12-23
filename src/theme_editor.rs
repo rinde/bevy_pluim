@@ -562,12 +562,15 @@ fn on_pick(
     selections: SelectionParam,
     colors: Query<&Item<Color>>,
     mut theme: ResMut<Theme>,
+    mut commands: Commands,
 ) {
     let entity = insert.event_target();
     let Ok(slot) = slots.get(entity) else {
         return;
     };
     let Some(picked) = selections.get(entity).and_then(SelectionValue::single) else {
+        // A click on the selected swatch deselects it.
+        commands.run_system_cached_with(select_slot_colors, Some(entity));
         return;
     };
     let Ok(color) = colors.get(picked) else {
@@ -644,18 +647,22 @@ fn show_theme(
         }
     }
     // A system of its own, so it reads the theme as it is when its selections are inserted.
-    commands.run_system_cached(select_slot_colors);
+    commands.run_system_cached_with(select_slot_colors, None);
 }
 
-/// Selects the current color of its slot in each combo, or nothing.
+/// Selects the current color of its slot, or nothing, in one combo or in all.
 fn select_slot_colors(
+    only: In<Option<Entity>>,
     theme: Res<Theme>,
     combos: Query<(Entity, &ThemeColorSlot)>,
     selections: SelectionParam,
     colors: Query<&Item<Color>>,
     mut commands: Commands,
 ) {
-    for (combo, slot) in &combos {
+    for (combo, slot) in combos
+        .iter()
+        .filter(|c| only.is_none_or(|only| only == c.0))
+    {
         let (Some(color), Some(selected), Some((_, items))) = (
             color_slot(theme.colors(), &slot.0),
             selections.get(combo).map(SelectionValue::single),

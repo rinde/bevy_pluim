@@ -8,7 +8,7 @@ When the behavior described here changes, update this file in the same PR.
 
 | Target | Holds |
 | --- | --- |
-| `tests/headless.rs` | widget behavior driven by hand-written triggers in a headless `App` |
+| `tests/headless/` | widget behavior driven by hand-written triggers in a headless `App` |
 | `tests/reflection.rs` | the widget types and `Theme` are in the type registry |
 | `tests/selection_ref_logs.rs` | how often a `Selection::Ref` that does not resolve is logged; its tests run one at a time, so no other app's errors are captured |
 | `tests/scenarios.rs` | Rust scenarios played by `bevy_stagecraft`, a smoke test that every `WidgetsSetup` screen builds, the tests of `WidgetsCheck`, and generated per-file tests that play each `tests/ron/` file with the UI drawn to an image (`image_target_app`) and under shuffled schedules, see [Determinism](testing.md#determinism) |
@@ -27,7 +27,13 @@ When the behavior described here changes, update this file in the same PR.
 
 ## Writing a headless integration test
 
-`tests/headless.rs` builds an `App` with `MinimalPlugins` plus the plugins
+`tests/headless/` is one test target: `main.rs` declares a module per widget
+(`list.rs`, `slider.rs`, ..; behavior that spans widgets sits with its subject,
+such as `focus.rs`, `select.rs` or `theme.rs`) and `helpers.rs`, which holds
+what more than one of them uses. Add a test to the module of its widget; a
+helper starts there and moves to `helpers.rs` when a second module needs it.
+
+`headless_app` in `helpers.rs` builds an `App` with `MinimalPlugins` plus the plugins
 `WidgetsPlugin`'s systems need to run without panicking on a missing
 resource, none of which need a window or GPU:
 
@@ -69,7 +75,7 @@ event triggers (`PointerPress` and the like) whenever the claim is about what a
 person would see after using the UI.
 
 - **Where.** Scenarios go in `tests/scenarios.rs`, a test target of its own, so
-  `tests/headless.rs` stays as it is. Shared code lives in `tests/common/mod.rs`
+  `tests/headless/` stays as it is. Shared code lives in `tests/common/mod.rs`
   and is pulled in with `mod common;`. Its items are `pub` under a file-level
   `#![expect(unreachable_pub, ..)]`, because clippy's `redundant_pub_crate`
   rejects `pub(crate)` there. Keep it small: a helper that is not used by every

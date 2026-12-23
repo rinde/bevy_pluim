@@ -29,5 +29,5 @@ Read this before changing `src/collapsible_card.rs`. When the module's behavior 
 
 ## Tests
 
-- `collapsible_cards` in `tests/headless.rs`, including `reversing_mid_animation_continues_from_the_current_height`, `a_folded_body_takes_no_focus_and_the_header_keeps_its_own` and `the_card_is_exposed_as_expanded_or_collapsed`.
+- `tests/headless/collapsible_card.rs`, including `reversing_mid_animation_continues_from_the_current_height`, `a_folded_body_takes_no_focus_and_the_header_keeps_its_own` and `the_card_is_exposed_as_expanded_or_collapsed`.
 - `collapsible_card_folded_body_takes_no_hits.ron` (real picking). The overview's "Collapsible cards" page has a bottom-anchored drawer.
