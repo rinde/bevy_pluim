@@ -16,7 +16,7 @@ use bevy::input_focus::InputFocus;
 use bevy::picking::hover::Hovered;
 use bevy::picking::pointer::{PointerButton, PointerId};
 use bevy::prelude::*;
-use bevy::ui::Selected;
+use bevy::ui::{InteractionDisabled, Selected};
 use bevy::ui_widgets::{ActiveDescendant, ListBox, ListBoxMultiSelect, ListItem, ValueChange};
 use bevy::window::{PrimaryWindow, Window};
 use bevy_pluim::UiRoot;
@@ -1801,4 +1801,67 @@ fn list_row_labels_follow_the_item_and_note_and_idle_frames_do_not_visit_them() 
     app.world_mut().entity_mut(item).remove::<ItemNote>();
     app.update();
     assert_eq!(label_of(&app, views[1]), Some("c"));
+}
+
+#[test]
+fn a_disabled_list_or_color_palette_changes_no_selection_until_it_is_enabled_again() {
+    for is_palette in [false, true] {
+        let mut app = headless_app();
+        app.world_mut().spawn((Window::default(), PrimaryWindow));
+        let (list, views, selection) = if is_palette {
+            spawn_palette(&mut app, Selection::builder().zero_or_more())
+        } else {
+            spawn_list(
+                &mut app,
+                Selection::builder().zero_or_more(),
+                &["a", "b", "c"],
+            )
+        };
+        let items = items_of(&app, selection);
+        click_with(&mut app, views[0], PointerButton::Primary, PointerId::Mouse);
+        app.world_mut()
+            .get_resource_mut::<InputFocus>()
+            .unwrap()
+            .set(list, bevy::input_focus::FocusCause::Navigated);
+        app.update();
+        app.world_mut().entity_mut(list).insert(InteractionDisabled);
+        app.update();
+
+        // The first row is selected, so a click on it would deselect it.
+        for view in [views[0], views[1]] {
+            for pointer in [PointerId::Mouse, PointerId::Touch(1)] {
+                click_with(&mut app, view, PointerButton::Primary, pointer);
+                assert_eq!(
+                    selected_items(&app, selection),
+                    [items[0]],
+                    "palette: {is_palette}, {pointer:?}"
+                );
+            }
+        }
+        for key in [
+            KeyCode::Home,
+            KeyCode::Enter,
+            KeyCode::Space,
+            KeyCode::ArrowDown,
+            KeyCode::Enter,
+            KeyCode::Space,
+        ] {
+            press_key_on(&mut app, key);
+            assert_eq!(
+                selected_items(&app, selection),
+                [items[0]],
+                "palette: {is_palette}, {key:?}"
+            );
+        }
+
+        app.world_mut()
+            .entity_mut(list)
+            .remove::<InteractionDisabled>();
+        app.update();
+        click_with(&mut app, views[1], PointerButton::Primary, PointerId::Mouse);
+        assert_eq!(selected_items(&app, selection), [items[0], items[1]]);
+        press_key_on(&mut app, KeyCode::End);
+        press_key_on(&mut app, KeyCode::Enter);
+        assert_eq!(selected_items(&app, selection), items);
+    }
 }

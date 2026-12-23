@@ -9,6 +9,7 @@ Cross-cutting design: [popups](../design/popups.md), [lists and selection](../de
 ## Behavior
 
 - A button that opens a `List` in a `Float`; `ComboState` is open or closed.
+- It owns its `Node`'s `flex_direction` (column), also when the app brings the `Node`. The 200 px width is a default: an app that brings its own `Node` chooses the width.
 - The button is a label-only `PushButton` with a `Chevron` `Icon` (16 px, `text_primary`). With nothing selected it shows `ComboPlaceholder(String)` ("Select.." by default); inserting one later changes a live combo.
 - While open, [`popup.rs`](popup.md) puts the list under the button, left edges aligned, so it follows a scrolling button. It stays 10 px inside the window and goes above the button when it would run off the bottom.
 - It closes on an outside click (press and release outside), on a pick over a selection of one item at most, and when an ancestor scrolls. The list and its scroll bar count as inside.

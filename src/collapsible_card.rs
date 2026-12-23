@@ -10,6 +10,7 @@ use bevy::ui::ComputedNode;
 
 use crate::card::Card;
 use crate::focus::{AccessibilitySync, sync_expanded};
+use crate::stack_in_column;
 
 /// How long the body takes to fold or unfold, in seconds.
 pub const FOLD_DURATION_SECS: f32 = 0.18;
@@ -89,6 +90,7 @@ impl CollapsibleCard {
 
     fn on_insert(mut world: DeferredWorld, context: HookContext) {
         let card = context.entity;
+        stack_in_column(&mut world, card);
         let mut commands = world.commands();
         // Test for existing parts inside the command: two inserts before a flush build them once.
         commands.run_system_cached_with(spawn_missing_parts, card);

@@ -9,6 +9,7 @@ use bevy::a11y::AccessibilityNode;
 use bevy::input_focus::InputFocus;
 use bevy::picking::pointer::{PointerButton, PointerId};
 use bevy::prelude::*;
+use bevy::ui::InteractionDisabled;
 use bevy::ui_widgets::ActiveDescendant;
 use bevy::window::{PrimaryWindow, Window};
 use bevy_pluim::select::{
@@ -219,4 +220,42 @@ fn a_virtual_list_over_items_that_are_gone_shows_nothing_and_recovers() {
                 .count()
         },
     );
+}
+
+#[test]
+fn a_disabled_virtual_list_changes_no_selection_until_it_is_enabled_again() {
+    let (mut app, list, items) = focused_virtual_list(SelectionBuilder::zero_or_more);
+    let rows = [items[0], items[1]].map(|item| virtual_row_of(&mut app, item));
+    click_with(&mut app, rows[0], PointerButton::Primary, PointerId::Mouse);
+    app.world_mut().entity_mut(list).insert(InteractionDisabled);
+    app.update();
+
+    // The first row is selected, so a click on it would deselect it.
+    for row in rows {
+        for pointer in [PointerId::Mouse, PointerId::Touch(1)] {
+            click_with(&mut app, row, PointerButton::Primary, pointer);
+            assert_eq!(selected_items(&app, list), [items[0]], "{pointer:?}");
+        }
+    }
+    for key in [
+        KeyCode::Home,
+        KeyCode::Enter,
+        KeyCode::Space,
+        KeyCode::ArrowDown,
+        KeyCode::Enter,
+        KeyCode::Space,
+    ] {
+        press_key_on(&mut app, key);
+        assert_eq!(selected_items(&app, list), [items[0]], "{key:?}");
+    }
+
+    app.world_mut()
+        .entity_mut(list)
+        .remove::<InteractionDisabled>();
+    app.update();
+    click_with(&mut app, rows[1], PointerButton::Primary, PointerId::Mouse);
+    assert_eq!(selected_items(&app, list), [items[0], items[1]]);
+    press_key_on(&mut app, KeyCode::End);
+    press_key_on(&mut app, KeyCode::Enter);
+    assert_eq!(selected_items(&app, list), items);
 }

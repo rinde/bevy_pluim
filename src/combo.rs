@@ -21,6 +21,7 @@ use crate::popup::{self, ComboPartOf, PopupKind, PopupParts, ValueChanges};
 use crate::push_button::{NoDefaultHover, PushButton, PushButtonLabel, PushButtonRefs};
 use crate::scroll_area::popup_scroll_bar;
 use crate::select::{ChangedItems, Item, Selection, SelectionParam, SelectionValue};
+use crate::stack_in_column;
 
 /// Registers the systems and observers of [`Combo`].
 #[derive(Debug, Copy, Clone)]
@@ -133,6 +134,7 @@ pub(crate) fn chevron() -> Image {
 
 impl Combo {
     fn on_add(mut world: DeferredWorld, context: HookContext) {
+        stack_in_column(&mut world, context.entity);
         let mut button_id = Entity::PLACEHOLDER;
         let mut list_id = Entity::PLACEHOLDER;
         let placeholder = world
