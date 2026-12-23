@@ -5,6 +5,7 @@ use crate::helpers::{
     pointer_over_or_out, press, release, toggle_theme,
 };
 use bevy::a11y::AccessibilityNode;
+use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::ui::{InteractionDisabled, Pressed};
 use bevy::ui_widgets::Activate;
@@ -232,6 +233,43 @@ fn holding_a_toggle_that_is_on_changes_its_ink_until_it_is_let_go() {
     }
     app.update();
     assert_eq!(inks(&app), [colors.accent_subtle_text; 3]);
+}
+
+#[test]
+fn a_hovered_toggle_that_is_on_looks_hovered_on_both_buttons() {
+    let mut app = headless_app();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let push = app
+        .world_mut()
+        .spawn((
+            PushButton::from_label("Pin"),
+            ToggleState(true),
+            ChildOf(root),
+        ))
+        .id();
+    let icon = app
+        .world_mut()
+        .spawn((
+            IconButton::new(Handle::default(), "Pause", IconButtonSize::Regular),
+            ToggleState(true),
+            ChildOf(root),
+        ))
+        .id();
+    app.update();
+
+    let colors = DEFAULT_LIGHT_THEME_COLORS;
+    for button in [push, icon] {
+        pointer_over_or_out(&mut app, button, true);
+        assert_eq!(background(&app, button), colors.hovered_selected_item);
+        pointer_over_or_out(&mut app, button, false);
+        assert_eq!(background(&app, button), colors.accent_subtle);
+        // Inserting the state again restyles the button, which then reads `Hovered`.
+        app.world_mut()
+            .entity_mut(button)
+            .insert((Hovered(true), ToggleState(true)));
+        app.update();
+        assert_eq!(background(&app, button), colors.hovered_selected_item);
+    }
 }
 
 #[test]

@@ -11,6 +11,7 @@ use itertools::Either;
 use crate::button::{ButtonName, ButtonState, changes_look, restyle_on, sync_toggle_buttons};
 use crate::focus::{AccessibilitySync, TabStop};
 use crate::icon::{Icon, IconColor};
+use crate::push_button::background_for;
 use crate::theme::{Theme, ThemeColors};
 use crate::tooltip::Tooltip;
 use crate::{HoverLock, MouseEvent};
@@ -269,15 +270,6 @@ pub(crate) fn look(
             bar: None,
         },
         Tone::Danger | Tone::Neutral => {
-            let background = if pressed {
-                colors.selected_hovered_item
-            } else if on {
-                colors.accent_subtle
-            } else if hovered {
-                colors.hovered_item
-            } else {
-                colors.background_primary
-            };
             let icon = if on && !pressed {
                 IconColor::AccentSubtleText
             } else if on {
@@ -290,7 +282,7 @@ pub(crate) fn look(
                 IconColor::TextPrimary
             };
             Look {
-                background,
+                background: background_for(colors, state),
                 border: None,
                 icon,
                 bar: (on && tone == Tone::Neutral)
