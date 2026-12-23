@@ -9,6 +9,7 @@ use itertools::Either;
 
 use crate::divider::Divider;
 use crate::label::Label;
+use crate::stack_in_column;
 use crate::theme::Theme;
 
 /// Registers the systems and observers of [`SettingRow`].
@@ -117,6 +118,7 @@ pub struct SettingRowTitle;
 /// A column of [`SettingRow`]s; the last row shows no divider.
 #[derive(Component, Clone, Copy, Debug, Default, Reflect)]
 #[reflect(Component)]
+#[component(on_add = Self::on_add)]
 #[require(
     Name::new("SettingRows"),
     Node {
@@ -126,6 +128,12 @@ pub struct SettingRowTitle;
     },
 )]
 pub struct SettingRows;
+
+impl SettingRows {
+    fn on_add(mut world: DeferredWorld, context: HookContext) {
+        stack_in_column(&mut world, context.entity);
+    }
+}
 
 impl SettingRow {
     /// A row with the given title and description.
@@ -137,6 +145,7 @@ impl SettingRow {
     }
 
     fn on_insert(mut world: DeferredWorld, context: HookContext) {
+        stack_in_column(&mut world, context.entity);
         let Some(row) = world.entity(context.entity).get::<Self>() else {
             return;
         };

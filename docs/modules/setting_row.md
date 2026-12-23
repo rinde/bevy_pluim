@@ -10,6 +10,7 @@ Read this before changing `src/setting_row.rs`. When the module's behavior chang
 - The app spawns its control as a child of `SettingRowRefs::control_slot()` (also `title()`, `description()`, `divider()`).
 - Immutable: insert a new `SettingRow` to change title and description; children and the app's control stay.
 - Put rows in a `SettingRows` column, which hides the last row's divider.
+- Both own their `Node`'s `flex_direction` (column), also when the app brings the `Node`; every other field is the app's.
 - Accessibility: a `Role::Group` labeled with the title, with the description as `description`.
 
 ## Edge cases

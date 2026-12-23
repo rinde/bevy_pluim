@@ -35,6 +35,7 @@ use bevy::window::{PrimaryWindow, WindowResized};
 use bevy_pluim::badge::Badge;
 use bevy_pluim::breadcrumbs::BreadCrumbs;
 use bevy_pluim::callout::{Callout, CalloutAt};
+use bevy_pluim::collapsible_card::{CollapsibleCard, CollapsibleCardRefs, FoldEdge};
 use bevy_pluim::color_palette::ColorPalette;
 use bevy_pluim::color_palette_combo::{
     ColorPaletteCombo, ColorPaletteComboRefs, ColorPaletteDefault, ColorPaletteDefaultButton,
@@ -55,12 +56,14 @@ use bevy_pluim::push_button::PushButton;
 use bevy_pluim::scroll_area::{ScrollArea, ScrollContents};
 use bevy_pluim::segmented_control::SegmentedControl;
 use bevy_pluim::select::{Item, ItemOf, ItemValues, Selection, SelectionParam, SelectionValue};
+use bevy_pluim::setting_row::{SettingRow, SettingRows};
 use bevy_pluim::slider::Slider;
 use bevy_pluim::tab_bar::{TabBar, TabBarTab};
 use bevy_pluim::text_field::{TextField, TextFieldChange, TextFieldCommit, TextFieldRefs};
 use bevy_pluim::theme::{
     DEFAULT_DARK_THEME_COLORS, DEFAULT_LIGHT_THEME_COLORS, Theme, ThemeColors, ThemeMode,
 };
+use bevy_pluim::theme_editor::{ThemeEditor, ThemeEditorRefs};
 use bevy_pluim::toast::{Toast, ToastStack};
 use bevy_pluim::toolbar::{Tool, Toolbar, ToolbarStyle};
 use bevy_pluim::virtual_list::{
@@ -5218,4 +5221,120 @@ fn the_default_entry_of_a_palette_taller_than_the_popup_stays_in_view() {
         entry_edges.0 >= popup.0 && entry_edges.1 <= popup.1,
         "{entry_edges:?} in {popup:?}"
     );
+}
+
+/// The rectangle of a laid-out node, in logical pixels.
+fn laid_out(app: &App, entity: Entity) -> Rect {
+    let computed = app.world().get::<ComputedNode>(entity).unwrap();
+    let transform = app.world().get::<UiGlobalTransform>(entity).unwrap();
+    let scale = computed.inverse_scale_factor();
+    Rect::from_center_size(transform.translation * scale, computed.size() * scale)
+}
+
+#[test]
+fn widgets_stack_their_parts_when_the_app_brings_a_node() {
+    let mut app = widgets_app();
+    let root = spawn_camera_and_root(app.world_mut());
+    let wide = || Node {
+        width: px(420.0),
+        ..default()
+    };
+    let cities = || {
+        Selection::builder()
+            .one()
+            .build_with_items(["Delft", "Leiden"].map(Item::new))
+    };
+    let world = app.world_mut();
+    let rows = world.spawn((SettingRows, wide(), ChildOf(root))).id();
+    let first = world
+        .spawn((SettingRow::new("One", "The first"), wide(), ChildOf(rows)))
+        .id();
+    let second = world
+        .spawn((SettingRow::new("Two", "The second"), ChildOf(rows)))
+        .id();
+    let top = world
+        .spawn((CollapsibleCard::new(FoldEdge::Top), wide(), ChildOf(root)))
+        .id();
+    let bottom = world
+        .spawn((
+            CollapsibleCard::new(FoldEdge::Bottom),
+            wide(),
+            ChildOf(root),
+        ))
+        .id();
+    let panel = world
+        .spawn((Panel::new("Trains"), wide(), ChildOf(root)))
+        .id();
+    let editor = world.spawn((ThemeEditor, wide(), ChildOf(root))).id();
+    let combo = world.spawn((Combo, wide(), cities(), ChildOf(root))).id();
+    let filter = world
+        .spawn((FilterCombo::default(), wide(), cities(), ChildOf(root)))
+        .id();
+    for card in [top, bottom] {
+        let body = app.world().get::<CollapsibleCardRefs>(card).unwrap().body();
+        app.world_mut().spawn((
+            Node {
+                height: px(40.0),
+                ..default()
+            },
+            ChildOf(body),
+        ));
+    }
+    for _ in 0..6 {
+        app.update();
+    }
+
+    let child = |app: &App, entity: Entity, index: usize| {
+        app.world().get::<Children>(entity).unwrap()[index]
+    };
+    let assert_above = |app: &App, name: &str, upper: Entity, lower: Entity| {
+        let (upper, lower) = (laid_out(app, upper), laid_out(app, lower));
+        assert!(
+            upper.max.y <= lower.min.y + 0.5,
+            "{name}: {upper:?} is not above {lower:?}"
+        );
+    };
+    assert_above(&app, "SettingRows", first, second);
+    assert_above(
+        &app,
+        "SettingRow",
+        child(&app, first, 0),
+        child(&app, first, 1),
+    );
+    for (name, card) in [("Top card", top), ("Bottom card", bottom)] {
+        assert_above(&app, name, child(&app, card, 0), child(&app, card, 1));
+    }
+    let header = app
+        .world()
+        .get::<CollapsibleCardRefs>(top)
+        .unwrap()
+        .header();
+    assert_eq!(header, child(&app, top, 0));
+    let header = app
+        .world()
+        .get::<CollapsibleCardRefs>(bottom)
+        .unwrap()
+        .header();
+    assert_eq!(header, child(&app, bottom, 1));
+    let refs = *app.world().get::<PanelRefs>(panel).unwrap();
+    assert_above(&app, "Panel", refs.header(), refs.scroll_area());
+    let refs = *app.world().get::<ThemeEditorRefs>(editor).unwrap();
+    assert_above(&app, "ThemeEditor", refs.mode_label(), refs.scroll_area());
+    let (card, label, rows) = (
+        laid_out(&app, editor),
+        laid_out(&app, refs.mode_label()),
+        laid_out(&app, refs.scroll_area()),
+    );
+    assert!(
+        label.min.y - card.min.y >= 12.0,
+        "padding: {label:?} {card:?}"
+    );
+    assert!(rows.min.y - label.max.y >= 9.5, "gap: {label:?} {rows:?}");
+    let button = app.world().get::<ComboRefs>(combo).unwrap().button();
+    let filter_button = app.world().get::<FilterComboRefs>(filter).unwrap().button();
+    assert_above(&app, "Combo", button, child(&app, combo, 1));
+    for (name, button) in [("Combo", button), ("FilterCombo", filter_button)] {
+        let width = laid_out(&app, button).width();
+        assert!((width - 420.0).abs() < 0.5, "{name} button is {width} wide");
+    }
 }
