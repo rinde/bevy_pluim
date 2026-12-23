@@ -3,11 +3,12 @@
 use crate::helpers::{focus_text_input, headless_app_with, input_text, press_text_key};
 use accesskit::Invalid;
 use bevy::a11y::AccessibilityNode;
+use bevy::clipboard::Clipboard;
 use bevy::input::keyboard::Key;
 use bevy::input_focus::InputFocus;
 use bevy::input_focus::tab_navigation::TabIndex;
 use bevy::prelude::*;
-use bevy::text::EditableText;
+use bevy::text::{EditableText, TextEdit};
 use bevy::ui::InteractionDisabled;
 use bevy::ui_widgets::Button;
 use bevy::window::{Ime, PrimaryWindow, Window};
@@ -107,7 +108,6 @@ fn enter_and_numpad_enter_commit_the_text_and_stop_there() {
 
 #[test]
 fn tab_commits_the_text_even_when_it_did_not_change() {
-    use bevy::input::keyboard::Key;
     let (mut app, window, field, input) = text_field_app("alpha");
     app.world_mut()
         .spawn((Node::default(), Button, TabIndex(1), ChildOf(field)));
@@ -124,14 +124,13 @@ fn tab_commits_the_text_even_when_it_did_not_change() {
 
 #[test]
 fn escape_puts_the_text_back_without_a_commit_and_stops_like_enter() {
-    use bevy::input::keyboard::Key;
     let (mut app, window, _, input) = text_field_app("alpha");
     focus_text_input(&mut app, input);
     app.world_mut()
         .entity_mut(input)
         .get_mut::<EditableText>()
         .unwrap()
-        .queue_edit(bevy::text::TextEdit::Insert("!".into()));
+        .queue_edit(TextEdit::Insert("!".into()));
     for _ in 0..3 {
         app.update();
     }
@@ -312,6 +311,37 @@ fn update_thrice(app: &mut App) {
     }
 }
 
+fn type_text(app: &mut App, window: Entity, text: &str) {
+    for c in text.chars() {
+        app.world_mut()
+            .write_message(bevy::input::keyboard::KeyboardInput {
+                key_code: KeyCode::KeyA,
+                logical_key: Key::Character(c.to_string().into()),
+                state: bevy::input::ButtonState::Pressed,
+                text: Some(c.to_string().into()),
+                repeat: false,
+                window,
+            });
+        app.update();
+    }
+    app.update();
+}
+
+fn paste(app: &mut App, input: Entity, text: &str) {
+    app.world_mut()
+        .get_resource_mut::<Clipboard>()
+        .unwrap()
+        .set_text(text)
+        .unwrap();
+    app.world_mut()
+        .get_mut::<EditableText>(input)
+        .unwrap()
+        .queue_edit(TextEdit::Paste);
+    for _ in 0..3 {
+        app.update();
+    }
+}
+
 #[test]
 fn a_text_field_error_is_shown_changed_and_removed_without_touching_text_caret_or_focus() {
     let (mut app, window, field, input) = text_field_app("alpha");
@@ -454,4 +484,85 @@ fn a_text_field_without_an_error_leaves_the_invalid_mark_of_the_app() {
             Some("Check the spelling".to_owned())
         )
     );
+}
+
+fn changes(app: &App) -> &[String] {
+    &app.world().get_resource::<TextFieldLog>().unwrap().changes
+}
+
+fn replace_field(app: &mut App, field: Entity, value: TextField) {
+    app.world_mut().entity_mut(field).insert(value);
+    for _ in 0..3 {
+        app.update();
+    }
+}
+
+fn limited(value: &str) -> TextField {
+    TextField::new(value)
+        .with_max_characters(3)
+        .with_filter(|c| c.is_ascii_digit())
+}
+
+#[test]
+fn typing_respects_the_limits_of_a_text_field() {
+    let (mut app, window, field, input) = text_field_app("");
+    replace_field(&mut app, field, limited(""));
+    focus_text_input(&mut app, input);
+    type_text(&mut app, window, "1a234");
+    assert_eq!(input_text(&app, input), "123");
+    assert_eq!(changes(&app), ["1", "12", "123"]);
+}
+
+#[test]
+fn pasting_respects_the_limits_of_a_text_field() {
+    let (mut app, _, field, input) = text_field_app("");
+    replace_field(&mut app, field, limited(""));
+    focus_text_input(&mut app, input);
+    for refused in ["1234", "1a"] {
+        paste(&mut app, input, refused);
+        assert_eq!(input_text(&app, input), "", "{refused}");
+        assert!(changes(&app).is_empty(), "{refused}: {:?}", changes(&app));
+    }
+    paste(&mut app, input, "123");
+    assert_eq!(input_text(&app, input), "123");
+    assert_eq!(changes(&app), ["123"]);
+}
+
+#[test]
+fn a_value_that_breaks_a_limit_is_shown_as_it_is_and_escape_restores_it() {
+    let (mut app, window, field, input) = text_field_app("");
+    replace_field(&mut app, field, limited("abcde"));
+    assert_eq!(input_text(&app, input), "abcde");
+    assert!(changes(&app).is_empty());
+    focus_text_input(&mut app, input);
+    type_text(&mut app, window, "1");
+    assert_eq!(input_text(&app, input), "abcde", "no room to insert");
+
+    press_text_key(&mut app, window, KeyCode::Escape, Key::Escape);
+    replace_field(&mut app, field, limited("ab"));
+    focus_text_input(&mut app, input);
+    type_text(&mut app, window, "1");
+    assert_eq!(input_text(&app, input), "ab1");
+    press_text_key(&mut app, window, KeyCode::Escape, Key::Escape);
+    assert_eq!(input_text(&app, input), "ab");
+}
+
+#[test]
+fn a_new_text_field_changes_and_takes_off_the_limits() {
+    let (mut app, window, field, input) = text_field_app("");
+    replace_field(&mut app, field, limited(""));
+    focus_text_input(&mut app, input);
+    type_text(&mut app, window, "1234a");
+    assert_eq!(input_text(&app, input), "123");
+
+    let wider = TextField::new("123")
+        .with_max_characters(4)
+        .with_filter(char::is_alphanumeric);
+    replace_field(&mut app, field, wider);
+    type_text(&mut app, window, "-ab");
+    assert_eq!(input_text(&app, input), "123a");
+
+    replace_field(&mut app, field, TextField::new("123a"));
+    type_text(&mut app, window, "-b");
+    assert_eq!(input_text(&app, input), "123a-b");
 }

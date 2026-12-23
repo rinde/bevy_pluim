@@ -236,6 +236,15 @@ pub(super) fn text_fields(
                         }
                     })
                     --
+                    @variant("Digits only, at most 6", bsn! {
+                        TextField {
+                            placeholder: {Some("Code".to_string())},
+                            name: {Some("Code".to_string())},
+                            max_characters: {Some(6)},
+                            filter: {Some::<fn(char) -> bool>(|c| c.is_ascii_digit())},
+                        }
+                    })
+                    --
                     @variant("Disabled", bsn! {
                         TextField {
                             placeholder: {Some("Unavailable".to_string())},

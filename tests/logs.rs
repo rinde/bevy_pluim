@@ -17,6 +17,7 @@ use bevy::prelude::*;
 use bevy_pluim::combo::Combo;
 use bevy_pluim::numeric_stepper::{NumericStepper, ValueRef};
 use bevy_pluim::select::{Item, Selection, SelectionValue};
+use bevy_pluim::text_field::TextField;
 use bevy_pluim::theme::Theme;
 use bevy_pluim::theme_editor::ThemeEditor;
 use bevy_pluim::toast::Toast;
@@ -222,6 +223,26 @@ fn a_selection_ref_is_reported_when_its_target_becomes_a_reference() {
         update_many(app);
     });
     assert_eq!(errors.len(), 1, "{errors:#?}");
+}
+
+#[test]
+fn a_text_field_value_that_breaks_a_limit_is_logged() {
+    let _alone = alone();
+    let mut app = widgets_app();
+    let root = spawn_camera_and_root(app.world_mut());
+    let limited = |value: &str| {
+        TextField::new(value)
+            .with_max_characters(3)
+            .with_filter(|c| c.is_ascii_digit())
+    };
+    let field = app.world_mut().spawn(ChildOf(root)).id();
+    for (value, count) in [("123", 0), ("1234", 1), ("1a", 1), ("abcd", 2)] {
+        let errors = logged(&mut app, Level::ERROR, |app| {
+            app.world_mut().entity_mut(field).insert(limited(value));
+            update_many(app);
+        });
+        assert_eq!(errors.len(), count, "{value}: {errors:#?}");
+    }
 }
 
 #[test]
