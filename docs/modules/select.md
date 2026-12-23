@@ -35,7 +35,7 @@ A `Selection::Ref` resolves one hop. A missing target, itself or another `Ref` r
 ## For widgets
 
 - `StructureChanges::<Widget, T>::affected()` names the widgets to look at this frame, so one source's change does not make every widget compare items. Used by `List`, `ColorPalette`, `SegmentedControl`, `TabBar`, `FilterChips`, `Gallery`, `Toolbar`.
-  - Named: a changed widget; a changed or removed `Selection` or `ItemValues`, `Item<T>` or `ItemOf` change on its root selection (one `Ref` hop) or items entity; a replaced `ItemsRef`; a dangling `Selection::Ref` after any `Selection` was removed.
+  - Named: a changed widget; a changed or removed `Selection` or `ItemValues`, `Item<T>` or `ItemOf` change on its root selection (one `Ref` hop) or items entity; an `Item<T>` removed from an item of its source; a replaced `ItemsRef`; a dangling `Selection::Ref` after any `Selection` was removed.
   - `T` is `NoData` for views that ignore item data, so their idle frames scan no items.
 - `Item<T>` has a summary tick. `ChangedItems<T>` yields the items added or edited since the system last ran and skips each unchanged table, so an idle frame looks at no item. Never filter on `Changed<Item<T>>` or `Added<Item<T>>`, which walk every item. An edit still makes each reader walk the edited item's table.
 - `ChangedRows<C>` is the same for any component with a summary tick (`ItemNote`, `ItemIcon`, `ColorName`, `Badge`); `ChangedItems` is built on it. Read these through it, not with a `Changed` or `Added` filter in a system that runs every frame.

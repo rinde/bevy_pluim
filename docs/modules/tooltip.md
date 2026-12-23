@@ -38,7 +38,7 @@ Cross-cutting design: [popups](../design/popups.md).
 
 - A finger is not `Hovered`. `track_touch` observes `MouseEvent`: a press on the node or a descendant starts a `TouchPress`; the first finger wins.
 - After the delay, if the finger has not moved more than `DRAG_THRESHOLD` (3 px), the popup shows (`TouchPopup`), above the node when it fits, since the finger covers what is below.
-- A release, a system cancel, leaving the pressed entity or a drag past the threshold before the popup ends the touch and hides it.
+- A release, a system cancel, leaving the pressed entity or a drag past the threshold before the popup shows ends the touch and hides it.
 - When the popup shows, `end_press` removes `Pressed` up to the tooltip node and sends `MouseKind::Cancel(CancelCause::Widget)`, so `Button` fires no `Activate` on the lift. A widget that picks on `Click` or `Released` would not be covered.
 - A short tap shows nothing and activates as usual.
 
