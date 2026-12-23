@@ -39,4 +39,4 @@ Read this before changing `src/modal.rs`. When the module's behavior changes, up
 
 ## Tests
 
-- `WidgetsSetup::Modal` and `tests/ron/modal_*.ron`; `tests/headless.rs` for despawning, stacked modals, a second insert, the dialog node and popups behind.
+- `WidgetsSetup::Modal` and `tests/ron/modal_*.ron`; `tests/headless/modal.rs` for despawning, stacked modals, a second insert, the dialog node and popups behind.

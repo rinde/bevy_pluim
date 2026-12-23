@@ -18,4 +18,4 @@ Read this before changing `src/label.rs`. When the module's behavior changes, up
 
 ## Tests
 
-- `restyling_text_widgets_*` in `tests/headless.rs`; `compile_fail` doctests pin the immutability.
+- `restyling_text_widgets_*` in `tests/headless/theme.rs`; `compile_fail` doctests pin the immutability.
