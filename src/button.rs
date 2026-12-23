@@ -34,6 +34,7 @@ fn reject_other_presses(
     press: On<PointerPress>,
     buttons: Query<(Has<Pressed>, Has<InteractionDisabled>), With<Button>>,
     pointers: Option<Res<PointerState>>,
+    parents: Query<&ChildOf>,
     mut rejected: ResMut<RejectedPress>,
     mut commands: Commands,
 ) {
@@ -45,7 +46,11 @@ fn reject_other_presses(
         [PointerButton::Secondary, PointerButton::Middle]
             .into_iter()
             .filter_map(|button| pointers.get(pointer, button))
-            .any(|held| held.pressing.contains_key(&press.original_event_target()))
+            .flat_map(|held| held.pressing.keys())
+            // Picking records the hovered node, which may be a child of the button.
+            .any(|&held| {
+                held == press.entity || parents.iter_ancestors(held).any(|a| a == press.entity)
+            })
     });
     if press.button == PointerButton::Primary && !other_held {
         rejected.0 = None;

@@ -114,23 +114,35 @@ fn a_second_button_clicked_while_the_primary_one_holds_a_button_activates_nothin
 }
 
 #[test]
-fn a_primary_click_while_another_button_holds_a_button_activates_nothing() {
-    let (mut app, [push, _]) = buttons(true);
-    let location: Location = pointer_location();
-    // What picking records for a press, which the events triggered here do not.
-    app.world_mut()
-        .get_resource_mut::<PointerState>()
-        .unwrap()
-        .get_mut(PointerId::Mouse, PointerButton::Secondary)
-        .pressing
-        .insert(
-            push,
-            (location, bevy::platform::time::Instant::now(), hit()),
-        );
-    press_with(&mut app, push, PointerButton::Primary, PointerId::Mouse);
-    click_with(&mut app, push, PointerButton::Secondary, PointerId::Mouse);
-    release_with(&mut app, push, PointerButton::Secondary, PointerId::Mouse);
-    assert_eq!(activations(&app), 0);
+fn a_primary_click_while_another_button_holds_a_button_or_its_child_activates_nothing() {
+    let (mut app, [_, own]) = buttons(true);
+    let child = app.world_mut().spawn((Node::default(), ChildOf(own))).id();
+    let grandchild = app
+        .world_mut()
+        .spawn((Node::default(), ChildOf(child)))
+        .id();
+    app.update();
+    for held in [own, child, grandchild] {
+        let location: Location = pointer_location();
+        // What picking records for a press, which the events triggered here do not.
+        app.world_mut()
+            .get_resource_mut::<PointerState>()
+            .unwrap()
+            .get_mut(PointerId::Mouse, PointerButton::Secondary)
+            .pressing
+            .insert(
+                held,
+                (location, bevy::platform::time::Instant::now(), hit()),
+            );
+        press_with(&mut app, own, PointerButton::Primary, PointerId::Mouse);
+        click_with(&mut app, held, PointerButton::Secondary, PointerId::Mouse);
+        release_with(&mut app, held, PointerButton::Secondary, PointerId::Mouse);
+        assert_eq!(activations(&app), 0, "held on {held}");
+        app.world_mut()
+            .get_resource_mut::<PointerState>()
+            .unwrap()
+            .clear(PointerId::Mouse);
+    }
 }
 
 #[test]
