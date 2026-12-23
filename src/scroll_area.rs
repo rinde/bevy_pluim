@@ -14,7 +14,7 @@ use bevy::ecs::lifecycle::HookContext;
 use bevy::ecs::spawn::SpawnWith;
 use bevy::ecs::template::TemplateContext;
 use bevy::ecs::world::DeferredWorld;
-use bevy::input::mouse::{MouseScrollUnit, MouseWheel};
+use bevy::input::mouse::{MouseScrollPixelsPerLine, MouseScrollUnit, MouseWheel};
 use bevy::picking::hover::{HoverMap, Hovered};
 use bevy::prelude::*;
 use bevy::scene::EmptySceneEffect;
@@ -487,6 +487,7 @@ fn scroll_into_view(
 /// scroll only the innermost, even at its limit; fixed nodes stop the ancestor search.
 pub(crate) fn update_scroll_position(
     mut mouse_wheel_events: MessageReader<MouseWheel>,
+    pixels_per_line: Option<Res<MouseScrollPixelsPerLine>>,
     hover_map: Res<HoverMap>,
     mut scrolled_node_query: Query<(&mut ScrollPosition, &ComputedNode, &Node)>,
     keyboard_input: Res<ButtonInput<KeyCode>>,
@@ -552,9 +553,13 @@ pub(crate) fn update_scroll_position(
 
     let ctrl = keyboard_input.pressed(KeyCode::ControlLeft)
         || keyboard_input.pressed(KeyCode::ControlRight);
+    let pixels_per_line = pixels_per_line.map_or_else(default, |pixels| *pixels);
     for mouse_wheel_event in mouse_wheel_events.read() {
         let (mut dx, mut dy) = match mouse_wheel_event.unit {
-            MouseScrollUnit::Line => (mouse_wheel_event.x * 21., mouse_wheel_event.y * 21.),
+            MouseScrollUnit::Line => (
+                mouse_wheel_event.x * pixels_per_line,
+                mouse_wheel_event.y * pixels_per_line,
+            ),
             MouseScrollUnit::Pixel => (mouse_wheel_event.x, mouse_wheel_event.y),
         };
 
