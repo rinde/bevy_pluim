@@ -1,17 +1,25 @@
-//! Counts the `error!`s logged for a `Selection::Ref` that does not resolve.
+//! Counts what the library logs.
 //!
 //! A test binary of its own, its tests run one at a time: a thread waiting on Bevy's shared task
-//! pool may run another app's systems, and so capture another test's errors.
+//! pool may run another app's systems, and so capture another test's logs. Every test here takes
+//! [`alone`] first, and a test that captures logs belongs here.
 
 #![expect(clippy::unwrap_used, reason = "tests may abort loudly")]
 
 mod common;
 
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use bevy::ecs::schedule::ScheduleLabel;
+use bevy::log::tracing::{self, Level, field::Visit};
+use bevy::log::tracing_subscriber::{self, layer::SubscriberExt};
 use bevy::prelude::*;
 use bevy_pluim::combo::Combo;
+use bevy_pluim::numeric_stepper::{NumericStepper, ValueRef};
 use bevy_pluim::select::{Item, Selection, SelectionValue};
+use bevy_pluim::theme::Theme;
+use bevy_pluim::theme_editor::ThemeEditor;
+use bevy_pluim::toast::Toast;
 use bevy_pluim::virtual_list::{RowHeight, VirtualList};
 use common::{spawn_camera_and_root, widgets_app};
 
@@ -21,13 +29,8 @@ fn alone() -> MutexGuard<'static, ()> {
     ALONE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Runs `run` and returns the `Selection::Ref` errors logged meanwhile.
-fn selection_ref_errors(app: &mut App, run: impl FnOnce(&mut App)) -> Vec<String> {
-    use bevy::ecs::schedule::ScheduleLabel;
-    use bevy::log::tracing::{self, Level, field::Visit};
-    use bevy::log::tracing_subscriber::{self, layer::SubscriberExt};
-    use std::sync::{Arc, Mutex};
-
+/// Runs `run` and returns the messages logged at `level` meanwhile.
+fn logged(app: &mut App, level: Level, run: impl FnOnce(&mut App)) -> Vec<String> {
     #[derive(Default)]
     struct Message(String);
     impl Visit for Message {
@@ -37,19 +40,18 @@ fn selection_ref_errors(app: &mut App, run: impl FnOnce(&mut App)) -> Vec<String
             }
         }
     }
-    struct Errors(Arc<Mutex<Vec<String>>>);
-    impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Errors {
+    struct Messages(Level, Arc<Mutex<Vec<String>>>);
+    impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Messages {
         fn on_event(
             &self,
             event: &tracing::Event<'_>,
             _: tracing_subscriber::layer::Context<'_, S>,
         ) {
-            let mut message = Message::default();
-            event.record(&mut message);
-            if *event.metadata().level() == Level::ERROR
-                && message.0.starts_with("Selection::Ref")
-                && let Ok(mut seen) = self.0.lock()
+            if *event.metadata().level() == self.0
+                && let Ok(mut seen) = self.1.lock()
             {
+                let mut message = Message::default();
+                event.record(&mut message);
                 seen.push(message.0);
             }
         }
@@ -68,9 +70,15 @@ fn selection_ref_errors(app: &mut App, run: impl FnOnce(&mut App)) -> Vec<String
         });
     }
     let seen = Arc::new(Mutex::new(Vec::new()));
-    let subscriber = tracing_subscriber::registry().with(Errors(seen.clone()));
+    let subscriber = tracing_subscriber::registry().with(Messages(level, seen.clone()));
     tracing::subscriber::with_default(subscriber, || run(app));
     seen.lock().unwrap().clone()
+}
+
+fn selection_ref_errors(app: &mut App, run: impl FnOnce(&mut App)) -> Vec<String> {
+    let mut errors = logged(app, Level::ERROR, run);
+    errors.retain(|e| e.starts_with("Selection::Ref"));
+    errors
 }
 
 fn update_many(app: &mut App) {
@@ -214,4 +222,105 @@ fn a_selection_ref_is_reported_when_its_target_becomes_a_reference() {
         update_many(app);
     });
     assert_eq!(errors.len(), 1, "{errors:#?}");
+}
+
+#[test]
+fn a_toast_with_no_parent_is_logged_and_despawned() {
+    let _alone = alone();
+    let mut app = widgets_app();
+    let toast = app.world_mut().spawn(Toast::new("Orphan")).id();
+    let errors = logged(&mut app, Level::ERROR, update_many);
+    assert!(
+        app.world().get_entity(toast).is_err(),
+        "a parentless toast stayed"
+    );
+    assert_eq!(errors.len(), 1, "{errors:#?}");
+}
+
+#[test]
+fn a_stepper_with_a_value_ref_to_a_missing_entity_logs_an_error_and_is_not_built() {
+    let _alone = alone();
+    let mut despawned_app = widgets_app();
+    let despawned = despawned_app.world_mut().spawn_empty().id();
+    despawned_app.world_mut().despawn(despawned);
+    // Bevy's own relationship hook fails a command on a never-spawned target.
+    let mut placeholder_app = widgets_app();
+    placeholder_app.set_error_handler(bevy::ecs::error::ignore);
+    for (mut app, target) in [
+        (despawned_app, despawned),
+        (placeholder_app, Entity::PLACEHOLDER),
+    ] {
+        for ref_first in [false, true] {
+            let mut stepper = Entity::PLACEHOLDER;
+            let errors = logged(&mut app, Level::ERROR, |app| {
+                let world = app.world_mut();
+                stepper = if ref_first {
+                    world
+                        .spawn((ValueRef(target), NumericStepper::default()))
+                        .id()
+                } else {
+                    world
+                        .spawn((NumericStepper::default(), ValueRef(target)))
+                        .id()
+                };
+                update_many(app);
+            });
+            assert!(app.world().entity(stepper).get::<Children>().is_none());
+            assert_eq!(errors.len(), 1, "one error should be logged: {errors:#?}");
+            // Bevy removes a despawned target's `ValueRef` before the build only when it comes first.
+            let expected = if ref_first && target != Entity::PLACEHOLDER {
+                "no ValueRef to a live entity".to_string()
+            } else {
+                format!("points to {target} through ValueRef")
+            };
+            assert!(errors.iter().all(|e| e.contains(&expected)), "{errors:#?}");
+        }
+    }
+}
+
+/// Spawns a `ThemeEditor` over a theme changed by `edit`, and returns the warnings it logs.
+fn theme_editor_warnings(edit: impl FnOnce(&mut Theme)) -> (App, Vec<String>) {
+    let mut app = widgets_app();
+    edit(&mut app.world_mut().get_resource_mut::<Theme>().unwrap());
+    app.world_mut().spawn((ThemeEditor, Node::default()));
+    let warnings = logged(&mut app, Level::WARN, update_many);
+    (app, warnings)
+}
+
+#[test]
+fn a_theme_number_that_is_nan_is_warned_about_once_by_name() {
+    let _alone = alone();
+    let (_, warnings) = theme_editor_warnings(|theme| {
+        theme.font_size_body = f32::NAN;
+        theme.panel_radius = Val::Px(f32::INFINITY);
+    });
+    for name in ["font_size_body", "panel_radius"] {
+        assert_eq!(
+            warnings.iter().filter(|w| w.contains(name)).count(),
+            1,
+            "{name}: {warnings:?}"
+        );
+    }
+}
+
+#[test]
+fn a_theme_number_that_is_not_in_pixels_is_warned_about_once() {
+    let _alone = alone();
+    let (mut app, warnings) = theme_editor_warnings(|theme| {
+        theme.border_thickness = Val::Percent(50.0);
+        theme.item_padding.left = Val::Auto;
+    });
+    for name in ["border_thickness", "item_padding.left"] {
+        assert_eq!(
+            warnings.iter().filter(|w| w.contains(name)).count(),
+            1,
+            "{name}: {warnings:?}"
+        );
+    }
+    app.world_mut()
+        .get_resource_mut::<Theme>()
+        .unwrap()
+        .panel_radius = Val::Px(12.0);
+    let again = logged(&mut app, Level::WARN, update_many);
+    assert!(again.is_empty(), "{again:?}");
 }

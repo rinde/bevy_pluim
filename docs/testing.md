@@ -10,7 +10,7 @@ When the behavior described here changes, update this file in the same PR.
 | --- | --- |
 | `tests/headless/` | widget behavior driven by hand-written triggers in a headless `App` |
 | `tests/reflection.rs` | the widget types and `Theme` are in the type registry |
-| `tests/selection_ref_logs.rs` | how often a `Selection::Ref` that does not resolve is logged; its tests run one at a time, so no other app's errors are captured |
+| `tests/logs.rs` | what the library logs, and how often; every test that captures logs goes here, and they run one at a time so no other app's logs are captured |
 | `tests/scenarios.rs` | Rust scenarios played by `bevy_stagecraft`, a smoke test that every `WidgetsSetup` screen builds, the tests of `WidgetsCheck`, and generated per-file tests that play each `tests/ron/` file with the UI drawn to an image (`image_target_app`) and under shuffled schedules, see [Determinism](testing.md#determinism) |
 | `tests/ron_scenarios.rs` | Generated libtest cases for every `.ron` file and each of its default, scale 2 and text 1.5x variants, see [Scenario files](scenario-files.md) |
 | `tests/recorded_scenarios_gpu.rs` | needs `--features record` and a GPU, and is `#[ignore]`d: records every `tests/ron/` file offscreen, see [Recording the scenarios](testing.md#recording-the-scenarios) |

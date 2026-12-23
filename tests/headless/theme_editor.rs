@@ -596,56 +596,14 @@ fn the_theme_editor_example_exports_the_numbers_as_a_theme_function() {
     );
 }
 
-fn warnings_during(app: &mut App, frames: usize) -> Vec<String> {
-    use bevy::log::tracing::{self, Level, field::Visit};
-    use bevy::log::tracing_subscriber::{self, layer::SubscriberExt};
-    use std::sync::{Arc, Mutex};
-
-    struct Message(String);
-    impl Visit for Message {
-        fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
-            if field.name() == "message" {
-                self.0 = format!("{value:?}");
-            }
-        }
-    }
-    struct Warnings(Arc<Mutex<Vec<String>>>);
-    impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Warnings {
-        fn on_event(
-            &self,
-            event: &tracing::Event<'_>,
-            _: tracing_subscriber::layer::Context<'_, S>,
-        ) {
-            if *event.metadata().level() == Level::WARN
-                && let Ok(mut all) = self.0.lock()
-            {
-                let mut message = Message(String::new());
-                event.record(&mut message);
-                all.push(message.0);
-            }
-        }
-    }
-
-    let seen = Arc::new(Mutex::new(Vec::new()));
-    let subscriber = tracing_subscriber::registry().with(Warnings(seen.clone()));
-    // The subscriber is thread-local, so the systems must run on this thread.
-    app.edit_schedule(Update, |schedule| {
-        schedule.set_executor(bevy::ecs::schedule::SingleThreadedExecutor::new());
-    });
-    tracing::subscriber::with_default(subscriber, || {
-        for _ in 0..frames {
-            app.update();
-        }
-    });
-    seen.lock().unwrap().clone()
-}
-
-fn theme_editor_over(edit: impl FnOnce(&mut Theme)) -> (App, Vec<String>) {
+fn theme_editor_over(edit: impl FnOnce(&mut Theme)) -> App {
     let mut app = headless_app();
     edit(&mut app.world_mut().get_resource_mut::<Theme>().unwrap());
     app.world_mut().spawn((ThemeEditor, Node::default()));
-    let warnings = warnings_during(&mut app, 6);
-    (app, warnings)
+    for _ in 0..6 {
+        app.update();
+    }
+    app
 }
 
 fn step_editor_to(app: &mut App, name: &str, value: f32) {
@@ -661,7 +619,7 @@ fn step_editor_to(app: &mut App, name: &str, value: f32) {
 
 #[test]
 fn a_theme_number_above_its_range_still_has_a_row_with_the_range_widened_to_it() {
-    let (mut app, _) = theme_editor_over(|theme| {
+    let mut app = theme_editor_over(|theme| {
         theme.control_radius = Val::Px(50.0);
         theme.font_size_body = 60.0;
         theme.scroll_bar_width = Val::Px(0.5);
@@ -716,8 +674,8 @@ fn a_theme_number_above_its_range_still_has_a_row_with_the_range_widened_to_it()
 }
 
 #[test]
-fn a_theme_number_that_is_nan_still_has_a_row_at_its_minimum_and_a_warning_names_it() {
-    let (mut app, warnings) = theme_editor_over(|theme| {
+fn a_theme_number_that_is_nan_still_has_a_row_at_its_minimum() {
+    let mut app = theme_editor_over(|theme| {
         theme.font_size_body = f32::NAN;
         theme.panel_radius = Val::Px(f32::INFINITY);
     });
@@ -732,11 +690,6 @@ fn a_theme_number_that_is_nan_still_has_a_row_at_its_minimum_and_a_warning_names
             app.world().entity(stepper).get::<Value>().unwrap().as_f32(),
             Some(minimum),
             "{name}"
-        );
-        assert_eq!(
-            warnings.iter().filter(|w| w.contains(name)).count(),
-            1,
-            "{name}: {warnings:?}"
         );
     }
     assert!(
@@ -753,8 +706,8 @@ fn a_theme_number_that_is_nan_still_has_a_row_at_its_minimum_and_a_warning_names
 }
 
 #[test]
-fn a_theme_number_that_is_not_in_pixels_shows_0_and_is_warned_about_once() {
-    let (mut app, warnings) = theme_editor_over(|theme| {
+fn a_theme_number_that_is_not_in_pixels_shows_0() {
+    let mut app = theme_editor_over(|theme| {
         theme.border_thickness = Val::Percent(50.0);
         theme.item_padding.left = Val::Auto;
     });
@@ -768,19 +721,6 @@ fn a_theme_number_that_is_not_in_pixels_shows_0_and_is_warned_about_once() {
         app.world().entity(stepper).get::<Value>().unwrap().as_f32(),
         Some(0.0)
     );
-    for name in ["border_thickness", "item_padding.left"] {
-        assert_eq!(
-            warnings.iter().filter(|w| w.contains(name)).count(),
-            1,
-            "{name}: {warnings:?}"
-        );
-    }
-    app.world_mut()
-        .get_resource_mut::<Theme>()
-        .unwrap()
-        .panel_radius = Val::Px(12.0);
-    let again = warnings_during(&mut app, 3);
-    assert!(again.is_empty(), "{again:?}");
     step_editor_to(&mut app, "border_thickness", 2.0);
     assert_eq!(
         app.world()
