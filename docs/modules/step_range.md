@@ -13,10 +13,12 @@ Read this before changing `src/step_range.rs`. When the module's behavior change
 
 ## Edge cases
 
+- Snapping a snapped value returns it: a value that a neighboring grid point already rounds to stays, as does the minimum.
+- Where the step is no larger than the `f32` spacing at the value (plus the `f64` error of a far larger `min`), every value counts as on the grid and `snap` only clamps it.
 - "On the grid" is judged by the value's own precision (a few `f32` units, floor `step` / 100000 near 0), not the range width, so a typed off-grid value keeps its offset in a wide range too.
 - Where `min` is so much larger than the value that `f64` cannot resolve the grid (`f32::MIN..f32::MAX`), the value moves by the step.
 - A result within rounding error of a bound is that bound, so a step of 100 / 6 reaches 100. A bound farther off the grid is not clamped to: the step returns `None` when it would pass a bound or not move the value.
 
 ## Tests
 
-- Unit tests in the module; the four step sizes that reach both bounds are in `numeric_stepper/value.rs`.
+- Unit tests in the module, extreme ranges included; the four step sizes that reach both bounds are in `numeric_stepper/value.rs`.

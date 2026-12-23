@@ -680,7 +680,7 @@ fn on_insert_value(
     mut commands: Commands,
 ) {
     let entity = insert.entity;
-    // Do not snap our own reinsert: `snap` can cycle where the step nears the `f32` spacing.
+    // Do not snap our own reinsert: a `snap` that moved its own result would loop here.
     if reinserting.0 == Some(entity) {
         reinserting.0 = None;
     } else if sliders.contains(entity) {
