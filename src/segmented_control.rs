@@ -11,10 +11,12 @@ use bevy::ecs::world::DeferredWorld;
 use bevy::picking::hover::Hovered;
 use bevy::platform::collections::HashSet;
 use bevy::prelude::*;
-use bevy::ui::Selected;
+use bevy::ui::{InteractionDisabled, Selected};
 use bevy::ui_widgets::{Activate, Button};
 
 use crate::HoverLock;
+use crate::button::restyle_on;
+use crate::disabled::restyle_owner_on;
 use crate::focus::{
     AccessibilitySync, RovingGroup, RovingItem, TabStop, sync_label, sync_role, sync_toggled,
 };
@@ -42,6 +44,8 @@ pub struct SegmentedControlPlugin;
 
 impl Plugin for SegmentedControlPlugin {
     fn build(&self, app: &mut App) {
+        restyle_on::<SegmentedControl, InteractionDisabled, _>(app, theme_segmented_controls);
+        restyle_owner_on(app, Segment::owner, theme_segmented_controls);
         app.add_systems(
             Update,
             (
@@ -366,10 +370,13 @@ fn theme_segmented_controls(
     >,
     mut labels: Query<(&ChildOf, &mut TextColor, &mut TextFont), With<SegmentLabel>>,
     mut icons: Query<(&ChildOf, &mut ImageNode), With<SegmentIcon>>,
-    states: Query<(&Segment, &Hovered)>,
+    states: Query<(&Segment, &Hovered, Has<InteractionDisabled>)>,
     hover_lock: Res<HoverLock>,
 ) {
-    let ink_of = |segment: &Segment, hovered: &Hovered| {
+    let ink_of = |segment: &Segment, hovered: &Hovered, disabled: bool| {
+        if disabled {
+            return theme.colors().text_disabled;
+        }
         let selected = selections
             .get(segment.owner())
             .is_some_and(|selection| selection.is_selected(segment.item()));
@@ -398,10 +405,10 @@ fn theme_segmented_controls(
                 continue;
             }
             style_segment(&theme, node, background);
-            let Ok((_, hovered)) = states.get(kid) else {
+            let Ok((_, hovered, disabled)) = states.get(kid) else {
                 continue;
             };
-            let ink = ink_of(segment, hovered);
+            let ink = ink_of(segment, hovered, disabled);
             let Ok(grandkids) = children.get(kid) else {
                 continue;
             };
@@ -429,16 +436,17 @@ fn theme_segmented_controls(
         style_indicator(&theme, node, background);
     }
     for (child_of, text_color, text_font) in &mut labels {
-        let Ok((segment, hovered)) = states.get(child_of.parent()) else {
+        let Ok((segment, hovered, disabled)) = states.get(child_of.parent()) else {
             continue;
         };
-        style_label(&theme, ink_of(segment, hovered), text_color, text_font);
+        let ink = ink_of(segment, hovered, disabled);
+        style_label(&theme, ink, text_color, text_font);
     }
     for (child_of, mut image) in &mut icons {
-        let Ok((segment, hovered)) = states.get(child_of.parent()) else {
+        let Ok((segment, hovered, disabled)) = states.get(child_of.parent()) else {
             continue;
         };
-        let ink = ink_of(segment, hovered);
+        let ink = ink_of(segment, hovered, disabled);
         if image.color != ink {
             image.color = ink;
         }

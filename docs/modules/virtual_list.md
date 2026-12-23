@@ -14,6 +14,7 @@ Cross-cutting design: [lists and selection](../design/lists-and-selection.md), [
 - `RowHeight::new(f32)` is finite and at least `MIN_ROW_HEIGHT` (10 px), which bounds the pool. The fields are private.
 - Accessibility: `Role::ListBox` with `size_of_set` the item count; each shown row a list item with `position_in_set` (index + 1).
 - It owns these fields of its `Node`, also when the app brings the `Node`: `width`, which is 100% where the app left `Val::Auto` (its rows are placed absolutely and give it none). A value the app gave one at spawn is kept; every other field is the app's.
+- Look when disabled (see [disabled](disabled.md#look)): Rows of a disabled list look like those of a disabled [`List`](list.md). Disabling a single row is not supported.
 
 ## Selection and keyboard
 

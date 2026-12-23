@@ -17,6 +17,7 @@ Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.m
 - Touch: a tap picks, a finger that slides off picks nothing, no hover look stays, and the roving stop follows the tap.
 - Accessibility: `Role::RadioGroup` of `Role::RadioButton`s with `toggled` following `Selected`; the segments keep `Button`, so `Role(role: Button, ..)` still finds them.
 - It owns these fields of its `Node`, also when the app brings the `Node`: `padding`, `column_gap` and `align_items`. A value the app gave one at spawn is kept; every other field is the app's.
+- Look when disabled (see [disabled](disabled.md#look)): a disabled segment has `text_disabled` text and icon and no hover look; the indicator stays behind the selected one.
 
 ## Clearable (`ZeroOrOne`)
 

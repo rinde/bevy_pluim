@@ -8,15 +8,18 @@ use bevy::ecs::system::SystemParam;
 use bevy::ecs::world::DeferredWorld;
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
+use bevy::ui::InteractionDisabled;
 use bevy::ui::widget::Label as UiLabel;
 use bevy::ui_widgets::{Activate, Button};
 
 use crate::HoverLock;
+use crate::disabled::faded;
 use crate::divider::Divider;
 use crate::focus::{
     AccessibilitySync, RovingGroup, RovingItem, TabStop, sync_label, sync_role, sync_toggled,
 };
-use crate::icon::Icon;
+use crate::icon::{Icon, IconColor};
+use crate::label::DisabledLabel;
 use crate::label::Label;
 use crate::select::{Item, SelectionParam, StructureChanges, plan_views};
 use crate::theme::{Theme, ThemeColors};
@@ -617,8 +620,10 @@ fn update_cards(
             Changed<GalleryCardView>,
             Changed<GalleryCardRefs>,
             Changed<Hovered>,
+            Added<InteractionDisabled>,
         )>,
     >,
+    mut enabled: RemovedComponents<InteractionDisabled>,
     selections: SelectionParam,
     items: Query<&Item<GalleryCard>>,
     galleries: Query<(Option<&GalleryLayout>, Has<GalleryActs>), With<Gallery>>,
@@ -627,13 +632,14 @@ fn update_cards(
         &GalleryCardView,
         Ref<GalleryCardRefs>,
         &Hovered,
+        Has<InteractionDisabled>,
         &mut BackgroundColor,
         &mut BorderColor,
         &mut Node,
     )>,
     mut icons: Query<
-        (&mut ImageNode, &mut Node),
-        (With<Icon>, Without<GalleryCardView>, Without<GalleryDetail>),
+        (&Icon, &mut ImageNode, &mut Node),
+        (Without<GalleryCardView>, Without<GalleryDetail>),
     >,
     mut layer_boxes: Query<
         (&mut Node, Option<&Children>),
@@ -659,6 +665,7 @@ fn update_cards(
     let mut affected: EntityHashSet = changes.affected(&selections).into_iter().collect();
     affected.extend(modes.changed());
     let mut stale: EntityHashSet = changed_cards.iter().collect();
+    stale.extend(enabled.read());
     if theme.is_changed() || !affected.is_empty() {
         stale.extend(
             cards
@@ -668,7 +675,7 @@ fn update_cards(
         );
     }
     for card in stale {
-        let Ok((_, view, refs, hovered, mut background, mut border, mut node)) =
+        let Ok((_, view, refs, hovered, disabled, mut background, mut border, mut node)) =
             cards.get_mut(card)
         else {
             continue;
@@ -686,7 +693,8 @@ fn update_cards(
             && selections
                 .get(view.owner())
                 .is_some_and(|selection| selection.is_selected(view.item));
-        let look = card_look(theme.colors(), picked, hover_lock.hovered(*hovered), acts);
+        let hovered = hover_lock.hovered(*hovered) && !disabled;
+        let look = card_look(theme.colors(), picked, hovered, acts);
         background.set_if_neq(BackgroundColor(look.background));
         border.set_if_neq(BorderColor::all(look.border));
         let thickness = if look.ring {
@@ -716,7 +724,15 @@ fn update_cards(
         } else {
             (Val::Px(IMAGE_WIDTH), Val::Px(IMAGE_HEIGHT))
         };
-        if let Ok((mut image, mut picture)) = icons.get_mut(refs.image) {
+        if let Ok((icon, mut image, mut picture)) = icons.get_mut(refs.image) {
+            let tint = if disabled {
+                IconColor::TextDisabled
+            } else {
+                IconColor::TextPrimary
+            };
+            if icon.color != tint {
+                commands.entity(refs.image).insert(Icon { color: tint });
+            }
             if image.image != item.data.image {
                 image.image = item.data.image.clone();
             }
@@ -741,6 +757,7 @@ fn update_cards(
                 refs.layers,
                 children.map_or(&[][..], |children| &children[..]),
                 &item.data.layers,
+                disabled,
                 &mut layer_images,
             );
         }
@@ -748,7 +765,9 @@ fn update_cards(
             if text.0 != item.data.label {
                 item.data.label.clone_into(&mut text.0);
             }
-            color.set_if_neq(TextColor(if picked || hover_lock.hovered(*hovered) {
+            color.set_if_neq(TextColor(if disabled {
+                theme.colors().text_disabled
+            } else if picked || hovered {
                 theme.colors().text_primary
             } else {
                 theme.colors().text_secondary
@@ -778,6 +797,11 @@ fn update_cards(
                 }
                 (None, None) => {}
             }
+            if disabled {
+                commands.entity(refs.detail).insert_if_new(DisabledLabel);
+            } else {
+                commands.entity(refs.detail).remove::<DisabledLabel>();
+            }
         }
     }
 }
@@ -788,10 +812,12 @@ fn sync_layers(
     layers_box: Entity,
     children: &[Entity],
     layers: &[GalleryLayer],
+    disabled: bool,
     images: &mut Query<&mut ImageNode, (Without<GalleryCardView>, Without<Icon>)>,
 ) {
     for (index, layer) in layers.iter().enumerate() {
         let tint = layer.tint.unwrap_or(Color::WHITE);
+        let tint = if disabled { faded(tint) } else { tint };
         match children.get(index).map(|child| images.get_mut(*child)) {
             Some(Ok(mut image)) => {
                 if image.image != layer.image {

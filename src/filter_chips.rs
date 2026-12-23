@@ -7,10 +7,12 @@ use bevy::ecs::lifecycle::HookContext;
 use bevy::ecs::world::DeferredWorld;
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
+use bevy::ui::InteractionDisabled;
 use bevy::ui_widgets::{Activate, Button};
 use itertools::Either;
 
 use crate::HoverLock;
+use crate::button::restyle_on;
 use crate::focus::{
     AccessibilitySync, RovingGroup, RovingItem, TabStop, sync_label, sync_role, sync_toggled,
 };
@@ -31,6 +33,7 @@ pub struct FilterChipsPlugin;
 
 impl Plugin for FilterChipsPlugin {
     fn build(&self, app: &mut App) {
+        restyle_on::<ChipView, InteractionDisabled, _>(app, theme_chips);
         app.register_type::<Item<Chip>>()
             .register_type::<Chip>()
             .register_type::<ChipView>()
@@ -338,8 +341,18 @@ struct ChipStyle {
 }
 
 /// The look of a chip from its state: active, hovered or at rest.
-const fn chip_style(colors: &ThemeColors, active: bool, hovered: bool) -> ChipStyle {
-    if active {
+const fn chip_style(
+    colors: &ThemeColors,
+    active: bool,
+    hovered: bool,
+    disabled: bool,
+) -> ChipStyle {
+    if disabled {
+        ChipStyle {
+            text: colors.text_disabled,
+            ..chip_style(colors, active, false, false)
+        }
+    } else if active {
         ChipStyle {
             background: colors.chip_on,
             border: colors.chip_on,
@@ -368,6 +381,7 @@ fn theme_chips(
         &ChipView,
         &ChipRefs,
         &Hovered,
+        Has<InteractionDisabled>,
         &mut BackgroundColor,
         &mut BorderColor,
     )>,
@@ -378,14 +392,15 @@ fn theme_chips(
         Some(id) => Either::Left(views.get_mut(id).into_iter()),
         None => Either::Right(views.iter_mut()),
     };
-    for (view, refs, hovered, mut background, mut border) in chips {
+    for (view, refs, hovered, disabled, mut background, mut border) in chips {
         let Ok(item) = items.get(view.item) else {
             continue;
         };
         let active = selections
             .get(view.owner())
             .is_some_and(|selection| selection.is_selected(view.item));
-        let style = chip_style(theme.colors(), active, hover_lock.hovered(*hovered));
+        let hovered = hover_lock.hovered(*hovered);
+        let style = chip_style(theme.colors(), active, hovered, disabled);
         background.set_if_neq(BackgroundColor(style.background));
         border.set_if_neq(BorderColor::all(style.border));
 
@@ -556,10 +571,10 @@ mod tests {
     #[test]
     fn the_active_chip_is_filled_and_the_others_are_outlined() {
         for colors in [DEFAULT_LIGHT_THEME_COLORS, DEFAULT_DARK_THEME_COLORS] {
-            let active = chip_style(&colors, true, false);
+            let active = chip_style(&colors, true, false, false);
             assert_eq!(active.background, colors.chip_on);
             assert_eq!(active.text, colors.chip_on_ink);
-            let rest = chip_style(&colors, false, false);
+            let rest = chip_style(&colors, false, false, false);
             assert_eq!(rest.background, Color::NONE);
             assert_eq!(rest.border, colors.chip_border);
             assert_eq!(rest.text, colors.text_secondary);
@@ -569,10 +584,13 @@ mod tests {
     #[test]
     fn hovering_a_chip_that_is_not_active_makes_its_text_primary() {
         let colors = DEFAULT_LIGHT_THEME_COLORS;
-        assert_eq!(chip_style(&colors, false, true).text, colors.text_primary);
         assert_eq!(
-            chip_style(&colors, true, true),
-            chip_style(&colors, true, false)
+            chip_style(&colors, false, true, false).text,
+            colors.text_primary
+        );
+        assert_eq!(
+            chip_style(&colors, true, true, false),
+            chip_style(&colors, true, false, false)
         );
     }
 }

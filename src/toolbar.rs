@@ -7,6 +7,7 @@ use bevy::ecs::lifecycle::HookContext;
 use bevy::ecs::world::DeferredWorld;
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
+use bevy::ui::InteractionDisabled;
 use bevy::ui_widgets::{Activate, Button};
 
 use crate::HoverLock;
@@ -510,7 +511,15 @@ const fn button_look(
     tone: Tone,
     active: bool,
     hovered: bool,
+    disabled: bool,
 ) -> ButtonLook {
+    if disabled {
+        let resting = button_look(colors, style, tone, active, false, false);
+        return ButtonLook {
+            icon: IconColor::TextDisabled,
+            ..resting
+        };
+    }
     if active {
         match tone {
             Tone::Danger => {
@@ -581,6 +590,7 @@ fn update_buttons(
         &ToolbarButton,
         Ref<ToolbarButtonRefs>,
         &Hovered,
+        Has<InteractionDisabled>,
         &mut BackgroundColor,
         &mut Node,
     )>,
@@ -596,7 +606,7 @@ fn update_buttons(
     mut commands: Commands,
     hover_lock: Res<HoverLock>,
 ) {
-    for (button, refs, hovered, mut background, mut node) in &mut buttons {
+    for (button, refs, hovered, disabled, mut background, mut node) in &mut buttons {
         let Ok(item) = items.get(button.item()) else {
             continue;
         };
@@ -613,6 +623,7 @@ fn update_buttons(
             item.data.tone,
             active,
             hover_lock.hovered(*hovered),
+            disabled,
         );
         let labels_shown = *toolbar_labels == ToolbarLabels::Shown;
         if style == ToolbarStyle::Filled {
@@ -817,7 +828,14 @@ mod tests {
     #[test]
     fn the_active_filled_button_has_the_accent_background_and_accent_text() {
         for colors in [DEFAULT_LIGHT_THEME_COLORS, DEFAULT_DARK_THEME_COLORS] {
-            let look = button_look(&colors, ToolbarStyle::Filled, Tone::Neutral, true, false);
+            let look = button_look(
+                &colors,
+                ToolbarStyle::Filled,
+                Tone::Neutral,
+                true,
+                false,
+                false,
+            );
             assert_eq!(look.background, colors.accent);
             assert_eq!(look.icon, IconColor::AccentText);
             assert!(!look.bar);
@@ -827,7 +845,14 @@ mod tests {
     #[test]
     fn the_active_underlined_button_has_the_subtle_accent_and_a_bar() {
         let colors = DEFAULT_DARK_THEME_COLORS;
-        let look = button_look(&colors, ToolbarStyle::Underlined, Tone::Neutral, true, true);
+        let look = button_look(
+            &colors,
+            ToolbarStyle::Underlined,
+            Tone::Neutral,
+            true,
+            true,
+            false,
+        );
         assert_eq!(look.background, colors.accent_subtle);
         assert_eq!(look.icon, IconColor::AccentSubtleText);
         assert!(look.bar);
@@ -838,11 +863,11 @@ mod tests {
         let colors = DEFAULT_LIGHT_THEME_COLORS;
         for style in [ToolbarStyle::Filled, ToolbarStyle::Underlined] {
             assert_eq!(
-                button_look(&colors, style, Tone::Neutral, false, true).background,
+                button_look(&colors, style, Tone::Neutral, false, true, false).background,
                 colors.hovered_item
             );
             assert_eq!(
-                button_look(&colors, style, Tone::Neutral, false, false).background,
+                button_look(&colors, style, Tone::Neutral, false, false, false).background,
                 Color::NONE
             );
         }
