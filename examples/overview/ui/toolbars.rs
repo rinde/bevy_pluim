@@ -38,6 +38,7 @@ pub(super) fn toolbars(spawner: In<StackChildSpawner>, icon: Res<Icon>, mut comm
         },
     ];
     let (filled, hidden, underlined) = (tools(&icon.0), tools(&icon.0), tools(&icon.0));
+    let (disabled, disabled_underlined) = (tools(&icon.0), tools(&icon.0));
     spawner.spawn_scene(
         &mut commands,
         bsn! {
@@ -53,6 +54,12 @@ pub(super) fn toolbars(spawner: In<StackChildSpawner>, icon: Res<Icon>, mut comm
                         @{Selection::builder().one().scene_with_items(filled)}
                     })
                     --
+                    @variant("Disabled", bsn! {
+                        ~{Toolbar::new(ToolbarStyle::Filled)}
+                        InteractionDisabled
+                        @{Selection::builder().one().scene_with_items(disabled)}
+                    })
+                    --
                     @variant("Filled, labels hidden", bsn! {
                         ~{Toolbar::new(ToolbarStyle::Filled)}
                         ~{ToolbarLabels::Hidden}
@@ -62,6 +69,12 @@ pub(super) fn toolbars(spawner: In<StackChildSpawner>, icon: Res<Icon>, mut comm
                     @variant("Underlined, none or one, the label is the tooltip", bsn! {
                         ~{Toolbar::new(ToolbarStyle::Underlined)}
                         @{Selection::builder().zero_or_one().scene_with_items(underlined)}
+                    })
+                    --
+                    @variant("Disabled underlined", bsn! {
+                        ~{Toolbar::new(ToolbarStyle::Underlined)}
+                        InteractionDisabled
+                        @{Selection::builder().one().scene_with_items(disabled_underlined)}
                     })
                     --
                     @variant("Tool tones: neutral, warning, danger", bsn! {
@@ -99,6 +112,7 @@ pub(super) fn galleries(spawner: In<StackChildSpawner>, icon: Res<Icon>, mut com
         car("Box wagon", "Freight", Color::srgb(0.2, 0.5, 0.8)),
         car("Tank wagon", "Freight", Color::srgb(0.9, 0.7, 0.1)),
     ];
+    let parked: Vec<_> = trains.iter().take(2).cloned().collect();
     spawner.spawn_scene(
         &mut commands,
         bsn! {
@@ -112,6 +126,12 @@ pub(super) fn galleries(spawner: In<StackChildSpawner>, icon: Res<Icon>, mut com
                     @variant("Two groups of cards, in a horizontal scroll area", bsn! {
                         Node { width: px(600.0) }
                         @gallery_scroll_area(cards)
+                    })
+                    --
+                    @variant("Disabled", bsn! {
+                        Gallery
+                        InteractionDisabled
+                        @{Selection::builder().one().scene_with_items(parked)}
                     })
                     --
                     @variant("A grid of layered, tinted pictures with a second line; a card acts", bsn! {

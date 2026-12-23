@@ -46,6 +46,12 @@ pub(super) fn segmented(spawner: In<StackChildSpawner>, icon: Res<Icon>, mut com
                         @{Selection::builder().one().scene_with_items(text_and_icon)}
                     })
                     --
+                    @variant("Disabled", bsn! {
+                        SegmentedControl
+                        InteractionDisabled
+                        @{Selection::builder().one().scene_with_items(["Auto", "Manual"].map(Item::new))}
+                    })
+                    --
                     @variant("Icon only, the text is the tooltip", bsn! {
                         SegmentedControl
                         ~{SegmentLabels::Hidden}
@@ -70,6 +76,11 @@ pub(super) fn light_dark(spawner: In<StackChildSpawner>, mut commands: Commands)
                 Children [
                     @variant("Light, system or dark; the system follows the operating system", bsn! {
                         LightDarkToggle
+                    })
+                    --
+                    @variant("Disabled", bsn! {
+                        LightDarkToggle
+                        InteractionDisabled
                     })
                 ]
                 --
@@ -115,6 +126,12 @@ pub(super) fn chips(spawner: In<StackChildSpawner>, mut commands: Commands) {
                     @variant("With counts", bsn! {
                         FilterChips
                         ~{Selection::reference(shared)}
+                    })
+                    --
+                    @variant("Disabled", bsn! {
+                        FilterChips
+                        InteractionDisabled
+                        @{Selection::builder().one().scene_with_items(items())}
                     })
                     --
                     @variant("Narrow, so that the chips wrap", bsn! {

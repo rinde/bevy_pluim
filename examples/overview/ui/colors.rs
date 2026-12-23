@@ -33,6 +33,13 @@ pub(super) fn colors(spawner: In<StackChildSpawner>, mut commands: Commands) {
                         @{Selection::builder().one().scene_with_items(swatches())}
                     })
                     --
+                    @variant("Disabled palette", bsn! {
+                        ~{ColorPalette}
+                        ~{ListLayout::VerticalGrid { columns: 11 }}
+                        InteractionDisabled
+                        @{Selection::builder().one().scene_with_items(swatches())}
+                    })
+                    --
                     @variant("Palette in a scroll area", bsn! {
                         Node { width: px(250.0), height: px(120.0) }
                         @palette_scroll_area(swatches())

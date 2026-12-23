@@ -8,11 +8,12 @@ use bevy::ecs::world::DeferredWorld;
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
-use bevy::ui::Selected;
+use bevy::ui::{InteractionDisabled, Selected};
 use bevy::ui_widgets::{Activate, Button};
 use bevy::window::{PrimaryWindow, WindowTheme, WindowThemeChanged};
 
 use crate::HoverLock;
+use crate::button::restyle_on;
 use crate::focus::{
     AccessibilitySync, RovingGroup, RovingItem, TabStop, sync_label, sync_role, sync_toggled,
 };
@@ -66,8 +67,9 @@ impl Plugin for LightDarkTogglePlugin {
                 )
                     .chain(),
             )
-            .add_systems(PostUpdate, sync_accessibility.in_set(AccessibilitySync))
-            .register_type::<LightDarkToggle>()
+            .add_systems(PostUpdate, sync_accessibility.in_set(AccessibilitySync));
+        restyle_on::<LightDarkOption, InteractionDisabled, _>(app, restyle_toggle_of);
+        app.register_type::<LightDarkToggle>()
             .register_type::<LightDarkOption>()
             .register_type::<ThemePreference>()
             .register_type::<SystemTheme>();
@@ -409,6 +411,12 @@ fn theme_toggles_stale(
         || !hovered.is_empty()
 }
 
+fn restyle_toggle_of(option: In<Option<Entity>>, parents: Query<&ChildOf>, mut commands: Commands) {
+    if let Some(Ok(child_of)) = option.0.map(|option| parents.get(option)) {
+        commands.run_system_cached_with(theme_toggles, Some(child_of.parent()));
+    }
+}
+
 fn theme_toggles(
     toggle_id: In<Option<Entity>>,
     theme: Res<Theme>,
@@ -427,6 +435,7 @@ fn theme_toggles(
             &ChildOf,
             &LightDarkOption,
             &Hovered,
+            Has<InteractionDisabled>,
             &mut Node,
             &mut BackgroundColor,
         ),
@@ -455,7 +464,7 @@ fn theme_toggles(
 
     let preference = preference.map(|p| *p);
     let mut colors = Vec::new();
-    for (option_id, child_of, option, hovered, mut node, mut background) in &mut options {
+    for (option_id, child_of, option, hovered, disabled, mut node, mut background) in &mut options {
         if toggle_id.0.is_some_and(|id| id != child_of.parent()) {
             continue;
         }
@@ -471,10 +480,12 @@ fn theme_toggles(
         styled.border_radius = BorderRadius::all(theme.control_radius);
         node.set_if_neq(styled);
         background.set_if_neq(BackgroundColor(Color::NONE));
-        colors.push((
-            option_id,
-            segment_colors(theme.colors(), is_selected, hover_lock.hovered(*hovered)).1,
-        ));
+        let ink = if disabled {
+            theme.colors().text_disabled
+        } else {
+            segment_colors(theme.colors(), is_selected, hover_lock.hovered(*hovered)).1
+        };
+        colors.push((option_id, ink));
     }
 
     for (indicator, mut node, mut background) in &mut indicators {
