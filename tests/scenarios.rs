@@ -576,6 +576,10 @@ fn rows_per_view(app: &App, list: Entity, view_height: f32) -> usize {
 }
 
 fn list_in_a_scroll_area() -> (App, Entity, Entity) {
+    list_in_a_scroll_area_laid_out(ListLayout::Vertical)
+}
+
+fn list_in_a_scroll_area_laid_out(layout: ListLayout) -> (App, Entity, Entity) {
     let mut app = widgets_app();
     let root = spawn_camera_and_root(app.world_mut());
     let area = app
@@ -587,8 +591,8 @@ fn list_in_a_scroll_area() -> (App, Entity, Entity) {
                 ..default()
             },
             ScrollArea::bundle(
-                |parent: &mut ChildSpawner| {
-                    parent.spawn(paged_list_bundle(40, ListLayout::Vertical));
+                move |parent: &mut ChildSpawner| {
+                    parent.spawn(paged_list_bundle(40, layout));
                 },
                 true,
                 false,
@@ -727,6 +731,31 @@ fn page_keys_keep_the_column_of_a_grid_and_run_along_a_horizontal_list() {
         tap_key(&mut app, KeyCode::PageUp);
         assert_eq!(active_index(&app, list), 1, "{layout:?}");
     }
+}
+
+#[test]
+fn up_and_down_scroll_a_grid_in_a_scroll_area_only_to_the_row_they_move_to() {
+    let (mut app, list, view) =
+        list_in_a_scroll_area_laid_out(ListLayout::VerticalGrid { columns: 3 });
+    let scroll = |app: &App| app.world().get::<ScrollPosition>(view).unwrap().y;
+
+    // A `ListBox` would wrap to the last row from here and scroll there.
+    tap_key(&mut app, KeyCode::ArrowUp);
+    assert_eq!(active_index(&app, list), 0);
+    assert!(scroll(&app) < 10.0, "{}", scroll(&app));
+
+    for _ in 0..20 {
+        tap_key(&mut app, KeyCode::ArrowDown);
+        assert_active_in_view(&app, list, view);
+    }
+    // The last of the 40 cells, one of which is a heading.
+    assert_eq!(active_index(&app, list), 38);
+    let bottom = scroll(&app);
+    tap_key(&mut app, KeyCode::ArrowDown);
+    assert!((scroll(&app) - bottom).abs() < 0.5);
+    hold(&mut app, KeyCode::ArrowUp);
+    assert_eq!(active_index(&app, list), 35);
+    assert_active_in_view(&app, list, view);
 }
 
 #[test]

@@ -103,7 +103,9 @@ never reach that observer. A focused `List` (so a palette and an open combo's
 list too) keeps the arrows, Page Up, Page Down, Home and End (the `ListBox` stops a first
 press of the arrows, Home and End, `keep_navigation_keys` in `list.rs` the page keys,
 repeats and releases, only while the list itself is `InputFocus`; a held arrow and the page
-keys move the active row through `move_by_repeat_or_page`, see [`list.md`](../modules/list.md)),
+keys move the active row through `move_by_repeat_or_page`, and Up and Down of a
+`VerticalGrid` (a palette) move it by a row through `move_by_grid_row`, see
+[`list.md`](../modules/list.md)),
 a focused tab of a `TabBar` keeps left, right, Home and End (Bevy's tab
 list stops a first press, `keep_navigation_keys` in `tab_bar.rs` the repeats and
 releases) and lets up and down through, a focused `VirtualList` keeps the arrows, Page Up,
