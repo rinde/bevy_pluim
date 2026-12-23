@@ -64,6 +64,7 @@ pub mod slider;
 pub mod spinner;
 pub mod stack;
 pub(crate) mod step_range;
+pub mod switch;
 pub mod tab_bar;
 pub mod tailwind;
 pub mod text_field;
@@ -132,6 +133,7 @@ use crate::setting_row::SettingRowPlugin;
 use crate::slider::SliderPlugin;
 use crate::spinner::SpinnerPlugin;
 use crate::stack::StackPlugin;
+use crate::switch::SwitchPlugin;
 use crate::tab_bar::TabBarPlugin;
 use crate::text_field::TextFieldPlugin;
 use crate::theme::{Theme, ThemePlugin};
@@ -179,6 +181,7 @@ impl Plugin for WidgetsPlugin {
             .add_plugins(LabelPlugin)
             .add_plugins(CardPlugin)
             .add_plugins(CheckboxPlugin)
+            .add_plugins(SwitchPlugin)
             .add_plugins(DividerPlugin)
             .add_plugins(IconPlugin)
             .add_plugins(IconButtonPlugin)

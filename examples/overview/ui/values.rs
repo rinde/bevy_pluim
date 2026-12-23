@@ -78,6 +78,28 @@ pub(super) fn values(spawner: In<StackChildSpawner>, mut commands: Commands) {
                         ]
                     })
                     --
+                    @variant("Switch: off and on", bsn! {
+                        ~{row()}
+                        Children [
+                            ~{Switch::new("Show signals")}
+                            --
+                            ~{Switch::new("Show stations")}
+                            Checked
+                        ]
+                    })
+                    --
+                    @variant("Switch: disabled", bsn! {
+                        ~{row()}
+                        Children [
+                            ~{Switch::new("Locked off")}
+                            InteractionDisabled
+                            --
+                            ~{Switch::new("Locked on")}
+                            Checked
+                            InteractionDisabled
+                        ]
+                    })
+                    --
                     @variant("Stepper: default", bsn! {
                         NumericStepper
                         ~{default_value}

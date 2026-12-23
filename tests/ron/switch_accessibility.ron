@@ -1,0 +1,15 @@
+// A switch says it is one, with its name, state and whether it is disabled, in both themes.
+(
+    format_version: 3,
+    name: "a switch is a switch with a name and a state",
+    setup: App(Switches),
+    steps: [
+        Wait(2),
+        Check(App(Accessible(of: Name("signals switch"), role: Some("Switch"), label: Some("Show signals"), value: None, states: [NotToggled, Enabled]))),
+        Check(App(Accessible(of: Name("stations switch"), role: Some("Switch"), label: Some("Show stations"), value: None, states: [Toggled, Enabled]))),
+        Check(App(Accessible(of: Name("disabled switch"), role: Some("Switch"), label: Some("Locked"), value: None, states: [Toggled, Disabled]))),
+        MoveTo(Name("signals switch")), Click(Left),
+        Check(App(Accessible(of: Name("signals switch"), role: Some("Switch"), label: Some("Show signals"), value: None, states: [Toggled]))),
+    ],
+    expect: [],
+)

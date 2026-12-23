@@ -59,6 +59,7 @@ use bevy_pluim::segmented_control::{
 use bevy_pluim::setting_row::{SettingRow, SettingRows};
 use bevy_pluim::slider::{Slider, SliderRefs};
 use bevy_pluim::stack::{Stack, StackItem};
+use bevy_pluim::switch::{Switch, SwitchRefs};
 use bevy_pluim::tab_bar::{TabBar, TabBarTab};
 use bevy_pluim::text_field::{TextField, TextFieldRefs};
 use bevy_pluim::theme::{Theme, ThemeColors};
@@ -141,6 +142,8 @@ fn the_widget_components_are_in_the_type_registry() {
         assert_component::<SliderRefs>(registry);
         assert_component::<Checkbox>(registry);
         assert_component::<CheckboxRefs>(registry);
+        assert_component::<Switch>(registry);
+        assert_component::<SwitchRefs>(registry);
         assert_component::<ValueRef>(registry);
         assert_component::<ValueReferrers>(registry);
         assert_component::<ScrollArea>(registry);

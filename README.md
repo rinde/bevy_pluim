@@ -61,7 +61,7 @@ Buttons: `PushButton`, `IconButton`, `ColorPushButton`, `Link`.
 Selection: `List`, `VirtualList` (thousands of rows), `Combo`, `ColorPalette`,
 `ColorPaletteCombo`, `SegmentedControl`, `TabBar`, `FilterChips`, `Gallery`,
 `Toolbar`, `Menu`, `BreadCrumbs`, `Stack`.
-Inputs: `Checkbox`, `Slider`, `NumericStepper`, `TextField`, `LightDarkToggle`.
+Inputs: `Checkbox`, `Switch`, `Slider`, `NumericStepper`, `TextField`, `LightDarkToggle`.
 Layout: `Card`, `Panel`, `Modal`, `Popover`, `ScrollArea`, `SettingRow`, `Divider`.
 Display: `Label`, `Icon`, `Kbd`, `Badge`, `LineBadge`, `Pill`, `ProgressBar`, `Spinner`, `Tooltip`, `Toast`.
 

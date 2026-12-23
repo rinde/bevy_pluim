@@ -35,7 +35,7 @@ const SCENARIOS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/ron");
 const RECORDINGS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/recordings");
 
 /// Scenario file groups by name prefix. Put a longer prefix before the shorter one it starts with.
-const GROUPS: [(&str, &str); 41] = [
+const GROUPS: [(&str, &str); 42] = [
     ("push_button", "PushButton"),
     ("link", "Link"),
     ("list", "List"),
@@ -50,6 +50,7 @@ const GROUPS: [(&str, &str); 41] = [
     ("slider", "Slider"),
     ("spinner", "Spinner"),
     ("checkbox", "Checkbox"),
+    ("switch", "Switch"),
     ("scroll_area", "ScrollArea"),
     ("segmented_control", "SegmentedControl"),
     ("light_dark_toggle", "LightDarkToggle"),
