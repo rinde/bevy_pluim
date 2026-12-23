@@ -4564,6 +4564,36 @@ fn a_text_field_from_a_scene_keeps_its_default_widths() {
 }
 
 #[test]
+fn a_text_field_from_a_scene_takes_limits() {
+    let mut app = App::new();
+    app.add_plugins(bevy_stagecraft::HeadlessPlugins::default());
+    app.init_resource::<ClearColor>();
+    app.add_plugins((bevy::scene::ScenePlugin, bevy_pluim::WidgetsPlugin));
+    app.finish();
+    app.cleanup();
+    let mut field = app.world_mut().spawn_empty();
+    field
+        .apply_scene(bsn! {
+            TextField {
+                max_characters: {Some(6)},
+                filter: {Some::<fn(char) -> bool>(|c| c.is_ascii_digit())},
+            }
+        })
+        .unwrap();
+    let field = field.id();
+    settle(&mut app);
+
+    let input = app.world().get::<TextFieldRefs>(field).unwrap().input();
+    let editable = app.world().get::<bevy::text::EditableText>(input).unwrap();
+    assert_eq!(editable.max_characters, Some(6));
+    assert!(
+        app.world()
+            .get::<bevy::text::EditableTextFilter>(input)
+            .is_some()
+    );
+}
+
+#[test]
 fn a_horizontal_list_in_a_narrow_parent_keeps_the_content_width_of_its_rows() {
     let mut app = widgets_app();
     app.world_mut().spawn(Camera2d);

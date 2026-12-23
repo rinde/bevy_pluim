@@ -12,7 +12,8 @@ use bevy::input_focus::{
 };
 use bevy::prelude::*;
 use bevy::text::{
-    EditableText, EditableTextSystems, TextCursorStyle, TextEdit, TextEditChange, TextReadWriteMode,
+    EditableText, EditableTextFilter, EditableTextSystems, TextCursorStyle, TextEdit,
+    TextEditChange, TextReadWriteMode,
 };
 use bevy::ui::InteractionDisabled;
 use bevy::ui_widgets::TextInput;
@@ -109,6 +110,10 @@ fn own_node() -> Node {
 /// Insert [`InteractionDisabled`] on the field to disable it: it cannot be edited or focused by
 /// a click or Tab, and one that has the focus gives it up without a [`TextFieldCommit`].
 ///
+/// `max_characters` and `filter` refuse a typed or pasted edit as a whole, without a
+/// [`TextFieldChange`]. They do not apply to `value`, which is shown as it is and logged with
+/// `error!` when it breaks one.
+///
 /// The component is immutable; insert a new value to change it, which sets the text without a
 /// [`TextFieldChange`]. A `&mut` query does not compile:
 ///
@@ -123,7 +128,7 @@ fn own_node() -> Node {
 /// }
 /// ```
 #[derive(Component, Clone, Debug, Reflect)]
-#[reflect(Component)]
+#[reflect(Component, Clone)]
 #[component(immutable, on_add = Self::on_add, on_insert = Self::on_insert)]
 #[require(
     Name::new("TextField"),
@@ -146,6 +151,12 @@ pub struct TextField {
     /// A decorative image inside the left edge, white on transparent (see [`Icon`]), drawn in
     /// `text_secondary`; the text and placeholder start after it and a click on it focuses the field.
     pub icon: Option<Handle<Image>>,
+    /// The most characters a person can make the text hold.
+    pub max_characters: Option<usize>,
+    /// Says which characters a person can put in the text.
+    // A function pointer has no reflection.
+    #[reflect(ignore)]
+    pub filter: Option<fn(char) -> bool>,
 }
 
 impl Default for TextField {
@@ -169,6 +180,10 @@ pub struct TextFieldTemplate {
     pub max_width: Val,
     /// See [`TextField::icon`].
     pub icon: OptionTemplate<HandleTemplate<Image>>,
+    /// See [`TextField::max_characters`].
+    pub max_characters: Option<usize>,
+    /// See [`TextField::filter`].
+    pub filter: Option<fn(char) -> bool>,
 }
 
 impl core::fmt::Debug for TextFieldTemplate {
@@ -187,6 +202,8 @@ impl Default for TextFieldTemplate {
             min_width: field.min_width,
             max_width: field.max_width,
             icon: field.icon.map(HandleTemplate::Handle).into(),
+            max_characters: field.max_characters,
+            filter: field.filter,
         }
     }
 }
@@ -202,6 +219,8 @@ impl Template for TextFieldTemplate {
             min_width: self.min_width,
             max_width: self.max_width,
             icon: self.icon.build_template(context)?,
+            max_characters: self.max_characters,
+            filter: self.filter,
         })
     }
 
@@ -213,6 +232,8 @@ impl Template for TextFieldTemplate {
             min_width: self.min_width,
             max_width: self.max_width,
             icon: self.icon.clone_template(),
+            max_characters: self.max_characters,
+            filter: self.filter,
         }
     }
 }
@@ -239,6 +260,8 @@ impl TextField {
             min_width: Val::Px(DEFAULT_MIN_WIDTH_PX),
             max_width: Val::Px(DEFAULT_MAX_WIDTH_PX),
             icon: None,
+            max_characters: None,
+            filter: None,
         }
     }
 
@@ -274,6 +297,20 @@ impl TextField {
     #[must_use]
     pub const fn with_max_width(mut self, max_width: Val) -> Self {
         self.max_width = max_width;
+        self
+    }
+
+    /// The same field, taking at most `max_characters` characters.
+    #[must_use]
+    pub const fn with_max_characters(mut self, max_characters: usize) -> Self {
+        self.max_characters = Some(max_characters);
+        self
+    }
+
+    /// The same field, taking only the characters `filter` returns `true` for.
+    #[must_use]
+    pub fn with_filter(mut self, filter: fn(char) -> bool) -> Self {
+        self.filter = Some(filter);
         self
     }
 
@@ -486,6 +523,16 @@ fn apply_text_field(
     node.min_width = text_field.min_width;
     node.max_width = text_field.max_width;
     if let Ok((mut input, mut editable)) = inputs.get_mut(refs.input) {
+        if editable.max_characters != text_field.max_characters {
+            editable.max_characters = text_field.max_characters;
+        }
+        match text_field.filter {
+            Some(filter) => commands
+                .entity(refs.input)
+                .insert(EditableTextFilter::new(filter)),
+            None => commands.entity(refs.input).remove::<EditableTextFilter>(),
+        };
+        report_broken_limits(field.0, text_field);
         if editable.value().to_string() != text_field.value {
             editable.pending_edits.clear();
             editable.editor.set_text(&text_field.value);
@@ -501,6 +548,21 @@ fn apply_text_field(
         } else {
             Val::Px(0.0)
         };
+    }
+}
+
+/// Bevy checks edits only, so a `value` from the app can break a limit.
+fn report_broken_limits(field: Entity, text_field: &TextField) {
+    let length = text_field.value.chars().count();
+    if let Some(max) = text_field.max_characters
+        && length > max
+    {
+        error!("the value of TextField {field} has {length} characters, over its limit of {max}");
+    }
+    if let Some(filter) = text_field.filter
+        && !text_field.value.chars().all(filter)
+    {
+        error!("the value of TextField {field} holds a character its filter refuses");
     }
 }
 

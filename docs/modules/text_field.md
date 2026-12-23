@@ -8,11 +8,11 @@ Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.m
 
 ## Behavior
 
-- `TextField::new(value)`, `with_placeholder`, `with_name`, `with_min_width`, `with_max_width`, `with_icon`: a single-line input over Bevy's `TextInput` / `EditableText`.
+- `TextField::new(value)`, `with_placeholder`, `with_name`, `with_min_width`, `with_max_width`, `with_icon`, `with_max_characters`, `with_filter`: a single-line input over Bevy's `TextInput` / `EditableText`.
 - A bordered box (1 px `border`, `card_surface`, control radius, 10 / 7 px padding) holding the input (`TextFieldRefs::input()`, a tab stop, body text, no wrap, scrolls inside) and a placeholder (`placeholder()`, `text_tertiary`, shown while empty).
 - A click or tap on the box or its border focuses the input; a press elsewhere takes focus off. Enter (also numpad) gives it up; Escape restores the text from focus and gives it up. Both are matched by key code and do not propagate.
 - Events on the field: `TextFieldChange { value }` on every edit (and an Escape restore); `TextFieldCommit { value }` when focus leaves other than by Escape, changed or not.
-- Insert a new `TextField` to set text (no change event), placeholder, name or widths.
+- Insert a new `TextField` to set text (no change event), placeholder, name, widths or [limits](#limits).
 - The focus ring is on the box, after a click too (`RingOn` / `RingTarget`).
 - Accessibility: `Role::TextInput` with the text as value and `name` as label.
 - It owns these fields of its `Node`, also when the app brings the `Node`: `border` and `overflow`. A value the app gave one at spawn is kept; every other field is the app's. `min_width` and `max_width` come from the component (see [Widths](#widths)).
@@ -21,6 +21,16 @@ Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.m
 
 - `min_width` / `max_width` are `Val`s (160 and 320 px by default) passed to the field's `Node` as they are, so `Auto`, percentages and viewport units work.
 - When the minimum resolves above the maximum it wins, as in Bevy's layout. This is not an error.
+
+## Limits
+
+- `max_characters: Option<usize>` counts `char`s. `filter: Option<fn(char) -> bool>` accepts the characters it returns `true` for. Both are `None` by default.
+- They are passed to the input's `EditableText::max_characters` and `EditableTextFilter`. A typed, pasted or IME-committed text that would go past the maximum, or holds a refused character, is ignored as a whole, with no `TextFieldChange`.
+- Neither applies to text set from code: a `value` that breaks one is shown as it is and logged with `error!`, and Escape restores the text from focus even if it breaks one. While the text is too long, deleting works and inserting does not.
+- A new `TextField` without a limit takes it off.
+- In `bsn!`: `max_characters: {Some(6)}`, `filter: {Some::<fn(char) -> bool>(|c| c.is_ascii_digit())}`.
+- `filter` is not reflected.
+- An IME composition is checked only when it commits: until then its preedit text shows, and it replaces a selection even if the commit is then refused.
 
 ## Leading icon
 
@@ -50,4 +60,5 @@ Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.m
 - `a_text_field_with_a_minimum_above_its_maximum_is_as_wide_as_the_minimum`, `a_text_field_icon_sits_at_the_left_edge_and_the_text_and_placeholder_start_after_it`, `clicking_the_icon_of_a_text_field_focuses_its_input` in `tests/scenarios.rs`.
 - `a_text_field_from_a_scene_keeps_its_default_widths` in `tests/scenarios.rs`.
 - `text_field_accessible_text_input.ron`, `text_field_border_click_focuses.ron`, `text_field_touch_border_tap_focuses.ron`, `text_field_touch_tap_elsewhere_commits.ron`.
+- `typing_respects_the_limits_of_a_text_field`, `pasting_respects_the_limits_of_a_text_field`, `a_value_that_breaks_a_limit_is_shown_as_it_is_and_escape_restores_it`, `a_new_text_field_changes_and_takes_off_the_limits` in `tests/headless/text_field.rs`; `a_text_field_value_that_breaks_a_limit_is_logged` in `tests/logs.rs`; `a_text_field_from_a_scene_takes_limits` in `tests/scenarios.rs`.
 - `a_disabled_text_field_*`, `a_text_field_disabled_*` and `enabling_a_text_field_*` in `tests/headless/text_field.rs`; `text_field_disabled_ignores_the_pointer.ron`, `text_field_disabled_is_skipped_by_tab.ron`.
