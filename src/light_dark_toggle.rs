@@ -12,6 +12,7 @@ use bevy::ui::Selected;
 use bevy::ui_widgets::{Activate, Button};
 use bevy::window::{PrimaryWindow, WindowTheme, WindowThemeChanged};
 
+use crate::HoverLock;
 use crate::focus::{
     AccessibilitySync, RovingGroup, RovingItem, TabStop, sync_label, sync_role, sync_toggled,
 };
@@ -439,6 +440,7 @@ fn theme_toggles(
     mut labels: Query<(&ChildOf, &mut TextColor, &mut TextFont), With<OptionLabel>>,
     selected: Query<(), With<Selected>>,
     mut commands: Commands,
+    hover_lock: Res<HoverLock>,
 ) {
     for (toggle, mut node, mut background) in &mut toggles {
         if toggle_id.0.is_some_and(|id| id != toggle) {
@@ -471,7 +473,7 @@ fn theme_toggles(
         background.set_if_neq(BackgroundColor(Color::NONE));
         colors.push((
             option_id,
-            segment_colors(theme.colors(), is_selected, hovered.get()).1,
+            segment_colors(theme.colors(), is_selected, hover_lock.hovered(*hovered)).1,
         ));
     }
 

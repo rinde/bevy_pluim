@@ -68,6 +68,10 @@ work is the rest of epic #793).
 
 ## "Is the pointer on it?" is picking's `Hovered`
 
+A look never calls `Hovered::get` itself: it asks `HoverLock::hovered`, so that
+nothing highlights during a `NumericStepper` scrub
+([`lib.rs`](../modules/lib.md)).
+
 A system that asks where
 the pointer is now, outside a `MouseEvent`, reads `bevy::picking::hover::Hovered`
 (required by the component it asks about): true while the mouse pointer is on

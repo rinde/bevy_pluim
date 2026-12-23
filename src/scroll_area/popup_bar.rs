@@ -11,6 +11,7 @@ use bevy::ui_widgets::{ControlOrientation, Scrollbar};
 use itertools::Either;
 
 use super::{ScrollBar, ScrollContents, ThumbData, ThumbFilter, theme_bar};
+use crate::HoverLock;
 use crate::theme::Theme;
 
 /// The vertical scroll bar of a popup list that scrolls itself (a [`Combo`](crate::combo::Combo)'s
@@ -102,6 +103,7 @@ pub(super) fn theme_popup_scroll_bars(
         ),
     >,
     mut thumbs: Query<ThumbData, ThumbFilter>,
+    hover_lock: Res<HoverLock>,
 ) {
     let it = if let Some(bar) = bar.0 {
         Either::Left(bars.get_mut(bar).into_iter())
@@ -116,6 +118,7 @@ pub(super) fn theme_popup_scroll_bars(
             &mut background,
             children,
             &mut thumbs,
+            &hover_lock,
         );
     }
 }

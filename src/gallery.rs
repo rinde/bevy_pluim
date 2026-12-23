@@ -9,6 +9,7 @@ use bevy::prelude::*;
 use bevy::ui::widget::Label as UiLabel;
 use bevy::ui_widgets::{Activate, Button};
 
+use crate::HoverLock;
 use crate::divider::Divider;
 use crate::focus::{
     AccessibilitySync, RovingGroup, RovingItem, TabStop, sync_label, sync_role, sync_toggled,
@@ -622,6 +623,7 @@ fn update_cards(
         (With<GalleryDetail>, Without<GalleryCardView>),
     >,
     mut commands: Commands,
+    hover_lock: Res<HoverLock>,
 ) {
     for (view, refs, hovered, mut background, mut border, mut node) in &mut cards {
         let Ok(item) = items.get(view.item) else {
@@ -637,7 +639,7 @@ fn update_cards(
             && selections
                 .get(view.owner())
                 .is_some_and(|selection| selection.is_selected(view.item));
-        let look = card_look(theme.colors(), picked, hovered.get(), acts);
+        let look = card_look(theme.colors(), picked, hover_lock.hovered(*hovered), acts);
         background.set_if_neq(BackgroundColor(look.background));
         border.set_if_neq(BorderColor::all(look.border));
         let thickness = if look.ring {
@@ -699,7 +701,7 @@ fn update_cards(
             if text.0 != item.data.label {
                 item.data.label.clone_into(&mut text.0);
             }
-            color.set_if_neq(TextColor(if picked || hovered.get() {
+            color.set_if_neq(TextColor(if picked || hover_lock.hovered(*hovered) {
                 theme.colors().text_primary
             } else {
                 theme.colors().text_secondary

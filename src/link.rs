@@ -10,10 +10,10 @@ use bevy::ui::{InteractionDisabled, Pressed};
 use bevy::ui_widgets::Button;
 use itertools::Either;
 
-use crate::MouseEvent;
 use crate::button::{ButtonState, changes_look, restyle_on, sync_button};
 use crate::focus::{AccessibilitySync, TabStop, sync_role};
 use crate::theme::{Theme, ThemeColors};
+use crate::{HoverLock, MouseEvent};
 
 /// Registers the systems and observers of [`Link`].
 #[derive(Debug, Copy, Clone)]
@@ -187,6 +187,7 @@ fn theme_link(
         With<Link>,
     >,
     mut link_texts: Query<(&mut TextColor, &mut TextFont), With<LinkText>>,
+    hover_lock: Res<HoverLock>,
 ) {
     let it = if let Some(link_id) = link_id.as_ref() {
         Either::Left(links.get_mut(*link_id).into_iter())
@@ -196,7 +197,12 @@ fn theme_link(
     for (mut link_bg, children, interaction_disabled, pressed, hovered) in it {
         let (bg_color, link_color) = colors_for(
             theme.colors(),
-            ButtonState::new(interaction_disabled, pressed, hovered.get(), None),
+            ButtonState::new(
+                interaction_disabled,
+                pressed,
+                hover_lock.hovered(*hovered),
+                None,
+            ),
         );
         link_bg.0 = bg_color;
         let Some(text_id) = children.iter().find(|child| link_texts.contains(*child)) else {

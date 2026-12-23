@@ -14,6 +14,7 @@ use bevy::prelude::*;
 use bevy::ui::Selected;
 use bevy::ui_widgets::{Activate, Button};
 
+use crate::HoverLock;
 use crate::focus::{
     AccessibilitySync, RovingGroup, RovingItem, TabStop, sync_label, sync_role, sync_toggled,
 };
@@ -350,12 +351,13 @@ fn theme_segmented_controls(
     mut labels: Query<(&ChildOf, &mut TextColor, &mut TextFont), With<SegmentLabel>>,
     mut icons: Query<(&ChildOf, &mut ImageNode), With<SegmentIcon>>,
     states: Query<(&Segment, &Hovered)>,
+    hover_lock: Res<HoverLock>,
 ) {
     let ink_of = |segment: &Segment, hovered: &Hovered| {
         let selected = selections
             .get(segment.owner())
             .is_some_and(|selection| selection.is_selected(segment.item()));
-        segment_colors(theme.colors(), selected, hovered.get()).1
+        segment_colors(theme.colors(), selected, hover_lock.hovered(*hovered)).1
     };
 
     if let Some(id) = control_id.0 {
