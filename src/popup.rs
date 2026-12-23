@@ -38,6 +38,7 @@ use crate::focus::{
     sync_controls, sync_role, sync_value,
 };
 use crate::list;
+use crate::numeric_stepper::FinishEditors;
 use crate::popover::{self, PopoverState};
 use crate::scroll_area::{PopupScrollBar, TouchPans, step_flings, update_scroll_position};
 use crate::select::{Selection, SelectionParam, SelectionValue};
@@ -67,6 +68,8 @@ impl Plugin for PopupPlugin {
             )
             // After every system that restyles or changes a button.
             .add_systems(Last, (style_buttons, sleep_closed_popups))
+            // After a stepper has given its button the focus back.
+            .add_systems(Last, refocus_popovers.after(FinishEditors))
             .add_systems(
                 PostUpdate,
                 (
@@ -312,12 +315,36 @@ fn key_closes(input: &KeyboardInput, selection: Option<&SelectionValue>) -> bool
     }
 }
 
+/// On a popover whose contents lost the focus to nothing, until the frame ends.
+#[derive(Component, Debug, Copy, Clone)]
+struct Unfocused;
+
+/// Gives the focus nobody took to the innermost popover that lost it.
+fn refocus_popovers(
+    lost: Query<(Popup, &GlobalZIndex), With<Unfocused>>,
+    mut focus: ResMut<InputFocus>,
+    mut commands: Commands,
+) {
+    if focus.get().is_none()
+        && let Some((popover, _)) = lost
+            .iter()
+            .filter(|(popover, _)| popover.is_open())
+            .max_by_key(|(_, z)| z.0)
+    {
+        focus.set(popover.parts.focus, FocusCause::Navigated);
+    }
+    for (popover, _) in &lost {
+        commands.entity(popover.entity).remove::<Unfocused>();
+    }
+}
+
 /// Closes `owner` when the focus leaves its focus target, or a popover, for something outside
 /// the popup.
 ///
 /// A click inside the popup or a press on the button keeps it open and returns the focus; focus
-/// nobody took otherwise goes back to the button (a popover: to where it was), unless the widget is
-/// hidden. A resting pointer does not keep it open when the focus moves elsewhere.
+/// nobody took otherwise goes back to the button, unless the widget is hidden. A popover stays open
+/// on that and takes the focus itself. A resting pointer does not keep a popup open when the focus
+/// moves elsewhere.
 pub(crate) fn close_on_focus_lost(
     owner: Entity,
 ) -> impl Fn(
@@ -370,6 +397,11 @@ pub(crate) fn close_on_focus_lost(
                 if focus.get().is_none_or(|new| new == parts.button) {
                     focus.set(parts.focus, FocusCause::Navigated);
                 }
+                return;
+            }
+            // A field in a popover clears the focus on Enter and Escape: that is not leaving.
+            if popover && focus.get().is_none() {
+                commands.entity(owner).insert(Unfocused);
                 return;
             }
             // Keep this above the hover check: a pointer resting on the popup must not hold it open.

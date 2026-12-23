@@ -87,6 +87,9 @@ Where it differs:
 - "Its own" focus is the popover and everything in it, not one list, so a combo, a text field or
   another popover inside does not close it. It relies on those being descendants: a combo popup
   is one, and a popover opened from a popover must be spawned as one.
+- Focus lost to nothing is not leaving, since a text field and a stepper editor clear it on Enter
+  and Escape: `refocus_popovers` (`Last`, after the stepper has restored its own button) gives it
+  to the innermost such popover. A press outside is still closed by `close_on_outside_click`.
 - Closing returns the focus to where it was, not to the anchor, as a `Modal` does (the two share
   `FocusReturn`), and a focus that moved elsewhere stays there.
 - It also closes when its anchor is despawned.

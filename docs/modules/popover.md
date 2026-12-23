@@ -12,7 +12,7 @@ Cross-cutting design: [popups](../design/popups.md). The controller it shares wi
 - Where to spawn it: under the UI root (parentless it would be a second `UiRoot`); for an anchor inside a `Modal`, as a child of the modal or of something in it, or the modal takes the focus back; for an anchor inside a popover, as a child of that popover, or the outer one takes its focus and presses as outside. Never inside the anchor, whose `Activate` a click in the popover would then fire.
 - It never despawns itself, also when its anchor is despawned. An app that builds one per use despawns it on `PopoverClosed`.
 - `Popover` is immutable: a new one moves it to another anchor or renames it and keeps the contents.
-- It opens 4 px below the anchor, centered on it, or above it (`fit_vertically`), 10 px inside the window, at most as wide as the window less those margins. It is placed after layout, so it shows one frame after opening, and follows the anchor and its own size.
+- It opens 4 px below the anchor, centered on it, or above it (`fit_vertically`), 10 px inside the window, at most as wide as the window less those margins. Placing it writes `Node::max_width` and `max_height`, so limit the width on the contents, not on the popover. It is placed after layout, so it shows one frame after opening, and follows the anchor and its own size.
 - Contents higher than the room scroll, by the wheel, a finger's pan and Tab (`ScrollIntoView`), with a popup scroll bar. Each opening starts at the top.
 
 ## Closing
@@ -20,13 +20,14 @@ Cross-cutting design: [popups](../design/popups.md). The controller it shares wi
 - Each of these inserts `PopoverState::Closed` and triggers `PopoverClosed` once; an app that closes or despawns it gets no event.
 - Escape on it or on anything in it, unless a widget inside uses the key first (an open combo, a text field). A held Escape does not close it.
 - A press and release outside it and its anchor, unless the finger panned. A release in the frame it opened does not count, so any control can open it.
-- The focus leaving it and its contents, as by Tab, a press on something else, or going back to the anchor. A press on the anchor keeps it open, for the app's `Activate` to close.
+- The focus moving out of it and its contents, as by Tab, a press on something focusable, or going back to the anchor. A press on the anchor keeps it open, for the app's `Activate` to close.
 - An area around the anchor scrolling. Scrolling inside the popover does not.
 - The anchor being despawned or hidden (`Display::None` or `Visibility`), or the popover's parent being hidden.
 
 ## Focus
 
 - Opening remembers `InputFocus` and moves it to the popover itself; Tab goes on into the contents. The popover is a tab stop and draws no focus ring.
+- Focus its contents lose to nothing, as a text field or a stepper editor does on Enter and Escape, does not close it: the popover takes the focus at the end of the frame (the innermost one, when nested), unless a stepper has given its button the focus back. A second Escape closes it.
 - Closing gives the focus back if it is still in the popover or nowhere; it is cleared if where it was is hidden or gone. Focus that left stays where it went.
 - Tab does not wrap inside: past the last control it leaves and closes.
 

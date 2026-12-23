@@ -8,8 +8,10 @@ use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::picking::pointer::{PointerAction, PointerButton, PointerId, PointerInput};
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
+use bevy_pluim::numeric_stepper::{NumericStepper, Value};
 use bevy_pluim::popover::{Popover, PopoverClosed, PopoverState};
 use bevy_pluim::push_button::PushButton;
+use bevy_pluim::text_field::{TextField, TextFieldRefs};
 
 #[derive(Resource, Default)]
 struct Closes(u32);
@@ -409,4 +411,114 @@ fn the_release_that_opens_a_popover_from_another_control_does_not_close_it() {
     pointer(&mut app, PointerAction::Release(PointerButton::Primary));
     settle(&mut app);
     assert_eq!(state(&app, popover), PopoverState::Closed);
+}
+
+/// Puts a text field in the popover and focuses its input.
+fn type_in_a_text_field(app: &mut App, popover: Entity) {
+    let field = app
+        .world_mut()
+        .spawn((TextField::new("Amsterdam"), ChildOf(popover)))
+        .id();
+    settle(app);
+    let input = app.world().get::<TextFieldRefs>(field).unwrap().input();
+    focus(app, input);
+}
+
+/// Puts a stepper in the popover and opens its editor with F2.
+fn type_in_a_stepper(app: &mut App, popover: Entity) {
+    let stepper = app
+        .world_mut()
+        .spawn((
+            NumericStepper::default(),
+            Value::new_u8(1, 0, 3, 1).unwrap(),
+            ChildOf(popover),
+        ))
+        .id();
+    settle(app);
+    focus(app, stepper);
+    press_key_on(app, KeyCode::F2);
+    settle(app);
+    let world = app.world_mut();
+    let input = world
+        .query::<&TextFieldRefs>()
+        .single(world)
+        .unwrap()
+        .input();
+    assert_eq!(focus_of(app), Some(input), "F2 opens the editor");
+}
+
+#[test]
+fn enter_and_escape_in_a_field_leave_the_popover_open_with_the_focus() {
+    let fields: [(&str, fn(&mut App, Entity)); 2] = [
+        ("text field", type_in_a_text_field),
+        ("stepper", type_in_a_stepper),
+    ];
+    for (name, type_in) in fields {
+        for key in [KeyCode::Enter, KeyCode::Escape] {
+            let Screen {
+                mut app, popover, ..
+            } = screen();
+            type_in(&mut app, popover);
+
+            press_key_on(&mut app, key);
+            settle(&mut app);
+
+            assert_eq!(state(&app, popover), PopoverState::Open, "{name} {key:?}");
+            assert_eq!(focus_of(&app), Some(popover), "{name} {key:?}");
+            assert_eq!(closes(&app), 0, "{name} {key:?}");
+
+            press_key_on(&mut app, KeyCode::Escape);
+            settle(&mut app);
+            assert_eq!(state(&app, popover), PopoverState::Closed, "{name} {key:?}");
+        }
+    }
+}
+
+#[test]
+fn a_field_in_an_inner_popover_gives_the_focus_to_that_popover() {
+    let Screen {
+        mut app, popover, ..
+    } = screen();
+    let more = app
+        .world_mut()
+        .spawn((PushButton::from_label("More"), ChildOf(popover)))
+        .id();
+    settle(&mut app);
+    focus(&mut app, more);
+    let inner = spawn_popover(&mut app, popover, Popover::new(more));
+    type_in_a_text_field(&mut app, inner);
+
+    press_key_on(&mut app, KeyCode::Enter);
+    settle(&mut app);
+
+    assert_eq!(focus_of(&app), Some(inner));
+    assert_eq!(state(&app, inner), PopoverState::Open);
+    assert_eq!(state(&app, popover), PopoverState::Open);
+}
+
+#[test]
+fn a_stepper_button_gets_its_focus_back_from_the_editor_in_a_popover() {
+    let Screen {
+        mut app, popover, ..
+    } = screen();
+    let stepper = app
+        .world_mut()
+        .spawn((
+            NumericStepper::default(),
+            Value::new_u8(1, 0, 3, 1).unwrap(),
+            ChildOf(popover),
+        ))
+        .id();
+    settle(&mut app);
+    let button = app.world().get::<Children>(stepper).unwrap()[1];
+    focus(&mut app, button);
+    press_key_on(&mut app, KeyCode::F2);
+    settle(&mut app);
+    assert_ne!(focus_of(&app), Some(button), "F2 opens the editor");
+
+    press_key_on(&mut app, KeyCode::Enter);
+    settle(&mut app);
+
+    assert_eq!(focus_of(&app), Some(button));
+    assert_eq!(state(&app, popover), PopoverState::Open);
 }
