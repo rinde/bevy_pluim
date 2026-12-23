@@ -4,11 +4,70 @@
 
 use bevy::a11y::AccessibilityNode;
 use bevy::ecs::query::QueryFilter;
+use bevy::picking::events::PointerState;
 use bevy::prelude::*;
+use bevy::ui::{InteractionDisabled, Pressed};
+use bevy::ui_widgets::Button;
 
 use crate::MouseKind;
 use crate::focus::{sync_label, sync_toggled};
 use crate::icon_button::ToggleState;
+
+/// Lets only a primary button or a finger activate a headless [`Button`], which takes any.
+#[derive(Debug, Copy, Clone)]
+pub(crate) struct PrimaryPressPlugin;
+
+impl Plugin for PrimaryPressPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<RejectedPress>()
+            .add_observer(reject_other_presses)
+            .add_observer(drop_rejected_press);
+    }
+}
+
+/// The button that is about to get a [`Pressed`] it must not keep.
+#[derive(Resource, Debug, Default)]
+struct RejectedPress(Option<Entity>);
+
+// Bevy's observer only queues its `Pressed`, so this runs first whatever their order.
+fn reject_other_presses(
+    press: On<PointerPress>,
+    buttons: Query<(Has<Pressed>, Has<InteractionDisabled>), With<Button>>,
+    pointers: Option<Res<PointerState>>,
+    mut rejected: ResMut<RejectedPress>,
+    mut commands: Commands,
+) {
+    let Ok((pressed, disabled)) = buttons.get(press.entity) else {
+        return;
+    };
+    let pointer = press.pointer.id;
+    let other_held = pointers.is_some_and(|pointers| {
+        [PointerButton::Secondary, PointerButton::Middle]
+            .into_iter()
+            .filter_map(|button| pointers.get(pointer, button))
+            .any(|held| held.pressing.contains_key(&press.original_event_target()))
+    });
+    if press.button == PointerButton::Primary && !other_held {
+        rejected.0 = None;
+    } else if pressed {
+        // Bevy would activate on the click of any button while the primary one holds it.
+        commands.entity(press.entity).try_remove::<Pressed>();
+    } else if !disabled {
+        rejected.0 = Some(press.entity);
+    }
+}
+
+fn drop_rejected_press(
+    add: On<Add<Pressed>>,
+    mut rejected: ResMut<RejectedPress>,
+    mut commands: Commands,
+) {
+    let entity = add.event().event_target();
+    if rejected.0 == Some(entity) {
+        rejected.0 = None;
+        commands.entity(entity).try_remove::<Pressed>();
+    }
+}
 
 /// A button whose owner writes its accessibility node.
 #[derive(Component, Debug, Copy, Clone, Default)]

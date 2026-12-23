@@ -1,0 +1,147 @@
+//! Which pointer buttons activate a headless button.
+
+use crate::helpers::{
+    Activations, background, click_with, headless_app_with, pointer_location, spawn_push_button,
+};
+use bevy::picking::backend::HitData;
+use bevy::picking::events::{Pointer, PointerPress, PointerRelease, PointerState};
+use bevy::picking::pointer::{Location, PointerButton, PointerId};
+use bevy::prelude::*;
+use bevy::ui::{InteractionDisabled, Pressed};
+use bevy::ui_widgets::{Activate, Button, UiWidgetsPlugins};
+use bevy_pluim::theme::DEFAULT_LIGHT_THEME_COLORS;
+
+const OTHERS: [PointerButton; 2] = [PointerButton::Secondary, PointerButton::Middle];
+
+fn hit() -> HitData {
+    HitData::new(Entity::PLACEHOLDER, 0.0, None, None)
+}
+
+fn press_with(app: &mut App, target: Entity, button: PointerButton, pointer: PointerId) {
+    app.world_mut().trigger(PointerPress {
+        entity: target,
+        pointer: Pointer::new(pointer, pointer_location()),
+        count: 1,
+        button,
+        hit: hit(),
+    });
+    app.update();
+}
+
+fn release_with(app: &mut App, target: Entity, button: PointerButton, pointer: PointerId) {
+    app.world_mut().trigger(PointerRelease {
+        entity: target,
+        pointer: Pointer::new(pointer, pointer_location()),
+        button,
+        hit: hit(),
+    });
+    app.update();
+}
+
+/// Bevy's picking emits `Click` before `Release`.
+fn tap_with(app: &mut App, target: Entity, button: PointerButton, pointer: PointerId) {
+    press_with(app, target, button, pointer);
+    click_with(app, target, button, pointer);
+    release_with(app, target, button, pointer);
+}
+
+fn activations(app: &App) -> u32 {
+    app.world().get_resource::<Activations>().unwrap().0
+}
+
+/// A `PushButton` and an app's own headless button, with Bevy's observers added before or after.
+fn buttons(widgets_first: bool) -> (App, [Entity; 2]) {
+    let mut app = headless_app_with(|app| {
+        if !widgets_first {
+            app.add_plugins(UiWidgetsPlugins);
+        }
+    });
+    let push = spawn_push_button(&mut app);
+    let own = app
+        .world_mut()
+        .spawn((Node::default(), Button))
+        .observe(|_: On<Activate>, mut activations: ResMut<Activations>| activations.0 += 1)
+        .id();
+    app.update();
+    (app, [push, own])
+}
+
+#[test]
+fn only_a_primary_click_or_a_tap_activates_a_button() {
+    for widgets_first in [true, false] {
+        let (mut app, targets) = buttons(widgets_first);
+        for target in targets {
+            for button in OTHERS {
+                press_with(&mut app, target, button, PointerId::Mouse);
+                assert!(!app.world().entity(target).contains::<Pressed>());
+                click_with(&mut app, target, button, PointerId::Mouse);
+                release_with(&mut app, target, button, PointerId::Mouse);
+            }
+        }
+        assert_eq!(activations(&app), 0, "widgets first: {widgets_first}");
+        for target in targets {
+            tap_with(&mut app, target, PointerButton::Primary, PointerId::Mouse);
+            tap_with(
+                &mut app,
+                target,
+                PointerButton::Primary,
+                PointerId::Touch(1),
+            );
+        }
+        assert_eq!(activations(&app), 4, "widgets first: {widgets_first}");
+    }
+}
+
+#[test]
+fn a_secondary_press_does_not_show_a_push_button_pressed() {
+    let (mut app, [push, _]) = buttons(true);
+    let colors = DEFAULT_LIGHT_THEME_COLORS;
+    press_with(&mut app, push, PointerButton::Secondary, PointerId::Mouse);
+    assert_ne!(background(&app, push), colors.selected_hovered_item);
+    assert_eq!(background(&app, push), colors.hovered_item);
+}
+
+#[test]
+fn a_second_button_clicked_while_the_primary_one_holds_a_button_activates_nothing() {
+    let (mut app, [push, _]) = buttons(true);
+    press_with(&mut app, push, PointerButton::Primary, PointerId::Mouse);
+    tap_with(&mut app, push, PointerButton::Secondary, PointerId::Mouse);
+    click_with(&mut app, push, PointerButton::Primary, PointerId::Mouse);
+    release_with(&mut app, push, PointerButton::Primary, PointerId::Mouse);
+    assert_eq!(activations(&app), 0);
+    tap_with(&mut app, push, PointerButton::Primary, PointerId::Mouse);
+    assert_eq!(activations(&app), 1, "the next click works");
+}
+
+#[test]
+fn a_primary_click_while_another_button_holds_a_button_activates_nothing() {
+    let (mut app, [push, _]) = buttons(true);
+    let location: Location = pointer_location();
+    // What picking records for a press, which the events triggered here do not.
+    app.world_mut()
+        .get_resource_mut::<PointerState>()
+        .unwrap()
+        .get_mut(PointerId::Mouse, PointerButton::Secondary)
+        .pressing
+        .insert(
+            push,
+            (location, bevy::platform::time::Instant::now(), hit()),
+        );
+    press_with(&mut app, push, PointerButton::Primary, PointerId::Mouse);
+    click_with(&mut app, push, PointerButton::Secondary, PointerId::Mouse);
+    release_with(&mut app, push, PointerButton::Secondary, PointerId::Mouse);
+    assert_eq!(activations(&app), 0);
+}
+
+#[test]
+fn a_secondary_press_on_a_disabled_button_leaves_a_later_pressed_alone() {
+    let (mut app, [_, own]) = buttons(true);
+    app.world_mut().entity_mut(own).insert(InteractionDisabled);
+    press_with(&mut app, own, PointerButton::Secondary, PointerId::Mouse);
+    app.world_mut()
+        .entity_mut(own)
+        .remove::<InteractionDisabled>()
+        .insert(Pressed);
+    app.update();
+    assert!(app.world().entity(own).contains::<Pressed>());
+}

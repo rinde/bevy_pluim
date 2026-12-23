@@ -11,6 +11,7 @@ mod helpers;
 
 mod badge;
 mod breadcrumbs;
+mod button;
 mod collapsible_card;
 mod color_palette;
 mod color_palette_combo;
