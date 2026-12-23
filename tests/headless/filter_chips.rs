@@ -16,7 +16,7 @@ use bevy_pluim::theme::{DEFAULT_DARK_THEME_COLORS, Theme};
 fn chip_texts(app: &App, view: Entity) -> (String, String) {
     let refs = app.world().entity(view).get::<ChipRefs>().unwrap();
     let text = |e: Entity| app.world().entity(e).get::<Text>().unwrap().0.clone();
-    (text(refs.label), text(refs.count))
+    (text(refs.label()), text(refs.count()))
 }
 
 #[test]
@@ -39,7 +39,7 @@ fn filter_chips_show_a_chip_per_item_with_label_and_count_and_the_first_active()
         .entity(views[0])
         .get::<ChipRefs>()
         .unwrap()
-        .label;
+        .label();
     let ink = app.world().entity(label).get::<TextColor>().unwrap().0;
     assert_eq!(ink, colors.chip_on_ink);
 }
@@ -422,7 +422,7 @@ fn a_pending_selection_is_repaired_when_its_items_arrive_and_the_chips_follow() 
 }
 
 fn chip_label_color(app: &App, view: Entity) -> Color {
-    let label = app.world().get::<ChipRefs>(view).unwrap().label;
+    let label = app.world().get::<ChipRefs>(view).unwrap().label();
     app.world().get::<TextColor>(label).unwrap().0
 }
 

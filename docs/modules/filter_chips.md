@@ -11,6 +11,7 @@ Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.m
 - A wrapping row (6 px gap) of 30 px pill `ChipView`s over a `One` `Selection` (own or `Selection::Ref`) of `Item<Chip>` (`Chip { label, count: Option<usize> }`).
 - Each chip is a `Button` that picks its item on `Activate`. The row is one tab stop with arrow keys that move and pick (a `RovingGroup`, see [composite widgets](../design/keyboard-focus.md#composite-widgets-are-one-tab-stop-with-arrow-keys)).
 - The active chip is filled with `chip_on` / `chip_on_ink`; others are outlined in `chip_border` with `text_secondary` text (`text_primary` on hover) and the count at 0.6 alpha. Text size is `Theme::font_size_chip`.
+- A chip's `ChipRefs` is read-only: `label()` and `count()` are its text children.
 - Editing a `Chip` updates its text in place. Adding, removing or reordering items reconciles by item (`plan_views` / `order_views`): a kept chip keeps its entity, focus and hover.
 - Touch: a tap picks, a finger that slides off picks nothing, no hover look stays, and the roving stop follows the tapped item.
 - Accessibility: the row is a `Role::RadioGroup`, each chip a `Role::RadioButton` labeled with label and count (`Waiting 3`), toggled while active.

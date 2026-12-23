@@ -85,10 +85,32 @@ impl Badge {
     }
 }
 
-/// The badge node spawned under a button that has a [`Badge`].
+/// The badge node spawned under a button that has a [`Badge`], for reading.
+///
+/// ```compile_fail
+/// # use bevy::prelude::*;
+/// # use bevy_pluim::badge::BadgeRef;
+/// let _ = BadgeRef(Entity::PLACEHOLDER);
+/// ```
+///
+/// ```compile_fail
+/// # use bevy::prelude::*;
+/// # use bevy_pluim::badge::BadgeRef;
+/// fn change(mut refs: Query<&mut BadgeRef>) {}
+/// bevy::ecs::system::assert_is_system(change);
+/// ```
 #[derive(Component, Clone, Copy, Debug, Eq, PartialEq, Reflect)]
 #[reflect(Component)]
-pub struct BadgeRef(pub Entity);
+#[component(immutable)]
+pub struct BadgeRef(Entity);
+
+impl BadgeRef {
+    /// The badge node.
+    #[must_use]
+    pub const fn entity(&self) -> Entity {
+        self.0
+    }
+}
 
 /// The node that draws a [`Badge`].
 #[derive(Component, Clone, Copy, Debug)]

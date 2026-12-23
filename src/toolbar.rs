@@ -195,71 +195,73 @@ impl ToolbarButton {
     }
 }
 
-/// The children of a [`ToolbarButton`], by the style it was built for.
+/// The children of a [`ToolbarButton`], by the style it was built for, for reading.
+///
+/// ```compile_fail
+/// # use bevy::prelude::*;
+/// # use bevy_pluim::toolbar::ToolbarButtonRefs;
+/// let _ = ToolbarButtonRefs { icon: Entity::PLACEHOLDER, parts: unimplemented!(), hint: None };
+/// ```
+///
+/// ```compile_fail
+/// # use bevy::prelude::*;
+/// # use bevy_pluim::toolbar::ToolbarButtonRefs;
+/// fn change(mut refs: Query<&mut ToolbarButtonRefs>) {}
+/// bevy::ecs::system::assert_is_system(change);
+/// ```
 #[derive(Component, Debug, Copy, Clone, Reflect)]
 #[reflect(Component)]
-pub enum ToolbarButtonRefs {
-    /// A button of a [`ToolbarStyle::Filled`] toolbar.
-    Filled {
-        /// The [`Icon`].
-        icon: Entity,
-        /// The label text.
-        label: Entity,
-        /// The key hint text in the top-right corner; only for a tool with a [`Tool::key_hint`].
-        hint: Option<Entity>,
-    },
-    /// A button of a [`ToolbarStyle::Underlined`] toolbar.
-    Underlined {
-        /// The [`Icon`].
-        icon: Entity,
-        /// The accent bar.
-        bar: Entity,
-        /// The key hint text in the top-right corner; only for a tool with a [`Tool::key_hint`].
-        hint: Option<Entity>,
-    },
+#[component(immutable)]
+pub struct ToolbarButtonRefs {
+    icon: Entity,
+    parts: StyleParts,
+    hint: Option<Entity>,
+}
+
+/// The child that only one [`ToolbarStyle`] has.
+#[derive(Debug, Copy, Clone, Reflect)]
+enum StyleParts {
+    Filled { label: Entity },
+    Underlined { bar: Entity },
 }
 
 impl ToolbarButtonRefs {
     /// The [`Icon`].
     #[must_use]
     pub const fn icon(&self) -> Entity {
-        match *self {
-            Self::Filled { icon, .. } | Self::Underlined { icon, .. } => icon,
-        }
+        self.icon
     }
 
-    /// The key hint text, for a tool with a [`Tool::key_hint`].
+    /// The key hint text in the top-right corner; only for a tool with a [`Tool::key_hint`].
     #[must_use]
     pub const fn hint(&self) -> Option<Entity> {
-        match *self {
-            Self::Filled { hint, .. } | Self::Underlined { hint, .. } => hint,
-        }
+        self.hint
     }
 
     /// The label text; only in a [`ToolbarStyle::Filled`] toolbar.
     #[must_use]
     pub const fn label(&self) -> Option<Entity> {
-        match *self {
-            Self::Filled { label, .. } => Some(label),
-            Self::Underlined { .. } => None,
+        match self.parts {
+            StyleParts::Filled { label } => Some(label),
+            StyleParts::Underlined { .. } => None,
         }
     }
 
     /// The accent bar; only in a [`ToolbarStyle::Underlined`] toolbar.
     #[must_use]
     pub const fn bar(&self) -> Option<Entity> {
-        match *self {
-            Self::Underlined { bar, .. } => Some(bar),
-            Self::Filled { .. } => None,
+        match self.parts {
+            StyleParts::Underlined { bar } => Some(bar),
+            StyleParts::Filled { .. } => None,
         }
     }
 
     /// The style the button was built for.
     #[must_use]
     pub const fn style(&self) -> ToolbarStyle {
-        match self {
-            Self::Filled { .. } => ToolbarStyle::Filled,
-            Self::Underlined { .. } => ToolbarStyle::Underlined,
+        match self.parts {
+            StyleParts::Filled { .. } => ToolbarStyle::Filled,
+            StyleParts::Underlined { .. } => ToolbarStyle::Underlined,
         }
     }
 }
@@ -443,7 +445,7 @@ fn spawn_button(
             ))
             .id()
     };
-    let refs = match style {
+    let parts = match style {
         ToolbarStyle::Filled => {
             let label = commands
                 .spawn((
@@ -453,19 +455,15 @@ fn spawn_button(
                     ChildOf(button),
                 ))
                 .id();
-            ToolbarButtonRefs::Filled { icon, label, hint }
+            StyleParts::Filled { label }
         }
-        ToolbarStyle::Underlined => ToolbarButtonRefs::Underlined {
-            icon,
-            bar: bar(commands),
-            hint,
-        },
+        ToolbarStyle::Underlined => StyleParts::Underlined { bar: bar(commands) },
     };
     commands.entity(button).insert((
         Name::new("ToolbarButton"),
         ToolbarButton::new(item, toolbar),
         RovingItem::new(toolbar, item),
-        refs,
+        ToolbarButtonRefs { icon, parts, hint },
         Button,
         Hovered::default(),
         TabStop,
