@@ -1,6 +1,8 @@
 //! `scroll_area` tests.
 
-use crate::helpers::{headless_app, hover, lay_out, pointer_location, real_input, tick, wheel_app};
+use crate::helpers::{
+    headless_app, hover, item_views, lay_out, pointer_location, real_input, tick, wheel_app,
+};
 use bevy::MinimalPlugins;
 use bevy::asset::AssetPlugin;
 use bevy::camera::ClearColor;
@@ -11,7 +13,7 @@ use bevy::picking::backend::HitData;
 use bevy::picking::events::{Pointer, PointerClick, PointerDrag, PointerPress, PointerRelease};
 use bevy::picking::pointer::{PointerAction, PointerButton, PointerId};
 use bevy::prelude::*;
-use bevy::ui::{ComputedNode, FixedNode, Pressed, UiGlobalTransform};
+use bevy::ui::{ComputedNode, FixedNode, InteractionDisabled, Pressed, UiGlobalTransform};
 use bevy::ui_widgets::{
     Activate, ControlOrientation, ScrollIntoView, Scrollbar, ScrollbarDragState, ScrollbarThumb,
 };
@@ -20,6 +22,7 @@ use bevy_pluim::UiRoot;
 use bevy_pluim::WidgetsPlugin;
 use bevy_pluim::combo::{Combo, ComboState};
 use bevy_pluim::icon_button::{IconButton, IconButtonSize};
+use bevy_pluim::list::List;
 use bevy_pluim::numeric_stepper::{NumericStepper, Value};
 use bevy_pluim::push_button::PushButton;
 use bevy_pluim::scroll_area::{ClearOfCorners, ScrollArea, ScrollBar, ScrollContents};
@@ -1726,4 +1729,33 @@ fn only_a_primary_press_or_a_finger_drives_a_scroll_bar() {
         press_and_move(&mut app, thumb, PointerButton::Primary, pointer);
         assert!(scroll_of(&app, contents).y > paged, "thumb, {pointer:?}");
     }
+}
+
+#[test]
+fn a_row_of_a_disabled_list_still_scrolls_its_area_with_the_wheel_and_a_finger() {
+    use bevy::input::mouse::MouseScrollUnit::Pixel;
+    let (mut app, area, _) = fling_app();
+    let list = app
+        .world_mut()
+        .spawn((
+            List,
+            Selection::builder()
+                .zero_or_one()
+                .build_with_items([Item::new("a")]),
+            InteractionDisabled,
+            ChildOf(area),
+        ))
+        .id();
+    app.update();
+    app.update();
+    let row = item_views(&app, list)[0];
+
+    hover(&mut app, &[(PointerId::Mouse, row)]);
+    wheel(&mut app, Pixel, 0.0, -30.0);
+    app.update();
+    assert_eq!(scroll_of(&app, area), Vec2::new(0.0, 30.0));
+
+    hover(&mut app, &[]);
+    press_and_pan(&mut app, &[row]);
+    assert_eq!(scroll_of(&app, area), Vec2::new(0.0, 50.0));
 }

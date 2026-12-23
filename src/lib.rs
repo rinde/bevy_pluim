@@ -54,6 +54,7 @@ pub mod tooltip;
 pub mod virtual_list;
 
 use bevy::ecs::event::PropagateEntityTrigger;
+use bevy::ecs::world::DeferredWorld;
 use bevy::input_focus::tab_navigation::{TabGroup, TabNavigationPlugin};
 use bevy::input_focus::{InputDispatchPlugin, InputFocusPlugin};
 use bevy::picking::cursor::CursorIconPlugin;
@@ -365,6 +366,13 @@ impl ToMouseEvent for PointerCancel {
 
 /// How far a pointer must move, in logical pixels, before a press is a drag.
 pub(crate) const DRAG_THRESHOLD: f32 = 3.0;
+
+/// Call from a hook: `#[require(..)]` is skipped when the app brings its own `Node`.
+pub(crate) fn stack_in_column(world: &mut DeferredWorld, entity: Entity) {
+    if let Some(mut node) = world.get_mut::<Node>(entity) {
+        node.flex_direction = FlexDirection::Column;
+    }
+}
 
 /// While set, `MouseKind::Over` is not sent and [`HoverLock::hovered`] is false.
 #[derive(Resource, Debug, Default)]

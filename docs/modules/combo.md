@@ -9,6 +9,7 @@ Cross-cutting design: [popups](../design/popups.md), [lists and selection](../de
 ## Behavior
 
 - A button that opens a `List` in a `Float`; `ComboState` is open or closed.
+- It owns its `Node`'s `flex_direction` (column), also when the app brings the `Node`. The 200 px width is a default: an app that brings its own `Node` chooses the width.
 - The button is a label-only `PushButton` with a `Chevron` `Icon` (16 px, `text_primary`). With nothing selected it shows `ComboPlaceholder(String)` ("Select.." by default); inserting one later changes a live combo.
 - The popup list has rows only while open (`ListDormant`, [popup](popup.md)), so a closed combo costs little however many options it has. Items, selection and notes that change while it is closed show at the next opening. An `ItemViewCreator` on the list runs for every option at **each opening**, so it must not keep state in the row. An app that builds its own rows (`NoDefaultItems` on the list) keeps them.
 - The popup shows one frame after the click, once laid out, scrolled just far enough to show the active row, else the first selected one (with neither, it keeps its last scroll position), also after a key pressed right after opening. A scenario that looks at it needs a `Wait(1)`.
