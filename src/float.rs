@@ -8,6 +8,7 @@ use bevy::ui::{ComputedUiRenderTargetInfo, FixedNode};
 use bevy::window::PrimaryWindow;
 use itertools::Either;
 
+use crate::list::List;
 use crate::theme::Theme;
 
 /// Registers the systems of [`Float`].
@@ -44,16 +45,21 @@ impl Float {
 fn theme_float(
     float_id: In<Option<Entity>>,
     theme: Res<Theme>,
-    mut query: Query<(&mut Node, &mut BoxShadow), With<Float>>,
+    mut query: Query<(&mut Node, &mut BoxShadow, Has<List>), With<Float>>,
 ) {
     let iter = if let Some(float_id) = float_id.as_ref() {
         Either::Left(query.get_mut(*float_id).into_iter())
     } else {
         Either::Right(query.iter_mut())
     };
-    for (mut node, mut bs) in iter {
-        node.position_type = PositionType::Absolute;
-        node.border_radius = BorderRadius::all(theme.panel_radius);
+    for (mut node, mut bs, is_list) in iter {
+        let mut wanted = node.clone();
+        wanted.position_type = PositionType::Absolute;
+        // A list's own theming rounds its corners; writing both would change the node twice.
+        if !is_list {
+            wanted.border_radius = BorderRadius::all(theme.panel_radius);
+        }
+        node.set_if_neq(wanted);
         *bs = BoxShadow::from(theme.large_shadow());
     }
 }

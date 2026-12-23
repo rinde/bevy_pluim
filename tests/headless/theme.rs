@@ -1,32 +1,51 @@
 //! `theme` tests.
 
 use crate::helpers::{
-    chip_views, headless_app, settle, spawn_chips, spawn_gallery, spawn_segmented_control,
-    spawn_tab_bar, three_chips, tick, toggle_theme, tooltip_app,
+    NodeWrites, RED, chip_views, headless_app, node_writes, record_node_writes, settle,
+    spawn_chips, spawn_combo, spawn_gallery, spawn_segmented_control, spawn_tab_bar, three_chips,
+    tick, toggle_theme, tooltip_app,
 };
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::text::LetterSpacing;
+use bevy::window::{PrimaryWindow, Window};
 use bevy_pluim::badge::Badge;
+use bevy_pluim::breadcrumbs::BreadCrumbs;
+use bevy_pluim::callout::{Callout, CalloutAt};
 use bevy_pluim::card::Card;
+use bevy_pluim::collapsible_card::{CollapsibleCard, FoldEdge};
+use bevy_pluim::color_palette::ColorPalette;
+use bevy_pluim::color_palette_combo::ColorPaletteCombo;
+use bevy_pluim::color_push_button::ColorPushButton;
+use bevy_pluim::divider::Divider;
 use bevy_pluim::filter_combo::FilterCombo;
+use bevy_pluim::float::Float;
 use bevy_pluim::icon_button::{IconButton, IconButtonSize};
+use bevy_pluim::icon_button::{ToggleState, Tone};
 use bevy_pluim::kbd::Kbd;
 use bevy_pluim::label::Label;
 use bevy_pluim::light_dark_toggle::LightDarkToggle;
+use bevy_pluim::line_badge::LineBadge;
 use bevy_pluim::link::Link;
+use bevy_pluim::list::CornerStyle;
 use bevy_pluim::list::List;
+use bevy_pluim::modal::Modal;
 use bevy_pluim::numeric_stepper::{NumericStepper, Value};
+use bevy_pluim::panel::Panel;
 use bevy_pluim::pill::Pill;
+use bevy_pluim::push_button::ButtonSize;
 use bevy_pluim::push_button::{PushButton, PushButtonRefs};
+use bevy_pluim::scroll_area::ScrollArea;
 use bevy_pluim::select::{Item, Selection};
 use bevy_pluim::setting_row::SettingRow;
 use bevy_pluim::slider::Slider;
 use bevy_pluim::text_field::TextField;
 use bevy_pluim::theme::{DEFAULT_DARK_THEME_COLORS, DEFAULT_LIGHT_THEME_COLORS, Theme, ThemeMode};
+use bevy_pluim::theme_editor::ThemeEditor;
 use bevy_pluim::toast::Toast;
 use bevy_pluim::toolbar::{Tool, Toolbar, ToolbarStyle};
 use bevy_pluim::tooltip::TooltipPopup;
+use bevy_pluim::virtual_list::{RowHeight, VirtualList};
 
 #[test]
 fn toggling_theme_light_dark_reaches_a_themed_widget() {
@@ -486,4 +505,104 @@ fn restyling_a_showing_tooltip_popup_writes_text_color_only_for_a_color_change()
         .text_primary;
     assert_eq!(app.world().get::<TextColor>(text).unwrap().0, dark);
     assert!(app.world().get_resource::<ColorWrites>().unwrap().0 >= 1);
+}
+
+fn spawn_boxed_widgets(app: &mut App) {
+    app.world_mut().spawn((Window::default(), PrimaryWindow));
+    spawn_text_widgets(app);
+    spawn_segmented_control(app);
+    spawn_tab_bar(
+        app,
+        Selection::builder()
+            .one()
+            .build_with_items(["One", "Two"].map(Item::new)),
+    );
+    spawn_chips(app, three_chips());
+    spawn_hinted_toolbar(app);
+    spawn_combo(app);
+    let world = app.world_mut();
+    let root = world.spawn(Node::default()).id();
+    let labels = || ["a", "b"].map(Item::new);
+    for style in [CornerStyle::Tabs, CornerStyle::Separated, CornerStyle::None] {
+        world.spawn((
+            List,
+            style,
+            Selection::builder().one().build_with_items(labels()),
+            ChildOf(root),
+        ));
+    }
+    world.spawn((
+        VirtualList::new(RowHeight::new(28.0).unwrap()),
+        Selection::builder().one().build_with_items(labels()),
+        ChildOf(root),
+    ));
+    world.spawn((
+        ColorPalette,
+        Selection::builder()
+            .one()
+            .build_with_items([Color::WHITE, Color::BLACK].map(|data| Item { data })),
+        ChildOf(root),
+    ));
+    world.spawn((
+        ColorPaletteCombo,
+        Selection::builder()
+            .one()
+            .build_with_items([Color::WHITE, Color::BLACK].map(|data| Item { data })),
+        ChildOf(root),
+    ));
+    world.spawn((ColorPushButton::new(RED), ChildOf(root)));
+    world.spawn((Card, ChildOf(root)));
+    world.spawn((CollapsibleCard::new(FoldEdge::Top), ChildOf(root)));
+    world.spawn((Float, ChildOf(root)));
+    world.spawn((ScrollArea, ChildOf(root)));
+    world.spawn((
+        Panel::new("Trains").with_close_icon(Handle::default()),
+        ChildOf(root),
+    ));
+    world.spawn(Modal::new(Panel::new("Stops")));
+    world.spawn((Callout::new("Here"), CalloutAt(Vec2::ZERO)));
+    world.spawn((LineBadge::new("12", RED), ChildOf(root)));
+    world.spawn((Divider::horizontal(), ChildOf(root)));
+    world.spawn((LightDarkToggle, ChildOf(root)));
+    world.spawn((
+        BreadCrumbs,
+        Selection::builder()
+            .one_or_more()
+            .build_with_items(labels()),
+        ChildOf(root),
+    ));
+    world.spawn((
+        IconButton::new(Handle::default(), "Alerts", IconButtonSize::Regular)
+            .with_tone(Tone::Warning),
+        ToggleState(true),
+        ChildOf(root),
+    ));
+    world.spawn((
+        PushButton::from_label("Small"),
+        ButtonSize::Compact,
+        ChildOf(root),
+    ));
+    world.spawn((ThemeEditor, ChildOf(root)));
+    settle(app);
+}
+
+#[test]
+fn restyling_widgets_with_an_unchanged_theme_marks_no_node_changed() {
+    let mut app = headless_app();
+    app.init_resource::<NodeWrites>();
+    app.add_systems(Last, record_node_writes);
+    spawn_boxed_widgets(&mut app);
+    settle(&mut app);
+    let writes = node_writes(&mut app, |app| {
+        app.world_mut()
+            .get_resource_mut::<Theme>()
+            .unwrap()
+            .set_changed();
+        settle(app);
+    });
+    let names: Vec<_> = writes
+        .iter()
+        .map(|&e| (e, app.world().get::<Name>(e)))
+        .collect();
+    assert!(writes.is_empty(), "nodes written again: {names:#?}");
 }

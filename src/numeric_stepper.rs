@@ -698,9 +698,11 @@ fn theme_numeric_stepper(
     };
 
     for (mut node, mut border_color) in it {
-        node.column_gap = Val::Px(10.0);
-        node.border = UiRect::all(theme.border_thickness);
-        node.border_radius = BorderRadius::all(theme.control_radius);
+        let mut wanted = node.clone();
+        wanted.column_gap = Val::Px(10.0);
+        wanted.border = UiRect::all(theme.border_thickness);
+        wanted.border_radius = BorderRadius::all(theme.control_radius);
+        node.set_if_neq(wanted);
         border_color.set_all(theme.colors().border);
     }
 }

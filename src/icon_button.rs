@@ -387,7 +387,8 @@ fn theme_icon_buttons(
         } = look(theme.colors(), button.tone, button.size, state);
         background.0 = color;
         border.set_all(border_color.unwrap_or(Color::NONE));
-        node.border = if border_color.is_some() {
+        let mut wanted = node.clone();
+        wanted.border = if border_color.is_some() {
             UiRect::all(theme.border_thickness)
         } else {
             UiRect::ZERO
@@ -397,9 +398,10 @@ fn theme_icon_buttons(
         } else {
             BoxShadow::default()
         };
-        node.width = Val::Px(button.size.button_px());
-        node.height = Val::Px(button.size.button_px());
-        node.border_radius = BorderRadius::all(theme.control_radius);
+        wanted.width = Val::Px(button.size.button_px());
+        wanted.height = Val::Px(button.size.button_px());
+        wanted.border_radius = BorderRadius::all(theme.control_radius);
+        node.set_if_neq(wanted);
 
         if toggle.is_some() || bar.is_some() {
             // Inset by the radius so the bar stays on the straight part of the edge.
@@ -421,8 +423,8 @@ fn theme_icon_buttons(
             );
             match bar.and_then(|b| bars.get_mut(b.0).ok()) {
                 Some((mut n, mut c)) => {
-                    *n = bar_node;
-                    *c = bar_color;
+                    n.set_if_neq(bar_node);
+                    c.set_if_neq(bar_color);
                 }
                 None if bar.is_none() => {
                     let id = commands

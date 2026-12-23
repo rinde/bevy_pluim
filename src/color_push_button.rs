@@ -241,10 +241,12 @@ fn theme_color_push_buttons(
         } else {
             theme.colors().border
         });
-        node.border_radius = BorderRadius::all(theme.control_radius);
         *box_shadow = theme.small_shadow().into();
-        node.border = UiRect::all(theme.border_thickness);
-        node.padding = theme.color_button_padding;
+        let mut wanted = node.clone();
+        wanted.border_radius = BorderRadius::all(theme.control_radius);
+        wanted.border = UiRect::all(theme.border_thickness);
+        wanted.padding = theme.color_button_padding;
+        node.set_if_neq(wanted);
 
         let Ok((mut square_node, mut square_border_color, mut square_color)) =
             squares.get_mut(*square_ref)
@@ -259,7 +261,9 @@ fn theme_color_push_buttons(
             square_border_color.set_all(button.color.darker(0.1));
         }
 
-        square_node.border = UiRect::all(Val::Px(1.0));
-        square_node.border_radius = BorderRadius::all(Val::Px(5.0));
+        let mut wanted = square_node.clone();
+        wanted.border = UiRect::all(Val::Px(1.0));
+        wanted.border_radius = BorderRadius::all(Val::Px(5.0));
+        square_node.set_if_neq(wanted);
     }
 }

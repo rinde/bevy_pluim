@@ -618,8 +618,9 @@ fn update_buttons(
             }
         }
         background.set_if_neq(BackgroundColor(look.background));
-        if theme.is_changed() {
-            node.border_radius = BorderRadius::all(theme.control_radius);
+        let radius = BorderRadius::all(theme.control_radius);
+        if theme.is_changed() && node.border_radius != radius {
+            node.border_radius = radius;
         }
 
         if let Ok((icon, mut image)) = icons.get_mut(refs.icon()) {
@@ -680,8 +681,11 @@ fn update_buttons(
                 bar_node.display = display;
             }
             if theme.is_changed() {
-                bar_node.left = theme.control_radius;
-                bar_node.right = theme.control_radius;
+                let inset = theme.control_radius;
+                if bar_node.left != inset || bar_node.right != inset {
+                    bar_node.left = inset;
+                    bar_node.right = inset;
+                }
                 bar_color.0 = theme.colors().accent_subtle_bar;
             }
         }

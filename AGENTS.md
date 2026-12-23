@@ -200,7 +200,11 @@ which doc to open, and each doc links on to the design notes it relies on.
   (`set_if_neq`, or a compare before assigning a field): every write marks
   the text changed and Bevy lays the whole tree out again, so a color-only
   theme change writes no `TextFont` and a font-only one no `TextColor`
-  (`restyling_text_widgets_*` in `tests/headless/theme.rs`). A widget that owns only
+  (`restyling_text_widgets_*` in `tests/headless/theme.rs`). The same holds for `Node`:
+  borrowing a field from `Mut<Node>` marks it changed, so compare first, or edit a clone and
+  `set_if_neq` it, and never set one field from two restyle systems
+  (`restyling_widgets_with_an_unchanged_theme_marks_no_node_changed`; a new widget goes in
+  `spawn_boxed_widgets` there). A widget that owns only
   some `TextFont` fields compares those before assigning. A new widget with
   text follows the same rule.
   A widget with an interaction state (hovered, pressed, selected) takes its

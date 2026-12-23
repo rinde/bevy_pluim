@@ -373,22 +373,24 @@ fn theme_push_button(
             toggle,
         );
         let on = state.on;
+        let mut wanted = node.clone();
         background_color.0 = background_for(theme.colors(), state);
         border_color.set_all(theme.colors().border);
-        node.border = UiRect::all(theme.border_thickness);
-        node.flex_direction = placement.flex_direction();
+        wanted.border = UiRect::all(theme.border_thickness);
+        wanted.flex_direction = placement.flex_direction();
         let compact = *size == ButtonSize::Compact;
         if compact {
-            node.border_radius = BorderRadius::all(theme.compact_button_radius);
+            wanted.border_radius = BorderRadius::all(theme.compact_button_radius);
             *box_shadow = BoxShadow::default();
-            node.padding = theme.compact_button_padding;
-            node.height = theme.compact_button_height;
+            wanted.padding = theme.compact_button_padding;
+            wanted.height = theme.compact_button_height;
         } else {
-            node.border_radius = BorderRadius::all(theme.control_radius);
+            wanted.border_radius = BorderRadius::all(theme.control_radius);
             *box_shadow = theme.small_shadow().into();
-            node.padding = theme.item_padding;
-            node.height = Val::Auto;
+            wanted.padding = theme.item_padding;
+            wanted.height = Val::Auto;
         }
+        node.set_if_neq(wanted);
         let (font_size, weight) = if compact {
             (theme.font_size_small, FontWeight::SEMIBOLD)
         } else {

@@ -629,7 +629,10 @@ fn theme_text_fields(
         selection_radius: 0.0,
     };
     for (refs, mut node, mut border, mut background, disabled) in iter {
-        node.border_radius = BorderRadius::all(theme.control_radius);
+        let radius = BorderRadius::all(theme.control_radius);
+        if node.border_radius != radius {
+            node.border_radius = radius;
+        }
         *border = BorderColor::all(colors.border);
         background.0 = colors.card_surface;
         let (text, placeholder, icon) = if disabled {

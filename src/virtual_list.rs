@@ -969,7 +969,9 @@ fn theme_virtual_lists(
         background.0 = theme.colors().background_primary;
         for &row in &state.rows {
             if let Ok(mut node) = rows.get_mut(row) {
-                virtual_list.style_row(&mut node, &theme);
+                let mut wanted = node.clone();
+                virtual_list.style_row(&mut wanted, &theme);
+                node.set_if_neq(wanted);
             }
         }
     }
