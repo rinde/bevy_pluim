@@ -20,7 +20,7 @@ use bevy::ui_widgets::{
 use bevy::window::{PrimaryWindow, Window, WindowPlugin};
 use bevy_pluim::UiRoot;
 use bevy_pluim::WidgetsPlugin;
-use bevy_pluim::combo::{Combo, ComboState};
+use bevy_pluim::combo::{Combo, ComboRefs, ComboState};
 use bevy_pluim::icon_button::{IconButton, IconButtonSize};
 use bevy_pluim::numeric_stepper::{NumericStepper, Value};
 use bevy_pluim::push_button::PushButton;
@@ -1751,6 +1751,42 @@ fn a_scroll_thumb_over_ten_thousand_rows_is_long_enough_to_grab() {
         assert_eq!(thumb_size(&app, vertical), Vec2::new(10.0, expected));
         assert_eq!(thumb_size(&app, horizontal), Vec2::new(expected, 10.0));
     }
+}
+
+#[test]
+fn the_thumb_of_a_long_combo_popup_is_long_enough_to_grab() {
+    let mut app = headless_app();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let combo = app
+        .world_mut()
+        .spawn((
+            Combo,
+            Selection::builder()
+                .zero_or_one()
+                .build_with_items((0..1_000).map(|i| Item::new(i.to_string()))),
+            ChildOf(root),
+        ))
+        .id();
+    settle_frames(&mut app);
+    app.world_mut().entity_mut(combo).insert(ComboState::Open);
+    settle_frames(&mut app);
+    let list = app.world().get::<ComboRefs>(combo).unwrap().list();
+    let bar = app
+        .world_mut()
+        .query::<(Entity, &Scrollbar)>()
+        .iter(app.world())
+        .find(|(_, bar)| bar.target == list)
+        .map(|(entity, _)| entity)
+        .unwrap();
+    lay_out(
+        &mut app,
+        list,
+        Vec2::new(100.0, 200.0),
+        Vec2::new(100.0, 28_000.0),
+    );
+    lay_out(&mut app, bar, Vec2::new(10.0, 200.0), Vec2::ZERO);
+    app.update();
+    assert_eq!(thumb_size(&app, bar), Vec2::new(10.0, 24.0));
 }
 
 #[test]
