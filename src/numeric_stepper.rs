@@ -9,7 +9,6 @@ mod value;
 use accesskit::{Node as AccessNode, Role};
 use bevy::a11y::AccessibilityNode;
 use bevy::asset::HandleTemplate;
-use bevy::asset::RenderAssetUsages;
 use bevy::ecs::lifecycle::HookContext;
 use bevy::ecs::template::{SpecializeFromTemplate, Template, TemplateContext};
 use bevy::ecs::world::DeferredWorld;
@@ -18,13 +17,12 @@ use bevy::input::keyboard::KeyboardInput;
 use bevy::input_focus::{FocusedInput, InputFocus};
 use bevy::picking::cursor::{EntityCursor, OverrideCursor};
 use bevy::prelude::*;
-use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::ui::InteractionDisabled;
 use bevy::ui_widgets::Activate;
 use bevy::window::SystemCursorIcon;
 use itertools::Either;
 
-use crate::glyph_images::{GlyphKey, shared};
+use crate::glyph_images::{GLYPH_SIZE, GlyphKey, box_distance, from_distance, shared};
 use crate::icon_button::{IconButton, IconButtonSize};
 use crate::scroll_area::OwnsTouchDrag;
 use crate::theme::Theme;
@@ -226,31 +224,15 @@ impl FromTemplate for NumericStepper {
 }
 
 fn glyph(plus: bool) -> Image {
-    const SIZE: u32 = 16;
-    let mut data = vec![0u8; (SIZE * SIZE * 4) as usize];
-    for y in 0..SIZE {
-        for x in 0..SIZE {
-            let horizontal = (7..9).contains(&y) && (2..14).contains(&x);
-            let vertical = plus && (7..9).contains(&x) && (2..14).contains(&y);
-            if horizontal || vertical {
-                let at = ((y * SIZE + x) * 4) as usize;
-                if let Some(pixel) = data.get_mut(at..at + 4) {
-                    pixel.copy_from_slice(&[255; 4]);
-                }
-            }
+    from_distance(|p| {
+        let p = p - Vec2::splat(GLYPH_SIZE / 2.0);
+        let minus = box_distance(p, Vec2::new(6.0, 1.0));
+        if plus {
+            minus.min(box_distance(p, Vec2::new(1.0, 6.0)))
+        } else {
+            minus
         }
-    }
-    Image::new(
-        Extent3d {
-            width: SIZE,
-            height: SIZE,
-            depth_or_array_layers: 1,
-        },
-        TextureDimension::D2,
-        data,
-        TextureFormat::Rgba8UnormSrgb,
-        RenderAssetUsages::default(),
-    )
+    })
 }
 
 impl NumericStepper {
