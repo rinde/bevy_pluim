@@ -760,7 +760,7 @@ fn on_activate(
     }
 }
 
-/// Stops the arrow keys while a button of the stepper has the focus, so directional navigation
+/// Stops the arrow, Home, End and Page keys while a button of the stepper has the focus, so directional navigation
 /// never sees them.
 fn on_key_input(
     mut trigger: On<FocusedInput<KeyboardInput>>,
@@ -779,7 +779,7 @@ fn on_key_input(
     if !steppers.contains(stepper) {
         return;
     }
-    // The arrow keys of the number being typed belong to its text field.
+    // The navigation keys of the number being typed belong to its text field.
     if editors.iter().any(|editor| editor.stepper == stepper) {
         return;
     }
@@ -809,9 +809,13 @@ fn on_key_input(
         }
         return;
     }
-    let up = match input.key_code {
-        KeyCode::ArrowUp | KeyCode::ArrowRight => true,
-        KeyCode::ArrowDown | KeyCode::ArrowLeft => false,
+    let move_value: fn(&mut Value) -> bool = match input.key_code {
+        KeyCode::ArrowUp | KeyCode::ArrowRight => Value::increment,
+        KeyCode::ArrowDown | KeyCode::ArrowLeft => Value::decrement,
+        KeyCode::PageUp => |value| value.page(true),
+        KeyCode::PageDown => |value| value.page(false),
+        KeyCode::Home => |value| value.jump(false),
+        KeyCode::End => |value| value.jump(true),
         _ => return,
     };
     let pressed = input.state == ButtonState::Pressed;
@@ -827,16 +831,14 @@ fn on_key_input(
     let Ok(mut value) = values.get_mut(value_entity) else {
         return;
     };
-    if up && value.can_increment() {
-        value.increment();
-    } else if !up && value.can_decrement() {
-        value.decrement();
-    } else {
+    let mut moved = *value;
+    if !move_value(&mut moved) {
         return;
     }
+    *value = moved;
     commands.trigger(ValueChange {
         entity: value_entity,
-        value: *value,
+        value: moved,
     });
 }
 

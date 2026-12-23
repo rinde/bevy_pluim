@@ -6,7 +6,9 @@ use crate::helpers::{
     scrub_stepper_app, single_entity_with, tick, tools, write_fake_hover,
 };
 use bevy::a11y::AccessibilityNode;
-use bevy::input_focus::InputFocus;
+use bevy::input::ButtonState;
+use bevy::input::keyboard::{Key, KeyboardInput};
+use bevy::input_focus::{FocusedInput, InputFocus};
 use bevy::picking::backend::HitData;
 use bevy::picking::events::{Pointer, PointerDrag, PointerPress, pointer_events};
 use bevy::picking::hover::Hovered;
@@ -359,9 +361,6 @@ fn a_stepper_pointed_at_another_value_stops_following_the_old_one() {
 
 #[test]
 fn one_arrow_key_steps_a_reinserted_numeric_stepper_once() {
-    use bevy::input::ButtonState;
-    use bevy::input::keyboard::{Key, KeyboardInput};
-
     let mut app = headless_app();
     let window = app
         .world_mut()
@@ -1230,9 +1229,6 @@ fn the_scrub_track_runs_between_the_buttons_and_the_width_of_a_stepper_can_be_se
 #[test]
 fn reinserting_a_numeric_stepper_while_its_number_editor_is_open_keeps_app_children_and_leaves_no_stale_editor()
  {
-    use bevy::input::ButtonState;
-    use bevy::input::keyboard::{Key, KeyboardInput};
-
     let mut app = headless_app_with(|app| {
         app.add_plugins((bevy::text::TextPlugin, bevy::ui_widgets::TextInputPlugin));
     });
@@ -1487,15 +1483,14 @@ fn a_disabled_stepper_ignores_the_arrow_keys_and_f2() {
         KeyCode::ArrowRight,
         KeyCode::F2,
     ] {
-        app.world_mut()
-            .write_message(bevy::input::keyboard::KeyboardInput {
-                key_code: key,
-                logical_key: bevy::input::keyboard::Key::F2,
-                state: bevy::input::ButtonState::Pressed,
-                text: None,
-                repeat: false,
-                window,
-            });
+        app.world_mut().write_message(KeyboardInput {
+            key_code: key,
+            logical_key: Key::F2,
+            state: ButtonState::Pressed,
+            text: None,
+            repeat: false,
+            window,
+        });
         app.update();
         app.update();
         assert_eq!(stepper_value(&app, stepper), 3, "{key:?}");
@@ -1899,4 +1894,186 @@ fn disabling_a_scrubbed_stepper_shows_hover_under_the_mouse() {
         .colors()
         .hovered_item;
     assert_eq!(background(&app), hovered);
+}
+
+#[derive(Resource, Default)]
+struct KeyChanges(Vec<String>);
+
+/// Presses `key` with a stepper button focused; returns the value and the changes it sent.
+fn press_on_button(app: &mut App, window: Entity, button: Entity, key: KeyCode) -> Vec<String> {
+    app.world_mut()
+        .insert_resource(InputFocus::from_entity(button));
+    app.world_mut().insert_resource(KeyChanges::default());
+    press_text_key(app, window, key, Key::Home);
+    app.world_mut().remove_resource::<KeyChanges>().unwrap().0
+}
+
+fn stepper_with(value: Value) -> (App, Entity, Entity, Entity) {
+    let (mut app, window, _, _) = scrub_stepper_app(0);
+    app.add_observer(
+        |change: On<bevy_pluim::numeric_stepper::ValueChange>, seen: Option<ResMut<KeyChanges>>| {
+            if let Some(mut seen) = seen {
+                seen.0.push(change.value.to_string());
+            }
+        },
+    );
+    let (stepper, decrease, _) = spawn_stepper_of(&mut app, value);
+    (app, window, stepper, decrease)
+}
+
+/// Presses each key in turn: the label then, and the one change sent if the value moved.
+fn assert_keys(value: Value, presses: &[(KeyCode, &str, bool)]) {
+    let (mut app, window, stepper, button) = stepper_with(value);
+    for &(key, shown, moves) in presses {
+        let sent = press_on_button(&mut app, window, button, key);
+        assert_eq!(stepper_label(&app, stepper), shown, "{key:?}");
+        let expected: &[&str] = if moves { &[shown] } else { &[] };
+        assert_eq!(sent, expected, "{key:?}");
+    }
+}
+
+#[test]
+fn home_end_and_page_keys_move_an_integer_stepper_within_its_bounds() {
+    use KeyCode::{End, Home, PageDown, PageUp};
+
+    assert_keys(
+        Value::new_u8(7, 3, 250, 2).unwrap(),
+        &[
+            (PageUp, "27", true),
+            (PageDown, "7", true),
+            (PageDown, "3", true),
+            (PageDown, "3", false),
+            (Home, "3", false),
+            (End, "250", true),
+            (End, "250", false),
+            (PageUp, "250", false),
+            (PageDown, "230", true),
+            (PageUp, "250", true),
+            (Home, "3", true),
+        ],
+    );
+}
+
+#[test]
+fn home_end_and_page_keys_move_a_float_stepper_that_is_off_its_steps() {
+    use KeyCode::{End, Home, PageDown, PageUp};
+
+    // 2.2 is between the steps of 0.5: a page keeps the offset.
+    assert_keys(
+        Value::new_f32(2.2, 0.0, 12.0, 0.5).unwrap(),
+        &[
+            (PageUp, "7.2", true),
+            (PageUp, "12.0", true),
+            (PageUp, "12.0", false),
+            (End, "12.0", false),
+            (PageDown, "7.0", true),
+            (PageDown, "2.0", true),
+            (PageDown, "0.0", true),
+            (PageDown, "0.0", false),
+            (Home, "0.0", false),
+            (End, "12.0", true),
+            (Home, "0.0", true),
+        ],
+    );
+}
+
+#[test]
+fn a_disabled_stepper_ignores_home_end_and_the_page_keys() {
+    let (mut app, window, stepper, button) = stepper_with(Value::new_u8(50, 0, 100, 1).unwrap());
+    disable(&mut app, stepper);
+    for key in [
+        KeyCode::Home,
+        KeyCode::End,
+        KeyCode::PageUp,
+        KeyCode::PageDown,
+    ] {
+        let sent = press_on_button(&mut app, window, button, key);
+        assert!(sent.is_empty(), "{key:?}");
+        assert_eq!(stepper_label(&app, stepper), "50", "{key:?}");
+    }
+}
+
+#[test]
+fn home_end_and_the_page_keys_in_the_number_editor_leave_the_value() {
+    let (mut app, window, stepper, button) = stepper_with(Value::new_u8(50, 0, 100, 1).unwrap());
+    press_on_button(&mut app, window, button, KeyCode::F2);
+    assert!(scrub_editor_input(&app, stepper).is_some());
+    for key in [
+        KeyCode::Home,
+        KeyCode::End,
+        KeyCode::PageUp,
+        KeyCode::PageDown,
+    ] {
+        press_text_key(&mut app, window, key, Key::Home);
+        assert!(scrub_editor_input(&app, stepper).is_some(), "{key:?}");
+        assert_eq!(stepper_value(&app, stepper), 50, "{key:?}");
+    }
+}
+
+#[derive(Resource, Default)]
+struct KeysPastStepper(Vec<KeyCode>);
+
+#[test]
+fn home_end_and_the_page_keys_do_not_leave_the_stepper() {
+    let (mut app, window, stepper, button) = stepper_with(Value::new_u8(50, 0, 100, 1).unwrap());
+    app.init_resource::<KeysPastStepper>();
+    // A stepper without a parent bubbles on to the window.
+    app.world_mut().entity_mut(window).observe(
+        |input: On<FocusedInput<KeyboardInput>>, mut seen: ResMut<KeysPastStepper>| {
+            seen.0.push(input.input.key_code);
+        },
+    );
+    let keys = [
+        KeyCode::Home,
+        KeyCode::End,
+        KeyCode::PageUp,
+        KeyCode::PageDown,
+    ];
+    app.world_mut()
+        .insert_resource(InputFocus::from_entity(button));
+    let send = |app: &mut App, key_code, state, repeat| {
+        app.world_mut().write_message(KeyboardInput {
+            key_code,
+            logical_key: Key::Home,
+            state,
+            text: None,
+            repeat,
+            window,
+        });
+        app.update();
+        app.update();
+    };
+    let send_all = |app: &mut App| {
+        for key in keys {
+            send(app, key, ButtonState::Pressed, false);
+            send(app, key, ButtonState::Pressed, true);
+            send(app, key, ButtonState::Released, false);
+        }
+    };
+
+    // In the middle of the range, then at each bound, then disabled.
+    send_all(&mut app);
+    send(&mut app, KeyCode::End, ButtonState::Pressed, false);
+    assert_eq!(stepper_value(&app, stepper), 100);
+    send_all(&mut app);
+    send(&mut app, KeyCode::Home, ButtonState::Pressed, false);
+    assert_eq!(stepper_value(&app, stepper), 0);
+    send_all(&mut app);
+    disable(&mut app, stepper);
+    app.world_mut()
+        .insert_resource(InputFocus::from_entity(button));
+    send_all(&mut app);
+    assert!(
+        app.world()
+            .get_resource::<KeysPastStepper>()
+            .unwrap()
+            .0
+            .is_empty()
+    );
+
+    send(&mut app, KeyCode::KeyA, ButtonState::Pressed, false);
+    assert_eq!(
+        app.world().get_resource::<KeysPastStepper>().unwrap().0,
+        [KeyCode::KeyA]
+    );
 }

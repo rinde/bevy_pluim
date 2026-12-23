@@ -78,15 +78,32 @@ impl StepRange {
 
     /// One step above `value`; `None` if that passes the maximum or does not raise it.
     pub(crate) fn step_up(self, value: f32) -> Option<f32> {
-        self.stepped(value, 1.0).filter(|next| *next > value)
+        self.stepped(value, 1.0)
+            .filter(|next| *next <= self.max && *next > value)
     }
 
     /// One step below `value`; `None` if that passes the minimum or does not lower it.
     pub(crate) fn step_down(self, value: f32) -> Option<f32> {
-        self.stepped(value, -1.0).filter(|next| *next < value)
+        self.stepped(value, -1.0)
+            .filter(|next| *next >= self.min && *next < value)
     }
 
-    fn stepped(self, value: f32, direction: f64) -> Option<f32> {
+    /// `steps` above `value`, below it when negative, stopping at a bound; `None` if that does
+    /// not move it that way.
+    pub(crate) fn step_by(self, value: f32, steps: f32) -> Option<f32> {
+        self.stepped(value, f64::from(steps))
+            .map(|next| next.clamp(self.min, self.max))
+            .filter(|next| {
+                if steps > 0.0 {
+                    *next > value
+                } else {
+                    *next < value
+                }
+            })
+    }
+
+    /// `steps` from `value`, not yet held to the bounds.
+    fn stepped(self, value: f32, steps: f64) -> Option<f32> {
         let step = f64::from(self.step?);
         let (min, at) = (f64::from(self.min), f64::from(value));
         // Rounding error of the value itself, not of the range; the floor covers values near 0.
@@ -100,12 +117,11 @@ impl StepRange {
             && (f64::from(point as f32) - at).abs() <= tolerance;
         // A value off the grid, as a typed one can be, keeps its offset.
         let target = if on_grid {
-            self.point(index + direction, step)
+            self.point(index + steps, step)
         } else {
-            rounded(direction.mul_add(step, at), step, at)
+            rounded(steps.mul_add(step, at), step, at)
         };
-        let next = self.settle(target as f32, step);
-        (self.min..=self.max).contains(&next).then_some(next)
+        Some(self.settle(target as f32, step))
     }
 
     /// `value`, or the bound it is within rounding error of, on either side.
