@@ -18,10 +18,15 @@ row, or leaves a selected one, and the popup is done; a selection of many stays 
 and `FocusLost` closes it when the focus leaves the list (Tab away, Shift+Tab to
 the combo's own button, a click on something else; a palette combo's `ColorPaletteDefault` entry is part of the popup, so moving
 between it and the palette is not leaving). A click on the button or in the popup also takes the focus off the
-list (nothing in them is focusable), but that is not leaving: the pointer being on
-either (any pointer, a finger too, in the hover map: `PopupPointers::over`) makes the observer ignore it (and put the focus back on the
-list for a click in the popup, and for a press on the button, which takes the focus to the button: a press
-that slides off toggles nothing, and Escape must still reach the open popup). On a close by losing the focus the focus goes back to the
+list (nothing in them is focusable), but that is not leaving: a press held on the button, or the
+pointer (any pointer, a finger too, in the hover map: `PopupPointers::over`) being on the popup
+while the focus is cleared or moved into the popup, makes the observer ignore it (and put the
+focus back on the list for a click in the popup, and for a press on the button, which takes the
+focus to the button: a press that slides off toggles nothing, and Escape must still reach the open
+popup). A press in the popup can also give the focus to a focusable ancestor, such as a list row
+around the combo; that keeps it open only while `InputFocusVisible` is false, as a press leaves
+it, since Tab can wrap to the same ancestor. A focus moved anywhere else, as by Tab, closes the
+popup wherever the pointer rests. On a close by losing the focus the focus goes back to the
 button only if nothing took it. `ComboState` stays the one source of truth. The
 `combo_keyboard_*` and `color_palette_combo_keyboard_*` files cover it.
 

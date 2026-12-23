@@ -1,6 +1,6 @@
 (
     format_version: 3,
-    name: "Shift+Tab closes a palette combo popup in a modal, and Escape closes one the focus left before the modal",
+    name: "Shift+Tab and Tab close a palette combo popup in a modal, and Escape then closes the modal",
     setup: App(Modal),
     steps: [
         Wait(2),
@@ -21,19 +21,15 @@
         Check(App(Focused(of: Within(Name("modal palette"), Component("ColorPushButton"))))),
         Check(Component(target: Name("modal palette"), path: "ComboState", is: Eq(Closed))),
         Check(Component(target: Name("modal"), path: "ModalState", is: Eq(Open))),
-        // A pointer resting on the popup still holds it open when Tab moves on.
+        // A pointer resting on the popup does not hold it open when Tab moves on.
         Tap(key: Enter),
         Wait(2),
         MoveTo(Within(Name("modal palette popup"), Component("ColorPalette"))),
         Tap(key: Tab),
-        Wait(1),
+        Wait(2),
         Check(Not(App(Focused(of: Within(Name("modal palette popup"), Component("ColorPalette")))))),
-        Check(Component(target: Name("modal palette"), path: "ComboState", is: Eq(Open))),
-        Tap(key: Escape),
-        Wait(1),
         Check(Component(target: Name("modal palette"), path: "ComboState", is: Eq(Closed))),
         Check(Component(target: Name("modal"), path: "ModalState", is: Eq(Open))),
-        Check(Resource(path: "Clicks.0", is: Eq(0))),
         Tap(key: Escape),
         Wait(1),
         Check(Component(target: Name("modal"), path: "ModalState", is: Eq(Closed))),

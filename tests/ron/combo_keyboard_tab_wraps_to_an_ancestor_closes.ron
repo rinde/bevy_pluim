@@ -1,0 +1,21 @@
+(
+    format_version: 3,
+    name: "Tab that wraps to a focusable ancestor closes a popup under a resting pointer",
+    setup: App(ComboInGroup),
+    steps: [
+        Wait(2),
+        Tap(key: Tab),
+        Tap(key: Tab),
+        Tap(key: Tab),
+        Check(App(Focused(of: Within(Name("grouped combo"), Component("ComboButton"))))),
+        Tap(key: Enter),
+        Wait(2),
+        MoveTo(Within(Name("grouped combo"), Component("ComboList"))),
+        Check(Component(target: Name("grouped combo"), path: "ComboState", is: Eq(Open))),
+        Tap(key: Tab),
+        Wait(2),
+        Check(App(Focused(of: Name("group")))),
+        Check(Component(target: Name("grouped combo"), path: "ComboState", is: Eq(Closed))),
+    ],
+    expect: [],
+)

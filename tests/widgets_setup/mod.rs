@@ -13,6 +13,7 @@ use bevy::color::palettes::tailwind::{
     ORANGE_600, PINK_600, PURPLE_600, RED_500, ROSE_600, SKY_600, YELLOW_600,
 };
 use bevy::ecs::spawn::{SpawnIter, SpawnWith};
+use bevy::input_focus::tab_navigation::TabIndex;
 use bevy::prelude::*;
 use bevy::ui::InteractionDisabled;
 use bevy::ui_widgets::{Activate, ValueChange};
@@ -99,6 +100,7 @@ pub enum WidgetsSetup {
     GroupedVirtualList,
     ComboRows,
     FilterComboRows,
+    ComboInGroup,
     FilterCombos,
     ThemeEditor,
     Reveal,
@@ -144,6 +146,7 @@ impl AppSetup for WidgetsSetup {
             Self::GroupedVirtualList => grouped_virtual_list(world),
             Self::ComboRows => combo_rows(world, false),
             Self::FilterComboRows => combo_rows(world, true),
+            Self::ComboInGroup => combo_in_group(world),
             Self::FilterCombos => filter_combos(world),
             Self::ThemeEditor => theme_editor(world),
             Self::Reveal => reveal(world),
@@ -2262,6 +2265,31 @@ fn combo_rows(world: &mut World, filter: bool) {
                 .build_with_items(["a", "b", "c"].map(Item::new)),
         ));
         spawn_theme_button(root);
+    });
+}
+
+/// A focusable group whose combo is the last tab stop, so Tab wraps from its popup to the group.
+fn combo_in_group(world: &mut World) {
+    let root = row_root(world);
+    world.entity_mut(root).with_children(|root| {
+        root.spawn((
+            Name::new("group"),
+            Node {
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+            TabIndex(0),
+        ))
+        .with_children(|group| {
+            spawn_theme_button(group);
+            group.spawn((
+                Combo,
+                Name::new("grouped combo"),
+                Selection::builder()
+                    .zero_or_one()
+                    .build_with_items(countries()),
+            ));
+        });
     });
 }
 
