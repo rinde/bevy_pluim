@@ -91,10 +91,12 @@ the limits, the fling stops at `[0, max]`.
 triggers when the arrow keys, Home or End move its active descendant, a roving
 group when they move its focus, and `focus.rs`'s `scroll_to_tabbed_focus` when
 Tab or Shift+Tab moves the focus: it names the entity that carries the focus
-ring (a list's active row, a text field's box), or the focused one while a list
-has no active row. It runs after the layout and the focus events of the frame
-with the Tab press, so a list already has its active row; a pointer press or
-other focus change scrolls nothing. It finds
+ring (a list's active row, a text field's box, else the focused one), and
+nothing for a list with no active row. A `VirtualList`'s active row may be
+pooled by no row, so `virtual_list.rs`'s `scroll_to_tabbed_row` scrolls to it
+by index instead, as for its arrow keys. Both run after the layout and, for a
+`ListBox`, the focus events of the frame with the Tab press, so a list already
+has its active row; a pointer press or other focus change scrolls nothing. It finds
 the `ScrollContents` above the entity and moves its `ScrollPosition` by the
 least that shows the entity, per axis only where the contents scroll and within
 `[0, max]`; an entity outside any scroll area is left alone, and so is one in a
@@ -107,4 +109,5 @@ entity's laid-out position, so it is one layout pass behind like the wheel's
 follows the `ScrollPosition` it sets
 (`scroll_area_keyboard_scrolls_item_into_view.ron`,
 `scroll_area_tab_scrolls_the_focus_into_view.ron`,
-`scroll_area_tab_scrolls_the_active_row_into_view.ron`).
+`scroll_area_tab_scrolls_the_active_row_into_view.ron`,
+`virtual_list_tab_scrolls_to_the_selected_row.ron`).

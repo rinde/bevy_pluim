@@ -18,6 +18,7 @@ use bevy::ui_widgets::{Activate, ActiveDescendant, ListItem, ScrollIntoView, Tab
 
 use crate::select::SelectionParam;
 use crate::theme::Theme;
+use crate::virtual_list::VirtualList;
 
 /// Width of the focus ring, in logical pixels.
 pub(crate) const FOCUS_RING_WIDTH: f32 = 2.0;
@@ -40,6 +41,7 @@ impl Plugin for FocusPlugin {
             .add_systems(
                 PostUpdate,
                 scroll_to_tabbed_focus
+                    .run_if(tab_just_pressed)
                     .after(InputFocusSystems::FocusChangeEvents)
                     .after(UiSystems::PostLayout),
             )
@@ -506,22 +508,28 @@ fn ringed_by(
     }
 }
 
-/// Scrolls what Tab gave the focus to into view; a list with no active row is shown itself.
+/// Whether Tab went down this frame.
+pub(crate) fn tab_just_pressed(keys: Option<Res<ButtonInput<KeyCode>>>) -> bool {
+    keys.is_some_and(|keys| keys.just_pressed(KeyCode::Tab))
+}
+
+/// Scrolls what Tab gave the focus to into view; a [`VirtualList`] scrolls to its own row.
 fn scroll_to_tabbed_focus(
-    keys: Option<Res<ButtonInput<KeyCode>>>,
     focus: Res<InputFocus>,
+    virtual_lists: Query<(), With<VirtualList>>,
     ring_on: Query<&RingOn>,
     active: Query<&ActiveDescendant>,
     mut commands: Commands,
 ) {
-    if !keys.is_some_and(|keys| keys.just_pressed(KeyCode::Tab)) {
-        return;
-    }
-    let Some(focused) = focus.get() else {
+    let Some(focused) = focus
+        .get()
+        .filter(|entity| !virtual_lists.contains(*entity))
+    else {
         return;
     };
-    let entity = ringed_by(focused, &ring_on, &active).unwrap_or(focused);
-    commands.trigger(ScrollIntoView { entity });
+    if let Some(entity) = ringed_by(focused, &ring_on, &active) {
+        commands.trigger(ScrollIntoView { entity });
+    }
 }
 
 /// Draws the focus ring as an [`Outline`] on the focused entity, or on its [`ActiveDescendant`]

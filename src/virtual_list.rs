@@ -15,7 +15,7 @@ use bevy::ui_widgets::{ActiveDescendant, Button, ListItem};
 use itertools::Either;
 
 use crate::float::UiViewport;
-use crate::focus::{AccessibilitySync, DrawFocusRing, FOCUS_RING_REACH, TabStop};
+use crate::focus::{AccessibilitySync, DrawFocusRing, FOCUS_RING_REACH, TabStop, tab_just_pressed};
 use crate::list::{
     CornerStyle, ItemLabel, ItemViewCreator, ItemViewSpawner, SEPARATED_ITEM_PADDING,
     SEPARATED_LIST_PADDING, SEPARATED_RING_WIDTH, SEPARATED_ROW_GAP, item_background, item_border,
@@ -45,6 +45,12 @@ impl Plugin for VirtualListPlugin {
                 .chain()
                 .before(UiSystems::Layout)
                 .before(DrawFocusRing),
+        )
+        .add_systems(
+            PostUpdate,
+            scroll_to_tabbed_row
+                .run_if(tab_just_pressed)
+                .after(UiSystems::PostLayout),
         )
         .add_systems(PostUpdate, sync_accessibility.in_set(AccessibilitySync))
         .add_systems(
@@ -848,14 +854,25 @@ fn navigate(
     state.active = Some(next);
     focus_visible.0 = true;
 
-    let Some(view) = view else {
-        return;
-    };
+    if let Some(view) = view {
+        scroll_to_row(view, &layout, next, count, &views, &mut commands);
+    }
+}
+
+/// Scrolls the area around a list just far enough to show row `index` and its focus ring.
+fn scroll_to_row(
+    view: View,
+    layout: &Rows,
+    index: usize,
+    count: usize,
+    views: &Views,
+    commands: &mut Commands,
+) {
     let Some(area) = view.area else {
         return;
     };
-    let row_top = view.offset + layout.row_top(next) - FOCUS_RING_REACH;
-    let row_bottom = 2.0f32.mul_add(FOCUS_RING_REACH, row_top + layout.row_height(next));
+    let row_top = view.offset + layout.row_top(index) - FOCUS_RING_REACH;
+    let row_bottom = 2.0f32.mul_add(FOCUS_RING_REACH, row_top + layout.row_height(index));
     let scroll = if row_top < view.scroll {
         row_top
     } else if row_bottom > view.scroll + view.height {
@@ -871,6 +888,31 @@ fn navigate(
         position.x = current_position.x;
     }
     commands.entity(area).insert(position);
+}
+
+/// Scrolls to the active row of a list that Tab gave the focus, also when no row shows it yet.
+fn scroll_to_tabbed_row(
+    focus: Res<InputFocus>,
+    lists: Query<(&VirtualList, Option<&VirtualListHeaders>, &VirtualListState)>,
+    views: Views,
+    selections: SelectionParam,
+    mut commands: Commands,
+) {
+    let Some(list) = focus.get() else {
+        return;
+    };
+    let Ok((virtual_list, headers, state)) = lists.get(list) else {
+        return;
+    };
+    let (Some(index), Some((_, items)), Some(view)) = (
+        state.active,
+        selections.get_item_values(list),
+        views.of(list),
+    ) else {
+        return;
+    };
+    let layout = Rows::new(*virtual_list, headers);
+    scroll_to_row(view, &layout, index, items.len(), &views, &mut commands);
 }
 
 /// Makes the first selected item (else the first item) the active row when the list gets the focus.
