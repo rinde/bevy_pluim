@@ -210,18 +210,54 @@ impl GalleryCardView {
     }
 }
 
-/// The children of a [`GalleryCardView`].
+/// The children of a [`GalleryCardView`], for reading.
+///
+/// ```compile_fail
+/// # use bevy::prelude::*;
+/// # use bevy_pluim::gallery::GalleryCardRefs;
+/// let _ = GalleryCardRefs { image: Entity::PLACEHOLDER, layers: Entity::PLACEHOLDER, label: Entity::PLACEHOLDER, detail: Entity::PLACEHOLDER };
+/// ```
+///
+/// ```compile_fail
+/// # use bevy::prelude::*;
+/// # use bevy_pluim::gallery::GalleryCardRefs;
+/// fn change(mut refs: Query<&mut GalleryCardRefs>) {}
+/// bevy::ecs::system::assert_is_system(change);
+/// ```
 #[derive(Component, Debug, Copy, Clone, Reflect)]
 #[reflect(Component)]
+#[component(immutable)]
 pub struct GalleryCardRefs {
+    image: Entity,
+    layers: Entity,
+    label: Entity,
+    detail: Entity,
+}
+
+impl GalleryCardRefs {
     /// The [`Icon`] showing the image.
-    pub image: Entity,
+    #[must_use]
+    pub const fn image(&self) -> Entity {
+        self.image
+    }
+
     /// The box holding the picture layers.
-    pub layers: Entity,
+    #[must_use]
+    pub const fn layers(&self) -> Entity {
+        self.layers
+    }
+
     /// The label text.
-    pub label: Entity,
+    #[must_use]
+    pub const fn label(&self) -> Entity {
+        self.label
+    }
+
     /// The second line.
-    pub detail: Entity,
+    #[must_use]
+    pub const fn detail(&self) -> Entity {
+        self.detail
+    }
 }
 
 /// The layout and groups a [`Gallery`] was built for.

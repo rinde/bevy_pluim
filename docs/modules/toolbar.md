@@ -15,7 +15,7 @@ Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.m
 - Tones: `Danger` turns icon and label `danger_hover_text` when hovered and fills the active button with `danger`; `Warning` shows `WarningText` on `warning_background` when hovered or active.
 - `ToolbarLabels::{Shown (default), Hidden}` (immutable) hides the labels of a `Filled` toolbar (56 x 52 px), without respawning.
 - `Tool::with_key_hint("1")` draws a small hint in the top-right corner; the app binds the key.
-- `ToolbarButtonRefs` is `Filled { icon, label, hint }` or `Underlined { icon, bar, hint }` (`icon()`, `label()`, `bar()`, `hint()`, `style()`).
+- `ToolbarButtonRefs` is a read-only record: `icon()`, `hint()`, `style()`, and `label()` (`Filled` only) or `bar()` (`Underlined` only).
 - Touch: a tap picks, a finger that slides off picks nothing, no hover look stays, and the roving stop follows the tap.
 - Accessibility: `Role::Toolbar` of `Role::Button`s labeled with the tool's label, `toggled` while active.
 
