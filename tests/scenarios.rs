@@ -57,6 +57,7 @@ use bevy_pluim::numeric_stepper::{NumericStepper, Value};
 use bevy_pluim::panel::{Panel, PanelRefs};
 use bevy_pluim::pill::Pill;
 use bevy_pluim::popover::{Popover, PopoverState};
+use bevy_pluim::progress_bar::ProgressBar;
 use bevy_pluim::push_button::PushButton;
 use bevy_pluim::scroll_area::{ScrollArea, ScrollContents};
 use bevy_pluim::segmented_control::SegmentedControl;
@@ -1647,6 +1648,7 @@ fn every_widgets_setup_screen_builds_and_shows_its_theme_button() {
         WidgetsSetup::Toolbar,
         WidgetsSetup::Tooltip,
         WidgetsSetup::Toast,
+        WidgetsSetup::ProgressBar,
         WidgetsSetup::Callout,
         WidgetsSetup::TextFields,
         WidgetsSetup::ButtonNames,
@@ -5246,7 +5248,7 @@ fn the_overview_scroll_area_page_has_rows_and_visible_scroll_bars() {
 
 /// Gallery groups with no touch scenario because they are not interactive, or
 /// are built only from widgets whose own groups have one.
-const GROUPS_WITHOUT_TOUCH: [(&str, &str); 9] = [
+const GROUPS_WITHOUT_TOUCH: [(&str, &str); 10] = [
     (
         "ThemeEditor",
         "a card of steppers, sliders, combos and fields, each covered by its own group",
@@ -5265,6 +5267,7 @@ const GROUPS_WITHOUT_TOUCH: [(&str, &str); 9] = [
         "display only: text on a colored circle or pill",
     ),
     ("Toast", "display only: a timed message"),
+    ("ProgressBar", "display only: how far a task is"),
     ("Callout", "display only: a text pinned to a point"),
     ("Theme", "colors and fonts, no input"),
     ("Accessibility", "the accessibility tree, not input"),
@@ -6277,6 +6280,12 @@ fn widgets_with_and_without_a_node(
     spawn(world, "Link", 200.0, boxed(Link::new("Timetable")));
     spawn(world, "Pill", 200.0, boxed(Pill::new("Idle")));
     spawn(world, "Kbd", 200.0, boxed(Kbd::new("R")));
+    spawn(
+        world,
+        "ProgressBar",
+        300.0,
+        boxed(ProgressBar::new("Loading")),
+    );
     spawn(world, "Callout", 200.0, boxed(Callout::new("Hi")));
     spawn(world, "TextField", 200.0, boxed(TextField::new("Delft")));
     spawn(

@@ -53,6 +53,7 @@ pub mod pill;
 pub mod popover;
 pub(crate) mod popup;
 mod primary_press;
+pub mod progress_bar;
 pub mod push_button;
 pub mod reveal;
 pub mod scroll_area;
@@ -120,6 +121,7 @@ use crate::pill::PillPlugin;
 use crate::popover::PopoverPlugin;
 use crate::popup::PopupPlugin;
 use crate::primary_press::PrimaryPressPlugin;
+use crate::progress_bar::ProgressBarPlugin;
 use crate::push_button::PushButtonPlugin;
 use crate::reveal::RevealPlugin;
 use crate::scroll_area::{ScrollAreaPlugin, TouchPans};
@@ -180,6 +182,7 @@ impl Plugin for WidgetsPlugin {
             .add_plugins(IconButtonPlugin)
             .add_plugins(KbdPlugin)
             .add_plugins(PillPlugin)
+            .add_plugins(ProgressBarPlugin)
             .add_plugins(LineBadgePlugin)
             .add_plugins(BadgePlugin)
             .add_plugins(FilterChipsPlugin)

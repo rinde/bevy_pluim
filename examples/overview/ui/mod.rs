@@ -58,6 +58,7 @@ use bevy_pluim::numeric_stepper::{NumericStepper, Value};
 use bevy_pluim::panel::{Panel, PanelRefs};
 use bevy_pluim::pill::{Pill, PillTone};
 use bevy_pluim::popover::{Popover, PopoverClosed};
+use bevy_pluim::progress_bar::{Progress, ProgressBar};
 use bevy_pluim::push_button::{ButtonSize, IconPlacement, PushButton};
 use bevy_pluim::scroll_area::ScrollArea;
 use bevy_pluim::segmented_control::{ItemIcon, SegmentLabels, SegmentedControl};

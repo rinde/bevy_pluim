@@ -56,6 +56,16 @@ pub(super) fn feedback(spawner: In<StackChildSpawner>, icon: Res<Icon>, mut comm
                         })
                     })
                     --
+                    @variant("Progress bar", bsn! {
+                        ~{ProgressBar::new("Loading map")}
+                        ~{Progress::Done(0.4)}
+                    })
+                    --
+                    @variant("Progress bar: unknown length", bsn! {
+                        ~{ProgressBar::new("Generating map")}
+                        ~{Progress::Unknown}
+                    })
+                    --
                     @variant("Modal: a dialog over a backdrop", bsn! {
                         ~{PushButton::from_label("Open a modal")}
                         on(|_: On<Activate>, mut commands: Commands, cross: Res<Icon>, root: Single<Entity, With<UiRoot>>| {
