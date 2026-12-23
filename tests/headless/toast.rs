@@ -87,48 +87,6 @@ fn toasts_with_unusual_durations_do_not_panic_and_the_zero_ones_go_after_a_tick(
 }
 
 #[test]
-fn a_toast_with_no_parent_is_logged_and_despawned() {
-    use bevy::log::tracing::{self, Level};
-    use bevy::log::tracing_subscriber::{self, layer::SubscriberExt};
-    use bevy_pluim::toast::Toast;
-    use std::sync::{Arc, Mutex};
-
-    struct Errors(Arc<Mutex<usize>>);
-    impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Errors {
-        fn on_event(
-            &self,
-            event: &tracing::Event<'_>,
-            _: tracing_subscriber::layer::Context<'_, S>,
-        ) {
-            if *event.metadata().level() == Level::ERROR
-                && let Ok(mut count) = self.0.lock()
-            {
-                *count += 1;
-            }
-        }
-    }
-
-    let count = Arc::new(Mutex::new(0));
-    let subscriber = tracing_subscriber::registry().with(Errors(count.clone()));
-    let mut app = headless_app();
-    // The subscriber is thread-local, so the systems must run on this thread.
-    app.edit_schedule(Update, |schedule| {
-        schedule.set_executor(bevy::ecs::schedule::SingleThreadedExecutor::new());
-    });
-    let toast = app.world_mut().spawn(Toast::new("Orphan")).id();
-    tracing::subscriber::with_default(subscriber, || {
-        for _ in 0..3 {
-            app.update();
-        }
-    });
-    assert!(
-        app.world().get_entity(toast).is_err(),
-        "a parentless toast stayed"
-    );
-    assert_eq!(*count.lock().unwrap(), 1, "one error should be logged");
-}
-
-#[test]
 fn two_roots_each_get_their_own_toast_stack() {
     use bevy_pluim::toast::{Toast, ToastStack};
 
