@@ -781,6 +781,15 @@ pub fn combo_value(app: &App, button: Entity) -> String {
 }
 
 pub fn press_key_on(app: &mut App, key_code: KeyCode) {
+    send_press(app, key_code, false);
+}
+
+/// Sends the repeated press of a held key.
+pub fn hold_key_on(app: &mut App, key_code: KeyCode) {
+    send_press(app, key_code, true);
+}
+
+fn send_press(app: &mut App, key_code: KeyCode, repeat: bool) {
     use bevy::input::ButtonState;
     use bevy::input::keyboard::{Key, KeyboardInput};
 
@@ -794,7 +803,7 @@ pub fn press_key_on(app: &mut App, key_code: KeyCode) {
         logical_key: Key::Unidentified(bevy::input::keyboard::NativeKey::Unidentified),
         state: ButtonState::Pressed,
         text: None,
-        repeat: false,
+        repeat,
         window,
     });
     app.update();

@@ -77,7 +77,7 @@ which doc to open, and each doc links on to the design notes it relies on.
 - [`theme_editor.rs`](docs/modules/theme_editor.md): `ThemeEditor`: a card that edits the `Theme` in use, every color slot and number, while the widgets follow.
 - [`tailwind.rs`](docs/modules/tailwind.md): The 242 Tailwind colors and `color_name`, for color pickers and accessible names.
 - [`focus.rs`](docs/modules/focus.md): Crate-private keyboard focus: tab stops, roving groups, the focus ring, hidden-state tracking and the accessibility sync helpers.
-- [`glyph_images.rs`](docs/modules/glyph_images.md): Crate-private per-app cache of the images the library draws (chevron, minus, plus, sun, computer, moon).
+- [`glyph_images.rs`](docs/modules/glyph_images.md): Crate-private per-app cache of the images the library draws (check, chevron, minus, plus, sun, computer, moon).
 - [`disabled.rs`](docs/modules/disabled.md): Crate-private: passes a composite widget's `InteractionDisabled` on to its item buttons, and what draws a disabled entry.
 - [`step_range.rs`](docs/modules/step_range.md): Crate-private bounds and step that `Slider` and a float `Value` snap and step within.
 
@@ -108,6 +108,7 @@ which doc to open, and each doc links on to the design notes it relies on.
 - [`icon_button.rs`](docs/modules/icon_button.md): `IconButton`: an icon-only button with sizes, tones and an optional toggle state.
 - [`link.rs`](docs/modules/link.md): `Link`: clickable text, a button with `Role::Link`.
 - [`color_push_button.rs`](docs/modules/color_push_button.md): `ColorPushButton`: a button showing a color square.
+- [`checkbox.rs`](docs/modules/checkbox.md): `Checkbox`: a box with a label, on or off, over Bevy's headless checkbox.
 - [`numeric_stepper.rs`](docs/modules/numeric_stepper.md): `NumericStepper` and its validated `Value`: - / + buttons, arrow keys, drag to scrub, click or F2 to type.
 - [`slider.rs`](docs/modules/slider.md): `Slider`: a themed horizontal range control over Bevy's headless slider.
 - [`text_field.rs`](docs/modules/text_field.md): `TextField`: a single-line text input with change and commit events.
@@ -259,8 +260,8 @@ which doc to open, and each doc links on to the design notes it relies on.
   registry knows them by name (Bevy's `reflect_auto_register`). A field that
   cannot be reflected gets `#[reflect(ignore)]` with a comment saying why.
   `tests/reflection.rs` fails when a derive is dropped; add a new widget there.
-  The short type paths `Label`, `Popover`, `ScrollArea` and `Slider` are also Bevy's own, so a
-  lookup by short path is ambiguous for those four; use the full path
+  The short type paths `Checkbox`, `Label`, `Popover`, `ScrollArea` and `Slider` are also Bevy's own, so a
+  lookup by short path is ambiguous for those five; use the full path
   (`bevy_pluim::slider::Slider`).
 - **Insert-time configuration is immutable; refs are read-only.** `PushButton`, `IconButton`,
   `Link` and `ColorPushButton` are `#[component(immutable)]`: a live button is changed by building

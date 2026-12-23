@@ -1,16 +1,20 @@
 //! `tooltip` tests.
 
 use crate::helpers::{
-    NodeWrites, give_width, headless_app, node_writes, press_and_drag, record_node_writes,
-    scrub_stepper_app, set_render_target, spawn_toolbar, tick, toolbar_buttons, tooltip_app,
+    NodeWrites, access_of, give_width, headless_app, node_writes, press_and_drag,
+    record_node_writes, reset_accessibility_node, scrub_stepper_app, set_render_target,
+    spawn_toolbar, tick, toolbar_buttons, tooltip_app,
 };
+use bevy::a11y::AccessibilityNode;
 use bevy::picking::hover::Hovered;
 use bevy::picking::pointer::PointerButton;
 use bevy::prelude::*;
 use bevy::ui::{ComputedNode, FixedNode, Pressed, UiGlobalTransform};
 use bevy::window::{PrimaryWindow, Window};
-use bevy_pluim::icon_button::IconButton;
+use bevy_pluim::badge::Badge;
+use bevy_pluim::icon_button::{IconButton, IconButtonSize};
 use bevy_pluim::select::Selection;
+use bevy_pluim::setting_row::SettingRow;
 use bevy_pluim::toolbar::ToolbarStyle;
 use bevy_pluim::tooltip::{Tooltip, TooltipPopup};
 
@@ -379,4 +383,192 @@ fn a_resting_tooltip_marks_no_node_changed() {
         }
     });
     assert!(writes.is_empty(), "written while resting: {writes:?}");
+}
+
+fn description(app: &App, node: Entity) -> Option<String> {
+    access_of(app, node).3
+}
+
+fn described_node(app: &mut App, text: &str) -> Entity {
+    let mut node = accesskit::Node::new(accesskit::Role::Button);
+    node.set_label("Delete");
+    let node = app
+        .world_mut()
+        .spawn((
+            Node::default(),
+            AccessibilityNode::from(node),
+            Tooltip::new(text),
+        ))
+        .id();
+    app.update();
+    node
+}
+
+#[test]
+fn a_tooltip_describes_its_node_and_follows_a_changed_or_removed_tooltip() {
+    let mut app = headless_app();
+    let node = described_node(&mut app, "Pause the game first");
+    assert_eq!(
+        description(&app, node).as_deref(),
+        Some("Pause the game first")
+    );
+    assert!(tooltip_popups(&mut app).is_empty());
+
+    app.world_mut()
+        .entity_mut(node)
+        .insert(Tooltip::new("Removes the line"));
+    app.update();
+    assert_eq!(description(&app, node).as_deref(), Some("Removes the line"));
+
+    app.world_mut().get_mut::<Tooltip>(node).unwrap().text = String::new();
+    app.update();
+    assert_eq!(description(&app, node), None);
+
+    app.world_mut()
+        .entity_mut(node)
+        .insert(Tooltip::new("Back"));
+    app.update();
+    app.world_mut().entity_mut(node).remove::<Tooltip>();
+    app.update();
+    assert_eq!(description(&app, node), None);
+}
+
+#[test]
+fn a_tooltip_that_repeats_the_label_describes_nothing() {
+    let mut app = headless_app();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let button = app
+        .world_mut()
+        .spawn((
+            IconButton::new(Handle::default(), "Pause", IconButtonSize::Regular),
+            ChildOf(root),
+        ))
+        .id();
+    app.update();
+    app.update();
+    assert_eq!(access_of(&app, button).1.as_deref(), Some("Pause"));
+    assert_eq!(description(&app, button), None);
+
+    app.world_mut()
+        .entity_mut(button)
+        .insert(Tooltip::new("Pause the trains"));
+    app.update();
+    assert_eq!(
+        description(&app, button).as_deref(),
+        Some("Pause the trains")
+    );
+
+    app.world_mut().entity_mut(button).insert(IconButton::new(
+        Handle::default(),
+        "Resume",
+        IconButtonSize::Regular,
+    ));
+    app.update();
+    assert_eq!(access_of(&app, button).1.as_deref(), Some("Resume"));
+    assert_eq!(description(&app, button), None);
+}
+
+#[test]
+fn a_reset_accessibility_node_is_described_again_and_an_idle_frame_writes_none() {
+    let mut app = headless_app();
+    let node = described_node(&mut app, "Pause the game first");
+    reset_accessibility_node(&mut app, node);
+    app.update();
+    assert_eq!(
+        description(&app, node).as_deref(),
+        Some("Pause the game first")
+    );
+
+    app.update();
+    let written = |app: &App| {
+        app.world()
+            .entity(node)
+            .get_ref::<AccessibilityNode>()
+            .unwrap()
+            .last_changed()
+    };
+    let before = written(&app);
+    for _ in 0..3 {
+        app.update();
+    }
+    assert_eq!(written(&app), before);
+}
+
+#[test]
+fn a_description_the_app_set_stays_beside_a_tooltip() {
+    let mut app = headless_app();
+    let node = described_node(&mut app, "Tip");
+    app.world_mut()
+        .get_mut::<AccessibilityNode>(node)
+        .unwrap()
+        .set_description("From the app");
+    app.update();
+    assert_eq!(description(&app, node).as_deref(), Some("From the app"));
+
+    app.world_mut()
+        .entity_mut(node)
+        .insert(Tooltip::new("Other tip"));
+    app.update();
+    assert_eq!(description(&app, node).as_deref(), Some("From the app"));
+
+    app.world_mut().entity_mut(node).remove::<Tooltip>();
+    app.update();
+    assert_eq!(description(&app, node).as_deref(), Some("From the app"));
+}
+
+#[test]
+fn a_setting_row_keeps_its_description_beside_a_tooltip() {
+    let mut app = headless_app();
+    let row = app
+        .world_mut()
+        .spawn((
+            SettingRow::new("Theme", "Light or dark"),
+            Tooltip::new("Tip"),
+        ))
+        .id();
+    app.update();
+    app.update();
+    assert_eq!(description(&app, row).as_deref(), Some("Light or dark"));
+    app.world_mut().entity_mut(row).remove::<Tooltip>();
+    app.update();
+    assert_eq!(description(&app, row).as_deref(), Some("Light or dark"));
+}
+
+#[test]
+fn a_badge_describes_its_button_before_the_tooltip_does() {
+    let mut app = headless_app();
+    let node = described_node(&mut app, "Tip");
+    let settle = |app: &mut App| {
+        app.update();
+        app.update();
+    };
+
+    app.world_mut().entity_mut(node).insert(Badge::count(3));
+    settle(&mut app);
+    assert_eq!(description(&app, node).as_deref(), Some("3"));
+
+    for empty in [true, false] {
+        if empty {
+            app.world_mut().entity_mut(node).insert(Badge::new(""));
+        } else {
+            app.world_mut().entity_mut(node).remove::<Badge>();
+        }
+        settle(&mut app);
+        assert_eq!(description(&app, node).as_deref(), Some("Tip"));
+    }
+
+    app.world_mut().entity_mut(node).insert(Badge::new(""));
+    settle(&mut app);
+    let written = |app: &App| {
+        app.world()
+            .entity(node)
+            .get_ref::<AccessibilityNode>()
+            .unwrap()
+            .last_changed()
+    };
+    let before = written(&app);
+    for _ in 0..3 {
+        app.update();
+    }
+    assert_eq!(written(&app), before, "an empty badge rewrites the node");
 }

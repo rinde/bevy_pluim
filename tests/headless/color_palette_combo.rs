@@ -4,8 +4,8 @@ use crate::helpers::{
     BLUE, GREEN, RED, accessibility_changed_at, accessibility_node_of, check_naming_a_combo,
     check_that_hiding_a_panel_closes_the_combo, click, click_row, combo_square, combo_value,
     controls, expanded, headless_app, item_views, items_of, label, label_of, mislabel,
-    no_entity_with, pointer_location, reset_accessibility_node, selected_colors, selection_colors,
-    settle_frames, single_entity_with, three_colors, typed_source,
+    no_entity_with, pointer_location, press_key_on, reset_accessibility_node, selected_colors,
+    selection_colors, settle, settle_frames, single_entity_with, three_colors, typed_source,
 };
 use bevy::a11y::AccessibilityNode;
 use bevy::ecs::system::RunSystemOnce;
@@ -1344,4 +1344,46 @@ fn a_color_palette_combo_takes_its_accessible_name_from_its_accessible_label() {
     let mut app = headless_app();
     let (combo, button) = spawn_palette_combo(&mut app);
     check_naming_a_combo(&mut app, combo, button);
+}
+
+#[test]
+fn down_moves_a_row_in_the_popup_of_a_palette_combo_and_tab_still_leads_to_the_default_entry() {
+    let mut app = headless_app();
+    app.world_mut().spawn((Window::default(), PrimaryWindow));
+    let root = app.world_mut().spawn(Node::default()).id();
+    let combo = app
+        .world_mut()
+        .spawn((
+            ColorPaletteCombo,
+            ColorPaletteDefault::default(),
+            Selection::builder()
+                .zero_or_more()
+                .build_with_items([RED; 14].map(|data| Item { data })),
+            ChildOf(root),
+        ))
+        .id();
+    settle(&mut app);
+    let button = single_entity_with::<ColorPushButton>(&mut app);
+    click(&mut app, button);
+    settle(&mut app);
+    let palette = single_entity_with::<ColorPalette>(&mut app);
+    let swatches = item_views(&app, palette);
+
+    press_key_on(&mut app, KeyCode::ArrowDown);
+    press_key_on(&mut app, KeyCode::ArrowDown);
+    press_key_on(&mut app, KeyCode::Enter);
+    settle(&mut app);
+    assert!(app.world().entity(swatches[12]).contains::<Selected>());
+
+    press_key_on(&mut app, KeyCode::Tab);
+    settle(&mut app);
+    let entry = single_entity_with::<ColorPaletteDefaultButton>(&mut app);
+    assert_eq!(
+        app.world().get_resource::<InputFocus>().unwrap().get(),
+        Some(entry)
+    );
+    assert_eq!(
+        app.world().get::<PaletteComboState>(combo),
+        Some(&PaletteComboState::Open)
+    );
 }

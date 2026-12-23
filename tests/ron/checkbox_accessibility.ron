@@ -1,0 +1,15 @@
+// A checkbox says it is one, with its label, state and whether it is disabled.
+(
+    format_version: 3,
+    name: "a checkbox is a checkbox with a label and a state",
+    setup: App(Checkboxes),
+    steps: [
+        Wait(2),
+        Check(App(Accessible(of: Name("signals checkbox"), role: Some("CheckBox"), label: Some("Show signals"), value: None, states: [NotToggled, Enabled]))),
+        Check(App(Accessible(of: Name("stations checkbox"), role: Some("CheckBox"), label: Some("Show stations"), value: None, states: [Toggled, Enabled]))),
+        Check(App(Accessible(of: Name("disabled checkbox"), role: Some("CheckBox"), label: Some("Locked"), value: None, states: [Toggled, Disabled]))),
+        MoveTo(Name("signals checkbox")), Click(Left),
+        Check(App(Accessible(of: Name("signals checkbox"), role: Some("CheckBox"), label: Some("Show signals"), value: None, states: [Toggled]))),
+    ],
+    expect: [],
+)

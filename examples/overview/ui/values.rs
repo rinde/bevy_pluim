@@ -9,7 +9,9 @@
 )]
 use super::*;
 use bevy::asset::HandleTemplate;
+use bevy::ui::Checked;
 use bevy::ui_widgets::{SliderValue, ValueChange};
+use bevy_pluim::checkbox::Checkbox;
 use bevy_pluim::numeric_stepper::{self, FloatValue, ValueFormat};
 use bevy_pluim::text_field::{TextFieldChange, TextFieldCommit};
 
@@ -52,6 +54,28 @@ pub(super) fn values(spawner: In<StackChildSpawner>, mut commands: Commands) {
                     @variant("Slider: disabled", bsn! {
                         ~{valid_slider(4.0, 0.0, 10.0, Some(1.0)).with_name("Locked")}
                         InteractionDisabled
+                    })
+                    --
+                    @variant("Checkbox: off and on", bsn! {
+                        ~{row()}
+                        Children [
+                            ~{Checkbox::new("Show signals")}
+                            --
+                            ~{Checkbox::new("Show stations")}
+                            Checked
+                        ]
+                    })
+                    --
+                    @variant("Checkbox: disabled", bsn! {
+                        ~{row()}
+                        Children [
+                            ~{Checkbox::new("Locked off")}
+                            InteractionDisabled
+                            --
+                            ~{Checkbox::new("Locked on")}
+                            Checked
+                            InteractionDisabled
+                        ]
                     })
                     --
                     @variant("Stepper: default", bsn! {

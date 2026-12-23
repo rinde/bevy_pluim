@@ -1,6 +1,6 @@
 # `primary_press.rs`
 
-Crate-private guard that lets only a primary button or a finger drive Bevy's headless `Button`, `Slider` and `Scrollbar`, the app's own too.
+Crate-private guard that lets only a primary button or a finger drive Bevy's headless `Button`, `Checkbox`, `Slider` and `Scrollbar`, the app's own too.
 
 Read this before changing `src/primary_press.rs`. When the module's behavior changes, update this file in the same PR.
 
@@ -12,7 +12,8 @@ A press or drag is rejected when its button is not the primary one, or when a se
 
 Bevy's observers run in no set order with ours, and all see the world as it was before any of their commands, so each effect is held back where it can be:
 
-- `Pressed` (buttons, sliders): removed as Bevy's queued insert adds it.
+- `Pressed` (buttons, checkboxes, sliders): removed as Bevy's queued insert adds it.
+- A checkbox's click: Bevy's toggles on it without looking at `Pressed`, so a checkbox that lost a press (rejected here, or taken over through `end_press`) is muted with an `ActivateOnPress`, which its click observer skips. It is removed after its last button's release, or before the next press is sent, since a muted checkbox would toggle on that press. Its click is stopped at the checkbox, as Bevy stops an unmuted one, so no ancestor gets it.
 - `Activate` of an `ActivateOnPress` button, the `ValueChange` of a slider track click and the page scroll of a scroll bar track cannot be taken back. A system before picking's `pointer_events` reads the `PointerInput` presses and the `HoverMap`, then removes `ActivateOnPress`, sets `TrackClick::Drag` and records the target's `ScrollPosition`; a system after it restores all three.
 - Drags: Bevy marks the `SliderDragState` or `ScrollbarDragState` as dragging at `PointerDragStart`; a queued command unmarks it before the first `PointerDrag`. A slider also loses `Pressed` and its pointer capture.
 
@@ -26,5 +27,6 @@ Bevy's observers run in no set order with ours, and all see the world as it was 
 ## Tests
 
 - `tests/headless/button.rs`: which buttons activate, on press too, with Bevy's observers added before and after the library's.
+- `tests/headless/checkbox.rs`, `checkbox_touch.ron`: rejected buttons, pans and long presses on a checkbox.
 - `tests/headless/slider.rs`: `a_secondary_or_middle_press_or_drag_leaves_a_slider_alone` and the tests after it.
 - `tests/headless/scroll_area.rs`: `only_a_primary_press_or_a_finger_drives_a_scroll_bar`.

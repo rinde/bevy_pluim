@@ -2,8 +2,8 @@
 
 use crate::helpers::{
     Drawn, children_of, click_with, despawns_the_source_of_a_widget, drawn_texts, headless_app,
-    points_a_live_selection_at_items_that_are_gone, press_key_on, selected_items, settle_frames,
-    spawn_drawn, spawn_item_source,
+    label, points_a_live_selection_at_items_that_are_gone, press_key_on, selected_items,
+    settle_frames, spawn_drawn, spawn_item_source,
 };
 use bevy::a11y::AccessibilityNode;
 use bevy::input_focus::InputFocus;
@@ -258,4 +258,14 @@ fn a_disabled_virtual_list_changes_no_selection_until_it_is_enabled_again() {
     press_key_on(&mut app, KeyCode::End);
     press_key_on(&mut app, KeyCode::Enter);
     assert_eq!(selected_items(&app, list), items);
+}
+
+#[test]
+fn the_active_virtual_list_row_is_named_by_its_item() {
+    let (mut app, list, _) = focused_virtual_list(SelectionBuilder::zero_or_more);
+    for (key, name) in [(KeyCode::ArrowDown, "Row 2"), (KeyCode::End, "Row 3")] {
+        press_key_on(&mut app, key);
+        let row = app.world().get::<ActiveDescendant>(list).unwrap().0;
+        assert_eq!(label(&app, row.unwrap()), Some(name));
+    }
 }

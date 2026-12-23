@@ -1,4 +1,5 @@
-//! Lets only a primary button or a finger drive Bevy's headless buttons, sliders and scroll bars.
+//! Lets only a primary button or a finger drive Bevy's headless buttons, checkboxes, sliders and
+//! scroll bars.
 
 #![expect(clippy::redundant_pub_crate, reason = "pub would trip unreachable_pub")]
 
@@ -9,8 +10,8 @@ use bevy::picking::pointer::{PointerAction, PointerId, PointerInput};
 use bevy::prelude::*;
 use bevy::ui::{InteractionDisabled, Pressed};
 use bevy::ui_widgets::{
-    ActivateOnPress, Button, Scrollbar, ScrollbarDragState, Slider, SliderDragState, SliderValue,
-    TrackClick, ValueChange,
+    ActivateOnPress, Button, Checkbox, Scrollbar, ScrollbarDragState, Slider, SliderDragState,
+    SliderValue, TrackClick, ValueChange,
 };
 
 /// Guards the headless widgets, which take any pointer button.
@@ -24,6 +25,8 @@ impl Plugin for PrimaryPressPlugin {
             .add_observer(reject_other_presses)
             .add_observer(drop_rejected_press)
             .add_observer(end_other_drags)
+            .add_observer(unmute_on_release)
+            .add_observer(stop_muted_click)
             .add_systems(
                 PreUpdate,
                 (
@@ -58,14 +61,70 @@ fn is_rejected(
         })
 }
 
-/// The button or slider that is about to get a [`Pressed`] it must not keep.
+/// A headless checkbox made to ignore clicks by an [`ActivateOnPress`].
+#[derive(Component, Debug, Copy, Clone)]
+struct Muted;
+
+/// Keeps a checkbox from toggling on the click of a press it lost: Bevy's toggles on any click,
+/// `Pressed` or not. Does nothing to another entity.
+pub(crate) fn mute(commands: &mut Commands, entity: Entity) {
+    commands.queue(move |world: &mut World| {
+        if let Ok(mut entity) = world.get_entity_mut(entity)
+            && entity.contains::<Checkbox>()
+            && !entity.contains::<ActivateOnPress>()
+        {
+            entity.insert((ActivateOnPress, Muted));
+        }
+    });
+}
+
+// Bevy's checkbox swallows its clicks, but not one that has an `ActivateOnPress`.
+fn stop_muted_click(mut click: On<PointerClick>, muted: Query<(), With<Muted>>) {
+    if muted.contains(click.entity) {
+        click.propagate(false);
+    }
+}
+
+// The click comes before the release, so a muted checkbox is done once its last button is up.
+fn unmute_on_release(
+    release: On<PointerRelease>,
+    muted: Query<(), With<Muted>>,
+    pointers: Option<Res<PointerState>>,
+    mut commands: Commands,
+) {
+    let entity = release.entity;
+    if !muted.contains(entity) {
+        return;
+    }
+    let held = pointers.is_some_and(|pointers| {
+        [
+            PointerButton::Primary,
+            PointerButton::Secondary,
+            PointerButton::Middle,
+        ]
+        .into_iter()
+        .filter(|&button| button != release.button)
+        .filter_map(|button| pointers.get(release.pointer.id, button))
+        .any(|state| state.pressing.contains_key(&entity))
+    });
+    if !held {
+        commands
+            .entity(entity)
+            .try_remove::<(ActivateOnPress, Muted)>();
+    }
+}
+
+/// The button, checkbox or slider that is about to get a [`Pressed`] it must not keep.
 #[derive(Resource, Debug, Default)]
 struct RejectedPress(Option<Entity>);
 
 // Bevy's observer only queues its `Pressed`, so this runs first whatever their order.
 fn reject_other_presses(
     press: On<PointerPress>,
-    widgets: Query<(Has<Pressed>, Has<InteractionDisabled>), Or<(With<Button>, With<Slider>)>>,
+    widgets: Query<
+        (Has<Pressed>, Has<InteractionDisabled>),
+        Or<(With<Button>, With<Checkbox>, With<Slider>)>,
+    >,
     pointers: Option<Res<PointerState>>,
     parents: Query<&ChildOf>,
     mut rejected: ResMut<RejectedPress>,
@@ -82,7 +141,10 @@ fn reject_other_presses(
         &parents,
     ) {
         rejected.0 = None;
-    } else if pressed {
+        return;
+    }
+    mute(&mut commands, press.entity);
+    if pressed {
         // Bevy would activate on the click of any button while the primary one holds it.
         commands.entity(press.entity).try_remove::<Pressed>();
     } else if !disabled {
@@ -116,7 +178,15 @@ fn suspend_press_reactions(
     hover_map: Option<Res<HoverMap>>,
     pointers: Option<Res<PointerState>>,
     parents: Query<&ChildOf>,
-    buttons: Query<(), (With<Button>, With<ActivateOnPress>)>,
+    buttons: Query<
+        (),
+        (
+            Or<(With<Button>, With<Checkbox>)>,
+            With<ActivateOnPress>,
+            Without<Muted>,
+        ),
+    >,
+    muted: Query<(), With<Muted>>,
     mut sliders: Query<&mut Slider>,
     bars: Query<&Scrollbar>,
     positions: Query<&ScrollPosition>,
@@ -135,6 +205,12 @@ fn suspend_press_reactions(
         };
         for &hit in hits.keys() {
             for target in std::iter::once(hit).chain(parents.iter_ancestors(hit)) {
+                // Removed before the press is sent, or Bevy's checkbox would toggle on it.
+                if muted.contains(target) {
+                    commands
+                        .entity(target)
+                        .try_remove::<(ActivateOnPress, Muted)>();
+                }
                 if !is_rejected(
                     button,
                     input.pointer_id,
@@ -171,7 +247,10 @@ fn restore_press_reactions(
     mut commands: Commands,
 ) {
     for entity in suspended.activate_on_press.drain(..) {
-        commands.entity(entity).try_insert(ActivateOnPress);
+        commands
+            .entity(entity)
+            .try_insert(ActivateOnPress)
+            .try_remove::<Muted>();
     }
     for (entity, track_click) in suspended.track_clicks.drain(..) {
         if let Ok(mut slider) = sliders.get_mut(entity) {

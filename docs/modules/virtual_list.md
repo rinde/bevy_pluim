@@ -13,6 +13,7 @@ Cross-cutting design: [lists and selection](../design/lists-and-selection.md), [
 - A row shows an `Item<String>`'s text, or `List`'s `ItemViewCreator` fills it, running again on the emptied row when it gets another item.
 - `RowHeight::new(f32)` is finite and at least `MIN_ROW_HEIGHT` (10 px), which bounds the pool. The fields are private.
 - Accessibility: `Role::ListBox` with `size_of_set` the item count; each shown row a list item with `position_in_set` (index + 1).
+- Row names: a default row has its `Item<String>`'s text as its label, updated in the same frame as a hand-over or a text edit, and none when it shows no item or one without a string. The active row (`ActiveDescendant`) is read by that name. An `ItemViewCreator` names its own rows, on `ItemViewSpawner::view` (its `AccessibilityNode`, keeping the node, or an `AccessibleLabel`); both are removed when the row is handed on, before the creator runs again. `sync_accessibility` visits the pooled rows only and writes only on a difference.
 - Look when disabled (see [disabled](disabled.md#look)): Rows of a disabled list look like those of a disabled [`List`](list.md). Disabling a single row is not supported.
 
 ## Selection and keyboard
@@ -42,6 +43,6 @@ Cross-cutting design: [lists and selection](../design/lists-and-selection.md), [
 
 ## Tests and benchmarks
 
-- `invalid_virtual_list_row_heights_are_rejected_and_the_minimum_keeps_the_pool_bounded`, `separated_virtual_list_rejects_a_row_height_at_or_below_its_chrome`, `only_a_primary_click_or_touch_picks_a_virtual_list_row`, `enter_or_space_on_a_selected_virtual_list_row_deselects_it_as_far_as_the_selection_allows`, `a_virtual_list_is_cleared_when_the_source_behind_its_selection_is_despawned`, `lookups_do_not_walk_the_rows`, `a_disabled_virtual_list_changes_no_selection_until_it_is_enabled_again`.
+- `invalid_virtual_list_row_heights_are_rejected_and_the_minimum_keeps_the_pool_bounded`, `separated_virtual_list_rejects_a_row_height_at_or_below_its_chrome`, `only_a_primary_click_or_touch_picks_a_virtual_list_row`, `enter_or_space_on_a_selected_virtual_list_row_deselects_it_as_far_as_the_selection_allows`, `a_virtual_list_is_cleared_when_the_source_behind_its_selection_is_despawned`, `lookups_do_not_walk_the_rows`, `virtual_list_rows_are_named_by_their_item_through_scrolling_and_edits`, `the_active_virtual_list_row_is_named_by_its_item`, `a_custom_virtual_list_row_loses_the_apps_name_when_handed_to_another_item`, `a_disabled_virtual_list_changes_no_selection_until_it_is_enabled_again`.
 - `virtual_list_keyboard_pages.ron`, `virtual_list_tab_scrolls_to_the_selected_row.ron`, `virtual_list_separated_ring_follows_selection.ron`, `virtual_list_separated_keyboard_pages.ron` (`SeparatedVirtualList`), `virtual_list_headers_scrolls_and_picks.ron` (`GroupedVirtualList`).
 - Workloads `virtual-list`, `virtual-lists`, `virtual-list-scrolling`, `virtual-list-pickers`.

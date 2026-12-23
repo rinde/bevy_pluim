@@ -1,0 +1,32 @@
+// Tab skips a disabled checkbox, Space toggles, and only the left button clicks.
+(
+    format_version: 3,
+    name: "keys and mouse buttons on checkboxes",
+    setup: App(Checkboxes),
+    steps: [
+        Wait(2),
+        Capture(name: "on", value: Resource(path: "Theme.colors.accent")),
+        Capture(name: "off", value: Resource(path: "Theme.colors.card_surface")),
+        Capture(name: "ring", value: Resource(path: "Theme.colors.focus_ring")),
+        Tap(key: Tab), Wait(1),
+        Check(Component(target: Name("signals checkbox"), path: "Outline.color", is: Eq(Captured("ring")))),
+        Tap(key: Space), Wait(2),
+        Check(Component(target: Within(Name("signals checkbox"), Name("CheckboxBox")), path: "BackgroundColor.0", is: Eq(Captured("on")))),
+        Check(Resource(path: "CheckboxChanges.count", is: Eq(1))),
+        Tap(key: Tab), Wait(1),
+        Tap(key: Tab), Wait(1),
+        // Past the disabled one.
+        Check(Component(target: Role(role: Button, label: "Change theme"), path: "Outline.color", is: Eq(Captured("ring")))),
+        MoveTo(Name("signals checkbox")),
+        Click(Right),
+        Click(Middle),
+        Check(Resource(path: "CheckboxChanges.count", is: Eq(1))),
+        Click(Left),
+        Check(Resource(path: "CheckboxChanges.count", is: Eq(2))),
+        Check(Component(target: Within(Name("signals checkbox"), Name("CheckboxBox")), path: "BackgroundColor.0", is: Eq(Captured("off")))),
+        MoveTo(Name("disabled checkbox")),
+        Force(Click(Left)),
+        Check(App(Accessible(of: Name("disabled checkbox"), role: Some("CheckBox"), label: Some("Locked"), value: None, states: [Toggled, Disabled]))),
+    ],
+    expect: [],
+)
