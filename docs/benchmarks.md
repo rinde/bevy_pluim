@@ -83,6 +83,7 @@ and a Bevy `trace`/Tracy build for per-system time.
 | `segmented-controls-selection-changing` | 500 `SegmentedControl`s | one control's selection re-inserted per frame, the others unrelated (#709) |
 | `palette-combos-idle` | 50 | closed `ColorPaletteCombo`s over the 242 Tailwind colors, nothing changing (#680) |
 | `combos-idle`, `filter-combos-idle` | 500 closed combos of 3 items | idle `Combo`s or `FilterCombo`s (#909) |
+| `long-combos-idle` | 50 | closed `Combo`s of 200 options each, nothing changing (#1110) |
 | `palettes-idle` | 10 | `ColorPalette`s over the 242 Tailwind colors, nothing changing (#909) |
 | `theme-editors-idle` | 1 | `ThemeEditor`s with every popup closed, nothing changing (#680) |
 | `galleries-idle` | 500 `Gallery`s of 3 cards | idle frames of independent galleries (#661) |
@@ -926,3 +927,16 @@ with 5 000 items (10 000 views), one CPU, fifteen alternated runs, reads 8983
 too: no measurable difference in a frame that the views themselves dominate.
 The `Changed<ItemView>` filters also sit in an `Or` with
 `Changed<AccessibilityNode>`, which reads a tick of every view regardless.
+
+## Closed combo popups (#1110)
+
+A `Combo` built a row per option even while its popup was hidden. Its list is now
+dormant while the popup is closed (no `ItemView` children); opening builds the rows
+and the popup shows once placed, one frame after the click.
+
+Release build, 4 threads, the middle of three runs, before / after:
+
+| Workload | Startup (ms) | Mean frame (us) | p95 (us) | Entities | Memory added (MiB) |
+| --- | --- | --- | --- | --- | --- |
+| `long-combos-idle` 50 | 402.1 / 33.8 | 14891 / 2104 | 21914 / 2803 | 31188 / 11186 | 175.7 / 8.1 |
+| `combos-idle` 500 | 197.5 / 125.1 | 8184 / 5610 | 11729 / 9724 | 12888 / 9886 | 59.6 / 35.6 |

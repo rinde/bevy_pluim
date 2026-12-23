@@ -5219,3 +5219,98 @@ fn the_default_entry_of_a_palette_taller_than_the_popup_stays_in_view() {
         "{entry_edges:?} in {popup:?}"
     );
 }
+
+#[test]
+fn a_long_combo_first_shows_its_popup_in_place_with_the_selected_row_in_view() {
+    let mut app = widgets_app();
+    let root = spawn_camera_and_root(app.world_mut());
+    let combo = app
+        .world_mut()
+        .spawn((
+            Combo,
+            Node {
+                margin: UiRect::top(px(300)),
+                width: px(200),
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+            Selection::builder()
+                .zero_or_one()
+                .build_with_items((0..200).map(|n| Item::new(format!("Option {n}")))),
+            ChildOf(root),
+        ))
+        .id();
+    settle(&mut app);
+    let list = app.world().get::<ComboRefs>(combo).unwrap().list();
+    assert!(item_views(&app, list).is_empty());
+
+    // Picked while closed, far below the first page of the popup.
+    let item = app
+        .world()
+        .get::<ItemValues>(combo)
+        .unwrap()
+        .iter()
+        .nth(150)
+        .unwrap();
+    app.world_mut()
+        .run_system_once(move |mut selections: SelectionParam| {
+            selections.update_selection(combo, |selection| selection.set_selection([item]));
+        })
+        .unwrap();
+    for opening in 0..2 {
+        app.world_mut().entity_mut(combo).insert(ComboState::Open);
+        let shown = |app: &App| app.world().get::<InheritedVisibility>(list).unwrap().get();
+        let mut frames = 0;
+        while !shown(&app) {
+            frames += 1;
+            assert!(frames <= 3, "the popup never showed");
+            app.update();
+        }
+        let rows = item_views(&app, list);
+        assert_eq!(rows.len(), 200, "opening {opening}");
+        assert!(app.world().entity(rows[150]).contains::<Selected>());
+        let edges = |app: &App, node: Entity| {
+            let computed = app.world().get::<ComputedNode>(node).unwrap();
+            let center = app
+                .world()
+                .get::<UiGlobalTransform>(node)
+                .unwrap()
+                .translation
+                .y;
+            let scale = computed.inverse_scale_factor();
+            let half = computed.size().y / 2.0;
+            ((center - half) * scale, (center + half) * scale)
+        };
+        let (popup, row) = (edges(&app, list), edges(&app, rows[150]));
+        assert!(
+            popup.0 >= 9.0 && popup.1 <= DEFAULT_WINDOW_SIZE.1 as f32 - 9.0,
+            "in the window: {popup:?}"
+        );
+        assert!(
+            row.0 >= popup.0 && row.1 <= popup.1,
+            "in view: {row:?} {popup:?}"
+        );
+        settle(&mut app);
+        assert_eq!(edges(&app, list), popup, "it moved after showing");
+        assert_eq!(edges(&app, rows[150]), row, "it scrolled after showing");
+
+        app.world_mut().entity_mut(combo).insert(ComboState::Closed);
+        settle(&mut app);
+        assert!(item_views(&app, list).is_empty());
+    }
+}
+
+fn item_views(app: &App, list: Entity) -> Vec<Entity> {
+    app.world()
+        .get::<Children>(list)
+        .map_or_default(|children| {
+            children
+                .iter()
+                .filter(|child| {
+                    app.world()
+                        .entity(*child)
+                        .contains::<bevy_pluim::list::ItemView>()
+                })
+                .collect()
+        })
+}

@@ -22,8 +22,7 @@ Cross-cutting design: [popups](../design/popups.md), [lists and selection](../de
 
 ## Edge cases
 
-- Lazy popup: opening wakes the palette and keeps the popup hidden (`PopupPhase::Placing`) until `place_opened_popups` (`PostUpdate`, after layout) has placed it, so it appears one frame after the click (scenarios `Wait(1)`).
-- Closing hides it; `PopupPhase::Sleeping` despawns the swatches in `Last`, after the closing click's `ValueChange` was handled. A closed popup has no swatches to check.
+- Lazy popup ([popup](popup.md)): the swatches exist only while it is open, and it appears one frame after the click (scenarios `Wait(1)`). A closed popup has no swatches to check.
 
 ## Tests
 
