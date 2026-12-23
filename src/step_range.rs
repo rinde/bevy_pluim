@@ -139,10 +139,14 @@ fn rounded(result: f64, step: f64, base: f64) -> f64 {
 
 /// The decimals that write `number`, an `f32` value, if six or fewer do.
 fn decimals_of(number: f64) -> Option<i32> {
-    (0..=6).find(|decimals| {
-        let scaled = number.abs() * 10f64.powi(*decimals);
-        (scaled - scaled.round()).abs() <= scaled * f64::from(f32::EPSILON)
-    })
+    // Exact first: a large `f32` also reads back from a shorter decimal that moves the grid.
+    (0..=6)
+        .find(|&decimals| round_to_decimals(number, decimals).to_bits() == number.to_bits())
+        .or_else(|| {
+            let written = (number as f32).to_bits();
+            (0..=6)
+                .find(|&decimals| (round_to_decimals(number, decimals) as f32).to_bits() == written)
+        })
 }
 
 fn round_to_decimals(value: f64, decimals: i32) -> f64 {
@@ -160,12 +164,28 @@ mod tests {
     }
 
     #[test]
+    #[expect(clippy::excessive_precision, reason = "the exact `f32` values")]
     fn decimals_are_those_of_the_f32_as_written() {
         for (number, decimals) in [(0.1_f32, 1), (0.25, 2), (5.0, 0), (0.0, 0), (-0.05, 2)] {
             assert_eq!(decimals_of(f64::from(number)), Some(decimals), "{number}");
         }
         assert_eq!(decimals_of(f64::from(1.0005_f32)), Some(4));
         assert_eq!(decimals_of(1e-9), None);
+        for (number, decimals) in [(4_194_304.5_f32, 1), (2_097_152.25, 2), (100_000.01, 2)] {
+            assert_eq!(decimals_of(f64::from(number)), Some(decimals), "{number}");
+        }
+    }
+
+    #[test]
+    #[expect(clippy::excessive_precision, reason = "the exact `f32` values")]
+    fn a_large_fractional_minimum_keeps_its_grid() {
+        let upper = range(4_194_304.5, 4_194_310.5, 1.0);
+        assert_eq!(upper.snap(4_194_306.5), 4_194_306.5);
+        assert_eq!(upper.step_up(4_194_304.5), Some(4_194_305.5));
+        assert_eq!(upper.step_down(4_194_306.5), Some(4_194_305.5));
+        let across_zero = range(-2_097_152.25, 2.0, 1.0);
+        assert_eq!(across_zero.snap(-0.3), -0.25);
+        assert_eq!(across_zero.step_up(-1.25), Some(-0.25));
     }
 
     #[test]
