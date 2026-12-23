@@ -86,11 +86,19 @@ touch stops only the fling of the area its press resolves to, and is then not a 
 area, like the wheel; one that does not writes nothing. Non-goal: no rubber band or bounce past
 the limits, the fling stops at `[0, max]`.
 
-## A scroll area scrolls a focused row into view
+## A scroll area scrolls what the keys focus into view
 
 `scroll_into_view` in
 `scroll_area.rs` observes `bevy_ui_widgets::ScrollIntoView`, which a `ListBox`
-triggers when the arrow keys, Home or End move its active descendant. It finds
+triggers when the arrow keys, Home or End move its active descendant, a roving
+group when they move its focus, and `focus.rs`'s `scroll_to_tabbed_focus` when
+Tab or Shift+Tab moves the focus: it names the entity that carries the focus
+ring (a list's active row, a text field's box, else the focused one), and
+nothing for a list with no active row. A `VirtualList`'s active row may be
+pooled by no row, so `virtual_list.rs`'s `scroll_to_tabbed_row` scrolls to it
+by index instead, as for its arrow keys. Both run after the layout and, for a
+`ListBox`, the focus events of the frame with the Tab press, so a list already
+has its active row; a pointer press or other focus change scrolls nothing. It finds
 the `ScrollContents` above the entity and moves its `ScrollPosition` by the
 least that shows the entity, per axis only where the contents scroll and within
 `[0, max]`; an entity outside any scroll area is left alone, and so is one in a
@@ -101,4 +109,7 @@ area's (`combo_taller_than_window_keyboard_scrolls_the_list.ron`). It reads the
 entity's laid-out position, so it is one layout pass behind like the wheel's
 `ComputedNode`. The wheel is untouched, and so is the `Scrollbar`, which
 follows the `ScrollPosition` it sets
-(`scroll_area_keyboard_scrolls_item_into_view.ron`).
+(`scroll_area_keyboard_scrolls_item_into_view.ron`,
+`scroll_area_tab_scrolls_the_focus_into_view.ron`,
+`scroll_area_tab_scrolls_the_active_row_into_view.ron`,
+`virtual_list_tab_scrolls_to_the_selected_row.ron`).
