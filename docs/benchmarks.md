@@ -891,6 +891,5 @@ alternated runs of 1 000 frames and, in brackets, their range (release build,
 The scans cost about 0.6 ms per frame. After the change, five alternated runs of
 `virtual-list` at 1 000 and at 100 000 items give overlapping medians (1397 - 1502
 and 1402 - 1540 us), so the idle frame no longer grows measurably with the items.
-A frame that edits an item still has each
-reader walk that item's table, as before. The summary tick adds one store to each
-mutation of an item.
+A frame that edits an item still has each reader walk that item's table, as
+before. The summary tick adds one store to each mutation of an item.
