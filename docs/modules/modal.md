@@ -15,14 +15,14 @@ Read this before changing `src/modal.rs`. When the module's behavior changes, up
 
 - Escape and the panel's close button (shown when it has a `close_icon`) insert `ModalState::Closed` and trigger `ModalClosed` once; don't observe `PanelClosed` too. Nothing is triggered when the app closes or despawns the modal.
 - A click or tap on the backdrop does not close it, since a stray press would throw away a dialog's input. An app can observe the pointer on the modal.
-- An Escape a widget inside uses first (a `TextField`, a focused popup) does not reach the modal. With a combo popup open inside, an Escape that does reach it closes the popups only.
+- An Escape a widget inside uses first (a `TextField`, a focused popup, a `Popover`) does not reach the modal. With a combo popup open inside, an Escape that does reach it closes the popups only.
 - Closing hides the modal, which closes the popups inside, as [any hidden combo](popup.md#closing) does.
 
 ## Pointer and touch
 
 - A `FixedNode` the size of the window that blocks picking, so nothing behind is hovered, pressed, panned or wheeled.
 - `GlobalZIndex` 900, one more per stacked modal: above the app's UI, below popups and tooltips (1000) and toasts (1100).
-- Opening closes every combo popup open outside it.
+- Opening closes every combo popup open outside it; a popover outside closes as the focus leaves it.
 
 ## Focus
 

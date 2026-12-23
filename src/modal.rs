@@ -15,6 +15,7 @@ use crate::combo::ComboState;
 use crate::float::{Float, WINDOW_MARGIN};
 use crate::focus::is_hidden;
 use crate::panel::{PANEL_WIDTH_PX, Panel, PanelClosed};
+use crate::popup::FocusReturn;
 use crate::theme::Theme;
 
 /// Above the app's UI, below the popups (1000) a modal may hold.
@@ -155,40 +156,6 @@ pub struct ModalClosed {
     pub entity: Entity,
 }
 
-/// On a modal that is open: where the focus goes when it closes.
-#[derive(Component, Clone, Copy, Debug)]
-#[component(immutable, on_remove = Self::on_remove)]
-struct FocusReturn(Option<Entity>);
-
-impl FocusReturn {
-    fn on_remove(mut world: DeferredWorld, context: HookContext) {
-        let modal = context.entity;
-        let Some(&Self(to)) = world.get::<Self>(modal) else {
-            return;
-        };
-        let Some(focused) = world.get_resource::<InputFocus>().map(InputFocus::get) else {
-            return;
-        };
-        // Focus the app has moved elsewhere stays there.
-        let mut current = focused;
-        while let Some(entity) = current
-            && entity != modal
-        {
-            current = world.get::<ChildOf>(entity).map(ChildOf::parent);
-        }
-        if focused.is_some() && current.is_none() {
-            return;
-        }
-        let to = to.filter(|&entity| world.get_entity(entity).is_ok());
-        if let Some(mut focus) = world.get_resource_mut::<InputFocus>() {
-            match to {
-                Some(entity) => focus.set(entity, FocusCause::Navigated),
-                None => focus.clear(),
-            }
-        }
-    }
-}
-
 fn spawn_missing_panel(
     modal: In<Entity>,
     modals: Query<(&Modal, Option<&ModalRefs>)>,
@@ -284,7 +251,7 @@ fn open_combos(
 fn take_focus(
     modal: In<Entity>,
     refs: Query<&ModalRefs, Without<FocusReturn>>,
-    open: Query<&GlobalZIndex, With<FocusReturn>>,
+    open: Query<&GlobalZIndex, (With<FocusReturn>, With<ModalRefs>)>,
     mut focus: ResMut<InputFocus>,
     mut commands: Commands,
 ) {

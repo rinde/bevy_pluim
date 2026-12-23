@@ -41,9 +41,10 @@ use bevy_pluim::list::{
 use bevy_pluim::modal::{Modal, ModalClosed, ModalRefs, ModalState};
 use bevy_pluim::numeric_stepper::{NumericStepper, Value, ValueError, ValueRef};
 use bevy_pluim::panel::{Panel, PanelClosed, PanelRefs};
+use bevy_pluim::popover::{Popover, PopoverClosed, PopoverState};
 use bevy_pluim::push_button::{ButtonSize, NoDefaultHover, PushButton};
 use bevy_pluim::reveal::{RevealControl, RevealGroup};
-use bevy_pluim::scroll_area::{ClearOfCorners, ScrollArea};
+use bevy_pluim::scroll_area::{ClearOfCorners, ScrollArea, ScrollContents};
 use bevy_pluim::segmented_control::{ItemIcon, SegmentLabels, SegmentedControl};
 use bevy_pluim::select::{
     Item, ItemOf, ItemParam, ItemValues, Selection, SelectionParam, SelectionValue,
@@ -105,6 +106,7 @@ pub enum WidgetsSetup {
     ThemeEditor,
     Reveal,
     Modal,
+    Popover,
     NamedSwatches,
 }
 
@@ -127,6 +129,7 @@ impl AppSetup for WidgetsSetup {
             Self::FilterChips => filter_chips(world),
             Self::Panel => panel(world),
             Self::Modal => modal(world),
+            Self::Popover => popover(world),
             Self::ControlPanel => control_panel(world),
             Self::CollapsibleCard => collapsible_card(world),
             Self::SettingRows => setting_rows(world),
@@ -1677,6 +1680,171 @@ fn modal(world: &mut World) {
         for line in 1..=8 {
             body.spawn(Label::regular(format!("Line {line}")));
         }
+    });
+}
+
+/// A button named `name` with a closed popover named `name popover` under `parent`, which its
+/// `Activate` toggles; each `PopoverClosed` counts one click.
+fn popover_anchor(
+    world: &mut World,
+    name: &str,
+    node: Node,
+    parents: (Entity, Entity),
+) -> (Entity, Entity) {
+    let (anchor_parent, popover_parent) = parents;
+    let anchor = world
+        .spawn((
+            PushButton::from_label(name),
+            Name::new(name.to_owned()),
+            ChildOf(anchor_parent),
+        ))
+        .insert(node)
+        .id();
+    let popover = world
+        .spawn((
+            Popover::new(anchor).with_name(format!("{name} details")),
+            PopoverState::Closed,
+            Name::new(format!("{name} popover")),
+            ChildOf(popover_parent),
+        ))
+        .observe(|_: On<PopoverClosed>, mut clicks: ResMut<Clicks>| clicks.0 += 1)
+        .id();
+    world.entity_mut(anchor).observe(
+        move |_: On<Activate>, states: Query<&PopoverState>, mut commands: Commands| {
+            if let Ok(state) = states.get(popover) {
+                commands.entity(popover).insert(state.inverse());
+            }
+        },
+    );
+    (anchor, popover)
+}
+
+fn popover(world: &mut World) {
+    world.init_resource::<Clicks>();
+    let root = row_root(world);
+    let at = |left: Val, right: Val, top: Val, bottom: Val| Node {
+        position_type: PositionType::Absolute,
+        left,
+        right,
+        top,
+        bottom,
+        ..default()
+    };
+    let spot = |left, top| at(px(left), auto(), px(top), auto());
+    let (_, filters) = popover_anchor(world, "filters", spot(300, 100), (root, root));
+    world.entity_mut(filters).with_children(|popover| {
+        popover.spawn((Label::regular("Show"), Name::new("heading")));
+        popover.spawn((
+            Combo,
+            Name::new("popover combo"),
+            Selection::builder()
+                .zero_or_one()
+                .build_with_items(countries()),
+        ));
+        popover.spawn((PushButton::from_label("Apply"), Name::new("apply")));
+    });
+    let (_, tall) = popover_anchor(world, "tall", spot(600, 100), (root, root));
+    world.entity_mut(tall).with_children(|popover| {
+        popover.spawn((PushButton::from_label("First"), Name::new("first")));
+        for line in 1..=40 {
+            popover.spawn(Label::regular(format!("Line {line}")));
+        }
+        popover.spawn((PushButton::from_label("Last"), Name::new("last")));
+    });
+    for (name, node) in [
+        ("top left", spot(0, 0)),
+        ("top right", at(auto(), px(0), px(0), auto())),
+        ("bottom left", at(px(0), auto(), auto(), px(0))),
+        ("bottom right", at(auto(), px(0), auto(), px(0))),
+    ] {
+        let (_, corner) = popover_anchor(world, name, node, (root, root));
+        world.entity_mut(corner).with_children(|popover| {
+            popover.spawn(Label::regular("A line that is wider than the button"));
+            for line in 2..=4 {
+                popover.spawn(Label::regular(format!("Line {line}")));
+            }
+        });
+    }
+    let area = world
+        .spawn((
+            ScrollArea::bundle(|_| {}, true, false),
+            Name::new("area"),
+            Node {
+                position_type: PositionType::Absolute,
+                left: px(900),
+                top: px(100),
+                width: px(200),
+                height: px(160),
+                ..default()
+            },
+            ChildOf(root),
+        ))
+        .id();
+    world.flush();
+    let contents = world.get::<Children>(area).and_then(|children| {
+        children
+            .iter()
+            .find(|&child| world.get::<ScrollContents>(child).is_some())
+    });
+    let Some(contents) = contents else { return };
+    if let Some(mut node) = world.get_mut::<Node>(contents) {
+        node.flex_direction = FlexDirection::Column;
+        node.min_height = px(0);
+    }
+    let (_, row) = popover_anchor(world, "row", Node::default(), (contents, root));
+    world.entity_mut(row).with_children(|popover| {
+        popover.spawn(Label::regular("Of the row"));
+    });
+    world.spawn((
+        Node {
+            height: px(400),
+            width: px(10),
+            flex_shrink: 0.0,
+            ..default()
+        },
+        ChildOf(contents),
+    ));
+    let modal = world
+        .spawn((
+            Modal::new(Panel::new("Edit line")),
+            ModalState::Closed,
+            Name::new("modal"),
+            ChildOf(root),
+        ))
+        .id();
+    world.flush();
+    let body = world
+        .get::<ModalRefs>(modal)
+        .and_then(|refs| world.get::<PanelRefs>(refs.panel()))
+        .map(PanelRefs::body);
+    if let Some(body) = body {
+        let (_, inner) = popover_anchor(world, "details", Node::default(), (body, modal));
+        world.entity_mut(inner).with_children(|popover| {
+            popover.spawn((
+                Combo,
+                Name::new("modal combo"),
+                Selection::builder()
+                    .zero_or_one()
+                    .build_with_items(countries()),
+            ));
+        });
+    }
+    world.entity_mut(root).with_children(|root| {
+        root.spawn((PushButton::from_label("Edit"), Name::new("edit")))
+            .insert(spot(300, 500))
+            .observe(move |_: On<Activate>, mut commands: Commands| {
+                commands.entity(modal).insert(ModalState::Open);
+            });
+        root.spawn((PushButton::from_label("Behind"), Name::new("behind")))
+            .insert(spot(600, 600))
+            .observe(|_: On<Activate>, mut clicks: ResMut<Clicks>| clicks.0 += 100);
+        root.spawn(Node {
+            position_type: PositionType::Absolute,
+            left: px(300),
+            top: px(600),
+            ..default()
+        })
+        .with_children(spawn_theme_button);
     });
 }
 

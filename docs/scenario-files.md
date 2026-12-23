@@ -28,7 +28,7 @@ the numbers of a theme slot, build the scenario in Rust and print
 is `setup: App(Buttons)`: a variant of `WidgetsSetup`, the one
 `#[reflect(AppSetup)]` enum of the tests (`Buttons`, `Combos`, `Lists`,
 `ScrollAreas`, `BreadCrumbs`, `Tabs`, `ColorPalette`, `NamedSwatches`, `NumericStepper`, `Slider`, `SegmentedControls`, `LightDarkToggle`, `FilterChips`,
-`Panel`, `CollapsibleCard`, `SettingRows`, `Badge`, `LineBadges`, `Gallery`, `Toolbar`, `Tooltip`, `Callout`, `Themed`, `IconButtons`, `TextFields`, `VirtualList`, `SeparatedVirtualList`, `GroupedVirtualList`, `ComboRows`, `FilterComboRows`, `ComboInGroup`, `FilterCombos`, `ThemeEditor`, `Reveal`, `Modal`), which spawns a `Camera2d`, the one root `Node` and a screen, each
+`Panel`, `CollapsibleCard`, `SettingRows`, `Badge`, `LineBadges`, `Gallery`, `Toolbar`, `Tooltip`, `Callout`, `Themed`, `IconButtons`, `TextFields`, `VirtualList`, `SeparatedVirtualList`, `GroupedVirtualList`, `ComboRows`, `FilterComboRows`, `ComboInGroup`, `FilterCombos`, `ThemeEditor`, `Reveal`, `Modal`, `Popover`), which spawns a `Camera2d`, the one root `Node` and a screen, each
 with a "Change theme" button.
 - **A screen is a fixture of its own.** It starts from the example of the
   widget it is named after, then adds names, widgets and sizes for testing
@@ -152,6 +152,15 @@ through `ValueRef`), so a file reaches one stepper's button with
 value with `TextOf(Name("u16 stepper"), Exact("11"))`. Move the pointer to the button before every click: a wider
 value moves the buttons. A button at its limit is `InteractionDisabled`, so
 the tester's click on it does nothing (`numeric_stepper_bounds.ron`).
+
+### The `Popover` screen
+
+Each anchor is a push button named after itself, toggling a popover named `NAME popover`, closed
+at first; `Clicks` counts `PopoverClosed`. `filters` (at 300, 100) holds a `heading` label,
+`popover combo` and `apply`; `tall` (600, 100) holds `first`, 40 lines and `last`, so it scrolls;
+`top left`, `top right`, `bottom left` and `bottom right` sit in the window's corners; `row` is in
+the scroll area `area` (at 900, 100); `edit` opens `modal`, whose `details` popover holds
+`modal combo`. `behind` counts 100 `Clicks`.
 
 ### The `CollapsibleCard` screen
 

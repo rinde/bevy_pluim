@@ -47,6 +47,7 @@ pub mod modal;
 pub mod numeric_stepper;
 pub mod panel;
 pub mod pill;
+pub mod popover;
 pub(crate) mod popup;
 mod primary_press;
 pub mod push_button;
@@ -110,6 +111,7 @@ use crate::modal::ModalPlugin;
 use crate::numeric_stepper::NumericStepperPlugin;
 use crate::panel::PanelPlugin;
 use crate::pill::PillPlugin;
+use crate::popover::PopoverPlugin;
 use crate::popup::PopupPlugin;
 use crate::primary_press::PrimaryPressPlugin;
 use crate::push_button::PushButtonPlugin;
@@ -149,6 +151,7 @@ impl Plugin for WidgetsPlugin {
             .add_plugins(PushButtonPlugin)
             .add_plugins(FloatPlugin)
             .add_plugins(PopupPlugin)
+            .add_plugins(PopoverPlugin)
             .add_plugins(ComboPlugin)
             .add_plugins(ThemeEditorPlugin)
             .add_plugins(FilterComboPlugin)
