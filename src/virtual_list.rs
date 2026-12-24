@@ -23,7 +23,7 @@ use crate::list::{
     SEPARATED_LIST_PADDING, SEPARATED_RING_WIDTH, SEPARATED_ROW_GAP, item_border, row_background,
     sync_selected,
 };
-use crate::scroll_area::max_scroll;
+use crate::scroll_area::{ScrollRectIntoView, max_scroll};
 use crate::select::{Item, SelectionParam, SelectionValue};
 use crate::theme::{Theme, one_or_all};
 use crate::{HoverLock, MouseEvent, MouseKind};
@@ -530,6 +530,10 @@ struct View {
     max_scroll: f32,
     /// The height of the view.
     height: f32,
+    /// The window y of the area's top, 0 without one.
+    top: f32,
+    /// The window x of the list's left and right edges.
+    across: Vec2,
 }
 
 impl View {
@@ -583,6 +587,8 @@ impl Views<'_, '_> {
         let (computed, transform) = self.lists.get(list).ok()?;
         let scale = computed.inverse_scale_factor();
         let list_top = computed.size().y.mul_add(-0.5, transform.translation.y) * scale;
+        let left = computed.size().x.mul_add(-0.5, transform.translation.x) * scale;
+        let across = Vec2::new(left, computed.size().x.mul_add(scale, left));
         let area = self.parents.iter_ancestors(list).find(|ancestor| {
             self.areas
                 .get(*ancestor)
@@ -598,6 +604,8 @@ impl Views<'_, '_> {
                 scroll: 0.0,
                 max_scroll: 0.0,
                 height,
+                top: 0.0,
+                across,
             });
         };
         let area_scale = area_computed.inverse_scale_factor();
@@ -613,6 +621,8 @@ impl Views<'_, '_> {
             scroll: scroll.y,
             max_scroll: max_scroll(area_computed).y,
             height: area_height,
+            top: area_top,
+            across,
         })
     }
 }
@@ -994,7 +1004,7 @@ fn navigate(
     focus_visible.0 = true;
 
     if let Some(view) = view {
-        scroll_to_row(view, &layout, next, count, &views, &mut commands);
+        scroll_to_row(list, view, &layout, next, count, &views, &mut commands);
     }
 }
 
@@ -1010,8 +1020,9 @@ fn first_selected_item(
         .position(|(index, item)| selection.is_selected(*item) && !layout.is_header(index))
 }
 
-/// Scrolls the area around a list just far enough to show row `index` and its focus ring.
+/// Scrolls the areas around a list just far enough to show row `index` and its focus ring.
 fn scroll_to_row(
+    list: Entity,
     view: View,
     layout: &Rows,
     index: usize,
@@ -1019,26 +1030,39 @@ fn scroll_to_row(
     views: &Views,
     commands: &mut Commands,
 ) {
-    let Some(area) = view.area else {
-        return;
-    };
     let row_top = view.offset + layout.row_top(index) - FOCUS_RING_REACH;
     let row_bottom = 2.0f32.mul_add(FOCUS_RING_REACH, row_top + layout.row_height(index));
-    let scroll = if row_top < view.scroll {
-        row_top
-    } else if row_bottom > view.scroll + view.height {
-        row_bottom - view.height
-    } else {
-        return;
-    };
-    let max_scroll = view
-        .max_scroll
-        .max(view.offset + layout.content_height(count) + FOCUS_RING_REACH - view.height);
-    let mut position = ScrollPosition(Vec2::new(0.0, scroll.clamp(0.0, max_scroll.max(0.0))));
-    if let Ok((_, _, _, current_position)) = views.areas.get(area) {
-        position.x = current_position.x;
+    let mut scrolled = view.scroll;
+    if let Some(area) = view.area {
+        let wanted = if row_top < view.scroll {
+            Some(row_top)
+        } else if row_bottom > view.scroll + view.height {
+            Some(row_bottom - view.height)
+        } else {
+            None
+        };
+        if let Some(wanted) = wanted {
+            let max_scroll = view
+                .max_scroll
+                .max(view.offset + layout.content_height(count) + FOCUS_RING_REACH - view.height);
+            scrolled = wanted.clamp(0.0, max_scroll.max(0.0));
+            let mut position = ScrollPosition(Vec2::new(0.0, scrolled));
+            if let Ok((_, _, _, current_position)) = views.areas.get(area) {
+                position.x = current_position.x;
+            }
+            commands.entity(area).insert(position);
+        }
     }
-    commands.entity(area).insert(position);
+    let shift = view.top - scrolled;
+    commands.trigger(ScrollRectIntoView {
+        entity: list,
+        rect: Rect::new(
+            view.across.x - FOCUS_RING_REACH,
+            row_top + shift,
+            view.across.y + FOCUS_RING_REACH,
+            row_bottom + shift,
+        ),
+    });
 }
 
 /// Scrolls to the active row of a list that Tab gave the focus, also when no row shows it yet.
@@ -1063,7 +1087,15 @@ fn scroll_to_tabbed_row(
         return;
     };
     let layout = Rows::new(*virtual_list, headers);
-    scroll_to_row(view, &layout, index, items.len(), &views, &mut commands);
+    scroll_to_row(
+        list,
+        view,
+        &layout,
+        index,
+        items.len(),
+        &views,
+        &mut commands,
+    );
 }
 
 /// Makes the first selected item row (else the first item row) the active row when the list gets
