@@ -132,7 +132,9 @@ So `popup.rs`'s `close_hidden_popups` closes an open combo that is hidden itself
 any ancestor (a `Stack` page, a closed `Modal`, any panel), taking its candidates from
 `HiddenDirty` instead of looking at every combo. The focus is cleared if it was in the popup,
 since the button it would return to is hidden too; inside a `Modal` that is still open it
-then goes to the dialog. Showing the panel again opens nothing.
+then goes to the dialog. Showing the panel again opens nothing. A combo opened from code while
+it is already hidden is in no later change, so the system also checks the ones waiting to be
+placed, and closes a hidden one before it shows.
 
 ## Popups are placed against the UI target of their widget, not the primary window (#669)
 

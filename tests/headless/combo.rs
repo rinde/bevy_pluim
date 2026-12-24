@@ -863,6 +863,32 @@ fn hiding_the_panel_of_an_open_combo_closes_it() {
     check_that_hiding_a_panel_closes_the_combo(&mut app, panel, combo, refs.button(), refs.list());
 }
 
+#[test]
+fn a_combo_opened_as_it_spawns_under_a_shown_panel_stays_open() {
+    for kind in COMBO_KINDS {
+        let mut app = headless_app();
+        let panel = app.world_mut().spawn(Node::default()).id();
+        let selection = Selection::builder()
+            .zero_or_one()
+            .build_with_items(["a", "b"].map(|s| Item::new(s.to_string())));
+        let mut combo = app.world_mut().spawn((selection, ChildOf(panel)));
+        match kind {
+            ComboKind::Plain => combo.insert(Combo),
+            ComboKind::Filter => combo.insert(FilterCombo::default()),
+            ComboKind::Palette => combo.insert(ColorPaletteCombo),
+        };
+        let combo = combo.id();
+        app.world_mut().flush();
+        app.world_mut().entity_mut(combo).insert(ComboState::Open);
+        settle_frames(&mut app);
+        assert_eq!(
+            app.world().get::<ComboState>(combo),
+            Some(&ComboState::Open),
+            "{kind:?}"
+        );
+    }
+}
+
 fn combo_of(app: &App, button: Entity) -> Entity {
     app.world().get::<ChildOf>(button).unwrap().parent()
 }
