@@ -8,6 +8,7 @@ use bevy::text::{DEFAULT_REM_SIZE_PX, LineBreak, TextLayout};
 use crate::select::{ChangedItems, ChangedRows, Item};
 use crate::theme::Theme;
 use crate::toolbar::{Tool, ToolbarButton};
+use crate::tooltip::TooltipDescription;
 
 /// The height and minimum width of a badge, in logical pixels at the default rem size.
 const BADGE_SIZE_PX: f32 = 16.0;
@@ -116,6 +117,13 @@ impl BadgeRef {
 #[derive(Component, Clone, Copy, Debug)]
 struct BadgeLabel;
 
+/// The description a badge wrote on its host, and the other one that text holds.
+#[derive(Component, Debug, PartialEq, Eq)]
+struct BadgeDescription {
+    other: Option<String>,
+    written: String,
+}
+
 /// Gives the button of a tool the [`Badge`] of its item, and takes it off when the item has
 /// none.
 fn mirror_item_badges(
@@ -194,6 +202,53 @@ fn badge_node() -> Node {
     }
 }
 
+/// Describes the host by its other description and then the badge's text; without a badge, by
+/// the other description alone.
+fn describe_host(
+    host: Entity,
+    badge: Option<&Badge>,
+    access: &mut Mut<AccessibilityNode>,
+    record: Option<&BadgeDescription>,
+    tooltip: Option<&TooltipDescription>,
+    commands: &mut Commands,
+) {
+    let current = access.description();
+    // Any other text was written since, by the app or a widget.
+    let ours = record.filter(|record| current == Some(record.written.as_str()));
+    let Some(badge) = badge else {
+        if let Some(ours) = ours {
+            match &ours.other {
+                Some(other) => access.set_description(other.as_str()),
+                None => access.clear_description(),
+            }
+        }
+        if record.is_some() {
+            commands.entity(host).remove::<BadgeDescription>();
+        }
+        return;
+    };
+    let other = ours.map_or_else(
+        || {
+            current
+                .filter(|&text| !text.is_empty() && tooltip.is_none_or(|tooltip| tooltip.0 != text))
+        },
+        |ours| ours.other.as_deref(),
+    );
+    let wanted = BadgeDescription {
+        written: other.map_or_else(
+            || badge.text.clone(),
+            |other| format!("{other}, {}", badge.text),
+        ),
+        other: other.map(str::to_owned),
+    };
+    if current != Some(wanted.written.as_str()) {
+        access.set_description(wanted.written.as_str());
+    }
+    if record != Some(&wanted) {
+        commands.entity(host).insert(wanted);
+    }
+}
+
 /// Spawns, updates and despawns the badge node of every button to match its [`Badge`] and the
 /// theme.
 fn sync_badges(
@@ -215,6 +270,8 @@ fn sync_badges(
                 Option<&Badge>,
                 Option<&BadgeRef>,
                 Option<&mut AccessibilityNode>,
+                Option<&BadgeDescription>,
+                Option<&TooltipDescription>,
             ),
             (With<Node>, Or<(With<Badge>, With<BadgeRef>)>),
         >,
@@ -244,24 +301,12 @@ fn sync_badges(
     };
     let mut hosts = hosts.p1();
     for host in wanted {
-        let Ok((host, badge, badge_ref, mut access)) = hosts.get_mut(host) else {
+        let Ok((host, badge, badge_ref, access, record, tooltip)) = hosts.get_mut(host) else {
             continue;
         };
         let badge = badge.filter(|b| !b.text.is_empty());
-        if let Some(access) = access.as_mut() {
-            match badge {
-                Some(badge) if access.description() != Some(badge.text.as_str()) => {
-                    access.set_description(badge.text.as_str());
-                }
-                // Clear only the badge's own text: a `Tooltip` or the app may describe the host.
-                None if badge_ref
-                    .and_then(|r| labels.get(r.0).ok())
-                    .is_some_and(|(text, ..)| access.description() == Some(text.0.as_str())) =>
-                {
-                    access.clear_description();
-                }
-                _ => {}
-            }
+        if let Some(mut access) = access {
+            describe_host(host, badge, &mut access, record, tooltip, &mut commands);
         }
         let Some(badge) = badge else {
             if let Some(BadgeRef(label)) = badge_ref {
