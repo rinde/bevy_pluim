@@ -421,10 +421,8 @@ fn update_entries(
             });
         }
         if data.disabled && !by_entry {
-            // A disabled Bevy button never drops `Pressed` itself.
             commands
                 .entity(entry)
-                .remove::<Pressed>()
                 .insert((InteractionDisabled, DisabledByEntry));
         } else if !data.disabled && by_entry {
             commands

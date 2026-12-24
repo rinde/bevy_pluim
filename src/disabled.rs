@@ -1,5 +1,5 @@
-//! Passes the [`InteractionDisabled`] of a composite widget on to the buttons it spawned, and
-//! what the widgets share to draw a disabled entry.
+//! Ends the press of a disabled widget, passes the [`InteractionDisabled`] of a composite widget
+//! on to the buttons it spawned, and holds what the widgets share to draw a disabled entry.
 
 #![expect(clippy::redundant_pub_crate, reason = "pub would trip unreachable_pub")]
 
@@ -7,6 +7,7 @@ use bevy::prelude::*;
 use bevy::ui::{InteractionDisabled, Pressed};
 
 use crate::focus::{RovingGroup, RovingItem};
+use crate::primary_press;
 
 /// The opacity of a disabled picture or color, which has no text to gray out.
 pub(crate) const DISABLED_OPACITY: f32 = 0.4;
@@ -41,13 +42,15 @@ pub(crate) fn restyle_owner_on<E: Component, S: 'static>(
     );
 }
 
-/// Registers the observers that keep the items of a [`RovingGroup`] disabled with it.
+/// Registers the observers that end a disabled widget's press and keep the items of a
+/// [`RovingGroup`] disabled with it.
 #[derive(Debug, Copy, Clone)]
 pub(crate) struct DisabledPlugin;
 
 impl Plugin for DisabledPlugin {
     fn build(&self, app: &mut App) {
-        app.add_observer(on_item_added)
+        app.add_observer(end_disabled_press)
+            .add_observer(on_item_added)
             .add_observer(on_disabled_added)
             .add_observer(on_disabled_inserted)
             .add_observer(on_disabled_removed);
@@ -57,6 +60,19 @@ impl Plugin for DisabledPlugin {
 /// Marks an item whose [`InteractionDisabled`] is its group's, not the app's.
 #[derive(Component, Debug, Copy, Clone)]
 struct DisabledByOwner;
+
+// Bevy's release observers leave the `Pressed` of a disabled widget in place.
+fn end_disabled_press(
+    add: On<Add<InteractionDisabled>>,
+    pressed: Query<(), With<Pressed>>,
+    mut commands: Commands,
+) {
+    if pressed.contains(add.entity) {
+        commands.entity(add.entity).try_remove::<Pressed>();
+        // Or a checkbox enabled again before the lift would still toggle.
+        primary_press::mute(&mut commands, add.entity);
+    }
+}
 
 fn on_item_added(add: On<Add<RovingItem>>, mut commands: Commands) {
     commands.run_system_cached_with(sync_disabled, add.entity);
@@ -111,10 +127,8 @@ fn sync_disabled(
         };
         if owner_disabled && !disabled {
             // Two inserts: one bundle would look like the app's insert to `on_disabled_inserted`.
-            // A disabled Bevy button never drops `Pressed` itself.
             commands
                 .entity(entity)
-                .remove::<Pressed>()
                 .insert(InteractionDisabled)
                 .insert(DisabledByOwner);
         } else if !owner_disabled && by_owner {

@@ -56,7 +56,7 @@ Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.m
 
 - A - or + held by the primary button or a finger steps after 0.4 s, then every 0.05 s, each step with a `ValueChange`. A long frame is one step. A shorter press is one step on the release; a press that repeated adds none on the release.
 - It stops for good at a bound, when the pointer leaves the button, on a cancel, when the stepper or button is disabled, when the value is retargeted and when the press turns into a scrub. The scrub goes on from the repeated value.
-- At a bound or disabled, the button's `Pressed` is removed, as Bevy's `Button` keeps it on a disabled button.
+- At a bound or disabled, the button's `Pressed` is removed ([disabled](disabled.md)).
 - The buttons show no tooltip on a long press (`NoLongPress`, see [`tooltip.md`](tooltip.md)); the hover tooltip stays.
 - A `HoldRepeat` on the held button lasts until the release or cancel of its pointer, or `Last` with nothing down; a second pointer on it is ignored.
 

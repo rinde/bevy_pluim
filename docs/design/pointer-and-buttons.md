@@ -138,7 +138,9 @@ starts to drag during a primary drag ends that drag.
 
 A button: `Pressed` while held, `Activate`
 on release over the button and on Enter / Space for a focused one, never while
-`InteractionDisabled`. **Only a primary button or a finger** presses or activates one.
+`InteractionDisabled`. A widget disabled while held loses its `Pressed`, and a button
+enabled again before the lift fires no `Activate`
+([`disabled.rs`](../modules/disabled.md)). **Only a primary button or a finger** presses or activates one.
 `WidgetsPlugin` adds `ButtonPlugin` (and `CheckboxPlugin`, `ListBoxPlugin`, `ScrollbarPlugin`, `SliderPlugin` and `TabPlugin`) in
 its `Plugin::finish`, unless the app has it by then (`DefaultPlugins` and the
 tester's `HeadlessPlugins` add all of `UiWidgetsPlugins`; adding twice panics),
