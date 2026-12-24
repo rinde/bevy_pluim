@@ -21,6 +21,7 @@ use crate::button::restyle_on;
 use crate::disabled::restyle_owner_on;
 use crate::focus::{AccessibilitySync, HiddenDirty, collect_hidden_changes, is_hidden, sync_label};
 use crate::indicator::{self, Indicator};
+use crate::list::{NoteViewOf, NoteViews};
 use crate::scroll_area::TouchPans;
 use crate::segmented_control::segment_colors;
 use crate::select::{
@@ -409,21 +410,22 @@ fn sync_accessibility(
     )>,
     items: Query<&Item<String>>,
     changed_items: ChangedItems<String>,
+    views_of_item: Query<&NoteViews>,
 ) {
     for (tab, mut node) in &mut tabs.p0() {
         if let Ok(item) = items.get(tab.item()) {
             sync_label(&mut node, &item.data);
         }
     }
-    let changed_items: EntityHashSet = changed_items.iter().map(|(item, _)| item).collect();
-    if changed_items.is_empty() {
-        return;
-    }
-    for (tab, mut node) in &mut tabs.p1() {
-        if changed_items.contains(&tab.item())
-            && let Ok(item) = items.get(tab.item())
-        {
-            sync_label(&mut node, &item.data);
+    let mut all = tabs.p1();
+    for (item, _) in changed_items.iter() {
+        let (Ok(views), Ok(item)) = (views_of_item.get(item), items.get(item)) else {
+            continue;
+        };
+        for view in views.iter() {
+            if let Ok((_, mut node)) = all.get_mut(view) {
+                sync_label(&mut node, &item.data);
+            }
         }
     }
 }
@@ -651,7 +653,11 @@ fn sync_tabs(
         };
         commands.entity(*bar_ref).with_children(|spawner| {
             spawner
-                .spawn((TabBarTab::new(item_ref, *bar_ref), Node::default()))
+                .spawn((
+                    TabBarTab::new(item_ref, *bar_ref),
+                    NoteViewOf::new(item_ref),
+                    Node::default(),
+                ))
                 .with_children(|parent| {
                     parent.spawn((
                         Text::new(item.data.clone()),
@@ -699,21 +705,22 @@ fn order_tabs(
 /// Shows the current text of each tab's item.
 fn sync_label_text(
     changed_items: ChangedItems<String>,
-    tabs: Query<&TabBarTab>,
-    items: Query<&Item<String>>,
-    mut labels: Query<(&ChildOf, &mut Text), With<TabBarTabLabel>>,
+    items: Query<(&Item<String>, &NoteViews)>,
+    tabs: Query<&Children, With<TabBarTab>>,
+    mut labels: Query<&mut Text, With<TabBarTabLabel>>,
 ) {
-    if changed_items.iter().next().is_none() {
-        return;
-    }
-    for (child_of, mut text) in &mut labels {
-        let Ok(tab) = tabs.get(child_of.parent()) else {
-            continue;
-        };
-        if let Ok(item) = items.get(tab.item())
-            && text.0 != item.data
-        {
-            text.0.clone_from(&item.data);
+    for (item, views) in changed_items
+        .iter()
+        .filter_map(|(item, _)| items.get(item).ok())
+    {
+        for children in views.iter().filter_map(|view| tabs.get(view).ok()) {
+            for &child in children {
+                if let Ok(mut text) = labels.get_mut(child)
+                    && text.0 != item.data
+                {
+                    text.0.clone_from(&item.data);
+                }
+            }
         }
     }
 }
