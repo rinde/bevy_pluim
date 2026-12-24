@@ -19,7 +19,7 @@ The crate is not on crates.io; use it as a git dependency:
 ```toml
 [dependencies]
 bevy = "0.20"
-bevy_pluim = { git = "https://github.com/rinde/bevy-pluim" }
+bevy_pluim = { git = "https://github.com/rinde/bevy_pluim" }
 ```
 
 Pin a `rev` for reproducible builds. 
@@ -77,12 +77,15 @@ fn setup(mut commands: Commands) {
 ## Widgets
 
 Buttons: `PushButton`, `IconButton`, `ColorPushButton`, `Link`.
-Selection: `List`, `VirtualList` (thousands of rows), `Combo`, `ColorPalette`,
-`ColorPaletteCombo`, `SegmentedControl`, `TabBar`, `FilterChips`, `Gallery`,
-`Toolbar`, `Menu`, `BreadCrumbs`, `Stack`.
-Inputs: `Checkbox`, `Switch`, `Slider`, `NumericStepper`, `TextField`, `LightDarkToggle`.
-Layout: `Card`, `Panel`, `Modal`, `ConfirmDialog`, `Popover`, `ScrollArea`, `SettingRow`, `Divider`.
-Display: `Label`, `Icon`, `Kbd`, `Badge`, `LineBadge`, `Pill`, `ProgressBar`, `Spinner`, `Tooltip`, `Toast`.
+Selection: `List`, `VirtualList` (thousands of rows), `Combo`, `FilterCombo`,
+`ColorPalette`, `ColorPaletteCombo`, `SegmentedControl`, `TabBar`, `FilterChips`,
+`Gallery`, `Toolbar`, `Menu`, `ContextMenu`, `BreadCrumbs`, `Stack`.
+Inputs: `Checkbox`, `Switch`, `Slider`, `NumericStepper`, `TextField`, `LightDarkToggle`,
+`ThemeEditor`.
+Layout: `Card`, `CollapsibleCard`, `Panel`, `Modal`, `ConfirmDialog`, `Popover`, `ScrollArea`,
+`SettingRow`, `Divider`, `RevealGroup` with `RevealControl`.
+Display: `Label`, `Icon`, `Kbd`, `Badge`, `LineBadge`, `Pill`, `ProgressBar`, `Spinner`, `Tooltip`, `Toast`,
+`Callout`.
 
 Colors, fonts and radii come from the `Theme` resource; switch modes with
 `Theme::set_mode` or a `LightDarkToggle`. The theme also sets Bevy's

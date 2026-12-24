@@ -158,8 +158,9 @@ which doc to open, and each doc links on to the design notes it relies on.
 - Examples (`just example NAME`, need a window): `overview` (every widget; a new widget or
   variant goes on its page), `hud`, `bench` (headless CPU and memory benchmark) and `gallery`
   (plays the scenario files). See [`docs/examples.md`](docs/examples.md).
-- Tests: `tests/headless/` (one module per widget), scripted scenarios (`tests/scenarios/`,
-  `tests/ron/*.ron`) and GPU-only recordings. See [`docs/testing.md`](docs/testing.md).
+- Tests: `tests/headless/` (one module per widget), `tests/readme.rs` (the README's widget
+  list), scripted scenarios (`tests/scenarios/`, `tests/ron/*.ron`) and GPU-only recordings.
+  See [`docs/testing.md`](docs/testing.md).
 
 ## Conventions
 
@@ -243,7 +244,8 @@ source. Code and comments use American English (`color`, `behavior`, `center`, `
 3. A `theme_my_widgets` system in the pattern of "Styling comes from `Res<Theme>`".
 4. `MouseEvent` observers for hover and press.
 5. `pub mod my_widget;` and `add_plugins(MyWidgetPlugin)` in `lib.rs`.
-6. Its variants on a page of the `overview` example, a one-line row under
+6. Its variants on a page of the `overview` example, its name in the README's
+   list (`tests/readme.rs` checks it), a one-line row under
    [Modules](#modules) and a `docs/modules/my_widget.md` in the shape of the
    others.
 7. A `WidgetsSetup` screen for the scenarios: a variant in
