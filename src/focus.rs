@@ -10,7 +10,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::input::keyboard::KeyboardInput;
 use bevy::input_focus::tab_navigation::TabIndex;
 use bevy::input_focus::{
-    FocusCause, FocusedInput, InputFocus, InputFocusSystems, InputFocusVisible,
+    AcquireFocus, FocusCause, FocusedInput, InputFocus, InputFocusSystems, InputFocusVisible,
 };
 use bevy::prelude::*;
 use bevy::ui::{InteractionDisabled, Selected, UiSystems};
@@ -36,6 +36,11 @@ pub(crate) struct FocusPlugin;
 impl Plugin for FocusPlugin {
     fn build(&self, app: &mut App) {
         app.add_observer(navigate_roving_group)
+            .add_observer(drop_disabled_tab_index::<InteractionDisabled>)
+            .add_observer(drop_disabled_tab_index::<RovingItem>)
+            .add_observer(drop_disabled_tab_index::<TabIndex>)
+            .add_observer(restore_tab_index)
+            .add_observer(keep_focus_on_disabled_item)
             .add_systems(PostUpdate, draw_focus_ring.in_set(DrawFocusRing))
             // After the focus events, which give a list its active row.
             .add_systems(
@@ -176,7 +181,8 @@ pub(crate) const fn node_id(entity: Entity) -> accesskit::NodeId {
 #[require(TabIndex(0))]
 pub(crate) struct TabStop;
 
-/// Marks an item button of a [`RovingGroup`]; [`sync_roving_groups`] owns its [`TabIndex`].
+/// Marks an item button of a [`RovingGroup`]; [`sync_roving_groups`] owns its [`TabIndex`], which
+/// a disabled one does not have.
 #[derive(Component, Clone, Copy, Debug)]
 #[component(immutable)]
 pub(crate) struct RovingItem {
@@ -437,6 +443,39 @@ pub(crate) fn collect_hidden_changes(mut changes: HiddenChanges, mut dirty: ResM
                 }
             }
         }
+    }
+}
+
+// A press focuses whatever has a `TabIndex`, even -1, and the group would then move the focus on.
+fn drop_disabled_tab_index<C: Component>(
+    add: On<Add<C>>,
+    disabled: Query<(), (With<RovingItem>, With<InteractionDisabled>, With<TabIndex>)>,
+    mut commands: Commands,
+) {
+    let entity = add.event().event_target();
+    if disabled.contains(entity) {
+        commands.entity(entity).try_remove::<TabIndex>();
+    }
+}
+
+fn restore_tab_index(
+    remove: On<Remove<InteractionDisabled>>,
+    items: Query<(), With<RovingItem>>,
+    mut commands: Commands,
+) {
+    let entity = remove.event().event_target();
+    if items.contains(entity) {
+        commands.entity(entity).try_insert(TabIndex(-1));
+    }
+}
+
+/// Keeps a press on a disabled item from bubbling on, which would focus or blur something else.
+fn keep_focus_on_disabled_item(
+    mut acquire: On<AcquireFocus>,
+    disabled: Query<(), (With<RovingItem>, With<InteractionDisabled>)>,
+) {
+    if disabled.contains(acquire.focused_entity) {
+        acquire.propagate(false);
     }
 }
 
