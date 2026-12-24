@@ -219,7 +219,9 @@ fn on_insert_combo(
     commands
         .entity(palette_id)
         .insert(PaletteOwner(combo))
-        .observe(popup::close_on_key(combo))
+        .observe(popup::close_on_key(combo));
+    commands
+        .entity(float_id)
         .observe(popup::close_on_focus_lost(combo));
 
     commands
@@ -292,7 +294,6 @@ fn sync_default_entry(
         ))
         .observe(pick_default(combo))
         .observe(close_entry_on_key(combo))
-        .observe(popup::close_on_focus_lost(combo))
         .id();
     commands.entity(combo).insert(PopupParts {
         footer: Some(entry),

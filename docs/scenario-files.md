@@ -28,7 +28,7 @@ the numbers of a theme slot, build the scenario in Rust and print
 is `setup: App(Buttons)`: a variant of `WidgetsSetup`, the one
 `#[reflect(AppSetup)]` enum of the tests (`Buttons`, `Combos`, `Lists`,
 `ScrollAreas`, `BreadCrumbs`, `Tabs`, `ColorPalette`, `NamedSwatches`, `NumericStepper`, `Slider`, `Checkboxes`, `Switches`, `SegmentedControls`, `LightDarkToggle`, `FilterChips`,
-`Panel`, `CollapsibleCard`, `SettingRows`, `Badge`, `LineBadges`, `EllipsisLabels`, `Spinners`, `Gallery`, `Toolbar`, `Tooltip`, `ProgressBar`, `Callout`, `Themed`, `IconButtons`, `TextFields`, `VirtualList`, `SeparatedVirtualList`, `GroupedVirtualList`, `ComboRows`, `FilterComboRows`, `ComboInGroup`, `FilterCombos`, `ThemeEditor`, `Reveal`, `Modal`, `Popover`, `Menu`, `ContextMenu`), which spawns a `Camera2d`, the one root `Node` and a screen, each
+`Panel`, `CollapsibleCard`, `SettingRows`, `Badge`, `LineBadges`, `EllipsisLabels`, `Spinners`, `Gallery`, `Toolbar`, `Tooltip`, `ProgressBar`, `Callout`, `Themed`, `IconButtons`, `TextFields`, `VirtualList`, `SeparatedVirtualList`, `GroupedVirtualList`, `ComboRows`, `FilterComboRows`, `ComboInGroup`, `ComboControls`, `FilterCombos`, `ThemeEditor`, `Reveal`, `Modal`, `Popover`, `Menu`, `ContextMenu`), which spawns a `Camera2d`, the one root `Node` and a screen, each
 with a "Change theme" button.
 - **A screen is a fixture of its own.** It starts from the example of the
   widget it is named after, then adds names, widgets and sizes for testing
@@ -320,6 +320,11 @@ has the same rows with a `filter combo in row a` (b, c) in each.
 
 A focusable `group` holding "Change theme" and a `grouped combo` over the countries, its last
 tab stop, so Tab from the open popup wraps to the group.
+
+### The `ComboControls` screen
+
+A `filter combo` and a `plain combo`, each over a and b (`ZeroOrOne`) with a button of the app's
+own in every row (`edit a`, `edit b`), then "Change theme", the last tab stop.
 
 ### The `IconButtons` screen
 

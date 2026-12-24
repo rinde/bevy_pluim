@@ -11,8 +11,8 @@ Opening a `Combo` or a
 `InputFocus` to the popup's list (the palette, for the palette combo) with
 `FocusCause::Navigated`, so the `ListBox` arrows and Enter / Space work on it; closing
 it, however it was closed, moves the focus back to the button if it was still on the
-list. The observers sit on that list, not on the combo, because a palette combo's popup
-is a child of its root: `FocusedInput<KeyboardInput>` closes the combo on Escape, and
+list. The observers sit on that list or the popup around it, not on the combo, because a palette
+combo's popup is a child of its root: `FocusedInput<KeyboardInput>` closes the combo on Escape, and
 on Enter / Space for a selection of one item at most (the `ListBox` picks the active
 row, or leaves a selected one, and the popup is done; a selection of many stays open),
 and `FocusLost` closes it when the focus leaves the list (Tab away, Shift+Tab to
@@ -26,7 +26,11 @@ focus to the button: a press that slides off toggles nothing, and Escape must st
 popup). A press in the popup can also give the focus to a focusable ancestor, such as a list row
 around the combo; that keeps it open only while `InputFocusVisible` is false, as a press leaves
 it, since Tab can wrap to the same ancestor. A focus moved anywhere else, as by Tab, closes the
-popup wherever the pointer rests. On a close by losing the focus the focus goes back to the
+popup wherever the pointer rests. A focusable control of the app's own in an item view is part
+of the popup: moving from it to something else in the popup keeps the popup open and moving out
+closes it (each combo observes `FocusLost` on its popup, which every focus loss inside bubbles
+to). Moving from the list or search box to such a control keeps the popup open only while a
+pointer rests on it, or by a press. On a close by losing the focus the focus goes back to the
 button only if nothing took it. `ComboState` stays the one source of truth. The
 `combo_keyboard_*` and `color_palette_combo_keyboard_*` files cover it.
 
