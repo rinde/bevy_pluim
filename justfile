@@ -81,6 +81,15 @@ bevy-lint:
 record $option="":
     @case "$option" in "") RECORD_CHECK_ONLY=1 cargo nextest run --test recorded_scenarios_gpu --features record --run-ignored all ;; --save) unset RECORD_CHECK_ONLY; cargo nextest run --test recorded_scenarios_gpu --features record --run-ignored all && echo "recordings are in ${RECORD_DIR:-target/recordings}/<scenario>/index.html" ;; *) echo "usage: just record [--save]" >&2; exit 2 ;; esac
 
+# Compare a picture of every overview page with tests/pictures, drawn by the
+# software GPU (lavapipe) as in CI, e.g. `just pictures tags`.
+pictures *ARGS:
+    WGPU_BACKEND=vulkan WGPU_ADAPTER_NAME=llvmpipe cargo nextest run --test overview_pictures_gpu --features record --run-ignored all --no-fail-fast {{ARGS}}
+
+# Renew the pictures of the overview pages; look at what changed before committing.
+pictures-update *ARGS:
+    RIN_UPDATE_SNAPSHOTS=1 just pictures {{ARGS}}
+
 # Benchmark CPU time and memory, e.g. `just bench -- --workload tooltips --size 5000`.
 bench *ARGS:
     cargo run --release --example bench -- {{ARGS}}

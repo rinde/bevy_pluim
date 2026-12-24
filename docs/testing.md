@@ -15,6 +15,7 @@ When the behavior described here changes, update this file in the same PR.
 | `tests/scenarios/` | Rust scenarios played by `bevy_stagecraft`, one module per widget, a smoke test that every `WidgetsSetup` screen builds, the tests of `WidgetsCheck`, and in `main.rs` the shared helpers and generated per-file tests that play each `tests/ron/` file with the UI drawn to an image (`image_target_app`) and under shuffled schedules, see [Determinism](testing.md#determinism) |
 | `tests/ron_scenarios.rs` | Generated libtest cases for every `.ron` file and each of its default, scale 2 and text 1.5x variants, see [Scenario files](scenario-files.md) |
 | `tests/recorded_scenarios_gpu.rs` | needs `--features record` and a GPU, and is `#[ignore]`d: records every `tests/ron/` file offscreen, see [Recording the scenarios](testing.md#recording-the-scenarios) |
+| `tests/overview_pictures_gpu.rs` | needs `--features record` and a GPU, and is `#[ignore]`d: compares a picture of every `overview` page with `tests/pictures/`, see [Pictures of the overview](testing.md#pictures-of-the-overview) |
 | `tests/common/mod.rs` | `widgets_app()` and `spawn_camera_and_root`, shared by the scenario targets |
 | `tests/widgets_setup/mod.rs` | `WidgetsSetup`, the screens scenarios start from, one per widget, each started from its example but a fixture of its own |
 | `tests/widgets_check/mod.rs` | `WidgetsCheck`, the checks about widget state the tester's built-in ones cannot say (`Selected`) |
@@ -173,7 +174,7 @@ recorder and checks the results without saving recordings. `just record --save`
 writes to `target/recordings/` (`RECORD_DIR` overrides it): per scenario PNGs
 at the step boundaries and every tenth frame, `filmstrip.png`, `scenario.gif`,
 `trace.html`, and `index.html` under `target/recordings/<scenario>/`. Open the
-index and look; no picture is compared with a golden one. Each scenario is an
+index and look; no picture of a scenario is compared with a stored one. Each scenario is an
 ignored, independently runnable test named `record_<scenario>` in
 `recorded_scenarios_gpu`, with separate output directories for parallel runs.
 It needs a GPU, or lavapipe (`mesa-vulkan-drivers libvulkan1` and
@@ -196,6 +197,33 @@ with `cargo clippy --test recorded_scenarios_gpu --features record`.
   the same scenario tests as `just record` on lavapipe. This uses
   `Recorder::check` to run the rendered checks without generating recordings.
   It is not part of `just ci`.
+
+## Pictures of the overview
+
+`tests/pictures/<page>/light.png` and `dark.png` hold what each page of the
+`overview` example looks like at rest, 1280 x 720. `just pictures` draws them
+again and compares; `record` in `ci.yml` runs it, and `just ci` does not.
+
+- **Renew them** with `just pictures-update`, or `just pictures-update NAME` for
+  the tests whose name holds `NAME` (`just pictures-update tags`).
+- **A PR that changes the look includes the new pictures**, and its reviewer
+  looks at them.
+- **A new page** gets a line in `pages!` of `tests/overview_pictures_gpu.rs` and
+  its two pictures. A page without pictures fails, as does a picture without a
+  page.
+- **Use the software GPU.** Both recipes pick lavapipe (`mesa-vulkan-drivers
+  libvulkan1` on Ubuntu), since a real GPU draws other pixels. Where it is not
+  available, take the pictures from the artifact of the failed CI run.
+- **On a mismatch** the picture taken and the difference are in
+  `tests/pictures/<page>/.diagnostics/`; CI keeps them, and the pictures of
+  pages that had none, as the artifact `overview-pictures`.
+- **Tolerance.** A pixel differs when a channel is off by more than 4, and a
+  picture when more than 0.01% of its pixels (92) differ, which absorbs another
+  version of lavapipe. A change smaller than that passes.
+- **At rest.** The page is opened after the first one is built, given 120
+  updates to end its animations, and time is then stopped at zero, so spinners
+  and the unknown-length progress bar are at their start. No pointer, focus or
+  toast is in a picture.
 
 ## CI runs and reruns
 
