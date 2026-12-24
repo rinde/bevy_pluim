@@ -13,6 +13,7 @@ use bevy::picking::hover::HoverMap;
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+use bevy::text::LineBreak;
 use bevy::ui_widgets::Activate;
 
 use crate::card::Card;
@@ -375,7 +376,12 @@ fn build_parts(world: &mut World, toast: Entity) {
     let text = refs.map_or_else(
         || {
             world
-                .spawn((Name::new("ToastText"), Pickable::IGNORE, ChildOf(toast)))
+                .spawn((
+                    Name::new("ToastText"),
+                    TextLayout::linebreak(LineBreak::WordOrCharacter),
+                    Pickable::IGNORE,
+                    ChildOf(toast),
+                ))
                 .id()
         },
         |refs| refs.text,
@@ -490,14 +496,17 @@ fn sync_close(
         world.entity_mut(button).insert(config);
         return Some(button);
     }
-    Some(
-        world
-            .spawn((config, ChildOf(toast)))
-            .observe(move |_: On<Activate>, mut commands: Commands| {
-                commands.queue(move |world: &mut World| close(world, toast, false));
-            })
-            .id(),
-    )
+    let button = world
+        .spawn((config, ChildOf(toast)))
+        .observe(move |_: On<Activate>, mut commands: Commands| {
+            commands.queue(move |world: &mut World| close(world, toast, false));
+        })
+        .id();
+    // A long message would squeeze it down to its icon.
+    if let Some(mut node) = world.get_mut::<Node>(button) {
+        node.flex_shrink = 0.0;
+    }
+    Some(button)
 }
 
 /// Despawns a button the toast no longer has, giving back a focus it held.
