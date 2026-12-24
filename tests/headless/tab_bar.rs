@@ -638,14 +638,62 @@ fn replacing_one_bars_selection_restyles_only_that_bar() {
 fn hovering_a_tab_restyles_only_its_bar() {
     let mut app = headless_app();
     let (first, second) = two_tab_bars(&mut app);
-    paint_red(&mut app, first);
+    let painted_first = paint_red(&mut app, first);
     let painted_second = paint_red(&mut app, second);
 
     let tab = tabs_of(&app, first)[1];
     app.world_mut().entity_mut(tab).insert(Hovered(true));
-    settle(&mut app);
+    // A whole frame lets picking clear the hand-set hover.
+    app.world_mut().run_schedule(Update);
 
     let colors = DEFAULT_LIGHT_THEME_COLORS;
     assert_eq!(background(&app, first), colors.segmented_track);
+    assert_eq!(
+        app.world().get::<TextColor>(painted_first.1[1]).unwrap().0,
+        colors.text_primary
+    );
+    assert_eq!(
+        background(&app, child_named(&app, first, "TabIndicator")),
+        colors.segmented_selected
+    );
+    for tab in tabs_of(&app, first) {
+        assert_eq!(background(&app, tab), Color::NONE);
+    }
     assert_still_red(&app, &painted_second);
+}
+
+#[test]
+fn renaming_a_shared_item_updates_the_tab_of_every_bar_that_shows_it() {
+    let mut app = headless_app();
+    let source = app
+        .world_mut()
+        .spawn(
+            Selection::builder()
+                .one()
+                .build_with_items(["General", "Audio"].map(Item::new)),
+        )
+        .id();
+    let first = spawn_tab_bar(&mut app, Selection::reference(source));
+    let second = spawn_tab_bar(&mut app, Selection::reference(source));
+    settle(&mut app);
+    let item = app
+        .world()
+        .get::<TabBarTab>(tabs_of(&app, first)[1])
+        .unwrap()
+        .item();
+
+    // A tab that goes away must not stop the others from following.
+    app.world_mut().entity_mut(first).despawn();
+    let third = spawn_tab_bar(&mut app, Selection::reference(source));
+    settle(&mut app);
+    app.world_mut().get_mut::<Item<String>>(item).unwrap().data = "Sound".into();
+    settle(&mut app);
+
+    for bar in [second, third] {
+        let tabs = tabs_of(&app, bar);
+        let texts: Vec<_> = tabs.iter().map(|t| segment_text(&app, *t)).collect();
+        assert_eq!(texts, ["General", "Sound"]);
+        let node = app.world().get::<AccessibilityNode>(tabs[1]).unwrap();
+        assert_eq!(node.label(), Some("Sound"));
+    }
 }
