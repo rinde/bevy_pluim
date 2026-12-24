@@ -31,6 +31,7 @@ use bevy_pluim::color_push_button::ColorPushButton;
 use bevy_pluim::combo::Combo;
 use bevy_pluim::confirm_dialog::{ConfirmAnswered, ConfirmDialog, ConfirmDialogRefs};
 use bevy_pluim::context_menu::{ContextMenu, ContextTarget};
+use bevy_pluim::ellipsis_label::EllipsisLabel;
 use bevy_pluim::filter_chips::{Chip, FilterChips};
 use bevy_pluim::filter_combo::FilterCombo;
 use bevy_pluim::gallery::{Gallery, GalleryCard};
@@ -98,6 +99,7 @@ pub enum WidgetsSetup {
     SettingRows,
     Badge,
     LineBadges,
+    EllipsisLabels,
     Spinners,
     IconButtons,
     Gallery,
@@ -156,6 +158,7 @@ impl AppSetup for WidgetsSetup {
             Self::SettingRows => setting_rows(world),
             Self::Badge => badge(world),
             Self::LineBadges => line_badges(world),
+            Self::EllipsisLabels => ellipsis_labels(world),
             Self::Spinners => spinners(world),
             Self::IconButtons => icon_buttons(world),
             Self::Gallery => gallery(world),
@@ -2459,6 +2462,27 @@ fn line_badges(world: &mut World) {
                 LineBadge::new(text, color).with_size(LineBadgeSize::Small),
                 Name::new(format!("small line badge {text}")),
             ));
+        }
+        spawn_theme_button(root);
+    });
+}
+
+fn ellipsis_labels(world: &mut World) {
+    let root = row_root(world);
+    world.entity_mut(root).with_children(|root| {
+        for (name, width) in [("narrow", 160.0), ("wide", 500.0)] {
+            root.spawn(Node {
+                width: px(width),
+                column_gap: px(8),
+                ..default()
+            })
+            .with_children(|row| {
+                row.spawn((
+                    EllipsisLabel::new(Label::regular("Freight from the harbor to the mill")),
+                    Name::new(format!("{name} ellipsis label")),
+                ));
+                row.spawn(Label::secondary("12 min"));
+            });
         }
         spawn_theme_button(root);
     });

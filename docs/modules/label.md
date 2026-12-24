@@ -17,6 +17,7 @@ Read this before changing `src/label.rs`. When the module's behavior changes, up
 ## Edge cases
 
 - Empty text keeps the node and its styling.
+- A `Label` wraps where it does not fit; for one line ending in an ellipsis use [`EllipsisLabel`](ellipsis_label.md).
 
 ## Tests
 
