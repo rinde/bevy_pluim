@@ -25,6 +25,10 @@ Copy, cut and paste are Bevy's, through its `Clipboard` resource. The system cli
 - On the web the browser's clipboard is used with or without the feature, so it has no effect there. A paste arrives when the browser answers, and the browser may refuse it.
 - On Android and iOS, the documentation of `bevy_clipboard` 0.20.1 says the feature has no effect and the buffer inside the app is used. Do not rely on that: with `arboard` 3.6.1 behind it, an Android build with the feature does not compile, and an iOS build compiles but looks for an X11 server (from the source, not run on a device), so copy and paste would fail even inside the app. Leave the feature off on both.
 
+A paste into a field of one line turns each line break (`\n`, `\r\n`, `\r`, U+2028, U+2029) into a space and drops those at its ends. It does so before the [limits](#limits) are checked, and leaves the clipboard alone. A field of [several lines](#several-lines) keeps the breaks, and a `value` set from code is not changed.
+
+`join_pasted_lines` does this ahead of Bevy's `apply_text_edits`: it takes each queued `TextEdit::Paste`, reads the clipboard itself and hands the joined text to Bevy as `EditableText::pending_paste`.
+
 ## Error
 
 - The app inserts `TextFieldError(message)` on the field while it holds a wrong value, inserts a new one to change the message and removes it afterwards. What is wrong is the app's to decide. It is not a field of `TextField`, as inserting a new `TextField` sets the text while the person may be typing.
@@ -93,6 +97,7 @@ A line break is a character like any other to the [limits](#limits): it counts t
 - `enter_and_numpad_enter_commit_the_text_and_stop_there`, `escape_puts_the_text_back_without_a_commit_and_stops_like_enter`, `tab_commits_the_text_even_when_it_did_not_change`, `inserting_a_new_text_field_sets_the_text_without_a_change_event` in `tests/headless/text_field.rs` (with `TextPlugin` so edits apply).
 - `a_text_field_with_a_minimum_above_its_maximum_is_as_wide_as_the_minimum`, `a_text_field_icon_sits_at_the_left_edge_and_the_text_and_placeholder_start_after_it`, `clicking_the_icon_of_a_text_field_focuses_its_input` in `tests/scenarios/text_field.rs`.
 - `a_text_field_from_a_scene_keeps_its_default_widths` in `tests/scenarios/text_field.rs`.
+- Pasted line breaks in one line: `a_paste_into_a_field_of_one_line_*` in `tests/headless/text_field.rs`, and in `tests/scenarios/text_field.rs` for one after a copy.
 - Several lines: `*_of_several_lines*`, `control_or_command_enter_*`, `pasted_line_breaks_*` and `the_lines_of_a_text_field_*` in `tests/headless/text_field.rs`; with a laid-out text, `a_text_field_of_three_lines_*`, `the_wheel_over_a_text_field_*`, `a_finger_*`, `the_caret_keys_*`, `a_long_line_wraps_*` and `a_long_placeholder_*` in `tests/scenarios/text_field.rs`.
 - `text_field_accessible_text_input.ron`, `text_field_border_click_focuses.ron`, `text_field_touch_border_tap_focuses.ron`, `text_field_touch_tap_elsewhere_commits.ron`.
 - `typing_respects_the_limits_of_a_text_field`, `pasting_respects_the_limits_of_a_text_field`, `a_value_that_breaks_a_limit_is_shown_as_it_is_and_escape_restores_it`, `a_new_text_field_changes_and_takes_off_the_limits` in `tests/headless/text_field.rs`; `a_text_field_value_that_breaks_a_limit_is_logged` in `tests/logs.rs`; `a_text_field_from_a_scene_takes_limits` in `tests/scenarios/text_field.rs`.

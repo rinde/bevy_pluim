@@ -26,7 +26,7 @@ record = ["bevy_stagecraft/record"]
 [dependencies]
 accesskit = "0.24"
 # No default features: the application picks the platform and renderer.
-bevy = { version = "0.20.1", default-features = false, features = ["ui_api", "scene", "picking", "bevy_ui_widgets", "bevy_render"] }
+bevy = { version = "0.20.1", default-features = false, features = ["ui_api", "scene", "picking", "bevy_ui_widgets", "bevy_render", "bevy_clipboard"] }
 derive_more = { version = "2.0.1", features = ["deref"] }
 itertools = "0.14.0"
 smallvec = "1.15.1"
