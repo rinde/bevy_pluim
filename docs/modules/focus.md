@@ -26,7 +26,7 @@ Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.m
 
 ## Accessibility sync looks at what changed
 
-The convention is in AGENTS.md ("`sync_accessibility` systems look at what changed").
+The convention: [`sync_accessibility` systems look at what changed](../conventions.md#sync_accessibility-systems-look-at-what-changed).
 
 ## Tests and benchmarks
 
