@@ -1,7 +1,8 @@
 //! Scenario tests of `Toast`.
 
 use bevy::prelude::*;
-use bevy_pluim::toast::{Toast, ToastStack};
+use bevy::text::TextLayoutInfo;
+use bevy_pluim::toast::{Toast, ToastRefs, ToastStack, ToastTone};
 use bevy_stagecraft::{Registry, load_ron_file};
 
 use crate::common::{spawn_camera_and_root, widgets_app};
@@ -102,4 +103,41 @@ fn a_toast_stack_the_app_anchors_on_the_right_stays_there() {
         (right - edge).abs() < 0.5,
         "toast ends at {right}, not {edge}"
     );
+}
+
+#[test]
+fn a_long_word_wraps_inside_the_toast_with_and_without_icon_and_buttons() {
+    let plain = Toast::new("x".repeat(120));
+    let toned = plain.clone().with_tone(ToastTone::Problem);
+    let answerable = toned.clone().with_action("Undo").dismissible();
+    for toast in [plain, toned, answerable] {
+        let mut app = widgets_app();
+        let root = spawn_camera_and_root(app.world_mut());
+        let toast = app.world_mut().spawn((toast, ChildOf(root))).id();
+        for _ in 0..4 {
+            app.update();
+        }
+        let refs = *app.world().get::<ToastRefs>(toast).unwrap();
+        let bounds = laid_out(&app, toast);
+        assert!(bounds.width() <= 480.5, "toast is {} wide", bounds.width());
+        let parts = [refs.icon(), Some(refs.text()), refs.action(), refs.close()];
+        for part in parts.into_iter().flatten() {
+            let part = laid_out(&app, part);
+            assert!(
+                part.min.x >= bounds.min.x && part.max.x <= bounds.max.x,
+                "{part:?} leaves {bounds:?}"
+            );
+        }
+        let glyphs = app.world().get::<TextLayoutInfo>(refs.text()).unwrap();
+        let text = laid_out(&app, refs.text());
+        assert!(
+            !glyphs.glyphs.is_empty() && glyphs.size.x <= text.width() + 0.5,
+            "glyphs {} wide in a node of {}",
+            glyphs.size.x,
+            text.width()
+        );
+        if let Some(close) = refs.close() {
+            assert_eq!(laid_out(&app, close).size(), Vec2::splat(30.0));
+        }
+    }
 }

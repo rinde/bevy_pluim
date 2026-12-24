@@ -12,6 +12,7 @@ Read this before changing `src/toast.rs`. When the module's behavior changes, up
 - The first toast under a parent creates the stack, so two roots each get their own.
 - `ToastTone` is `Neutral` (default), `Info`, `Warning` or `Problem`. `Neutral` is a plain card with the text. The others color the border and put an icon of their own shape before the text, so that they can be told apart without color: a circle with an "i" (`info_text`), a triangle with a "!" (`wait_text`) and an octagon with a cross (`warning_text`). The text stays `text_primary`.
 - The message is a child of the toast, after the icon (an `Icon`) and before the buttons; read the entities from `ToastRefs`. The toast entity has no `Text` of its own.
+- A toast is at most 480 px wide. A longer message wraps between words, and a word too long for a line (a path, a URL) breaks between characters (`LineBreak::WordOrCharacter`), so the toast grows taller. The close button keeps its size.
 - A new toast with the text, tone and close button of one already in the stack, showing or waiting (or kept earlier this frame), is despawned and gives that one its duration: a showing toast restarts, a waiting one keeps its place in line. A toast with an action never merges: it has its own observers.
 - Re-inserting a `Toast` updates its text, tone and accessibility node and restarts its timer, keeping entity and position.
 - `ToastPlacement { bottom }` (resource, 24 px) lifts the stacks above an app's dock.
@@ -42,6 +43,7 @@ Read this before changing `src/toast.rs`. When the module's behavior changes, up
 ## Tests and benchmarks
 
 - `WidgetsSetup::Toast`, `tests/ron/toast_*.ron`; `tests/headless/toast.rs` for the event, the timer, the focus and two toasts with an action.
+- `a_long_word_wraps_inside_the_toast_with_and_without_icon_and_buttons` (`tests/scenarios/toast.rs`, which lays text out).
 - `each_toast_tone_has_its_look_and_follows_a_change_of_the_theme`, `a_warning_and_a_problem_toast_are_alerts_and_the_others_polite_statuses`, `toasts_with_one_text_and_other_tones_are_two_toasts`; the accents' contrast is in `theme.rs`'s `the_default_themes_meet_wcag_aa_contrast`.
 - `a_stack_made_after_idle_frames_gets_a_placement_set_before_it_and_left_unchanged`, `bursts_of_toasts_under_many_parents_keep_one_stack_each_across_idle_frames`, `reinserting_a_shown_toast_after_idle_frames_updates_it_in_its_stack`.
 - The limit: `a_burst_shows_five_toasts_and_the_others_take_their_turn_in_order`, `a_waiting_toasts_time_starts_when_it_shows`, `each_stack_has_its_own_places_and_its_own_line`, `a_toast_with_the_text_of_a_waiting_one_gives_it_its_duration`, `a_change_of_the_toast_limit_shows_waiting_toasts_and_takes_none_away`, `a_waiting_toast_takes_only_a_toast_of_its_own_tone`, `toasts_with_an_action_over_the_limit_wait_without_focus_or_time_and_show_in_turn`.
