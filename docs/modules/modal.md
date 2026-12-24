@@ -28,6 +28,7 @@ Read this before changing `src/modal.rs`. When the module's behavior changes, up
 ## Focus
 
 - A modal `TabGroup`: Tab and Shift+Tab cycle inside, and the UI root's group skips it.
+- A `TabGroup` of the app inside is [not supported](../design/keyboard-focus.md#tab-groups-of-the-app): Tab does not reach its controls.
 - Opening remembers `InputFocus` and moves it to the panel. Closing or despawning restores it, unless the app moved it elsewhere, and clears it if that entity is gone.
 - While a modal shows, focus cleared or set outside the top one is moved back to its panel before keys are dispatched.
 - A press on something that takes no focus focuses the panel, except in a popup (`Float`).
