@@ -265,6 +265,8 @@ enum Workload {
     /// `CombosIdle` with `LONG_COMBO_ITEMS` options each.
     LongCombosIdle,
     FilterCombosIdle,
+    /// `FilterCombosIdle` with `LONG_COMBO_ITEMS` options each.
+    LongFilterCombosIdle,
     PalettesIdle,
     ThemeEditorsIdle,
     /// One item added every frame to a source shared by `SHARED_LISTS` hidden lists.
@@ -340,7 +342,7 @@ enum Workload {
 }
 
 impl Workload {
-    const ALL: [Self; 76] = [
+    const ALL: [Self; 77] = [
         Self::BevyTexts,
         Self::BevyTextChildren,
         Self::PushButtons,
@@ -369,6 +371,7 @@ impl Workload {
         Self::CombosIdle,
         Self::LongCombosIdle,
         Self::FilterCombosIdle,
+        Self::LongFilterCombosIdle,
         Self::PalettesIdle,
         Self::ThemeEditorsIdle,
         Self::ListItemsInitial,
@@ -457,6 +460,7 @@ impl Workload {
             Self::CombosIdle => "combos-idle",
             Self::LongCombosIdle => "long-combos-idle",
             Self::FilterCombosIdle => "filter-combos-idle",
+            Self::LongFilterCombosIdle => "long-filter-combos-idle",
             Self::PalettesIdle => "palettes-idle",
             Self::ThemeEditorsIdle => "theme-editors-idle",
             Self::SteppersChanging => "steppers-changing",
@@ -561,7 +565,7 @@ impl Workload {
             | Self::SteppersSharedChanging
             | Self::SlidersIdle
             | Self::SlidersPressing => 2_000,
-            Self::PaletteCombosIdle | Self::LongCombosIdle => 50,
+            Self::PaletteCombosIdle | Self::LongCombosIdle | Self::LongFilterCombosIdle => 50,
             Self::PalettesIdle => 10,
             Self::ThemeEditorsIdle => 1,
             Self::VirtualList
@@ -1619,6 +1623,11 @@ fn spawn(world: &mut World, run: Run) {
             Workload::LongCombosIdle => {
                 for row in 0..run.size {
                     root.spawn((Combo, list_of(row, LONG_COMBO_ITEMS)));
+                }
+            }
+            Workload::LongFilterCombosIdle => {
+                for row in 0..run.size {
+                    root.spawn((FilterCombo::default(), list_of(row, LONG_COMBO_ITEMS)));
                 }
             }
             Workload::FilterCombosIdle => {

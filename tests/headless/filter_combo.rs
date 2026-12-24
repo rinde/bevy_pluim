@@ -274,13 +274,21 @@ impl FilterApp {
             .unwrap()
     }
 
+    /// Read from the items, as a closed combo has no rows.
     fn item_of(&self, label: &str) -> Entity {
-        self.app
-            .world()
-            .entity(self.row_of(label))
-            .get::<ItemView>()
+        let world = self.app.world();
+        world
+            .entity(self.combo)
+            .get::<ItemValues>()
             .unwrap()
-            .item()
+            .iter()
+            .find(|item| {
+                world
+                    .entity(*item)
+                    .get::<Item<String>>()
+                    .is_some_and(|item| item.data == label)
+            })
+            .unwrap()
     }
 
     fn active(&mut self) -> Option<String> {
@@ -405,7 +413,18 @@ fn a_filter_combo_with_a_view_creator_draws_its_options_and_its_button_through_i
     let (label, value_display, value) = displays(&app);
     assert_eq!((label, value_display), (Display::Flex, Display::None));
     assert!(app.world().entity(value).get::<Children>().is_none());
-    assert_eq!(item_views(&app, refs.list()).len(), 2);
+    assert!(item_views(&app, refs.list()).is_empty());
+    // Rows come from the creator at each opening, and go as the popup closes.
+    for _ in 0..2 {
+        for (state, rows) in [(ComboState::Open, 2), (ComboState::Closed, 0)] {
+            app.world_mut().entity_mut(combo).insert(state);
+            app.update();
+            app.update();
+            assert_eq!(item_views(&app, refs.list()).len(), rows);
+        }
+    }
+    let created = app.world().get_resource::<CreatedViews>().unwrap().0.len();
+    assert_eq!(created, 4);
 
     let b = {
         let world = app.world_mut();
