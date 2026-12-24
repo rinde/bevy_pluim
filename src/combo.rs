@@ -12,7 +12,7 @@ use itertools::Itertools;
 
 use crate::button::OwnsAccessibility;
 use crate::float::Float;
-use crate::focus::{AccessibilitySync, FocusNodeOf};
+use crate::focus::{AccessibilitySync, FocusNodeOf, KeepsDisabledPress};
 use crate::glyph_images::{GLYPH_SIZE, GlyphKey, from_distance, shared};
 use crate::icon::Icon;
 use crate::list::{ItemView, List, ListDormant, NoDefaultItems, OwnsPointer};
@@ -53,6 +53,7 @@ impl Plugin for ComboPlugin {
         ..default()
     },
     Name::new("Combo"),
+    KeepsDisabledPress,
     OwnsPointer,
 )]
 pub struct Combo;

@@ -25,7 +25,7 @@ use bevy::window::PrimaryWindow;
 use crate::button::restyle_on;
 use crate::disabled::restyle_entry_on;
 use crate::float::UiViewport;
-use crate::focus::{AccessibilitySync, TabStop, sync_label, sync_role};
+use crate::focus::{AccessibilitySync, KeepsDisabledPress, TabStop, sync_label, sync_role};
 use crate::scroll_area::TouchPans;
 use crate::select::{
     ChangedItems, ChangedRows, Item, Selection, SelectionParam, SelectionValue, StructureChanges,
@@ -375,7 +375,7 @@ fn apply_layout(world: &mut DeferredWorld, entity: Entity) {
 /// ```
 #[derive(Component, Debug, Copy, Clone, Reflect)]
 #[reflect(Component)]
-#[require(Hovered, ListItem)]
+#[require(Hovered, ListItem, KeepsDisabledPress)]
 #[component(immutable, on_insert = ItemView::on_insert)]
 pub struct ItemView {
     item_ref: Entity,

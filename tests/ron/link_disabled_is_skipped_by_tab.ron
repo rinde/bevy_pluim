@@ -4,11 +4,11 @@
     setup: App(BreadCrumbs),
     steps: [
         Wait(2),
-        Check(Component(
+        Check(Not(Component(
             target: Within(Name("BreadCrumbs"), Role(role: Button, label: "Home")),
             path: "TabIndex.0",
-            is: Eq(-1),
-        )),
+            is: Ge(0),
+        ))),
         Tap(key: Tab),
         Check(App(Focused(of: Role(role: Button, label: "Change theme")))),
 
@@ -19,11 +19,11 @@
             path: "TabIndex.0",
             is: Eq(0),
         )),
-        Check(Component(
+        Check(Not(Component(
             target: Within(Name("BreadCrumbs"), Role(role: Button, label: "Panel A")),
             path: "TabIndex.0",
-            is: Eq(-1),
-        )),
+            is: Ge(0),
+        ))),
     ],
     expect: [],
 )

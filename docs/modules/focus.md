@@ -12,7 +12,7 @@ Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.m
 
 - `TabStop` marker (requires `TabIndex`) and `sync_tab_index`; `SyncTabStops` is the set it and `sync_roving_groups` run in.
 - `RovingItem` / `RovingGroup` (the `Vertical` keys are the menu's) and `sync_roving_groups` for [composite widgets](../design/keyboard-focus.md#composite-widgets-are-one-tab-stop-with-arrow-keys).
-- A disabled `RovingItem` has no `TabIndex` and stops `AcquireFocus`, so a press on it [leaves the focus](../design/keyboard-focus.md#disabled-widgets).
+- A disabled `TabStop` or `RovingItem` has no `TabIndex`, and `AcquireFocus` stops at those, a disabled `RovingGroup` and a disabled `KeepsDisabledPress`, so a press on a disabled widget [leaves the focus](../design/keyboard-focus.md#a-press-leaves-the-focus-where-it-was).
 - A press that reaches both a node and something inside it (a combo's button lets it through to the combo) moves the focus by the inner request only: the outer node's `AcquireFocus` is stopped, so it cannot clear the focus or give it to a modal's panel.
 - The focus ring: `draw_focus_ring`, in the set `DrawFocusRing` (`PostUpdate`, before layout). It touches only the entity that should have the ring and the one that had it.
 - `scroll_to_tabbed_focus` (`PostUpdate`, after layout and the focus events): in a frame with a Tab press, triggers `ScrollIntoView` on the entity the ring goes to, leaving a `VirtualList` to `virtual_list.rs` ([scrolling](../design/scrolling.md#a-scroll-area-scrolls-what-the-keys-focus-into-view)).

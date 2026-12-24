@@ -16,7 +16,7 @@ use crate::color_palette::{ColorName, ColorPalette, PaletteDormant, item_color_n
 use crate::color_push_button::ColorPushButton;
 use crate::combo::ComboState;
 use crate::float::Float;
-use crate::focus::{AccessibilitySync, FOCUS_RING_REACH, FocusNodeOf};
+use crate::focus::{AccessibilitySync, FOCUS_RING_REACH, FocusNodeOf, KeepsDisabledPress};
 use crate::icon_button::ToggleState;
 use crate::list::{ItemView, ListLayout};
 use crate::popup::{
@@ -71,6 +71,7 @@ impl Plugin for ColorPaletteComboPlugin {
         ..default()
     },
     Name::new("ColorPaletteCombo"),
+    KeepsDisabledPress,
 )]
 #[component(on_add = Self::on_add)]
 pub struct ColorPaletteCombo;

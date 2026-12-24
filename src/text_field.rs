@@ -11,7 +11,6 @@ use bevy::ecs::lifecycle::HookContext;
 use bevy::ecs::template::{OptionTemplate, SpecializeFromTemplate, Template, TemplateContext};
 use bevy::ecs::world::DeferredWorld;
 use bevy::input::keyboard::{Key, KeyboardInput};
-use bevy::input_focus::tab_navigation::TabIndex;
 use bevy::input_focus::{
     AcquireFocus, FocusCause, FocusGained, FocusLost, FocusedInput, InputFocus,
 };
@@ -24,8 +23,8 @@ use bevy::ui::{InteractionDisabled, UiSystems};
 use bevy::ui_widgets::TextInput;
 
 use crate::focus::{
-    AccessibilitySync, FocusNodeOf, RingOn, RingTarget, TabStop, clear_label, sync_invalid,
-    sync_label, sync_value,
+    AccessibilitySync, FocusNodeOf, KeepsDisabledPress, RingOn, RingTarget, TabStop, clear_label,
+    sync_invalid, sync_label, sync_value,
 };
 use crate::icon::{Icon, IconColor};
 use crate::theme::{Theme, one_or_all};
@@ -176,6 +175,7 @@ fn own_node() -> Node {
     BorderColor,
     BackgroundColor,
     RingTarget,
+    KeepsDisabledPress,
 )]
 pub struct TextField {
     /// The text the field holds when it is inserted.
@@ -1041,11 +1041,8 @@ fn sync_disabled(
     };
     let mut entity = commands.entity(refs.input);
     if disabled {
-        // Bevy's keyboard and pointer editing heed `Static`, not `InteractionDisabled`; a
-        // `TabIndex`, even -1, lets a press focus the input.
-        entity
-            .insert((InteractionDisabled, TextReadWriteMode::Static))
-            .remove::<TabIndex>();
+        // Bevy's keyboard and pointer editing heed `Static`, not `InteractionDisabled`.
+        entity.insert((InteractionDisabled, TextReadWriteMode::Static));
         if focus.get() == Some(refs.input) {
             input.on_focus = None;
             focus.clear();
@@ -1053,7 +1050,7 @@ fn sync_disabled(
     } else if was_disabled {
         entity
             .remove::<InteractionDisabled>()
-            .insert((TextReadWriteMode::Editable, TabIndex(0)));
+            .insert(TextReadWriteMode::Editable);
     }
 }
 

@@ -33,7 +33,7 @@ pub(super) fn sync_scroll_stops(
     mut removed_indices: RemovedComponents<TabIndex>,
     hidden_changes: Res<HiddenDirty>,
     focus: Res<InputFocus>,
-    areas: Query<(&Children, Has<ScrollStop>, Has<TabIndex>), With<ScrollArea>>,
+    areas: Query<(&Children, Has<ScrollStop>, Has<TabIndex>, Has<TabStop>), With<ScrollArea>>,
     stops: Query<Entity, With<ScrollStop>>,
     every_area: Query<Entity, With<ScrollArea>>,
     mut contents: Query<(&ComputedNode, &Node, &mut Overflowed)>,
@@ -62,7 +62,7 @@ pub(super) fn sync_scroll_stops(
     }
 
     for &area in &*dirty {
-        let Ok((parts, is_ours, has_index)) = areas.get(area) else {
+        let Ok((parts, is_ours, has_index, is_stop)) = areas.get(area) else {
             continue;
         };
         let mut wanted = false;
@@ -79,7 +79,8 @@ pub(super) fn sync_scroll_stops(
                         && indices.get(inner).is_ok_and(|index| index.0 >= 0)
                 });
         }
-        if wanted && !has_index {
+        // A disabled stop has no `TabIndex`: adding it again would repeat every frame.
+        if wanted && !has_index && !is_stop {
             commands.entity(area).try_insert((TabStop, ScrollStop));
         } else if !wanted && is_ours && focus.get() != Some(area) {
             // A focused area stays a stop, or Tab would start over from the first one.

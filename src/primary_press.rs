@@ -1,8 +1,9 @@
 //! Lets only a primary button or a finger drive Bevy's headless buttons, checkboxes, sliders and
-//! scroll bars.
+//! scroll bars, and keeps the focus off a disabled checkbox.
 
 #![expect(clippy::redundant_pub_crate, reason = "pub would trip unreachable_pub")]
 
+use bevy::input_focus::InputFocus;
 use bevy::picking::PickingSystems;
 use bevy::picking::events::{PointerState, pointer_events};
 use bevy::picking::hover::{HoverMap, PointerCaptureMap, update_interactions};
@@ -170,6 +171,7 @@ struct Suspended {
     activate_on_press: Vec<Entity>,
     track_clicks: Vec<(Entity, TrackClick)>,
     scroll_positions: Vec<(Entity, Vec2)>,
+    focus: Option<InputFocus>,
 }
 
 // An `Activate`, a `ValueChange` and a page scroll cannot be taken back, so act before the press.
@@ -190,6 +192,8 @@ fn suspend_press_reactions(
     mut sliders: Query<&mut Slider>,
     bars: Query<&Scrollbar>,
     positions: Query<&ScrollPosition>,
+    disabled_boxes: Query<(), (With<Checkbox>, With<InteractionDisabled>)>,
+    focus: Option<Res<InputFocus>>,
     mut suspended: ResMut<Suspended>,
     mut commands: Commands,
 ) {
@@ -210,6 +214,9 @@ fn suspend_press_reactions(
                     commands
                         .entity(target)
                         .try_remove::<(ActivateOnPress, Muted)>();
+                }
+                if disabled_boxes.contains(target) {
+                    suspended.focus = focus.as_deref().cloned();
                 }
                 if !is_rejected(
                     button,
@@ -244,8 +251,21 @@ fn restore_press_reactions(
     mut suspended: ResMut<Suspended>,
     mut sliders: Query<&mut Slider>,
     mut positions: Query<&mut ScrollPosition>,
+    disabled_boxes: Query<(), (With<Checkbox>, With<InteractionDisabled>)>,
+    focus: Option<ResMut<InputFocus>>,
     mut commands: Commands,
 ) {
+    // Bevy's checkbox takes the focus on press even when disabled; the whole resource goes back,
+    // so no focus events are sent.
+    if let Some(saved) = suspended.focus.take()
+        && let Some(mut focus) = focus
+        && focus.get() != saved.get()
+        && focus
+            .get()
+            .is_some_and(|taken| disabled_boxes.contains(taken))
+    {
+        *focus = saved;
+    }
     for entity in suspended.activate_on_press.drain(..) {
         commands
             .entity(entity)

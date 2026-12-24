@@ -19,7 +19,10 @@ use bevy::ui_widgets::{SelectedTab, Tab, TabList, ValueChange};
 use crate::HoverLock;
 use crate::button::restyle_on;
 use crate::disabled::restyle_owner_on;
-use crate::focus::{AccessibilitySync, HiddenDirty, collect_hidden_changes, is_hidden, sync_label};
+use crate::focus::{
+    AccessibilitySync, HiddenDirty, KeepsDisabledPress, collect_hidden_changes, is_hidden,
+    sync_label,
+};
 use crate::indicator::{self, Indicator};
 use crate::list::{NoteViewOf, NoteViews};
 use crate::scroll_area::TouchPans;
@@ -72,13 +75,16 @@ impl Plugin for TabBarPlugin {
                 sync_tab_index
                     .after(collect_hidden_changes)
                     .after(InputFocusSystems::FocusChangeEvents),
-                // The tab list unmarks a disabled tab before the focus change events.
-                keep_disabled_tab_selected.after(InputFocusSystems::FocusChangeEvents),
+                // The tab list marks and unmarks before the focus change events.
+                sync_unindexed_selected.after(InputFocusSystems::FocusChangeEvents),
             ),
         )
         .add_observer(on_insert_selection)
         .add_observer(on_insert_bar)
         .add_observer(on_value_change)
+        .add_observer(drop_disabled_tab_index::<InteractionDisabled>)
+        .add_observer(drop_disabled_tab_index::<TabIndex>)
+        .add_observer(restore_tab_index)
         .add_observer(keep_panned_clicks_from_tab_list)
         .add_observer(keep_navigation_keys)
         .register_type::<TabBar>()
@@ -126,6 +132,7 @@ fn own_node() -> Node {
     Node = own_node(),
     BackgroundColor::default(),
     TabList::default(),
+    KeepsDisabledPress,
 )]
 pub struct TabBar;
 
@@ -184,7 +191,13 @@ impl Indicator for TabIndicator {
 #[derive(Component, Debug, Copy, Clone, Reflect)]
 #[reflect(Component)]
 #[component(immutable)]
-#[require(Name::new("TabBarTab"), Tab, Hovered, BackgroundColor::default())]
+#[require(
+    Name::new("TabBarTab"),
+    Tab,
+    Hovered,
+    BackgroundColor::default(),
+    KeepsDisabledPress
+)]
 pub struct TabBarTab {
     item: Entity,
     owner: Entity,
@@ -430,7 +443,8 @@ fn sync_accessibility(
     }
 }
 
-/// Sets the [`TabIndex`] of every tab to -1 while its bar is hidden or disabled, so Tab skips it.
+/// Sets the [`TabIndex`] of every tab to -1 while its bar is hidden, so Tab skips it. A disabled
+/// tab and the tabs of a disabled bar have none.
 ///
 /// The tab list's roving index is written only on a selection or focus change, so it
 /// never hides, disables or restores a bar.
@@ -522,22 +536,66 @@ fn sync_tab_index(
     }
 }
 
-/// Marks the selected tab [`Selected`] also when it is disabled itself.
-fn keep_disabled_tab_selected(
+// A press focuses whatever has a `TabIndex`, even -1.
+fn drop_disabled_tab_index<C: Component>(
+    add: On<Add<C>>,
+    tabs: Query<(&TabBarTab, Has<InteractionDisabled>), With<TabIndex>>,
+    bars: Query<(&Children, Has<InteractionDisabled>), With<TabBar>>,
+    mut commands: Commands,
+) {
+    let entity = add.event().event_target();
+    let bar = bars.get(entity);
+    let changed = bar.map_or_else(|_| std::slice::from_ref(&entity), |(children, _)| children);
+    for &tab in changed {
+        let Ok((view, disabled)) = tabs.get(tab) else {
+            continue;
+        };
+        if disabled || bars.get(view.owner()).is_ok_and(|(_, disabled)| disabled) {
+            commands.entity(tab).try_remove::<TabIndex>();
+        }
+    }
+}
+
+/// Gives the tabs that are enabled again, on their own and by their bar, a [`TabIndex`] back.
+fn restore_tab_index(
+    remove: On<Remove<InteractionDisabled>>,
+    tabs: Query<(&TabBarTab, Has<InteractionDisabled>)>,
+    bars: Query<(&Children, Has<InteractionDisabled>), With<TabBar>>,
+    mut commands: Commands,
+) {
+    // The removed component is still there while this runs.
+    let entity = remove.event().event_target();
+    if let Ok((children, _)) = bars.get(entity) {
+        for &tab in children {
+            if tabs.get(tab).is_ok_and(|(_, disabled)| !disabled) {
+                commands.entity(tab).try_insert(TabIndex(-1));
+            }
+        }
+    } else if let Ok((view, _)) = tabs.get(entity)
+        && bars.get(view.owner()).is_ok_and(|(_, disabled)| !disabled)
+    {
+        commands.entity(entity).try_insert(TabIndex(-1));
+    }
+}
+
+/// Keeps [`Selected`] right on the tabs without a [`TabIndex`], which the tab list passes over.
+fn sync_unindexed_selected(
     bars: Query<&SelectedTab, With<TabBar>>,
-    unmarked: Query<
-        (),
-        (
-            With<TabBarTab>,
-            With<InteractionDisabled>,
-            Without<Selected>,
-        ),
-    >,
+    unmarked: Query<(), (With<TabBarTab>, Without<TabIndex>, Without<Selected>)>,
+    marked: Query<(Entity, &TabBarTab), (Without<TabIndex>, With<Selected>)>,
     mut commands: Commands,
 ) {
     for selected_tab in &bars {
         if let Some(tab) = selected_tab.0.filter(|tab| unmarked.contains(*tab)) {
             commands.entity(tab).insert(Selected);
+        }
+    }
+    for (tab, view) in &marked {
+        if bars
+            .get(view.owner())
+            .is_ok_and(|selected| selected.0 != Some(tab))
+        {
+            commands.entity(tab).remove::<Selected>();
         }
     }
 }
