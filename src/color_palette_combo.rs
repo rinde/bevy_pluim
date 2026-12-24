@@ -3,6 +3,8 @@
 
 use bevy::a11y::AccessibilityNode;
 use bevy::ecs::entity::EntityHashSet;
+use bevy::ecs::lifecycle::HookContext;
+use bevy::ecs::world::DeferredWorld;
 use bevy::input::keyboard::KeyboardInput;
 use bevy::input_focus::{FocusCause, FocusedInput, InputFocus};
 use bevy::picking::hover::Hovered;
@@ -27,7 +29,7 @@ use crate::select::{
     ChangedItems, ChangedRows, Item, PickedFor, Selection, SelectionParam, SelectionValue,
 };
 use crate::theme::{Theme, one_or_all};
-use crate::{MouseEvent, MouseKind};
+use crate::{MouseEvent, MouseKind, stack_in_column};
 
 /// Registers the systems and observers of [`ColorPaletteCombo`].
 #[derive(Copy, Clone, Debug, Default)]
@@ -70,7 +72,14 @@ impl Plugin for ColorPaletteComboPlugin {
     },
     Name::new("ColorPaletteCombo"),
 )]
+#[component(on_add = Self::on_add)]
 pub struct ColorPaletteCombo;
+
+impl ColorPaletteCombo {
+    fn on_add(mut world: DeferredWorld, context: HookContext) {
+        stack_in_column(&mut world, context.entity);
+    }
+}
 
 /// Marks the button of a [`ColorPaletteCombo`].
 #[derive(Component, Debug, Copy, Clone, Reflect)]
