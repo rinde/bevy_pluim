@@ -4,7 +4,7 @@ use crate::helpers::{
     NodeWrites, access_of, give_width, headless_app, headless_app_with, node_writes,
     pointer_location, press_and_drag, press_key_on, press_with, record_node_writes,
     reset_accessibility_node, scrub_stepper_app, segments_of, set_render_target, settle,
-    spawn_segmented_control, spawn_toolbar, tick, toolbar_buttons, tooltip_app,
+    spawn_combo, spawn_segmented_control, spawn_toolbar, tick, toolbar_buttons, tooltip_app,
 };
 use bevy::a11y::AccessibilityNode;
 use bevy::input_focus::pointer_focus::PointerFocusPlugin;
@@ -18,12 +18,16 @@ use bevy::ui::{ComputedNode, FixedNode, Pressed, UiGlobalTransform};
 use bevy::window::{PrimaryWindow, Window};
 use bevy_pluim::UiRoot;
 use bevy_pluim::badge::Badge;
+use bevy_pluim::combo::ComboRefs;
 use bevy_pluim::icon_button::{IconButton, IconButtonSize};
 use bevy_pluim::modal::{Modal, ModalRefs, ModalState};
+use bevy_pluim::numeric_stepper::{NumericStepper, Value};
 use bevy_pluim::panel::Panel;
+use bevy_pluim::push_button::PushButton;
 use bevy_pluim::segmented_control::SegmentLabels;
 use bevy_pluim::select::Selection;
 use bevy_pluim::setting_row::SettingRow;
+use bevy_pluim::text_field::{TextField, TextFieldRefs};
 use bevy_pluim::toolbar::ToolbarStyle;
 use bevy_pluim::tooltip::{Tooltip, TooltipPopup};
 
@@ -814,4 +818,137 @@ fn escape_closes_a_modal_while_a_tooltip_shows_in_it() {
         Some(&ModalState::Closed)
     );
     assert!(tooltip_popups(&mut app).is_empty());
+}
+
+fn navigate_to(app: &mut App, entity: Entity) {
+    app.world_mut()
+        .get_resource_mut::<InputFocus>()
+        .unwrap()
+        .set(entity, FocusCause::Navigated);
+    app.world_mut()
+        .get_resource_mut::<InputFocusVisible>()
+        .unwrap()
+        .0 = true;
+}
+
+#[test]
+fn a_tooltip_on_a_text_field_shows_when_its_input_has_the_keyboard_focus() {
+    let mut app = headless_app_with(|app| {
+        app.add_plugins((bevy::text::TextPlugin, bevy::ui_widgets::TextInputPlugin));
+    });
+    app.world_mut().spawn((Window::default(), PrimaryWindow));
+    let field = app
+        .world_mut()
+        .spawn((TextField::new("Ada"), Tooltip::new("Your name")))
+        .id();
+    settle(&mut app);
+    press_key_on(&mut app, KeyCode::Tab);
+    let input = app.world().get::<TextFieldRefs>(field).unwrap().input();
+    assert_eq!(focus_of(&app), Some(input));
+    wait(&mut app);
+    assert_eq!(tooltip_popups(&mut app), ["Your name"]);
+
+    app.world_mut()
+        .get_resource_mut::<InputFocus>()
+        .unwrap()
+        .clear();
+    wait(&mut app);
+    assert!(tooltip_popups(&mut app).is_empty(), "outlived the focus");
+}
+
+#[test]
+fn a_tooltip_around_focusable_nodes_shows_while_the_focus_is_on_one_without_its_own() {
+    let mut app = headless_app();
+    app.world_mut().spawn((Window::default(), PrimaryWindow));
+    let group = app
+        .world_mut()
+        .spawn((Node::default(), Tooltip::new("Group")))
+        .id();
+    let [save, load] = ["Save", "Load"].map(|label| {
+        app.world_mut()
+            .spawn((PushButton::from_label(label), ChildOf(group)))
+            .id()
+    });
+    let help = app
+        .world_mut()
+        .spawn((
+            IconButton::new(Handle::default(), "Help", IconButtonSize::Regular),
+            ChildOf(group),
+        ))
+        .id();
+    settle(&mut app);
+
+    navigate_to(&mut app, save);
+    wait(&mut app);
+    assert_eq!(tooltip_popups(&mut app), ["Group"]);
+
+    press_key_on(&mut app, KeyCode::Enter);
+    wait(&mut app);
+    assert!(
+        tooltip_popups(&mut app).is_empty(),
+        "shown after activation"
+    );
+
+    navigate_to(&mut app, load);
+    wait(&mut app);
+    assert!(
+        tooltip_popups(&mut app).is_empty(),
+        "back on a move within the group"
+    );
+
+    navigate_to(&mut app, help);
+    wait(&mut app);
+    assert_eq!(tooltip_popups(&mut app), ["Help"]);
+
+    navigate_to(&mut app, load);
+    wait(&mut app);
+    assert_eq!(tooltip_popups(&mut app), ["Group"]);
+}
+
+#[test]
+fn focus_in_a_popup_shows_no_tooltip_of_the_node_that_holds_it() {
+    let mut app = headless_app();
+    app.world_mut().spawn((Window::default(), PrimaryWindow));
+    let (combo, _) = spawn_combo(&mut app);
+    app.world_mut()
+        .entity_mut(combo)
+        .insert(Tooltip::new("Holder"));
+    settle(&mut app);
+    let refs = app.world().get::<ComboRefs>(combo).unwrap();
+    let (button, list) = (refs.button(), refs.list());
+
+    navigate_to(&mut app, button);
+    wait(&mut app);
+    assert_eq!(tooltip_popups(&mut app), ["Holder"]);
+
+    press_key_on(&mut app, KeyCode::Enter);
+    wait(&mut app);
+    assert_eq!(focus_of(&app), Some(list));
+    assert!(tooltip_popups(&mut app).is_empty(), "covers the popup");
+}
+
+#[test]
+fn a_tooltip_on_a_numeric_stepper_yields_to_its_buttons_and_shows_while_typing() {
+    let mut app = headless_app_with(|app| {
+        app.add_plugins((bevy::text::TextPlugin, bevy::ui_widgets::TextInputPlugin));
+    });
+    app.world_mut().spawn((Window::default(), PrimaryWindow));
+    let stepper = app
+        .world_mut()
+        .spawn((
+            NumericStepper::default(),
+            Value::new_u8(1, 0, 3, 1).unwrap(),
+            Tooltip::new("Speed"),
+        ))
+        .id();
+    settle(&mut app);
+    let increase = app.world().get::<Children>(stepper).unwrap()[3];
+    let name = app.world().get::<Tooltip>(increase).unwrap().text.clone();
+    navigate_to(&mut app, increase);
+    wait(&mut app);
+    assert_eq!(tooltip_popups(&mut app), [name]);
+
+    press_key_on(&mut app, KeyCode::F2);
+    wait(&mut app);
+    assert_eq!(tooltip_popups(&mut app), ["Speed"]);
 }
