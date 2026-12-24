@@ -589,6 +589,10 @@ fn sync_disabled(
     let Ok((parts, state, disabled)) = combos.get(combo.0) else {
         return;
     };
+    // A popover's `button` is its anchor, which is not its to disable.
+    if parts.kind == PopupKind::Popover {
+        return;
+    }
     let Ok((button_disabled, ours)) = buttons.get(parts.button) else {
         return;
     };
