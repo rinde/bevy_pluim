@@ -16,6 +16,7 @@ Cross-cutting design: [pointer, touch and buttons](../design/pointer-and-buttons
 - `StaleToggles` and `on_value_change` are shared with [`Switch`](switch.md).
 - `CheckboxRefs` (`frame()`, `mark()`, `label()`) names the parts.
 - Accessibility: `Role::CheckBox` and the toggled and disabled states are Bevy's; the label is synced here.
+- It owns these fields of its `Node`, also when the app brings the `Node`: `align_items` and `padding`. A value the app gave one at spawn is kept; every other field is the app's.
 
 ## Edge cases
 

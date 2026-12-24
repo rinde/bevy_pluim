@@ -63,7 +63,7 @@ pub(crate) struct InitialFocus(pub(crate) Entity);
 /// ```
 #[derive(Component, Clone, Debug, PartialEq, Reflect)]
 #[reflect(Component)]
-#[component(immutable, on_insert = Self::on_insert)]
+#[component(immutable, on_insert = Self::on_insert, on_add = Self::on_add)]
 #[require(
     ModalState,
     Node = backdrop_node(),
@@ -98,6 +98,22 @@ impl Modal {
     #[must_use]
     pub const fn new(panel: Panel) -> Self {
         Self { panel }
+    }
+
+    fn on_add(mut world: DeferredWorld, context: HookContext) {
+        fill_unset_node!(
+            world,
+            context.entity,
+            backdrop_node(),
+            position_type,
+            left,
+            top,
+            width,
+            height,
+            justify_content,
+            align_items,
+            padding
+        );
     }
 
     fn on_insert(mut world: DeferredWorld, context: HookContext) {

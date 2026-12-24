@@ -190,6 +190,16 @@ pub struct ToastAction {
     pub entity: Entity,
 }
 
+fn toast_node() -> Node {
+    Node {
+        padding: UiRect::axes(px(16), px(10)),
+        max_width: px(MAX_WIDTH),
+        column_gap: px(GAP),
+        align_items: AlignItems::Center,
+        ..default()
+    }
+}
+
 /// A transient message shown bottom center for `duration` seconds, then despawned.
 ///
 /// Spawn it as a child of the UI root: it moves into that parent's [`ToastStack`], and a toast
@@ -220,13 +230,7 @@ pub struct ToastAction {
 #[require(
     Name::new("Toast"),
     Card = Card,
-    Node {
-        padding: UiRect::axes(px(16), px(10)),
-        max_width: px(MAX_WIDTH),
-        column_gap: px(GAP),
-        align_items: AlignItems::Center,
-        ..default()
-    },
+    Node = toast_node(),
     ToastTimer,
     ToastArrival,
     Pickable::IGNORE,
@@ -316,11 +320,9 @@ impl Toast {
         fill_unset_node!(
             world,
             context.entity,
-            Node {
-                column_gap: px(GAP),
-                align_items: AlignItems::Center,
-                ..default()
-            },
+            toast_node(),
+            padding,
+            max_width,
             column_gap,
             align_items
         );

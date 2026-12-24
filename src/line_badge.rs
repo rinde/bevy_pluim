@@ -68,6 +68,16 @@ impl LineBadgeSize {
     }
 }
 
+fn own_node() -> Node {
+    Node {
+        justify_content: JustifyContent::Center,
+        align_items: AlignItems::Center,
+        align_self: AlignSelf::Center,
+        flex_shrink: 0.0,
+        ..default()
+    }
+}
+
 /// The badge of a line: bold, centered text that never wraps, on a circle (up to two
 /// characters) or a pill of the same height (more), filled with a color the application gives.
 ///
@@ -86,16 +96,10 @@ impl LineBadgeSize {
 /// ```
 #[derive(Component, Clone, Debug, Reflect)]
 #[reflect(Component)]
-#[component(immutable, on_insert=Self::on_insert)]
+#[component(immutable, on_insert=Self::on_insert, on_add = Self::on_add)]
 #[require(
     Name::new("LineBadge"),
-    Node {
-        justify_content: JustifyContent::Center,
-        align_items: AlignItems::Center,
-        align_self: AlignSelf::Center,
-        flex_shrink: 0.0,
-        ..default()
-    },
+    Node = own_node(),
     BackgroundColor,
     TextLayout {
         linebreak: LineBreak::NoWrap,
@@ -160,6 +164,17 @@ impl LineBadge {
     #[must_use]
     pub fn accessible_label(&self) -> &str {
         self.label.as_deref().unwrap_or(&self.text)
+    }
+
+    fn on_add(mut world: DeferredWorld, context: HookContext) {
+        fill_unset_node!(
+            world,
+            context.entity,
+            own_node(),
+            justify_content,
+            align_items,
+            flex_shrink
+        );
     }
 
     fn on_insert(mut world: DeferredWorld, context: HookContext) {

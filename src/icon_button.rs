@@ -83,6 +83,14 @@ impl IconButtonSize {
     }
 }
 
+fn own_node() -> Node {
+    Node {
+        justify_content: JustifyContent::Center,
+        align_items: AlignItems::Center,
+        ..default()
+    }
+}
+
 /// A button that shows an [`Icon`] and nothing else; `name` is its accessible name and tooltip.
 ///
 /// Observe [`Activate`] to react.
@@ -99,13 +107,9 @@ impl IconButtonSize {
 /// ```
 #[derive(Component, Clone, Debug, PartialEq, Eq, Reflect, FromTemplate)]
 #[reflect(Component)]
-#[component(immutable, on_insert = Self::on_insert)]
+#[component(immutable, on_insert = Self::on_insert, on_add = Self::on_add)]
 #[require(
-    Node {
-        justify_content: JustifyContent::Center,
-        align_items: AlignItems::Center,
-        ..default()
-    },
+    Node = own_node(),
     BackgroundColor::default(),
     BorderColor::default(),
     BoxShadow::default(),
@@ -183,6 +187,16 @@ impl IconButton {
     pub const fn with_tone(mut self, tone: Tone) -> Self {
         self.tone = tone;
         self
+    }
+
+    fn on_add(mut world: DeferredWorld, context: HookContext) {
+        fill_unset_node!(
+            world,
+            context.entity,
+            own_node(),
+            justify_content,
+            align_items
+        );
     }
 
     fn on_insert(mut world: DeferredWorld, context: HookContext) {

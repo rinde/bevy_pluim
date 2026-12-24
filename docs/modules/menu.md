@@ -28,6 +28,7 @@ Cross-cutting design: [popups](../design/popups.md#a-menu-is-contents-of-a-popov
 - A menu higher than the window scrolls in its popover, and the entry that the keys move to is scrolled into view.
 - A disabled entry (`MenuEntry::disabled`, `InteractionDisabled` on the entry, or on the whole `Menu`) is skipped by the keys and cannot be chosen.
 - Touch: a tap chooses; a pan scrolls and chooses nothing.
+- It owns these fields of its `Node`, also when the app brings the `Node`: `row_gap`, `min_width` and `flex_shrink`. It is always a column. A value the app gave one at spawn is kept; every other field is the app's.
 
 ## Look and accessibility
 

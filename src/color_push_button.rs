@@ -33,6 +33,14 @@ impl Plugin for ColorPushButtonPlugin {
     }
 }
 
+fn own_node() -> Node {
+    Node {
+        justify_content: JustifyContent::SpaceBetween,
+        align_items: AlignItems::Center,
+        ..default()
+    }
+}
+
 /// A button that shows a color square instead of a label.
 ///
 /// Its accessible name is the Tailwind name of its color, else its hex. Observe
@@ -50,13 +58,9 @@ impl Plugin for ColorPushButtonPlugin {
 /// ```
 #[derive(Component, Clone, Copy, Debug, PartialEq, Reflect)]
 #[reflect(Component)]
-#[component(immutable, on_insert = Self::on_insert)]
+#[component(immutable, on_insert = Self::on_insert, on_add = Self::on_add)]
 #[require(BoxShadow::default(),
-    Node{
-        justify_content: JustifyContent::SpaceBetween,
-        align_items: AlignItems::Center,
-        ..default()
-    },
+    Node = own_node(),
     Name::new("ColorPushButton"),
     Button,
     Hovered,
@@ -99,6 +103,16 @@ impl ColorPushButton {
         Self {
             color: color.into(),
         }
+    }
+
+    fn on_add(mut world: DeferredWorld, context: HookContext) {
+        fill_unset_node!(
+            world,
+            context.entity,
+            own_node(),
+            justify_content,
+            align_items
+        );
     }
 
     fn on_insert(mut world: DeferredWorld, context: HookContext) {

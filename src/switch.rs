@@ -52,6 +52,17 @@ const OUTER_HEIGHT_PX: f32 = TRACK_HEIGHT_PX + PADDING_PX + PADDING_PX;
 const THUMB_END_PX: f32 = TRACK_BORDER_PX + THUMB_INSET_PX;
 const TRAVEL_PX: f32 = TRACK_WIDTH_PX - THUMB_END_PX - THUMB_END_PX - THUMB_PX;
 
+fn own_node() -> Node {
+    Node {
+        width: Val::Px(OUTER_WIDTH_PX),
+        height: Val::Px(OUTER_HEIGHT_PX),
+        flex_shrink: 0.0,
+        padding: UiRect::all(Val::Px(PADDING_PX)),
+        border_radius: BorderRadius::MAX,
+        ..default()
+    }
+}
+
 /// A track with a thumb on its left (off) or right (on), for a setting that takes effect at once.
 ///
 /// The state is Bevy's [`Checked`] on the same entity, which the app may insert or remove. A click,
@@ -75,16 +86,9 @@ const TRAVEL_PX: f32 = TRACK_WIDTH_PX - THUMB_END_PX - THUMB_END_PX - THUMB_PX;
 /// ```
 #[derive(Component, Clone, Debug, PartialEq, Eq, Reflect)]
 #[reflect(Component)]
-#[component(immutable, on_insert = Self::on_insert)]
+#[component(immutable, on_insert = Self::on_insert, on_add = Self::on_add)]
 #[require(
-    Node {
-        width: Val::Px(OUTER_WIDTH_PX),
-        height: Val::Px(OUTER_HEIGHT_PX),
-        flex_shrink: 0.0,
-        padding: UiRect::all(Val::Px(PADDING_PX)),
-        border_radius: BorderRadius::MAX,
-        ..default()
-    },
+    Node = own_node(),
     BackgroundColor::default(),
     Name::new("Switch"),
     HeadlessCheckbox,
@@ -134,6 +138,19 @@ impl Switch {
         Self {
             label: label.into(),
         }
+    }
+
+    fn on_add(mut world: DeferredWorld, context: HookContext) {
+        fill_unset_node!(
+            world,
+            context.entity,
+            own_node(),
+            width,
+            height,
+            flex_shrink,
+            padding,
+            border_radius
+        );
     }
 
     fn on_insert(mut world: DeferredWorld, context: HookContext) {

@@ -12,6 +12,7 @@ Read this before changing `src/line_badge.rs`. When the module's behavior change
 - The fill is `color` and does not follow the theme. The text is white or near-black (gray-950), whichever contrasts more (`text_color_for`, on `theme::readable_ink`). A theme change restyles only the font, on a difference.
 - Accessibility: `Role::Image` labeled with `label`, else the text.
 - Display only, pointer-transparent, immutable.
+- It owns these fields of its `Node`, also when the app brings the `Node`: `justify_content`, `align_items` and `flex_shrink`. A value the app gave one at spawn is kept; every other field is the app's.
 
 ## Centering the ink
 

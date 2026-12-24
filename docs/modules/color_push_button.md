@@ -13,6 +13,7 @@ Cross-cutting design: [pointer, touch and buttons](../design/pointer-and-buttons
 - The accessible name is the color's name (as for a [swatch](color_palette.md)), set by `sync_accessibility` when the color changes or Bevy resets the node. A `ColorPaletteCombo`'s button has no name; its color is its value.
 - The background follows `background_for` of the disabled, `Pressed` and `Hovered` state, with the colors of a `PushButton`. Disabled, the border is `text_disabled`.
 - `NoDefaultHover` keeps it at rest under the pointer (the palette combo colors its own button).
+- It owns these fields of its `Node`, also when the app brings the `Node`: `justify_content` and `align_items`. A value the app gave one at spawn is kept; every other field is the app's.
 
 ## Tests
 

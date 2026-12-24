@@ -61,7 +61,7 @@ impl Plugin for PopoverPlugin {
 /// ```
 #[derive(Component, Clone, Debug, PartialEq, Eq, Reflect)]
 #[reflect(Component)]
-#[component(immutable, on_insert = Self::on_insert)]
+#[component(immutable, on_insert = Self::on_insert, on_add = Self::on_add)]
 #[require(
     PopoverState,
     Float,
@@ -103,6 +103,18 @@ impl Popover {
     pub fn with_name(mut self, name: impl Into<String>) -> Self {
         self.name = Some(name.into());
         self
+    }
+
+    fn on_add(mut world: DeferredWorld, context: HookContext) {
+        fill_unset_node!(
+            world,
+            context.entity,
+            popover_node(),
+            flex_direction,
+            padding,
+            row_gap,
+            overflow
+        );
     }
 
     fn on_insert(mut world: DeferredWorld, context: HookContext) {

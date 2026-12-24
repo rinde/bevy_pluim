@@ -40,6 +40,14 @@ impl Plugin for PushButtonPlugin {
     }
 }
 
+fn own_node() -> Node {
+    Node {
+        justify_content: JustifyContent::SpaceBetween,
+        align_items: AlignItems::Center,
+        ..default()
+    }
+}
+
 /// A themed button with a label and an optional icon.
 /// Observe [`Activate`](bevy::ui_widgets::Activate) to react; insert a [`ToggleState`] to make it
 /// a toggle.
@@ -56,13 +64,9 @@ impl Plugin for PushButtonPlugin {
 /// ```
 #[derive(Component, Clone, Debug, Eq, PartialEq, Reflect)]
 #[reflect(Component)]
-#[component(immutable, on_insert = Self::on_insert)]
+#[component(immutable, on_insert = Self::on_insert, on_add = Self::on_add)]
 #[require(BoxShadow::default(),
-    Node {
-        justify_content: JustifyContent::SpaceBetween,
-        align_items: AlignItems::Center,
-        ..default()
-    },
+    Node = own_node(),
     Name::new("PushButton"),
     ButtonSize,
     IconPlacement,
@@ -168,6 +172,16 @@ impl PushButton {
             label: label.into(),
             icon: None,
         }
+    }
+
+    fn on_add(mut world: DeferredWorld, context: HookContext) {
+        fill_unset_node!(
+            world,
+            context.entity,
+            own_node(),
+            justify_content,
+            align_items
+        );
     }
 
     fn on_insert(mut world: DeferredWorld, context: HookContext) {

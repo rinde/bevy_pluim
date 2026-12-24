@@ -14,6 +14,7 @@ Cross-cutting design: [pointer, touch and buttons](../design/pointer-and-buttons
 - `name` is the accessible label; a system keeps it, as Bevy clears a text-less button's label on add.
 - Inserting `IconButton` again swaps icon, name or size.
 - `IconButton` inserts a `Tooltip` with its name.
+- It owns these fields of its `Node`, also when the app brings the `Node`: `justify_content` and `align_items`. A value the app gave one at spawn is kept; every other field is the app's.
 
 ## Toggle
 

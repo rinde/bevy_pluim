@@ -17,7 +17,7 @@ Read this before changing `src/toast.rs`. When the module's behavior changes, up
 - `ToastPlacement { bottom }` (resource, 24 px) lifts the stacks above an app's dock.
 - Labeled with the text: `Role::Status` (polite) for `Neutral` and `Info`, `Role::Alert` (assertive) for `Warning` and `Problem`.
 - A toast without an action or close button is `Pickable::IGNORE` and has no tab stop.
-- It fills `column_gap` and `align_items` of its `Node` when the app left them unset.
+- It owns these fields of its `Node`, also when the app brings the `Node`: `padding`, `max_width`, `column_gap` and `align_items`. A value the app gave one at spawn is kept; every other field is the app's.
 - `ToastStack` owns these fields of its `Node`, also when the app brings the `Node`: `position_type`, `left`, `right`, `flex_direction`, `align_items` and `row_gap`. A value the app gave one at spawn is kept; `left` and `right` are filled only when the app set neither, so that a stack anchored on one side stays there. Every other field is the app's. `ToastPlacement` sets `bottom`.
 
 ## Action and close button

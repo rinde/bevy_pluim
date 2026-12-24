@@ -125,6 +125,16 @@ impl MenuEntry {
     }
 }
 
+fn own_node() -> Node {
+    Node {
+        flex_direction: FlexDirection::Column,
+        row_gap: Val::Px(ROW_GAP),
+        min_width: Val::Px(MIN_WIDTH),
+        flex_shrink: 0.0,
+        ..default()
+    }
+}
+
 /// A list of actions, one per [`Item<MenuEntry>`] of its
 /// [`Selection`](crate::select::Selection), which it never changes.
 ///
@@ -137,13 +147,7 @@ impl MenuEntry {
 #[component(on_add = Self::on_add)]
 #[require(
     Name::new("Menu"),
-    Node {
-        flex_direction: FlexDirection::Column,
-        row_gap: Val::Px(ROW_GAP),
-        min_width: Val::Px(MIN_WIDTH),
-        flex_shrink: 0.0,
-        ..default()
-    },
+    Node = own_node(),
     RovingGroup = RovingGroup::menu(),
     AccessibilityNode = AccessibilityNode::from(accesskit::Node::new(Role::Menu)),
 )]
@@ -152,6 +156,14 @@ pub struct Menu;
 impl Menu {
     fn on_add(mut world: DeferredWorld, context: HookContext) {
         stack_in_column(&mut world, context.entity);
+        fill_unset_node!(
+            world,
+            context.entity,
+            own_node(),
+            row_gap,
+            min_width,
+            flex_shrink
+        );
     }
 }
 
