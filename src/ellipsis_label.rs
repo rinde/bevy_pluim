@@ -129,6 +129,9 @@ fn build_ellipsis_label(
         return;
     };
     // An app's own `Node` skips the required one.
+    if node.flex_shrink.to_bits() == Node::DEFAULT.flex_shrink.to_bits() {
+        node.flex_shrink = FLEX_SHRINK;
+    }
     if node.min_width == Val::Auto {
         node.min_width = Val::ZERO;
     }

@@ -214,6 +214,30 @@ fn an_ellipsis_label_gives_up_its_width_before_its_siblings_do() {
 }
 
 #[test]
+fn an_ellipsis_label_with_the_apps_node_also_gives_up_its_width_first() {
+    let mut row = ellipsis_row(250.0, Label::regular(LONG), &["Status: running"]);
+    let sibling = row.app.world().get::<Children>(row.row).unwrap()[1];
+    let size = |app: &App| app.world().get::<ComputedNode>(sibling).unwrap().size();
+    let one_line = size(&row.app);
+    let own = row
+        .app
+        .world_mut()
+        .spawn((
+            EllipsisLabel::new(Label::regular(LONG)),
+            Node {
+                margin: UiRect::left(Val::Px(1.0)),
+                ..default()
+            },
+        ))
+        .id();
+    row.app.world_mut().entity_mut(row.label).despawn();
+    row.app.world_mut().entity_mut(row.row).insert_child(0, own);
+    settle(&mut row.app);
+    assert_cut(&row.app, own, LONG);
+    assert_eq!(size(&row.app), one_line);
+}
+
+#[test]
 fn an_ellipsis_label_follows_its_text_theme_and_ui_scale() {
     let mut row = ellipsis_row(150.0, Label::regular(LONG), &[]);
     let before = shown(&row.app, row.label);

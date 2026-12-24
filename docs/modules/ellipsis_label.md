@@ -11,7 +11,7 @@ Read this before changing `src/ellipsis_label.rs`. When the module's behavior ch
 - Line breaks show as spaces.
 - It asks for the whole text's width and height. Its `flex_shrink` is very high, so in a row it gives up its width, down to nothing, before its siblings do. `max_width` is 100%, so a column that does not stretch it does not overflow.
 - A container between the label and the node that limits the width needs `min_width: Val::ZERO`, as for any flex item.
-- With an app's own `Node`, `min_width`, `max_width` and `overflow.x` are set if left at their defaults; `flex_shrink` stays the app's.
+- With an app's own `Node`, `flex_shrink`, `min_width`, `max_width` and `overflow.x` are set if left at their defaults.
 - `EllipsisLabel::text` and the accessibility value (`Role::Label`) are always the whole text. It shows no tooltip of its own; an app adds `Tooltip` to the same entity.
 
 ## How it works
