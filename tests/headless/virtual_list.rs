@@ -11,7 +11,7 @@ use bevy::input_focus::InputFocus;
 use bevy::picking::hover::Hovered;
 use bevy::picking::pointer::{PointerButton, PointerId};
 use bevy::prelude::*;
-use bevy::ui::{InteractionDisabled, Selected};
+use bevy::ui::{ComputedNode, FixedNode, InteractionDisabled, Selected, UiGlobalTransform};
 use bevy::ui_widgets::ActiveDescendant;
 use bevy::window::{PrimaryWindow, Window};
 use bevy_pluim::list::{ItemViewCreator, ItemViewSpawner};
@@ -535,6 +535,53 @@ fn a_virtual_list_header_row_never_looks_selected_or_hovered() {
         assert_eq!(
             *app.world().get::<BorderColor>(row).unwrap(),
             BorderColor::all(border)
+        );
+    }
+}
+
+#[test]
+fn the_keys_of_a_virtual_list_in_a_popup_scroll_nothing_outside_the_popup() {
+    for popup_scrolls in [false, true] {
+        let (mut app, area, list, _) = headed_list(plain_list(), &[], 40);
+        let popup = app
+            .world_mut()
+            .spawn((
+                Node {
+                    overflow: if popup_scrolls {
+                        Overflow::scroll_y()
+                    } else {
+                        Overflow::visible()
+                    },
+                    ..default()
+                },
+                FixedNode,
+                ComputedNode {
+                    size: Vec2::new(200.0, 84.0),
+                    content_size: Vec2::new(200.0, 2000.0),
+                    inverse_scale_factor: 1.0,
+                    ..default()
+                },
+                UiGlobalTransform::default(),
+                ChildOf(area),
+            ))
+            .id();
+        app.world_mut().entity_mut(list).insert(ChildOf(popup));
+        focus(&mut app, list);
+        let scroll_of = |app: &App, entity| app.world().get::<ScrollPosition>(entity).unwrap().y;
+        for key in [
+            KeyCode::End,
+            KeyCode::ArrowUp,
+            KeyCode::PageUp,
+            KeyCode::Tab,
+        ] {
+            press_key_on(&mut app, key);
+            settle_frames(&mut app);
+            assert!(scroll_of(&app, area).abs() < f32::EPSILON, "after {key:?}");
+        }
+        assert_eq!(
+            scroll_of(&app, popup) > 0.0,
+            popup_scrolls,
+            "only a popup that scrolls moves"
         );
     }
 }

@@ -10,7 +10,7 @@ use bevy::input::keyboard::KeyboardInput;
 use bevy::input_focus::{FocusLost, FocusedInput, InputFocus, InputFocusVisible};
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
-use bevy::ui::{InteractionDisabled, Selected, UiSystems};
+use bevy::ui::{FixedNode, InteractionDisabled, Selected, UiSystems};
 use bevy::ui_widgets::{ActiveDescendant, Button, ListItem};
 
 use crate::float::UiViewport;
@@ -578,10 +578,28 @@ struct Views<'w, 's> {
         ),
         (Without<VirtualList>, Without<VirtualListRow>),
     >,
+    fixed_nodes: Query<'w, 's, (), With<FixedNode>>,
     viewport: UiViewport<'w, 's>,
 }
 
 impl Views<'_, '_> {
+    /// The nearest node above `list` that scrolls it, looking no further than a popup's
+    /// [`FixedNode`].
+    fn area_of(&self, list: Entity) -> Option<Entity> {
+        let mut current = list;
+        while !self.fixed_nodes.contains(current) {
+            current = self.parents.get(current).ok()?.parent();
+            let scrolls = self
+                .areas
+                .get(current)
+                .is_ok_and(|(node, ..)| node.overflow.y == OverflowAxis::Scroll);
+            if scrolls {
+                return Some(current);
+            }
+        }
+        None
+    }
+
     /// What of `list` is in view, from the last layout and the current [`ScrollPosition`].
     fn of(&self, list: Entity) -> Option<View> {
         let (computed, transform) = self.lists.get(list).ok()?;
@@ -589,11 +607,7 @@ impl Views<'_, '_> {
         let list_top = computed.size().y.mul_add(-0.5, transform.translation.y) * scale;
         let left = computed.size().x.mul_add(-0.5, transform.translation.x) * scale;
         let across = Vec2::new(left, computed.size().x.mul_add(scale, left));
-        let area = self.parents.iter_ancestors(list).find(|ancestor| {
-            self.areas
-                .get(*ancestor)
-                .is_ok_and(|(node, ..)| node.overflow.y == OverflowAxis::Scroll)
-        });
+        let area = self.area_of(list);
         let Some((area, (_, area_computed, area_transform, scroll))) =
             area.and_then(|area| Some((area, self.areas.get(area).ok()?)))
         else {
