@@ -638,14 +638,26 @@ fn replacing_one_bars_selection_restyles_only_that_bar() {
 fn hovering_a_tab_restyles_only_its_bar() {
     let mut app = headless_app();
     let (first, second) = two_tab_bars(&mut app);
-    paint_red(&mut app, first);
+    let painted_first = paint_red(&mut app, first);
     let painted_second = paint_red(&mut app, second);
 
     let tab = tabs_of(&app, first)[1];
     app.world_mut().entity_mut(tab).insert(Hovered(true));
-    settle(&mut app);
+    // A whole frame lets picking clear the hand-set hover.
+    app.world_mut().run_schedule(Update);
 
     let colors = DEFAULT_LIGHT_THEME_COLORS;
     assert_eq!(background(&app, first), colors.segmented_track);
+    assert_eq!(
+        app.world().get::<TextColor>(painted_first.1[1]).unwrap().0,
+        colors.text_primary
+    );
+    assert_eq!(
+        background(&app, child_named(&app, first, "TabIndicator")),
+        colors.segmented_selected
+    );
+    for tab in tabs_of(&app, first) {
+        assert_eq!(background(&app, tab), Color::NONE);
+    }
     assert_still_red(&app, &painted_second);
 }
