@@ -30,4 +30,4 @@ Cross-cutting design: [lists and selection](../design/lists-and-selection.md).
 - `a_disabled_list_or_color_palette_changes_no_selection_until_it_is_enabled_again` (in `tests/headless/list.rs`).
 - `down_moves_a_row_in_the_popup_of_a_palette_combo_and_tab_still_leads_to_the_default_entry` (in `tests/headless/color_palette_combo.rs`).
 - `color_palette_named_swatch.ron`.
-- Workloads `palette-items-adding`, `palettes-idle`.
+- Workloads `palette-items-adding`, `palettes-idle`, `item-extras-idle`, `item-bare-idle`, `picker-views-idle`.

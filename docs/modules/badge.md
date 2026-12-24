@@ -24,4 +24,4 @@ Read this before changing `src/badge.rs`. When the module's behavior changes, up
 
 - `a_badge_adds_its_text_to_the_description_the_app_set_and_gives_it_back`, `a_description_the_app_sets_or_clears_under_a_badge_is_the_one_that_stays`, `an_idle_frame_writes_no_combined_description`.
 - `a_badge_follows_its_item_to_the_buttons_made_when_the_toolbar_style_changes`, `a_theme_change_recolors_a_badge_that_did_not_change`, `restyling_text_widgets_*`.
-- Workloads `badges-idle` and `badges-changing`.
+- Workloads `badges-idle`, `badges-changing`, `item-extras-idle`, `item-bare-idle`.
