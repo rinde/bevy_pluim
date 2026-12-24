@@ -2827,11 +2827,13 @@ fn grouped_virtual_list(world: &mut World) {
                         Selection::builder()
                             .one()
                             .build_with_items((0..VIRTUAL_LIST_ROWS).map(|index| {
-                                if index % GROUP_SIZE == 0 {
-                                    Item::new(format!("Group {}", index / GROUP_SIZE + 1))
+                                let header = index % GROUP_SIZE == 0;
+                                let name = if header {
+                                    format!("Group {}", index / GROUP_SIZE + 1)
                                 } else {
-                                    Item::new(format!("Row {}", index + 1))
-                                }
+                                    format!("Row {}", index + 1)
+                                };
+                                (Item::new(name), ItemHeader(header))
                             })),
                     ));
                 },
