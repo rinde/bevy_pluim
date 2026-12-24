@@ -46,6 +46,83 @@ fn a_node_parented_after_its_node_was_added_is_not_a_ui_root() {
     assert_eq!(roots, 1);
 }
 
+#[test]
+fn a_detached_node_is_a_ui_root_until_it_is_parented_again() {
+    let mut app = headless_app();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let node = app.world_mut().spawn((Node::default(), ChildOf(root))).id();
+
+    app.world_mut().entity_mut(node).remove::<ChildOf>();
+
+    let detached = app.world().entity(node);
+    assert!(detached.contains::<UiRoot>());
+    assert!(detached.contains::<TabGroup>());
+    assert_eq!(detached.get::<Name>().unwrap().as_str(), "UiRoot");
+
+    app.world_mut().entity_mut(node).insert(ChildOf(root));
+
+    let attached = app.world().entity(node);
+    assert!(!attached.contains::<UiRoot>());
+    assert!(!attached.contains::<TabGroup>());
+    assert!(!attached.contains::<Name>());
+}
+
+#[test]
+fn a_detached_node_keeps_its_own_name_and_tab_group() {
+    let mut app = headless_app();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let node = app
+        .world_mut()
+        .spawn((
+            Node::default(),
+            Name::new("dialog"),
+            TabGroup::new(3),
+            ChildOf(root),
+        ))
+        .id();
+
+    for attach in [false, true] {
+        let mut entity = app.world_mut().entity_mut(node);
+        if attach {
+            entity.insert(ChildOf(root));
+        } else {
+            entity.remove::<ChildOf>();
+        }
+        let entity = app.world().entity(node);
+        assert_eq!(entity.contains::<UiRoot>(), !attach);
+        assert_eq!(entity.get::<Name>().unwrap().as_str(), "dialog");
+        assert_eq!(entity.get::<TabGroup>().unwrap().order, 3);
+    }
+}
+
+#[test]
+fn a_detached_node_aimed_at_another_camera_is_not_a_ui_root() {
+    let mut app = headless_app();
+    let camera = app.world_mut().spawn_empty().id();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let node = app
+        .world_mut()
+        .spawn((Node::default(), UiTargetCamera(camera), ChildOf(root)))
+        .id();
+
+    app.world_mut().entity_mut(node).remove::<ChildOf>();
+
+    assert!(!app.world().entity(node).contains::<UiRoot>());
+}
+
+#[test]
+fn despawning_a_tree_marks_nothing_as_a_ui_root() {
+    let mut app = headless_app();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let child = app.world_mut().spawn((Node::default(), ChildOf(root))).id();
+    app.world_mut().spawn((Node::default(), ChildOf(child)));
+
+    app.world_mut().despawn(root);
+    app.update();
+
+    assert_eq!(ui_root_count(&mut app), 0);
+}
+
 #[derive(Debug, Copy, Clone)]
 enum Attach {
     AddChild,

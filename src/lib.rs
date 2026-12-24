@@ -221,6 +221,7 @@ impl Plugin for WidgetsPlugin {
                 report_extra_ui_roots.run_if(any_match_filter::<Added<UiRoot>>),
             )
             .add_observer(add_ui_root)
+            .add_observer(add_ui_root_when_detached)
             .add_observer(drop_ui_root_when_parented)
             .add_observer(observer_transformer::<PointerOver>)
             .add_observer(observer_transformer::<PointerPress>)
@@ -265,21 +266,30 @@ impl Plugin for WidgetsPlugin {
     }
 }
 
-fn add_ui_root(
-    t: On<Add<Node>>,
-    app_root: Query<
-        (Has<Name>, Has<TabGroup>, Has<UiRoot>),
-        (Without<ChildOf>, Without<UiTargetCamera>),
-    >,
-    mut commands: Commands,
-) {
-    let entity = t.event().event_target();
-    let Ok((name, tab_group, false)) = app_root.get(entity) else {
+fn add_ui_root(t: On<Add<Node>>, mut commands: Commands) {
+    let mut node = commands.entity(t.event().event_target());
+    node.queue_silenced(mark_ui_root);
+}
+
+fn add_ui_root_when_detached(t: On<Remove<ChildOf>>, mut commands: Commands) {
+    // Queued: the `ChildOf` is still on the node here, and a despawn removes it too.
+    let mut node = commands.entity(t.event().event_target());
+    node.queue_silenced(mark_ui_root);
+}
+
+fn mark_ui_root(mut node: EntityWorldMut) {
+    if !node.contains::<Node>()
+        || node.contains::<ChildOf>()
+        || node.contains::<UiTargetCamera>()
+        || node.contains::<UiRoot>()
+    {
         return;
+    }
+    let own = AppOwned {
+        name: node.contains::<Name>(),
+        tab_group: node.contains::<TabGroup>(),
     };
-    commands
-        .entity(entity)
-        .insert((UiRoot, AppOwned { name, tab_group }));
+    node.insert((UiRoot, own));
 }
 
 /// What a node had of its own before it became a [`UiRoot`].
@@ -312,7 +322,7 @@ fn drop_ui_root_when_parented(
     }
 }
 
-// In `Last`, so a node attached in the frame it was spawned is no longer a root.
+// In `Last`, so a node attached in the frame it became a root does not count.
 fn report_extra_ui_roots(roots: Query<(), With<UiRoot>>) {
     let count = roots.iter().count();
     if count > 1 {
@@ -325,10 +335,11 @@ fn report_extra_ui_roots(roots: Query<(), With<UiRoot>>) {
 
 /// Marks the one node without a parent that all other UI hangs off.
 ///
-/// Added to a parentless [`Node`] without a [`UiTargetCamera`]; insert the camera in the same
-/// bundle. Removed when the node gets a [`ChildOf`], with the [`Name`] and [`TabGroup`] it
-/// brought; the app's own stay, unless equal to those and inserted after the spawn. An error
-/// is logged when a root appears and it is not the only one.
+/// Added to a [`Node`] without a [`UiTargetCamera`] that is spawned without a parent, or loses
+/// its [`ChildOf`]; a spawned node takes the camera in the same bundle. Removed when the node
+/// gets a [`ChildOf`], with the [`Name`] and [`TabGroup`] it brought; the app's own stay, unless
+/// equal to those and inserted after the marker. An error is logged when a root appears and it
+/// is not the only one.
 ///
 /// A non-modal [`TabGroup`] on a direct child of the root is not supported: Tab no longer
 /// reaches every control. Put the group on a node below a plain one.
