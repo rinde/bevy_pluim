@@ -153,8 +153,12 @@ fn set_width(row: &mut Harness, width: f32) {
 /// The shown text is a proper prefix of `full` with an ellipsis, no wider than the label, and
 /// one character more would not have fit.
 fn assert_cut(app: &App, label: Entity, full: &str) {
+    assert_cut_with(app, label, full, "..");
+}
+
+fn assert_cut_with(app: &App, label: Entity, full: &str, ellipsis: &str) {
     let text = shown(app, label);
-    let prefix = text.strip_suffix('…').unwrap();
+    let prefix = text.strip_suffix(ellipsis).unwrap();
     assert!(full.starts_with(prefix), "{text}");
     assert!(prefix.len() < full.len(), "{text}");
     let room = width_of(app, label);
@@ -191,7 +195,7 @@ fn an_ellipsis_label_follows_the_width_of_its_room() {
     set_width(&mut row, 150.0);
     assert_eq!(shown(&row.app, row.label), narrow);
     set_width(&mut row, 0.0);
-    assert_eq!(shown(&row.app, row.label), "…");
+    assert_eq!(shown(&row.app, row.label), "..");
     assert!(width_of(&row.app, row.label) <= 0.5);
 }
 
@@ -271,6 +275,35 @@ fn an_ellipsis_label_follows_its_text_theme_and_ui_scale() {
     settle(&mut row.app);
     assert_eq!(shown(&row.app, row.label), "Short");
     assert_eq!(row.app.world().get::<Children>(row.label).unwrap().len(), 3);
+}
+
+#[test]
+fn an_ellipsis_label_uses_the_ellipsis_of_an_apps_font_that_has_one() {
+    let mut row = ellipsis_row(150.0, Label::regular(LONG), &[]);
+    assert_cut(&row.app, row.label, LONG);
+
+    let font = Font::from_bytes(include_bytes!("../fonts/ellipsis.ttf").to_vec());
+    let font = row
+        .app
+        .world_mut()
+        .get_resource_mut::<Assets<Font>>()
+        .unwrap()
+        .add(font);
+    row.app
+        .world_mut()
+        .get_resource_mut::<Theme>()
+        .unwrap()
+        .body_font = font;
+    settle(&mut row.app);
+    assert_cut_with(&row.app, row.label, LONG, "…");
+
+    row.app
+        .world_mut()
+        .get_resource_mut::<Theme>()
+        .unwrap()
+        .body_font = Handle::default();
+    settle(&mut row.app);
+    assert_cut(&row.app, row.label, LONG);
 }
 
 #[test]
