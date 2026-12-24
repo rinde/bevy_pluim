@@ -1,0 +1,18 @@
+// A tall menu whose first screenful is disabled opens scrolled to the entry it focuses.
+(
+    format_version: 3,
+    name: "opening a menu scrolls to the entry it focuses",
+    setup: App(Menu),
+    steps: [
+        Wait(2),
+        Tap(key: Tab),
+        Tap(key: Tab),
+        Tap(key: Tab),
+        Check(App(Focused(of: Name("locked")))),
+        Tap(key: Enter),
+        Wait(4),
+        Check(Visible(Nth(25, Within(Name("locked menu"), Component("MenuEntryView"))))),
+        Check(Component(target: Name("locked popover"), path: "ScrollPosition.0.y", is: Gt(100.0))),
+    ],
+    expect: [],
+)

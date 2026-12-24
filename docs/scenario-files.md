@@ -164,10 +164,10 @@ the scroll area `area` (at 900, 100); `edit` opens `modal`, whose `details` popo
 
 ### The `Menu` screen
 
-Push buttons `more` (at 300, 100) and `tall` (600, 100) each toggle a popover `NAME popover` with a
+Push buttons `more` (at 300, 100), `tall` (600, 100) and `locked` (900, 100) each toggle a popover `NAME popover` with a
 menu `NAME menu`; `Clicks` counts `PopoverClosed`. `more menu` has `Rename` (icon, `F2`),
 `Duplicate`, `Archive` (disabled) and, in a new group, `Delete` (danger); `tall menu` has 30
-entries, so it scrolls. A label reads `Nothing chosen`, then `Chose LABEL`. The scenario tester
+entries, so it scrolls; `locked menu` is the same with the first 25 disabled. A label reads `Nothing chosen`, then `Chose LABEL`. The scenario tester
 refuses to click a disabled target, so the scenarios hit `Archive` by position.
 
 ### The `ContextMenu` screen

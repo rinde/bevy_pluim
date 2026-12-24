@@ -2067,6 +2067,13 @@ fn menu(world: &mut World) {
         .map(|line| MenuEntry::new(format!("Line {line}")))
         .collect();
     spawn_menu(world, root, "tall", spot(600, 100), tall);
+    let locked = (1..=30)
+        .map(|line| {
+            let entry = MenuEntry::new(format!("Line {line}"));
+            if line <= 25 { entry.disabled() } else { entry }
+        })
+        .collect();
+    spawn_menu(world, root, "locked", spot(900, 100), locked);
     world.entity_mut(root).with_children(|root| {
         root.spawn(spot(300, 600)).with_children(spawn_theme_button);
     });
