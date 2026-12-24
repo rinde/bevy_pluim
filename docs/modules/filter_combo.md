@@ -31,7 +31,7 @@ Cross-cutting design: [popups](../design/popups.md), [keyboard focus and navigat
 - Arrow Down / Up move through shown rows, wrapping, repeats included. Page Down / Up move by the shown rows in view, as in a [`List`](list.md) popup, stop at the ends and keep the active row in view, repeats included.
 - Arrows, page keys, Enter and Escape `propagate(false)`, so an app's directional navigation never sees them.
 - Enter or numpad Enter (not repeats) toggle the active item through `update_selection`, as a click does, and close for a selection of one at most.
-- Escape closes without picking; it is matched by key code, as some key sources fill no logical key.
+- Escape closes without picking; it is matched by key code, as some key sources fill no logical key. On an app's control in a row it closes too (`popup::close_on_escape`), and the button takes the focus.
 - Nothing acts while `EditableText::is_composing()`; that is the only guard for an IME's commit key.
 - The input carries the crate-private `OwnKeys` so `text_field.rs` leaves Enter and Escape to the combo.
 

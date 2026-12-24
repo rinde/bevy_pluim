@@ -138,8 +138,20 @@ impl ComboState {
         };
         let open = state == Self::Open;
         show_popup(&mut world.commands(), open, parts);
-        if let Some(mut focus) = world.get_resource_mut::<InputFocus>() {
-            move_focus(&mut focus, open, parts);
+        // Closing takes the focus back from anything in the popup.
+        let focus_to = if open {
+            Some(parts.focus)
+        } else {
+            world
+                .get_resource::<InputFocus>()
+                .and_then(InputFocus::get)
+                .filter(|&focused| is_within(&world, focused, parts.popup))
+                .map(|_| parts.button)
+        };
+        if let Some(to) = focus_to
+            && let Some(mut focus) = world.get_resource_mut::<InputFocus>()
+        {
+            focus.set(to, FocusCause::Navigated);
         }
         if let Some(mut node) = world.get_mut::<AccessibilityNode>(parts.button)
             && node.is_expanded() != Some(open)
@@ -173,13 +185,6 @@ pub(crate) struct PopupParts {
     pub(crate) list: Entity,
     /// A second control in the popup that takes the focus.
     pub(crate) footer: Option<Entity>,
-}
-
-impl PopupParts {
-    /// Whether `entity` is a part of the popup that takes the focus.
-    fn holds(&self, entity: Entity) -> bool {
-        entity == self.focus || entity == self.list || Some(entity) == self.footer
-    }
 }
 
 /// A combo or popover as the controller sees it.
@@ -222,13 +227,7 @@ impl FocusReturn {
             return;
         };
         // Focus the app has moved elsewhere stays there.
-        let mut current = focused;
-        while let Some(entity) = current
-            && entity != owner
-        {
-            current = world.get::<ChildOf>(entity).map(ChildOf::parent);
-        }
-        if focused.is_some() && current.is_none() {
+        if focused.is_some_and(|focused| !is_within(&world, focused, owner)) {
             return;
         }
         let to = to.filter(|&entity| world.get_entity(entity).is_ok() && is_shown(&world, entity));
@@ -239,6 +238,17 @@ impl FocusReturn {
             }
         }
     }
+}
+
+/// Whether `entity` is `ancestor` or inside it, for a hook.
+fn is_within(world: &DeferredWorld, entity: Entity, ancestor: Entity) -> bool {
+    let mut current = Some(entity);
+    while let Some(entity) = current
+        && entity != ancestor
+    {
+        current = world.get::<ChildOf>(entity).map(ChildOf::parent);
+    }
+    current.is_some()
 }
 
 /// [`is_hidden`] negated, for a hook.
@@ -379,6 +389,26 @@ fn refocus_popovers(
     }
 }
 
+/// Closes `combo` on Escape from the observed node or anything in it, but not from its focus
+/// target, which handles its own keys.
+pub(crate) fn close_on_escape(
+    combo: Entity,
+) -> impl Fn(On<FocusedInput<KeyboardInput>>, Query<(&ComboState, &PopupParts)>, Commands) {
+    move |mut input, combos, mut commands| {
+        let Ok((&ComboState::Open, parts)) = combos.get(combo) else {
+            return;
+        };
+        let key = &input.event().input;
+        if key.state.is_pressed()
+            && key.key_code == KeyCode::Escape
+            && input.original_event_target() != parts.focus
+        {
+            input.propagate(false);
+            commands.entity(combo).insert(ComboState::Closed);
+        }
+    }
+}
+
 /// Closes `owner` when the focus leaves its popup from its focus target, its footer or a control
 /// in it; observe it on [`PopupParts::popup`], which those focus losses bubble to.
 ///
@@ -397,23 +427,12 @@ pub(crate) fn close_on_focus_lost(
     ResMut<InputFocus>,
     Commands,
 ) {
-    move |lost, popups, pointers, shown, focus_visible, mut focus, mut commands| {
+    move |_, popups, pointers, shown, focus_visible, mut focus, mut commands| {
         let Ok(popup) = popups.get(owner) else {
             return;
         };
         let parts = *popup.parts;
         let popover = parts.kind == PopupKind::Popover;
-        let target = lost.original_event_target();
-        let own = target == parts.focus || Some(target) == parts.footer;
-        let holds = |entity| {
-            if popover || !own {
-                pointers.inside(entity, parts.popup)
-            } else {
-                entity == parts.focus
-                    || Some(entity) == parts.footer
-                    || pointers.in_popover_from(entity, parts.popup)
-            }
-        };
         let open = popup.is_open();
         // A popover that is opening is hidden itself, so what is around it counts.
         let hidden = if popover {
@@ -451,24 +470,23 @@ pub(crate) fn close_on_focus_lost(
                 return;
             }
             // Moving between the popup's own controls is not leaving it.
-            if focus.get().is_some_and(holds) {
+            if focus
+                .get()
+                .is_some_and(|new| pointers.inside(new, parts.popup))
+            {
                 return;
             }
-            // A click in the popup clears the focus or hands it to what holds or is in the popup.
+            // A click in the popup clears the focus or hands it to what holds the popup.
             // A press can focus an ancestor, and so can Tab by wrapping, which shows the focus.
             if pointers.over(None, parts.popup)
                 && focus.get().is_none_or(|new| {
-                    pointers.inside(new, parts.popup)
-                        || (!focus_visible.0
-                            && std::iter::once(parts.popup)
-                                .chain(pointers.parents.iter_ancestors(parts.popup))
-                                .any(|around| around == new))
+                    !focus_visible.0
+                        && std::iter::once(parts.popup)
+                            .chain(pointers.parents.iter_ancestors(parts.popup))
+                            .any(|around| around == new)
                 })
             {
-                if focus
-                    .get()
-                    .is_none_or(|new| new == parts.list && new != parts.focus)
-                {
+                if focus.get().is_none() {
                     focus.set(parts.focus, FocusCause::Navigated);
                 }
                 return;
@@ -765,17 +783,6 @@ impl PopupPointers<'_, '_> {
         false
     }
 
-    /// Whether `entity` is in a popover that opened beside a node in `ancestor`.
-    fn in_popover_from(&self, entity: Entity, ancestor: Entity) -> bool {
-        std::iter::once(entity)
-            .chain(self.parents.iter_ancestors(entity))
-            .any(|around| {
-                self.beside
-                    .get(around)
-                    .is_ok_and(|beside| self.inside(beside.0, ancestor))
-            })
-    }
-
     /// Whether `entity` is `ancestor` or inside it.
     fn inside(&self, entity: Entity, ancestor: Entity) -> bool {
         self.within(entity, &|e| e == ancestor)
@@ -904,10 +911,10 @@ fn close_hidden_popups(
         if !combo.is_open() || !hidden(entity) {
             continue;
         }
-        if focus
-            .get()
-            .is_some_and(|focused| combo.parts.holds(focused))
-        {
+        let popup = combo.parts.popup;
+        if focus.get().is_some_and(|focused| {
+            focused == popup || parents.iter_ancestors(focused).any(|a| a == popup)
+        }) {
             focus.clear();
         }
         combo.close(&mut commands);
@@ -1308,15 +1315,6 @@ fn show_popup(commands: &mut Commands, open: bool, parts: PopupParts) {
         commands.entity(parts.focus).remove::<Unreachable>();
     } else {
         commands.entity(parts.focus).insert(Unreachable);
-    }
-}
-
-/// Moves the focus into the popup on open and back to the button on close.
-fn move_focus(focus: &mut InputFocus, open: bool, parts: PopupParts) {
-    if open {
-        focus.set(parts.focus, FocusCause::Navigated);
-    } else if focus.get().is_some_and(|focused| parts.holds(focused)) {
-        focus.set(parts.button, FocusCause::Navigated);
     }
 }
 

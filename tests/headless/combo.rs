@@ -1124,8 +1124,6 @@ fn moving_the_focus_between_the_controls_of_a_popup_keeps_it_open_and_leaving_cl
             .map(|view| app.world().get::<Children>(view).unwrap()[0])
             .collect();
         assert_eq!(controls.len(), 2);
-        // Only a resting pointer lets the focus leave the list for a control.
-        hover(&mut app, &[(PointerId::Mouse, list)]);
         for (to, expected) in [
             (controls[0], ComboState::Open),
             (controls[1], ComboState::Open),
@@ -1138,9 +1136,44 @@ fn moving_the_focus_between_the_controls_of_a_popup_keeps_it_open_and_leaving_cl
             app.update();
             app.update();
             assert_eq!(app.world().get::<ComboState>(combo), Some(&expected));
-            if to == controls[0] {
-                hover(&mut app, &[]);
+        }
+    }
+}
+
+#[test]
+fn a_popup_that_closes_with_the_focus_on_a_control_in_it_takes_the_focus_back() {
+    for kind in ["combo", "filter", "palette"] {
+        for hide in [false, true] {
+            let mut app = wheel_app();
+            let (combo, popup, _) = spawn_open_combo(&mut app, kind, Node::default(), ());
+            let control = app
+                .world_mut()
+                .spawn((Node::default(), TabIndex(0), ChildOf(popup)))
+                .id();
+            app.world_mut()
+                .get_resource_mut::<InputFocus>()
+                .unwrap()
+                .set(control, FocusCause::Navigated);
+            app.update();
+            let parent = app.world().get::<ChildOf>(combo).unwrap().parent();
+            if hide {
+                app.world_mut().get_mut::<Node>(parent).unwrap().display = Display::None;
+            } else {
+                app.world_mut().entity_mut(combo).insert(ComboState::Closed);
             }
+            settle_frames(&mut app);
+            let button = match kind {
+                "combo" => app.world().get::<ComboRefs>(combo).unwrap().button(),
+                "filter" => app.world().get::<FilterComboRefs>(combo).unwrap().button(),
+                _ => app
+                    .world()
+                    .get::<ColorPaletteComboRefs>(combo)
+                    .unwrap()
+                    .button(),
+            };
+            let expected = (!hide).then_some(button);
+            let focused = app.world().get_resource::<InputFocus>().unwrap().get();
+            assert_eq!(focused, expected, "{kind}, hide: {hide}");
         }
     }
 }

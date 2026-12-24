@@ -27,15 +27,17 @@ must still reach the open popup. A press in the popup can also give the focus to
 ancestor, such as a list row around the combo; that keeps it open only while `InputFocusVisible`
 is false, as a press leaves it, since Tab can wrap to the same ancestor. A focus moved anywhere
 else, as by Tab, closes the popup wherever the pointer rests. A focusable control of the app's own
-in an item view is part of the popup: moving from it to something else in the popup keeps the popup
-open and moving out closes it (each combo observes `FocusLost` on its popup, which every focus loss
-inside bubbles to). Moving from the list or search box to such a control keeps the popup open only
-while a pointer rests on it, or by a press. On a close by losing the focus the focus goes back to the
-button only if nothing took it. `ComboState` stays the one source of truth. The
-`combo_keyboard_*` and `color_palette_combo_keyboard_*` files cover it.
+in an item view is part of the popup: Tab from the list or search box reaches it, moving between
+it and anything else in the popup keeps the popup open and moving out closes it (each combo
+observes `FocusLost` on its popup, which every focus loss inside bubbles to). On a close by losing
+the focus the focus goes back to the button only if nothing took it; any other close takes it back
+to the button from anything in the popup.
+`ComboState` stays the one source of truth. The
+`combo_keyboard_*`, `color_palette_combo_keyboard_*` and `*_from_a_row_control_closes` files
+cover it.
 
-An Escape that closes a popup stops there (`popup::close_on_key`, and the `FilterCombo` search
-box), so it does not also close a `Modal` around the combo.
+An Escape that closes a popup stops there (`popup::close_on_key`, `popup::close_on_escape` and
+the `FilterCombo` search box), so it does not also close a `Modal` around the combo.
 
 ## Combo buttons open on `Activate` and say whether the popup is open
 

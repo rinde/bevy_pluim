@@ -1,0 +1,19 @@
+(
+    format_version: 3,
+    name: "escape on a control in a row of a filter combo closes it",
+    setup: App(ComboControls),
+    steps: [
+        Wait(2),
+        MoveTo(Within(Name("filter combo"), Component("ComboButton"))),
+        Click(Left),
+        Wait(2),
+        Tap(key: Tab),
+        Wait(2),
+        Check(App(Focused(of: Within(Name("filter combo"), Name("edit a"))))),
+        Tap(key: Escape),
+        Wait(2),
+        Check(Component(target: Name("filter combo"), path: "ComboState", is: Eq(Closed))),
+        Check(App(Focused(of: Within(Name("filter combo"), Component("ComboButton"))))),
+    ],
+    expect: [],
+)
