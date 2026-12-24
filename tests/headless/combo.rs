@@ -906,7 +906,9 @@ fn set_combo_disabled(app: &mut App, entity: Entity, disabled: bool) {
 }
 
 fn is_tab_stop(app: &App, entity: Entity) -> bool {
-    app.world().get::<TabIndex>(entity).unwrap().0 >= 0
+    app.world()
+        .get::<TabIndex>(entity)
+        .is_some_and(|index| index.0 >= 0)
 }
 
 fn is_disabled_node(app: &App, entity: Entity) -> bool {

@@ -1,23 +1,34 @@
 //! `InteractionDisabled` on a composite widget.
 
 use crate::helpers::{
-    click, click_with, headless_app, item_entities_of, press, press_key_on, press_with,
-    selected_items, settle_frames,
+    click, click_with, headless_app, headless_app_with, item_entities_of, press, press_key_on,
+    press_with, select_by_text, selected_items, settle_frames, spawn_tab_bar, tabs_of,
 };
+use bevy::input_focus::pointer_focus::PointerFocusPlugin;
 use bevy::input_focus::tab_navigation::TabIndex;
 use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::picking::pointer::{PointerButton, PointerId};
 use bevy::prelude::*;
 use bevy::ui::{InteractionDisabled, Pressed, Selected};
 use bevy::window::{PrimaryWindow, Window};
+use bevy_pluim::color_palette_combo::ColorPaletteCombo;
+use bevy_pluim::combo::Combo;
 use bevy_pluim::filter_chips::{Chip, ChipView, FilterChips};
+use bevy_pluim::filter_combo::FilterCombo;
+use bevy_pluim::float::Float;
 use bevy_pluim::gallery::{Gallery, GalleryActivated, GalleryActs, GalleryCard, GalleryCardView};
 use bevy_pluim::light_dark_toggle::{LightDarkOption, LightDarkToggle, ThemePreference};
+use bevy_pluim::link::Link;
+use bevy_pluim::list::List;
+use bevy_pluim::numeric_stepper::{NumericStepper, Value};
 use bevy_pluim::push_button::PushButton;
 use bevy_pluim::segmented_control::{Segment, SegmentedControl};
 use bevy_pluim::select::{Item, ItemOf, Selection};
+use bevy_pluim::slider::Slider;
 use bevy_pluim::tab_bar::{TabBar, TabBarTab};
+use bevy_pluim::text_field::TextField;
 use bevy_pluim::toolbar::{Tool, Toolbar, ToolbarButton, ToolbarStyle};
+use bevy_pluim::virtual_list::{RowHeight, VirtualList};
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 enum Kind {
@@ -420,4 +431,231 @@ fn an_entry_held_down_as_its_widget_is_disabled_is_not_left_pressed() {
     assert!(screen.app.world().entity(entry).contains::<Pressed>());
     screen.disable();
     assert!(!screen.app.world().entity(entry).contains::<Pressed>());
+}
+
+#[derive(Debug, Copy, Clone)]
+enum Control {
+    Button,
+    Link,
+    Slider,
+    TextField,
+    Stepper,
+    List,
+    VirtualList,
+    Combo,
+    FilterCombo,
+    PaletteCombo,
+    Toolbar,
+    Tabs,
+}
+
+impl Control {
+    // `Checkbox` and `Switch` need a real press, see `checkbox.rs`.
+    const ALL: [Self; 12] = [
+        Self::Button,
+        Self::Link,
+        Self::Slider,
+        Self::TextField,
+        Self::Stepper,
+        Self::List,
+        Self::VirtualList,
+        Self::Combo,
+        Self::FilterCombo,
+        Self::PaletteCombo,
+        Self::Toolbar,
+        Self::Tabs,
+    ];
+
+    fn spawn(self, world: &mut World) -> Entity {
+        let items = || selection(["a", "b", "c"].map(String::from));
+        match self {
+            Self::Button => world.spawn(PushButton::from_label("a")),
+            Self::Link => world.spawn(Link::new("a")),
+            Self::Slider => world.spawn(Slider::new(0.0, 0.0, 1.0).unwrap()),
+            Self::TextField => world.spawn(TextField::new("a")),
+            Self::Stepper => world.spawn((
+                NumericStepper::default(),
+                Value::new_f32(0.0, 0.0, 9.0, 1.0).unwrap(),
+            )),
+            Self::List => world.spawn((List, items())),
+            Self::VirtualList => {
+                world.spawn((VirtualList::new(RowHeight::new(30.0).unwrap()), items()))
+            }
+            Self::Combo => world.spawn((Combo, items())),
+            Self::FilterCombo => world.spawn((FilterCombo::default(), items())),
+            Self::PaletteCombo => world.spawn((
+                ColorPaletteCombo,
+                selection([Color::BLACK, Color::WHITE, Color::NONE]),
+            )),
+            Self::Toolbar => world.spawn((
+                Toolbar::new(ToolbarStyle::Filled),
+                selection(["a", "b", "c"].map(|label| Tool::new(Handle::default(), label))),
+            )),
+            Self::Tabs => world.spawn((TabBar, items())),
+        }
+        .id()
+    }
+}
+
+fn focus_of(app: &App) -> Option<Entity> {
+    app.world().get_resource::<InputFocus>().unwrap().get()
+}
+
+/// `widget` and what is under it, less its closed popup, which no pointer reaches.
+fn parts_of(app: &App, widget: Entity) -> Vec<Entity> {
+    let mut parts = vec![widget];
+    let mut next = 0;
+    while let Some(&part) = parts.get(next) {
+        if let Some(children) = app.world().get::<Children>(part) {
+            parts.extend(
+                children
+                    .iter()
+                    .filter(|child| app.world().get::<Float>(*child).is_none()),
+            );
+        }
+        next += 1;
+    }
+    parts
+}
+
+#[test]
+fn a_press_on_any_part_of_a_disabled_widget_leaves_the_focus_where_it_was() {
+    for control in Control::ALL {
+        let mut app = headless_app_with(|app| {
+            app.add_plugins(PointerFocusPlugin);
+        });
+        app.world_mut().spawn((Window::default(), PrimaryWindow));
+        let widget = control.spawn(app.world_mut());
+        settle_frames(&mut app);
+        app.world_mut()
+            .entity_mut(widget)
+            .insert(InteractionDisabled);
+        settle_frames(&mut app);
+        let elsewhere = app.world_mut().spawn(Node::default()).id();
+
+        for part in parts_of(&app, widget) {
+            app.world_mut()
+                .get_resource_mut::<InputFocus>()
+                .unwrap()
+                .set(elsewhere, FocusCause::Navigated);
+            press(&mut app, part);
+            settle_frames(&mut app);
+            let name = app.world().get::<Name>(part).cloned();
+            assert_eq!(focus_of(&app), Some(elsewhere), "{control:?}, {name:?}");
+        }
+    }
+}
+
+#[test]
+fn a_button_enabled_again_takes_the_focus_on_a_press() {
+    let mut app = headless_app_with(|app| {
+        app.add_plugins(PointerFocusPlugin);
+    });
+    app.world_mut().spawn((Window::default(), PrimaryWindow));
+    let button = app
+        .world_mut()
+        .spawn((PushButton::from_label("a"), InteractionDisabled))
+        .id();
+    settle_frames(&mut app);
+    assert_eq!(app.world().get::<TabIndex>(button), None);
+
+    app.world_mut()
+        .entity_mut(button)
+        .remove::<InteractionDisabled>();
+    settle_frames(&mut app);
+    assert_eq!(app.world().get::<TabIndex>(button), Some(&TabIndex(0)));
+    press(&mut app, button);
+    settle_frames(&mut app);
+    assert_eq!(focus_of(&app), Some(button));
+}
+
+fn tab_screen() -> (App, Entity, Vec<Entity>, Entity) {
+    let mut app = headless_app_with(|app| {
+        app.add_plugins(PointerFocusPlugin);
+    });
+    app.world_mut().spawn((Window::default(), PrimaryWindow));
+    let bar = spawn_tab_bar(&mut app, selection(["a", "b", "c"].map(String::from)));
+    let tabs = tabs_of(&app, bar);
+    let elsewhere = app.world_mut().spawn(Node::default()).id();
+    app.world_mut()
+        .get_resource_mut::<InputFocus>()
+        .unwrap()
+        .set(elsewhere, FocusCause::Navigated);
+    settle_frames(&mut app);
+    (app, bar, tabs, elsewhere)
+}
+
+#[test]
+fn a_press_on_a_disabled_tab_leaves_the_focus_where_it_was() {
+    let (mut app, _, tabs, elsewhere) = tab_screen();
+    app.world_mut()
+        .entity_mut(tabs[1])
+        .insert(InteractionDisabled);
+    settle_frames(&mut app);
+
+    press(&mut app, tabs[1]);
+    settle_frames(&mut app);
+    assert_eq!(focus_of(&app), Some(elsewhere));
+
+    app.world_mut()
+        .entity_mut(tabs[1])
+        .remove::<InteractionDisabled>();
+    settle_frames(&mut app);
+    press(&mut app, tabs[1]);
+    settle_frames(&mut app);
+    assert_eq!(focus_of(&app), Some(tabs[1]));
+}
+
+#[test]
+fn a_tab_bar_enabled_again_keeps_its_disabled_tab_disabled() {
+    let (mut app, bar, tabs, elsewhere) = tab_screen();
+    app.world_mut()
+        .entity_mut(tabs[1])
+        .insert(InteractionDisabled);
+    app.world_mut().entity_mut(bar).insert(InteractionDisabled);
+    settle_frames(&mut app);
+    app.world_mut()
+        .entity_mut(tabs[1])
+        .remove::<InteractionDisabled>();
+    settle_frames(&mut app);
+    assert_eq!(app.world().get::<TabIndex>(tabs[1]), None);
+    app.world_mut()
+        .entity_mut(tabs[1])
+        .insert(InteractionDisabled);
+    app.world_mut()
+        .entity_mut(bar)
+        .remove::<InteractionDisabled>();
+    settle_frames(&mut app);
+
+    press(&mut app, tabs[1]);
+    settle_frames(&mut app);
+    assert_eq!(focus_of(&app), Some(elsewhere));
+    press(&mut app, tabs[2]);
+    settle_frames(&mut app);
+    assert_eq!(focus_of(&app), Some(tabs[2]));
+}
+
+#[test]
+fn a_disabled_tab_bar_marks_the_tab_of_its_selection() {
+    let mut app = headless_app();
+    let bar = app
+        .world_mut()
+        .spawn((
+            TabBar,
+            InteractionDisabled,
+            selection(["a", "b", "c"].map(String::from)),
+        ))
+        .id();
+    settle_frames(&mut app);
+    let tabs = tabs_of(&app, bar);
+    let marked = |app: &App| {
+        tabs.iter()
+            .map(|tab| app.world().get::<Selected>(*tab).is_some())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(marked(&app), [true, false, false]);
+
+    select_by_text(&mut app, bar, "b");
+    settle_frames(&mut app);
+    assert_eq!(marked(&app), [false, true, false]);
 }

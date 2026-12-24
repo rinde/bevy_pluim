@@ -40,9 +40,10 @@ impl Plugin for FocusPlugin {
         app.add_observer(navigate_roving_group)
             .add_observer(drop_disabled_tab_index::<InteractionDisabled>)
             .add_observer(drop_disabled_tab_index::<RovingItem>)
+            .add_observer(drop_disabled_tab_index::<TabStop>)
             .add_observer(drop_disabled_tab_index::<TabIndex>)
             .add_observer(restore_tab_index)
-            .add_observer(keep_focus_on_disabled_item)
+            .add_observer(keep_focus_on_disabled)
             .add_observer(leave_focus_to_the_press_above)
             .add_systems(PostUpdate, draw_focus_ring.in_set(DrawFocusRing))
             // After the focus events, which give a list its active row.
@@ -199,10 +200,15 @@ pub(crate) const fn node_id(entity: Entity) -> accesskit::NodeId {
 }
 
 /// Marks a widget that Tab reaches; `sync_tab_index` sets its [`TabIndex`] to -1 while it is
-/// disabled, [`Unreachable`] or hidden.
+/// [`Unreachable`] or hidden, and a disabled one does not have it.
 #[derive(Component, Clone, Copy, Debug, Default, Eq, PartialEq)]
 #[require(TabIndex(0))]
 pub(crate) struct TabStop;
+
+/// Marks a part of a widget, other than a [`TabStop`], [`RovingItem`] or [`RovingGroup`], that
+/// keeps the focus where it is when pressed while disabled.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub(crate) struct KeepsDisabledPress;
 
 /// Marks an item button of a [`RovingGroup`]; [`sync_roving_groups`] owns its [`TabIndex`], which
 /// a disabled one does not have.
@@ -469,10 +475,17 @@ pub(crate) fn collect_hidden_changes(mut changes: HiddenChanges, mut dirty: ResM
     }
 }
 
-// A press focuses whatever has a `TabIndex`, even -1, and the group would then move the focus on.
+// A press focuses whatever has a `TabIndex`, even -1.
 fn drop_disabled_tab_index<C: Component>(
     add: On<Add<C>>,
-    disabled: Query<(), (With<RovingItem>, With<InteractionDisabled>, With<TabIndex>)>,
+    disabled: Query<
+        (),
+        (
+            Or<(With<TabStop>, With<RovingItem>)>,
+            With<InteractionDisabled>,
+            With<TabIndex>,
+        ),
+    >,
     mut commands: Commands,
 ) {
     let entity = add.event().event_target();
@@ -483,19 +496,30 @@ fn drop_disabled_tab_index<C: Component>(
 
 fn restore_tab_index(
     remove: On<Remove<InteractionDisabled>>,
-    items: Query<(), With<RovingItem>>,
+    controls: Query<(), Or<(With<TabStop>, With<RovingItem>)>>,
     mut commands: Commands,
 ) {
     let entity = remove.event().event_target();
-    if items.contains(entity) {
+    if controls.contains(entity) {
         commands.entity(entity).try_insert(TabIndex(-1));
     }
 }
 
-/// Keeps a press on a disabled item from bubbling on, which would focus or blur something else.
-fn keep_focus_on_disabled_item(
+/// Keeps a press on a disabled widget from bubbling on, which would focus or blur something else.
+fn keep_focus_on_disabled(
     mut acquire: On<AcquireFocus>,
-    disabled: Query<(), (With<RovingItem>, With<InteractionDisabled>)>,
+    disabled: Query<
+        (),
+        (
+            With<InteractionDisabled>,
+            Or<(
+                With<TabStop>,
+                With<RovingItem>,
+                With<RovingGroup>,
+                With<KeepsDisabledPress>,
+            )>,
+        ),
+    >,
 ) {
     if disabled.contains(acquire.focused_entity) {
         acquire.propagate(false);
@@ -526,16 +550,12 @@ fn leave_focus_to_the_press_above(
     }
 }
 
-/// Sets the [`TabIndex`] of every changed [`TabStop`] from whether it is disabled,
-/// [`Unreachable`] or hidden.
+/// Sets the [`TabIndex`] of every changed [`TabStop`] from whether it is [`Unreachable`] or
+/// hidden.
 fn sync_tab_index(
     hidden_changes: Res<HiddenDirty>,
-    mut stops: Query<
-        (&mut TabIndex, Has<InteractionDisabled>, Has<Unreachable>),
-        (With<TabStop>, Without<RovingItem>),
-    >,
+    mut stops: Query<(&mut TabIndex, Has<Unreachable>), (With<TabStop>, Without<RovingItem>)>,
     new_stops: Query<Entity, Added<TabStop>>,
-    disabled_added: Query<Entity, Added<InteractionDisabled>>,
     unreachable_added: Query<Entity, Added<Unreachable>>,
     mut disabled_removed: RemovedComponents<InteractionDisabled>,
     mut unreachable_removed: RemovedComponents<Unreachable>,
@@ -544,20 +564,15 @@ fn sync_tab_index(
 ) {
     let mut extra = EntityHashSet::default();
     extra.extend(new_stops.iter());
-    extra.extend(disabled_added.iter());
     extra.extend(unreachable_added.iter());
     extra.extend(disabled_removed.read());
     extra.extend(unreachable_removed.read());
     for entity in hidden_changes.iter_with(&extra) {
-        let Ok((mut index, disabled, unreachable)) = stops.get_mut(entity) else {
+        let Ok((mut index, unreachable)) = stops.get_mut(entity) else {
             continue;
         };
         let hidden = is_hidden(entity, &shown, &parents);
-        let wanted = if disabled || unreachable || hidden {
-            -1
-        } else {
-            0
-        };
+        let wanted = if unreachable || hidden { -1 } else { 0 };
         if index.0 != wanted {
             index.0 = wanted;
         }

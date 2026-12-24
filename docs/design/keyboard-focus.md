@@ -13,14 +13,14 @@ When the behavior described here changes, update this file in the same PR.
 `PushButton`, `ColorPushButton`, `Link`, `Slider` and `List` (so a `ColorPalette` as well)
 require the crate-private `TabStop`, which requires `TabIndex`. A `ScrollArea` that overflows with
 nothing focusable inside gets one too ([scroll area](../modules/scroll_area.md#keyboard)). `sync_tab_index`
-owns the value: 0 for a stop that is not `InteractionDisabled` (a disabled
-`Link` has it), -1 otherwise or while it has the crate-private `Unreachable` marker (the
+owns the value: 0 for a stop, -1 while it has the crate-private `Unreachable` marker (the
 list of a closed combo, put on and taken off with `ComboState`) or while it is
 hidden (its `InheritedVisibility` is hidden, as Bevy's UI renderer reads it, or itself or an
 ancestor is `Display::None`, as in a hidden `Stack` panel; it is Tab-reachable again once
-shown). `sync_tab_index` runs in `PostUpdate` after `VisibilitySystems::VisibilityPropagate`,
+shown). A disabled stop has no `TabIndex` at all
+([disabled widgets](#disabled-widgets)). `sync_tab_index` runs in `PostUpdate` after `VisibilitySystems::VisibilityPropagate`,
 so an app needs Bevy's `VisibilityPlugin` (in `DefaultPlugins`, and the tester's
-`HeadlessPlugins` through `CameraPlugin`), or every stop counts as hidden; **no widget writes `TabIndex` by hand** (the roving groups below are `focus.rs`'s too, and `TabBar` keeps Bevy's; a disabled `TextField` removes its input's, since Bevy focuses on press whatever has one, and puts it back when enabled). Within the group
+`HeadlessPlugins` through `CameraPlugin`), or every stop counts as hidden; **no widget writes `TabIndex` by hand** (the roving groups below are `focus.rs`'s too, and `TabBar` keeps Bevy's). Within the group
 the order is `TabIndex`, then tree order, which is spawn order. The focused `TabStop`
 gets an `Outline` (2 px wide, 1 px offset, `ThemeColors::focus_ring`) while
 `InputFocusVisible` is true (an `Outline` the app or a widget set on it is kept aside and put back when the ring leaves, so the ring owns only its own), except that a list's ring is on its `ActiveDescendant` row
@@ -103,16 +103,31 @@ button and close an open popup ([popup](../modules/popup.md)). So do the widgets
 item button, also one spawned later: Bevy's `Button` then ignores clicks and keys, the group
 has no tab stop, and the focus leaves it. A button the app disabled itself, before or while
 the widget is disabled, stays disabled when the widget is enabled. A `TabBar` passes nothing
-on: its `TabList` ignores clicks and keys itself, and
-`tab_bar.rs` gives every tab -1 and clears a focus on one. Tests: `tests/headless/disabled.rs`.
-How a disabled entry looks: [disabled](../modules/disabled.md#look).
+on: its `TabList` ignores clicks and keys itself, and its tabs lose their `TabIndex`. Tests:
+`tests/headless/disabled.rs`. How a disabled entry looks:
+[disabled](../modules/disabled.md#look).
 
-A press on a disabled item of a `RovingGroup` leaves the focus where it was. Bevy focuses on
-press whatever has a `TabIndex`, even -1, and lets a press on anything else bubble on to the
-window, which clears the focus. So `focus.rs` removes the `TabIndex` of a disabled item, puts it
-back when the item is enabled, and stops the item's `AcquireFocus`. An item that becomes
-disabled while focused still passes the focus on. Tests: `a_press_on_a_disabled_*` in
-`tests/headless/menu.rs` and `tests/headless/toolbar.rs`.
+### A press leaves the focus where it was
+
+This holds for every widget of the library: a press on any part of a disabled one, or on a
+disabled tab or item, neither takes the focus nor clears it. An app's own focusable node with
+`InteractionDisabled` is the app's to handle.
+
+Bevy focuses on press whatever has a `TabIndex`, even -1, and lets a press on anything else
+bubble on to the window, which clears the focus. So both are prevented:
+
+- A disabled `TabStop` or `RovingItem`, a disabled tab and every tab of a disabled `TabBar` have
+  no `TabIndex` (`focus.rs`, `tab_bar.rs`); it comes back when they are enabled.
+- `AcquireFocus` stops at a disabled `TabStop`, `RovingItem`, `RovingGroup` or
+  `KeepsDisabledPress` (the parts that are none of those: `TabBar`, a tab, `NumericStepper`,
+  `TextField` and the three combos).
+- Bevy's headless checkbox (`Checkbox`, `Switch`) sets `InputFocus` itself on a press, so
+  [`primary_press.rs`](../modules/primary_press.md) puts the focus back. A `PointerPress`
+  triggered by hand, past picking, is not covered.
+
+A widget disabled while focused keeps or passes on the focus as before: an item of a roving group
+passes it on, a `TextField` and the tabs of a disabled `TabBar` give it up. Tests:
+`a_press_on_*` in `tests/headless/disabled.rs`, `checkbox.rs`, `menu.rs` and `toolbar.rs`.
 
 ## Directional navigation is the app's
 

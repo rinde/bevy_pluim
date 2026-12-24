@@ -21,6 +21,7 @@ use bevy::ui::InteractionDisabled;
 use bevy::ui_widgets::Activate;
 use bevy::window::SystemCursorIcon;
 
+use crate::focus::KeepsDisabledPress;
 use crate::glyph_images::{GLYPH_SIZE, GlyphKey, box_distance, from_distance, shared};
 use crate::icon_button::{IconButton, IconButtonSize};
 use crate::scroll_area::OwnsTouchDrag;
@@ -107,7 +108,7 @@ pub use crate::slider::DEFAULT_LABEL_MIN_WIDTH_PX;
 #[derive(Component, Clone, Debug, Reflect)]
 #[reflect(Component, from_reflect = false)]
 #[component(immutable, on_insert = Self::on_insert)]
-#[require(Node::default(), Scrub, OwnsTouchDrag)]
+#[require(Node::default(), Scrub, OwnsTouchDrag, KeepsDisabledPress)]
 pub struct NumericStepper {
     /// Turns the value into the text between the buttons.
     #[reflect(ignore)]

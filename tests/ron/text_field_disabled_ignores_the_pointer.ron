@@ -12,8 +12,9 @@
         Click(Left),
         Wait(2),
         Check(Not(App(Focused(of: Within(Name("locked field"), Component("TextInput")))))),
-        Check(Not(App(Focused(of: Within(Name("name field"), Component("TextInput")))))),
-        Check(Resource(path: "FieldEvents.commits", is: Eq(1))),
+        // The press leaves the focus where it was, so nothing is committed.
+        Check(App(Focused(of: Within(Name("name field"), Component("TextInput"))))),
+        Check(Resource(path: "FieldEvents.commits", is: Eq(0))),
         Type(text: "7"),
         Wait(2),
         Check(TextOf(Within(Name("locked field"), Component("TextInput")), Exact("Fixed"))),

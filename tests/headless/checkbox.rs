@@ -5,6 +5,7 @@ use crate::helpers::{
     real_input, release_with, wheel_app,
 };
 use bevy::a11y::AccessibilityNode;
+use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::picking::events::PointerClick;
 use bevy::picking::pointer::{PointerAction, PointerButton, PointerId, PointerInput};
 use bevy::prelude::*;
@@ -14,6 +15,7 @@ use bevy::ui_widgets::{
 };
 use bevy::window::{PrimaryWindow, Window};
 use bevy_pluim::checkbox::{Checkbox, CheckboxRefs};
+use bevy_pluim::switch::Switch;
 use bevy_pluim::theme::DEFAULT_LIGHT_THEME_COLORS;
 
 const PRIMARY: PointerButton = PointerButton::Primary;
@@ -73,6 +75,38 @@ fn only_a_primary_click_or_a_tap_toggles_a_checkbox() {
         }
         assert!(!checked(&app, checkbox), "widgets first: {widgets_first}");
         assert!(changes(&app).is_empty());
+    }
+}
+
+#[test]
+fn a_press_on_a_disabled_checkbox_or_switch_leaves_the_focus_where_it_was() {
+    for switch in [false, true] {
+        let mut app = wheel_app();
+        app.world_mut().spawn((Window::default(), PrimaryWindow));
+        let target = if switch {
+            app.world_mut()
+                .spawn((Switch::new("a"), InteractionDisabled))
+                .id()
+        } else {
+            app.world_mut()
+                .spawn((Checkbox::new("a"), InteractionDisabled))
+                .id()
+        };
+        let elsewhere = app.world_mut().spawn(Node::default()).id();
+        app.world_mut()
+            .get_resource_mut::<InputFocus>()
+            .unwrap()
+            .set(elsewhere, FocusCause::Navigated);
+        app.update();
+
+        for pointer in [PointerId::Mouse, PointerId::Touch(1)] {
+            send(&mut app, pointer, target, PointerAction::Press(PRIMARY));
+            app.update();
+            send(&mut app, pointer, target, PointerAction::Release(PRIMARY));
+            app.update();
+            let focus = app.world().get_resource::<InputFocus>().unwrap().get();
+            assert_eq!(focus, Some(elsewhere), "switch: {switch}, {pointer:?}");
+        }
     }
 }
 
@@ -290,9 +324,9 @@ fn space_toggles_a_focused_checkbox_unless_it_is_disabled() {
     app.world_mut().spawn((Window::default(), PrimaryWindow));
     let checkbox = spawn_checkbox(&mut app);
     app.world_mut()
-        .get_resource_mut::<bevy::input_focus::InputFocus>()
+        .get_resource_mut::<InputFocus>()
         .unwrap()
-        .set(checkbox, bevy::input_focus::FocusCause::Navigated);
+        .set(checkbox, FocusCause::Navigated);
     press_key_on(&mut app, KeyCode::Space);
     assert!(checked(&app, checkbox));
     app.world_mut()

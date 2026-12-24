@@ -85,8 +85,8 @@ A line break is a character like any other to the [limits](#limits): it counts t
 ## Disabled
 
 - The app inserts `InteractionDisabled` on the field (not on its input, which the field owns), at spawn or later; removing it undoes all of this.
-- Typing, paste, IME, pointer selection and focus by click or Tab are blocked, also for a tap whose finger was down when the field was disabled. A press on the field takes focus off whatever had it.
-- The field forwards the component to the input with `TextReadWriteMode::Static` (Bevy still edits a disabled `Editable` input) and removes its `TabIndex` (Bevy focuses on press anything that has one).
+- Typing, paste, IME, pointer selection and focus by click or Tab are blocked, also for a tap whose finger was down when the field was disabled. A press on the field [leaves the focus where it was](../design/keyboard-focus.md#a-press-leaves-the-focus-where-it-was).
+- The field forwards the component to the input with `TextReadWriteMode::Static` (Bevy still edits a disabled `Editable` input); a disabled input has no `TabIndex`, as for every [tab stop](../design/keyboard-focus.md#disabled-widgets).
 - Text, placeholder and icon are `text_disabled` (box and border stay), and the input's accessibility node is disabled.
 - A field disabled while focused gives up focus and sends no `TextFieldCommit`, as the person did not confirm the text, and no `TextFieldChange`: the text stays.
 - Inserting a new `TextField` still sets the text.

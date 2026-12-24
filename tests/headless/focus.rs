@@ -128,18 +128,18 @@ fn the_focus_ring_keeps_an_outline_on_a_lists_active_row() {
 fn a_tab_stop_is_reached_by_tab_only_while_it_is_enabled() {
     let mut app = headless_app();
     let button = spawn_push_button(&mut app);
-    let index = |app: &App| app.world().entity(button).get::<TabIndex>().unwrap().0;
-    assert_eq!(index(&app), 0);
+    let index = |app: &App| app.world().get::<TabIndex>(button).map(|index| index.0);
+    assert_eq!(index(&app), Some(0));
     app.world_mut()
         .entity_mut(button)
         .insert(InteractionDisabled);
     app.update();
-    assert_eq!(index(&app), -1);
+    assert_eq!(index(&app), None);
     app.world_mut()
         .entity_mut(button)
         .remove::<InteractionDisabled>();
     app.update();
-    assert_eq!(index(&app), 0);
+    assert_eq!(index(&app), Some(0));
 }
 
 #[test]

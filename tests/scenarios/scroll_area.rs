@@ -303,6 +303,24 @@ fn a_panel_body_that_fits_or_holds_something_focusable_is_no_tab_stop() {
 }
 
 #[test]
+fn a_disabled_overflowing_body_is_not_made_a_tab_stop_over_and_over() {
+    #[derive(Resource, Default)]
+    struct Added(usize);
+
+    let (mut app, refs) = keyboard_panel(10);
+    let area = refs.scroll_area();
+    app.init_resource::<Added>();
+    app.world_mut()
+        .entity_mut(area)
+        .observe(|_: On<Add<TabIndex>>, mut added: ResMut<Added>| added.0 += 1)
+        .insert(InteractionDisabled);
+    settle(&mut app);
+
+    assert!(app.world().get::<TabIndex>(area).is_none());
+    assert_eq!(app.world().get_resource::<Added>().unwrap().0, 0);
+}
+
+#[test]
 fn a_focused_area_that_stops_overflowing_is_a_stop_until_the_focus_leaves() {
     let (mut app, refs) = keyboard_panel(10);
     let area = refs.scroll_area();

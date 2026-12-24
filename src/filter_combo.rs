@@ -20,7 +20,7 @@ use crate::combo::{
 use crate::float::Float;
 use crate::focus::{
     AccessibilitySync, FOCUS_RING_OFFSET, FOCUS_RING_REACH, FOCUS_RING_WIDTH, FocusNodeOf,
-    Unreachable, node_id, sync_controls, sync_label, sync_role, sync_value,
+    KeepsDisabledPress, Unreachable, node_id, sync_controls, sync_label, sync_role, sync_value,
 };
 use crate::glyph_images::{GlyphKey, shared};
 use crate::icon::Icon;
@@ -133,6 +133,7 @@ const SETTLE_FRAMES: u8 = 3;
         ..default()
     },
     Name::new("FilterCombo"),
+    KeepsDisabledPress,
     OwnsPointer,
 )]
 pub struct FilterCombo {

@@ -246,10 +246,8 @@ fn a_quiet_tab_bar_is_not_revisited_and_a_change_to_its_tabs_or_focus_is() {
         .insert(InteractionDisabled);
     app.update();
     app.update();
-    assert_eq!(
-        tabs.iter().map(|t| index(&app, *t)).collect::<Vec<_>>(),
-        [-1, 0, -1]
-    );
+    assert!(app.world().get::<TabIndex>(tabs[0]).is_none());
+    assert_eq!([index(&app, tabs[1]), index(&app, tabs[2])], [0, -1]);
     app.world_mut()
         .entity_mut(tabs[0])
         .remove::<InteractionDisabled>();
