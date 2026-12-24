@@ -11,7 +11,7 @@ Cross-cutting design: [scrolling](../design/scrolling.md).
 - `scroll_area.rs`: the widget: the plugin, `ScrollArea`, its bars and thumbs, scroll-into-view, the wheel and theming.
 - `scroll_area/pan.rs`: a finger's pan (`TouchPans`, `OwnsTouchDrag`) and fling (`Fling`, `step_flings`).
 - `scroll_area/keys.rs`: the tab stop of an area with nothing focusable inside, and its keys.
-- `scroll_area/popup_bar.rs`: `PopupScrollBar`, the bar of a popup that scrolls itself.
+- `scroll_area/popup_bar.rs`: `PopupScrollBar`, the bar of a popup that scrolls itself, and `OverlayScrollBar`, what it shares with a multi-line text field's bar.
 
 ## Building
 
