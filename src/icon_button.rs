@@ -37,7 +37,8 @@ impl Plugin for IconButtonPlugin {
     }
 }
 
-/// What an [`IconButton`] or a [`Tool`](crate::toolbar::Tool) means; picks its colors.
+/// What an [`IconButton`], a [`PushButton`](crate::push_button::PushButton) or a
+/// [`Tool`](crate::toolbar::Tool) means; picks its colors.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Reflect)]
 pub enum Tone {
     /// The ordinary colors.
@@ -45,7 +46,7 @@ pub enum Tone {
     Neutral,
     /// A warning: the warning background, border and text.
     Warning,
-    /// A dangerous action: the danger hover text, and the danger fill when on.
+    /// A dangerous action: a danger color, and the danger fill when on.
     Danger,
 }
 

@@ -91,7 +91,19 @@ const SETTLE_FRAMES: u8 = 3;
 /// A button that opens a popup with a search box and a [`List`] of the options it filters.
 ///
 /// Used like a [`Combo`](crate::combo::Combo). Filtering hides rows only: the [`Selection`] and
-/// its items are never changed. Insert a new value to change its texts.
+/// its items are never changed.
+///
+/// The component is immutable; insert a new value to change its name or texts, which keeps the
+/// query:
+///
+/// ```compile_fail
+/// # use bevy::prelude::*;
+/// # use bevy_pluim::filter_combo::FilterCombo;
+/// fn edit(mut combos: Query<&mut FilterCombo>) {}
+/// # let mut app = App::new();
+/// # app.add_systems(Update, edit);
+/// # app.update();
+/// ```
 ///
 /// The popup's rows exist only while it is open, and it shows one frame after opening, once laid
 /// out.
@@ -112,7 +124,7 @@ const SETTLE_FRAMES: u8 = 3;
 /// click would. Escape, Tab and an outside click close the popup without picking.
 #[derive(Component, Debug, Clone, Default, PartialEq, Eq, Reflect)]
 #[reflect(Component)]
-#[component(on_add = Self::on_add, on_insert = Self::on_insert)]
+#[component(immutable, on_add = Self::on_add, on_insert = Self::on_insert)]
 #[require(
     Node {
         width: Val::Px(200.0),

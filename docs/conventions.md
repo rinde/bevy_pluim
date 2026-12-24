@@ -70,12 +70,12 @@ borrowing a field from `Mut<Node>` marks it changed, so compare first, or edit a
 some `TextFont` fields compares those before assigning. A new widget with
 text follows the same rule.
 A widget with an interaction state (hovered, pressed, selected) takes its
-background from one function of that state (`background_for` in
+background from one function of that state (`look` in
 `push_button.rs`, `item_background` in `list.rs`) that both its pointer
 handler and its `theme_*` system call, so a theme change under a resting
 pointer keeps the hover color. The state is read from `Hovered` (through
 `HoverLock::hovered`, false during a stepper scrub) and `Pressed`, not tracked by hand; a `PushButton` with `NoDefaultHover` rests at
-`background_primary` for its owner to color.
+`background_primary` (`warning_background` with `Tone::Warning`) for its owner to color.
 
 ## No on-screen keyboard
 

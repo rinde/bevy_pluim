@@ -188,7 +188,7 @@ here, the rest there or in the `docs/design/` file on its subject.
   finger, never whether the pointer is a touch ([touch](docs/design/pointer-and-buttons.md#touch-793-795)). Each
   interactive gallery group has a `*_touch*.ron` scenario ([testing](docs/testing.md#writing-a-scenario)).
 - **A long press on a `Tooltip` node cancels its press**, so pick on `Activate`: a pick on
-  `Click` or `Released` is not covered ([more](docs/design/pointer-and-buttons.md#touch-793-795)).
+  `Released` is not covered ([more](docs/design/pointer-and-buttons.md#touch-793-795)).
 - **No on-screen keyboard**: a text input takes the focus, the app raises any soft keyboard
   ([more](docs/conventions.md#no-on-screen-keyboard)).
 - **Corner radius is `Node::border_radius`**, not a component

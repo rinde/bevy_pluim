@@ -5,6 +5,7 @@ use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use bevy_pluim::confirm_dialog::{ConfirmAnswered, ConfirmDialog, ConfirmDialogRefs};
+use bevy_pluim::icon_button::Tone;
 use bevy_pluim::modal::{ModalRefs, ModalState};
 use bevy_pluim::panel::PanelRefs;
 use bevy_pluim::push_button::PushButton;
@@ -141,6 +142,24 @@ fn the_focus_starts_on_confirm_or_on_cancel_for_a_dangerous_action_and_enter_tak
         settle(&mut app);
         assert_eq!(answers(&app), [(dialog, confirmed)]);
     }
+}
+
+#[test]
+fn only_the_confirm_button_of_a_dangerous_action_has_the_danger_tone() {
+    let (mut app, root, _) = app();
+    let (dialog, refs) = open(&mut app, root, question().dangerous());
+    let button = |app: &App, e: Entity| app.world().get::<PushButton>(e).cloned();
+    let delete = PushButton::from_label(question().confirm_label);
+    let cancel = PushButton::from_label(question().cancel_label);
+    assert_eq!(
+        button(&app, refs.confirm()),
+        Some(delete.clone().with_tone(Tone::Danger))
+    );
+    assert_eq!(button(&app, refs.cancel()), Some(cancel));
+
+    app.world_mut().entity_mut(dialog).insert(question());
+    settle(&mut app);
+    assert_eq!(button(&app, refs.confirm()), Some(delete));
 }
 
 #[test]

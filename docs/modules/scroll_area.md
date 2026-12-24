@@ -36,7 +36,7 @@ Cross-cutting design: [scrolling](../design/scrolling.md).
 - It writes only a position that changes, so a wheel at a limit marks nothing changed and leaves an open `Combo` open.
 - Events go to the nearest scrollable ancestor of the hovered node, stopping at a `FixedNode`. Over nested areas only the innermost scrolls; nothing is passed on at a limit.
 - A sideways-only area takes a vertical turn as horizontal.
-- Ctrl swaps the two parts of an event. Shift does too, unless the event already has a horizontal part: macOS turns the wheel itself then. A swapped turn does nothing in an area that scrolls only up and down.
+- Ctrl swaps the two parts of an event. Shift does too, unless the event already has a horizontal part: macOS turns the wheel itself then. A swapped plain wheel step does nothing in an area that scrolls only up and down.
 - A line turn moves by Bevy's `MouseScrollPixelsPerLine` (100 px by default, also without the resource); a pixel turn by the pixels it reports.
 
 ## Rounded corners
@@ -53,7 +53,7 @@ An area clips to a rectangle. One at the bottom of a rounded `Card` needs the op
 - **Pan:** a one-finger drag over contents scrolls (`pan_with_finger`, through `scroll_by`, shared with the wheel). Each node under the finger names an area as the wheel would; the one of the front-most hit (camera order, then depth, never event order) wins, or the innermost one nested in it. A sideways-only area takes a mostly vertical drag as horizontal. A press on a node with the crate-private `OwnsTouchDrag` marker (required by `Slider`, `NumericStepper` and `ScrollBar`) inside that area or in front of it keeps its own drag; one behind it and outside it does not stop the pan, and gets a `DragTaken` when the pan starts or the touch stops a fling ([`scrolling.md`](../design/scrolling.md#a-scroll-areas-scroll-position-is-kept-in-range)).
 - `TouchPans` forgets a finger when its pointer entity is despawned.
 - It is a pan once the finger moves more than `DRAG_THRESHOLD` (3 px). Then the content follows the whole travel, and the press is ended on every node under the finger and its ancestors, inside the area or not (`end_press`, `Cancel(CancelCause::Widget)`), so buttons do not activate; a slider or stepper seen through it ends its own on `DragTaken`. `TouchPans` remembers it, `lib.rs` sends no `Click`, and combos ignore the lift. A shorter drag is a tap.
-- A long press can claim a finger (`TouchPans::claim`, from [`ContextMenu`](context_menu.md)): it then counts as panned, and its drag scrolls nothing and flings nothing.
+- A long press can claim a finger (`TouchPans::claim`, from [`ContextMenu`](context_menu.md) or a [`Tooltip`](tooltip.md)): it then counts as panned, and its drag scrolls nothing and flings nothing.
 
 ## Fling
 

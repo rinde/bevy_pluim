@@ -1444,4 +1444,11 @@ fn the_name_of_a_filter_combo_wins_over_its_search_name() {
     settle_frames(&mut app);
     let refs = *app.world().get::<FilterComboRefs>(combo).unwrap();
     assert_eq!(label_of(&app, refs.input()), Some("City"));
+
+    app.world_mut()
+        .entity_mut(combo)
+        .insert(FilterCombo::default().with_name("Town"));
+    settle_frames(&mut app);
+    assert_eq!(label_of(&app, refs.button()), Some("Town"));
+    assert_eq!(label_of(&app, refs.input()), Some("Town"));
 }
