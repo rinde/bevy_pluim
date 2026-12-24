@@ -122,7 +122,7 @@ by the least that shows the entity, per axis only where the contents scroll and 
 `[0, max]`; each area further out shows what the one inside it shows of the entity, where
 that one's scroll leaves it. A `VirtualList` sends its active row the same way, as a
 rectangle (`ScrollRectIntoView`), after scrolling the nearest vertical area itself to where
-the row will be. An
+the row will be; that area is never one around the `FixedNode` the list is in. An
 entity outside any scroll area is left alone, and so is one in a
 `FixedNode` (a combo's popup) inside one, since scrolling the area would not
 show it; a `FixedNode` that itself scrolls (a `Combo` or `ColorPaletteCombo` popup
