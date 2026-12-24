@@ -16,6 +16,7 @@ Cross-cutting design: [pointer, touch and buttons](../design/pointer-and-buttons
 - One tab stop with the focus ring around the node. `InteractionDisabled` stops pointer and keys and takes it out of the Tab order.
 - `SwitchRefs` (`track()`, `thumb()`) names the parts.
 - Accessibility: the node has `Role::Switch`, not the checkbox role of the headless widget; the name is synced here; the toggled and disabled states are Bevy's.
+- It owns these fields of its `Node`, also when the app brings the `Node`: `width`, `height`, `flex_shrink`, `padding` and `border_radius`. A value the app gave one at spawn is kept; every other field is the app's.
 
 ## The slide is drawn by `UiTransform`
 

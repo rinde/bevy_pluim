@@ -4,27 +4,37 @@ use std::path::Path;
 
 use bevy::prelude::*;
 use bevy::ui::ComputedNode;
+use bevy_pluim::badge::Badge;
 use bevy_pluim::callout::Callout;
+use bevy_pluim::checkbox::Checkbox;
 use bevy_pluim::collapsible_card::{CollapsibleCard, CollapsibleCardRefs, FoldEdge};
 use bevy_pluim::color_palette_combo::{ColorPaletteCombo, ColorPaletteComboRefs};
+use bevy_pluim::color_push_button::ColorPushButton;
 use bevy_pluim::combo::{Combo, ComboRefs};
 use bevy_pluim::filter_chips::{Chip, FilterChips};
 use bevy_pluim::filter_combo::{FilterCombo, FilterComboRefs};
 use bevy_pluim::float::Float;
 use bevy_pluim::gallery::{Gallery, GalleryCard};
+use bevy_pluim::icon_button::{IconButton, IconButtonSize};
 use bevy_pluim::kbd::Kbd;
 use bevy_pluim::light_dark_toggle::LightDarkToggle;
+use bevy_pluim::line_badge::LineBadge;
 use bevy_pluim::link::Link;
+use bevy_pluim::menu::{Menu, MenuEntry};
+use bevy_pluim::modal::Modal;
 use bevy_pluim::panel::{Panel, PanelRefs};
 use bevy_pluim::pill::Pill;
+use bevy_pluim::popover::Popover;
 use bevy_pluim::progress_bar::ProgressBar;
+use bevy_pluim::push_button::PushButton;
 use bevy_pluim::segmented_control::SegmentedControl;
 use bevy_pluim::select::{Item, Selection};
 use bevy_pluim::setting_row::{SettingRow, SettingRows};
+use bevy_pluim::switch::Switch;
 use bevy_pluim::tab_bar::TabBar;
 use bevy_pluim::text_field::TextField;
 use bevy_pluim::theme_editor::{ThemeEditor, ThemeEditorRefs};
-use bevy_pluim::toast::ToastStack;
+use bevy_pluim::toast::{Toast, ToastStack};
 use bevy_pluim::toolbar::{Tool, Toolbar, ToolbarStyle};
 use bevy_pluim::virtual_list::{RowHeight, VirtualList};
 use bevy_stagecraft::{AppSetup, Check, Scenario, Step};
@@ -319,26 +329,35 @@ fn widgets_with_and_without_a_node(
     let mut spawned = Vec::new();
     let mut spawn = |world: &mut World, name: &'static str, width: f32, bundle: Box<dyn Spawn>| {
         // The wrapper leaves the widget the same room whatever its margin is.
-        let margin = if with_node {
+        let margin = if places_itself(name) && name != "Toast" {
+            0.0
+        } else if with_node {
             8.0
         } else if name == "Link" {
             4.0
         } else {
             0.0
         };
+        // A stretched button shows where it puts its parts.
+        let (flex_direction, align_items) = if matches!(name, "PushButton" | "ColorPushButton") {
+            (FlexDirection::Column, AlignItems::Stretch)
+        } else {
+            (FlexDirection::Row, AlignItems::FlexStart)
+        };
         let wrapper = world
             .spawn((
                 Node {
                     width: px(2.0f32.mul_add(margin, width)),
                     flex_shrink: 0.0,
-                    align_items: AlignItems::FlexStart,
+                    flex_direction,
+                    align_items,
                     ..default()
                 },
                 ChildOf(root),
             ))
             .id();
         let node = with_node.then(|| Node {
-            margin: UiRect::all(px(8.0)),
+            margin: UiRect::all(px(margin)),
             // The default width of a theme editor is the app's to keep or replace.
             width: if name == "ThemeEditor" {
                 px(width)
@@ -349,6 +368,7 @@ fn widgets_with_and_without_a_node(
         });
         let widget = bundle.spawn(world, wrapper, node);
         spawned.push((name, wrapper, widget));
+        (wrapper, widget)
     };
     spawn(
         world,
@@ -389,8 +409,70 @@ fn widgets_with_and_without_a_node(
         )),
     );
     spawn(world, "ThemeEditor", 440.0, boxed(ThemeEditor));
-    spawn(world, "ToastStack", 200.0, boxed(ToastStack));
-    let stack = spawned.last().unwrap().2;
+    spawn(
+        world,
+        "Toast",
+        600.0,
+        boxed(Toast::new(
+            "The 14:32 Intercity to Leiden Centraal now leaves from platform 5 instead of platform 3",
+        )),
+    );
+    spawn(
+        world,
+        "PushButton",
+        300.0,
+        boxed(PushButton::new("Depart", ">")),
+    );
+    spawn(
+        world,
+        "ColorPushButton",
+        300.0,
+        boxed(ColorPushButton::new(Color::BLACK)),
+    );
+    spawn(
+        world,
+        "IconButton",
+        100.0,
+        boxed((
+            IconButton::new(Handle::default(), "Refresh", IconButtonSize::default()),
+            Badge::new("3"),
+        )),
+    );
+    spawn(
+        world,
+        "LineBadge",
+        100.0,
+        boxed(LineBadge::new("7", Color::BLACK)),
+    );
+    spawn(world, "Checkbox", 200.0, boxed(Checkbox::new("Delays")));
+    spawn(world, "Switch", 200.0, boxed(Switch::new("Delays")));
+    spawn(
+        world,
+        "Menu",
+        300.0,
+        boxed((
+            Menu,
+            Selection::builder()
+                .zero_or_one()
+                .build_with_items(["Rename", "Delete"].map(|label| Item {
+                    data: MenuEntry::new(label),
+                })),
+        )),
+    );
+    let modal = Modal::new(Panel::new("Trains"));
+    let (anchor, _) = spawn(world, "Modal", 300.0, boxed(modal));
+    let (_, popover) = spawn(world, "Popover", 300.0, boxed(Popover::new(anchor)));
+    let (_, stack) = spawn(world, "ToastStack", 200.0, boxed(ToastStack));
+    for _ in 0..2 {
+        app.world_mut().spawn((
+            Node {
+                width: px(120.0),
+                height: px(20.0),
+                ..default()
+            },
+            ChildOf(popover),
+        ));
+    }
     for _ in 0..2 {
         app.world_mut().spawn((
             Node {
@@ -405,6 +487,14 @@ fn widgets_with_and_without_a_node(
         app.update();
     }
     spawned
+}
+
+/// Whether the widget's position is not its parent's to choose.
+fn places_itself(name: &str) -> bool {
+    matches!(
+        name,
+        "Callout" | "ToastStack" | "Toast" | "Modal" | "Popover"
+    )
 }
 
 /// A bundle that can be spawned with or without a `Node` next to it.
@@ -428,7 +518,7 @@ fn boxed<B: Bundle>(bundle: B) -> Box<dyn Spawn> {
 }
 
 #[test]
-fn widgets_keep_their_padding_and_gaps_when_the_app_brings_a_node() {
+fn widgets_keep_their_layout_when_the_app_brings_a_node() {
     let mut bare_app = widgets_app();
     let bare = widgets_with_and_without_a_node(&mut bare_app, false);
     let mut noded_app = widgets_app();
@@ -445,10 +535,33 @@ fn widgets_keep_their_padding_and_gaps_when_the_app_brings_a_node() {
         if !same {
             differences.push(format!("{name}: {expected:?}\n  with a Node: {actual:?}"));
         }
-        let margin = noded_app.world().get::<Node>(widget).unwrap().margin;
-        assert_eq!(margin, UiRect::all(px(8.0)), "{name}");
-        // A callout and a toast stack place themselves.
-        if name != "Callout" && name != "ToastStack" {
+        // Also the fields that only show in a crowded or a stretching parent.
+        let node = noded_app.world().get::<Node>(widget).unwrap().clone();
+        let mut bare_node = bare_app.world().get::<Node>(plain).unwrap().clone();
+        bare_node.margin = node.margin;
+        // Alignment in the parent is the app's.
+        bare_node.align_self = node.align_self;
+        bare_node.justify_self = node.justify_self;
+        if name == "ThemeEditor" {
+            bare_node.width = node.width;
+        }
+        // An open popover is placed against its anchor.
+        if name == "Popover" {
+            bare_node.left = node.left;
+            bare_node.top = node.top;
+            bare_node.max_height = node.max_height;
+        }
+        if node != bare_node {
+            differences.push(format!("{name}: {bare_node:#?}\n  with a Node: {node:#?}"));
+        }
+        let margin = node.margin;
+        let chosen = if places_itself(name) && name != "Toast" {
+            0.0
+        } else {
+            8.0
+        };
+        assert_eq!(margin, UiRect::all(px(chosen)), "{name}");
+        if !places_itself(name) {
             let outer = laid_out(&noded_app, wrapper).min;
             let inner = laid_out(&noded_app, widget).min;
             assert!(

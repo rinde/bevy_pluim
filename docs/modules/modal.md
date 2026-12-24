@@ -10,6 +10,7 @@ Read this before changing `src/modal.rs`. When the module's behavior changes, up
 - A new modal is open. `ModalState::Closed` / `Open` (immutable) closes and reopens it; `Closed` in the spawn builds it hidden. It never despawns itself.
 - `Modal` is immutable: a new one updates the panel in place and keeps the app's contents.
 - `ModalRefs::panel()` names the `Panel`, whose `PanelRefs` name body, strip and footer. The refs exist once the commands are applied.
+- It owns these fields of its `Node`, also when the app brings the `Node`: `position_type`, `left`, `top`, `width`, `height`, `justify_content`, `align_items` and `padding`. A value the app gave one at spawn is kept; every other field is the app's.
 
 ## Closing
 

@@ -44,6 +44,14 @@ const BOX_RADIUS_PX: f32 = 4.0;
 const MARK_PX: f32 = 12.0;
 const LABEL_GAP_PX: f32 = 8.0;
 
+fn own_node() -> Node {
+    Node {
+        align_items: AlignItems::Center,
+        padding: UiRect::axes(Val::Px(6.0), Val::Px(4.0)),
+        ..default()
+    }
+}
+
 /// A box with a check mark and a label to its right, for something that is on or off.
 ///
 /// The state is Bevy's [`Checked`] on the same entity, which the app may insert or remove. A click,
@@ -65,13 +73,9 @@ const LABEL_GAP_PX: f32 = 8.0;
 /// ```
 #[derive(Component, Clone, Debug, PartialEq, Eq, Reflect)]
 #[reflect(Component)]
-#[component(immutable, on_insert = Self::on_insert)]
+#[component(immutable, on_insert = Self::on_insert, on_add = Self::on_add)]
 #[require(
-    Node {
-        align_items: AlignItems::Center,
-        padding: UiRect::axes(Val::Px(6.0), Val::Px(4.0)),
-        ..default()
-    },
+    Node = own_node(),
     BackgroundColor::default(),
     Name::new("Checkbox"),
     HeadlessCheckbox,
@@ -126,6 +130,10 @@ impl Checkbox {
         Self {
             label: label.into(),
         }
+    }
+
+    fn on_add(mut world: DeferredWorld, context: HookContext) {
+        fill_unset_node!(world, context.entity, own_node(), align_items, padding);
     }
 
     fn on_insert(mut world: DeferredWorld, context: HookContext) {
