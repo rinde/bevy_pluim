@@ -46,6 +46,12 @@ and never reaches the rest. Put a plain node between the two
 under the root works. `tests/headless/plugin.rs` tests the non-modal group with and without
 the plain node; recheck the limit when Bevy is upgraded.
 
+Inside a `Modal`, a `TabGroup` of the app, modal or not and at any depth, is not supported: the
+modal's Tab order skips the group's controls, and from a control in a non-modal group Tab goes
+on to leave the modal, which takes the focus back to its panel. A plain node around the group
+does not help; leave the `TabGroup` out, and the controls are in the modal's Tab order. `tests/headless/modal.rs` tests
+both; recheck this limit too when Bevy is upgraded.
+
 ## Composite widgets are one tab stop with arrow keys
 
 A `SegmentedControl`, `FilterChips`,
