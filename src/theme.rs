@@ -408,7 +408,7 @@ pub const DEFAULT_LIGHT_THEME_COLORS: ThemeColors = ThemeColors {
     chip_on: Color::srgb_u8(0xD5, 0xE5, 0xF5),
     chip_on_ink: Color::srgb_u8(0x1E, 0x3F, 0x62),
     slider_track: Color::srgb_u8(0xD3, 0xCE, 0xC2),
-    slider_fill: Color::srgb_u8(0xAE, 0x6E, 0x14),
+    slider_fill: Color::srgb_u8(0x9A, 0x60, 0x10),
     progress_fill: Color::srgb_u8(0x9A, 0x60, 0x10),
     backdrop: Color::srgba(0.0, 0.0, 0.0, 0.4),
 };
@@ -991,6 +991,7 @@ mod tests {
                     c.background_primary,
                 ),
                 ("slider_fill on card_surface", c.slider_fill, c.card_surface),
+                ("slider_fill on slider_track", c.slider_fill, c.slider_track),
                 (
                     "progress_fill on slider_track",
                     c.progress_fill,
