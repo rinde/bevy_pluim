@@ -479,13 +479,13 @@ pub(crate) fn close_on_focus_lost(
         }
         if open {
             popup.close(&mut commands);
-            // Tab out of a popover also leaves the combos it was opened from.
+            // Tab out of a popover also leaves the popups it was opened from.
             if popover
                 && focus_visible.0
                 && let Some(new) = focus.get()
             {
                 for outer in &popups {
-                    if outer.parts.kind != PopupKind::Popover
+                    if outer.entity != popup.entity
                         && outer.is_open()
                         && pointers.inside(parts.button, outer.parts.popup)
                         && !pointers.inside(new, outer.parts.popup)

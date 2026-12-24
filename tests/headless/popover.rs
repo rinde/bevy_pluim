@@ -4,7 +4,7 @@ use crate::helpers::{
     controls, expanded, headless_app, label, pointer_location, press_key_on, settle,
 };
 use bevy::a11y::AccessibilityNode;
-use bevy::input_focus::{FocusCause, InputFocus};
+use bevy::input_focus::{FocusCause, InputFocus, InputFocusVisible};
 use bevy::picking::pointer::{PointerAction, PointerButton, PointerId, PointerInput};
 use bevy::prelude::*;
 use bevy::ui::InteractionDisabled;
@@ -602,4 +602,34 @@ fn a_stepper_button_gets_its_focus_back_from_the_editor_in_a_popover() {
 
     assert_eq!(focus_of(&app), Some(button));
     assert_eq!(state(&app, popover), PopoverState::Open);
+}
+
+#[test]
+fn the_focus_leaving_a_popover_closes_the_popover_around_its_anchor() {
+    for under_root in [true, false] {
+        let Screen {
+            mut app,
+            root,
+            popover: outer,
+            ..
+        } = screen();
+        let row = app
+            .world_mut()
+            .spawn((PushButton::from_label("Row"), ChildOf(outer)))
+            .id();
+        let outside = app
+            .world_mut()
+            .spawn((PushButton::from_label("Outside"), ChildOf(root)))
+            .id();
+        settle(&mut app);
+        let parent = if under_root { root } else { outer };
+        let inner = spawn_popover(&mut app, parent, Popover::new(row));
+        assert_eq!(state(&app, outer), PopoverState::Open);
+        app.world_mut().insert_resource(InputFocusVisible(true));
+        focus(&mut app, outside);
+        assert_eq!(state(&app, inner), PopoverState::Closed, "{under_root}");
+        assert_eq!(state(&app, outer), PopoverState::Closed, "{under_root}");
+        // Once each.
+        assert_eq!(closes(&app), 2, "{under_root}");
+    }
 }
