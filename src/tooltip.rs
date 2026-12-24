@@ -6,7 +6,7 @@ use bevy::input_focus::{InputFocus, InputFocusVisible};
 use bevy::picking::hover::Hovered;
 use bevy::picking::pointer::PointerId;
 use bevy::prelude::*;
-use bevy::ui::{ComputedNode, Pressed, UiGlobalTransform, UiSystems};
+use bevy::ui::{CalculatedClip, ComputedNode, Pressed, UiGlobalTransform, UiSystems};
 use bevy::ui_widgets::Activate;
 
 use crate::context_menu::ContextNodes;
@@ -459,6 +459,20 @@ fn despawn_popup_with_owner(
         .try_insert(TooltipClock::default());
 }
 
+/// Whether nothing of the node's box is inside what clips it.
+fn clipped_out(node: &ComputedNode, transform: &UiGlobalTransform, clip: &CalculatedClip) -> bool {
+    let Some(rects) = clip.rects() else {
+        return true;
+    };
+    rects.iter().any(|clip| {
+        let local = clip.world_to_clip_local * **transform;
+        let half = node.size() / 2.0;
+        let reach = local.matrix2.x_axis.abs() * half.x + local.matrix2.y_axis.abs() * half.y;
+        (local.translation + reach).cmple(clip.rect.min).any()
+            || (local.translation - reach).cmpge(clip.rect.max).any()
+    })
+}
+
 fn place_popups(
     viewport: UiViewport,
     mut popups: Query<(
@@ -468,12 +482,20 @@ fn place_popups(
         &mut Visibility,
         Has<TouchPopup>,
     )>,
-    owners: Query<(&ComputedNode, &UiGlobalTransform), Without<TooltipPopup>>,
+    owners: Query<
+        (&ComputedNode, &UiGlobalTransform, Option<&CalculatedClip>),
+        Without<TooltipPopup>,
+    >,
 ) {
     for (popup, popup_computed, mut node, mut visibility, touch) in &mut popups {
-        let Ok((owner_computed, owner_transform)) = owners.get(popup.owner()) else {
+        let Ok((owner_computed, owner_transform, clip)) = owners.get(popup.owner()) else {
             continue;
         };
+        // A `Float` escapes clipping, so it would stay over whatever took the node's place.
+        if clip.is_some_and(|clip| clipped_out(owner_computed, owner_transform, clip)) {
+            visibility.set_if_neq(Visibility::Hidden);
+            continue;
+        }
         let scale = owner_computed.inverse_scale_factor();
         let owner_size = owner_computed.size() * scale;
         let popup_size = popup_computed.size() * popup_computed.inverse_scale_factor();
