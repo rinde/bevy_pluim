@@ -1,14 +1,22 @@
 //! `toast` tests.
 
-use crate::helpers::{access_of, count_toasts, headless_app, headless_app_with, settle};
+use crate::helpers::{
+    access_of, accessible_label, activate, children_of, count_toasts, headless_app,
+    headless_app_with, hover, press_key_on, settle, text_of, wheel_app,
+};
 use accesskit::{Live, Role};
 use bevy::a11y::AccessibilityNode;
+use bevy::input_focus::{FocusCause, InputFocus};
+use bevy::picking::pointer::PointerId;
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
+use bevy::ui_widgets::Activate;
+use bevy::window::PrimaryWindow;
 use bevy_pluim::card::Card;
 use bevy_pluim::icon::{Icon, IconColor};
+use bevy_pluim::push_button::PushButton;
 use bevy_pluim::theme::{Theme, ThemeMode};
-use bevy_pluim::toast::{Toast, ToastLimit, ToastRefs, ToastTone};
+use bevy_pluim::toast::{Toast, ToastAction, ToastLimit, ToastRefs, ToastTone};
 use std::time::Duration;
 
 #[derive(Component)]
@@ -28,10 +36,6 @@ fn message(app: &App, toast: Entity) -> String {
 
 #[test]
 fn reinserting_a_toast_on_a_live_entity_restarts_its_timer() {
-    use bevy::time::TimeUpdateStrategy;
-    use bevy_pluim::toast::Toast;
-    use std::time::Duration;
-
     let mut app = headless_app();
     app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
         250,
@@ -66,8 +70,6 @@ fn reinserting_a_toast_on_a_live_entity_restarts_its_timer() {
 
 #[test]
 fn toasts_with_unusual_durations_do_not_panic_and_the_zero_ones_go_after_a_tick() {
-    use bevy_pluim::toast::Toast;
-
     let mut app = headless_app();
     let root = app.world_mut().spawn(Node::default()).id();
     let mut spawn = |text: &str, duration: f32| {
@@ -137,10 +139,6 @@ fn two_roots_each_get_their_own_toast_stack() {
 
 #[test]
 fn same_frame_duplicate_toasts_restart_the_kept_one_with_the_latest_duration() {
-    use bevy::time::TimeUpdateStrategy;
-    use bevy_pluim::toast::Toast;
-    use std::time::Duration;
-
     let mut app = headless_app();
     app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
         250,
@@ -206,7 +204,7 @@ fn toast_stacks(app: &mut App) -> Vec<Entity> {
 
 #[test]
 fn the_toast_stack_sits_at_the_placement_bottom_and_follows_a_change_of_it() {
-    use bevy_pluim::toast::{Toast, ToastPlacement};
+    use bevy_pluim::toast::ToastPlacement;
 
     let (mut app, root) = toast_app();
     assert_eq!(
@@ -246,7 +244,7 @@ fn the_toast_stack_sits_at_the_placement_bottom_and_follows_a_change_of_it() {
 
 #[test]
 fn a_stack_made_after_idle_frames_gets_a_placement_set_before_it_and_left_unchanged() {
-    use bevy_pluim::toast::{Toast, ToastPlacement};
+    use bevy_pluim::toast::ToastPlacement;
 
     let (mut app, root) = toast_app();
     app.world_mut()
@@ -275,8 +273,6 @@ fn a_stack_made_after_idle_frames_gets_a_placement_set_before_it_and_left_unchan
 
 #[test]
 fn bursts_of_toasts_under_many_parents_keep_one_stack_each_across_idle_frames() {
-    use bevy_pluim::toast::Toast;
-
     let (mut app, _) = toast_app();
     let parents: Vec<Entity> = (0..20)
         .map(|_| app.world_mut().spawn(Node::default()).id())
@@ -329,8 +325,6 @@ fn bursts_of_toasts_under_many_parents_keep_one_stack_each_across_idle_frames() 
 
 #[test]
 fn reinserting_a_shown_toast_after_idle_frames_updates_it_in_its_stack() {
-    use bevy_pluim::toast::Toast;
-
     let (mut app, root) = toast_app();
     let toast = app
         .world_mut()
@@ -353,8 +347,6 @@ fn reinserting_a_shown_toast_after_idle_frames_updates_it_in_its_stack() {
 
 #[test]
 fn a_toast_after_the_first_has_gone_reuses_the_stack_that_stayed_when_empty() {
-    use bevy_pluim::toast::Toast;
-
     let (mut app, root) = toast_app();
     let first = app
         .world_mut()
@@ -391,8 +383,6 @@ fn a_toast_after_the_first_has_gone_reuses_the_stack_that_stayed_when_empty() {
 
 #[test]
 fn two_toasts_with_one_text_raised_in_the_same_frame_keep_one_entity() {
-    use bevy_pluim::toast::Toast;
-
     let (mut app, root) = toast_app();
     let a = app
         .world_mut()
@@ -416,8 +406,6 @@ fn two_toasts_with_one_text_raised_in_the_same_frame_keep_one_entity() {
 
 #[test]
 fn the_toast_stack_is_absolute_above_everything_and_ignores_the_pointer() {
-    use bevy_pluim::toast::Toast;
-
     let (mut app, root) = toast_app();
     let toast = app
         .world_mut()
@@ -438,9 +426,6 @@ fn the_toast_stack_is_absolute_above_everything_and_ignores_the_pointer() {
 
 #[test]
 fn replacing_a_toast_updates_its_text_and_label_and_keeps_one_entity_in_its_place() {
-    use bevy::time::TimeUpdateStrategy;
-    use std::time::Duration;
-
     let mut app = headless_app();
     app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
         250,
@@ -893,4 +878,442 @@ fn a_waiting_toast_takes_only_a_toast_of_its_own_tone() {
     assert!(app.world().get_entity(same).is_err());
     assert!(app.world().get_entity(other).is_ok());
     assert_eq!(count_toasts(&mut app), 2);
+}
+
+fn answer_app() -> (App, Entity) {
+    let mut app = wheel_app();
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+        250,
+    )));
+    app.init_resource::<Answers>();
+    let root = app.world_mut().spawn(Node::default()).id();
+    (app, root)
+}
+
+/// The toasts whose action was taken, in order.
+#[derive(Resource, Default)]
+struct Answers(Vec<Entity>);
+
+fn raise(app: &mut App, root: Entity, toast: Toast) -> Entity {
+    let toast = app
+        .world_mut()
+        .spawn((toast, ChildOf(root)))
+        .observe(|action: On<ToastAction>, mut answers: ResMut<Answers>| {
+            answers.0.push(action.entity);
+        })
+        .id();
+    settle(app);
+    toast
+}
+
+fn alive(app: &App, entity: Entity) -> bool {
+    app.world().get_entity(entity).is_ok()
+}
+
+fn frames(app: &mut App, frames: usize) {
+    for _ in 0..frames {
+        app.update();
+    }
+}
+
+fn focus_on(app: &mut App, entity: Entity) {
+    app.world_mut()
+        .get_resource_mut::<InputFocus>()
+        .unwrap()
+        .set(entity, FocusCause::Navigated);
+    app.update();
+}
+
+fn focused(app: &App) -> Option<Entity> {
+    app.world().get_resource::<InputFocus>().unwrap().get()
+}
+
+fn app_button(app: &mut App, root: Entity) -> Entity {
+    let button = app
+        .world_mut()
+        .spawn((PushButton::from_label("Delete"), ChildOf(root)))
+        .id();
+    settle(app);
+    button
+}
+
+#[test]
+fn a_toast_without_an_action_or_close_button_has_only_its_text_and_takes_no_pointer() {
+    let (mut app, root) = answer_app();
+    let toast = raise(&mut app, root, Toast::new("Saved"));
+    let parts = refs_of(&app, toast);
+    assert_eq!((parts.action(), parts.close()), (None, None));
+    assert_eq!(text_of(&app, parts.text()), "Saved");
+    assert_eq!(children_of(&app, toast), [parts.text()]);
+    assert_eq!(app.world().get::<Pickable>(toast), Some(&Pickable::IGNORE));
+}
+
+#[test]
+fn the_action_sends_one_event_on_its_toast_and_closes_only_that_one() {
+    let (mut app, root) = answer_app();
+    let undo = || Toast::new("Train deleted").with_action("Undo");
+    let first = raise(&mut app, root, undo());
+    let second = raise(&mut app, root, undo());
+    assert!(
+        alive(&app, first) && alive(&app, second),
+        "toasts with an action do not merge"
+    );
+    let button = refs_of(&app, second).action().unwrap();
+    activate(&mut app, button);
+    settle(&mut app);
+    assert_eq!(app.world().get_resource::<Answers>().unwrap().0, [second]);
+    assert!(alive(&app, first) && !alive(&app, second));
+}
+
+#[test]
+fn two_activations_before_the_toast_is_gone_send_one_event() {
+    let (mut app, root) = answer_app();
+    let toast = raise(&mut app, root, Toast::new("Gone").with_action("Undo"));
+    let button = refs_of(&app, toast).action().unwrap();
+    app.world_mut().trigger(Activate { entity: button });
+    app.world_mut().trigger(Activate { entity: button });
+    settle(&mut app);
+    assert_eq!(app.world().get_resource::<Answers>().unwrap().0, [toast]);
+}
+
+#[test]
+fn the_close_button_closes_without_an_action_and_is_named_by_the_app() {
+    let (mut app, root) = answer_app();
+    let plain = raise(&mut app, root, Toast::new("One").dismissible());
+    let named = raise(
+        &mut app,
+        root,
+        Toast::new("Two")
+            .with_action("Undo")
+            .dismissible()
+            .with_close_name("Sluiten"),
+    );
+    let close = refs_of(&app, plain).close().unwrap();
+    assert_eq!(accessible_label(&app, close).as_deref(), Some("Close"));
+    let other = refs_of(&app, named).close().unwrap();
+    assert_eq!(accessible_label(&app, other).as_deref(), Some("Sluiten"));
+    assert_eq!(
+        children_of(&app, named),
+        [
+            refs_of(&app, named).text(),
+            refs_of(&app, named).action().unwrap(),
+            other
+        ]
+    );
+    activate(&mut app, other);
+    settle(&mut app);
+    assert!(!alive(&app, named) && alive(&app, plain));
+    assert!(app.world().get_resource::<Answers>().unwrap().0.is_empty());
+}
+
+#[test]
+fn dismissible_toasts_with_one_text_merge_but_not_with_a_plain_one() {
+    let (mut app, root) = answer_app();
+    let plain = raise(&mut app, root, Toast::new("Saved"));
+    let first = raise(&mut app, root, Toast::new("Saved").dismissible());
+    let second = raise(&mut app, root, Toast::new("Saved").dismissible());
+    assert!(alive(&app, plain) && alive(&app, first) && !alive(&app, second));
+}
+
+#[test]
+fn inserting_a_toast_again_adds_and_removes_its_buttons() {
+    let (mut app, root) = answer_app();
+    let toast = raise(&mut app, root, Toast::new("Saved"));
+    let label = refs_of(&app, toast).text();
+    app.world_mut()
+        .entity_mut(toast)
+        .insert(Toast::new("Deleted").with_action("Undo").dismissible());
+    settle(&mut app);
+    let parts = refs_of(&app, toast);
+    let (action, close) = (parts.action().unwrap(), parts.close().unwrap());
+    assert_eq!(children_of(&app, toast), [label, action, close]);
+    assert_eq!(text_of(&app, label), "Deleted");
+    assert!(app.world().get::<Pickable>(toast).unwrap().is_hoverable);
+
+    app.world_mut()
+        .entity_mut(toast)
+        .insert(Toast::new("Deleted"));
+    settle(&mut app);
+    assert_eq!(children_of(&app, toast), [label]);
+    assert!(!alive(&app, action) && !alive(&app, close));
+    assert_eq!(app.world().get::<Pickable>(toast), Some(&Pickable::IGNORE));
+}
+
+#[test]
+fn two_inserts_of_a_toast_in_one_command_batch_build_one_set_of_parts() {
+    let (mut app, root) = answer_app();
+    let toast = app.world_mut().spawn(ChildOf(root)).id();
+    let config = Toast::new("Gone").with_action("Undo").dismissible();
+    app.world_mut()
+        .commands()
+        .insert_batch([(toast, config.clone()), (toast, config)]);
+    settle(&mut app);
+    assert_eq!(children_of(&app, toast).len(), 3);
+}
+
+#[test]
+fn the_time_stops_while_a_pointer_is_on_a_toast_with_a_button() {
+    for part in 0..3 {
+        let (mut app, root) = answer_app();
+        let toast = raise(
+            &mut app,
+            root,
+            Toast::new("Gone")
+                .with_action("Undo")
+                .dismissible()
+                .with_duration(1.0),
+        );
+        let parts = refs_of(&app, toast);
+        let on = [toast, parts.text(), parts.action().unwrap()][part];
+        let pointer = if part == 1 {
+            PointerId::Touch(1)
+        } else {
+            PointerId::Mouse
+        };
+        hover(&mut app, &[(pointer, on)]);
+        frames(&mut app, 20);
+        assert!(alive(&app, toast), "gone under the pointer ({part})");
+        hover(&mut app, &[]);
+        frames(&mut app, 6);
+        assert!(!alive(&app, toast), "the time did not start again ({part})");
+    }
+}
+
+#[test]
+fn a_plain_toast_goes_on_time_whatever_the_pointer_is_on() {
+    let (mut app, root) = answer_app();
+    let toast = raise(&mut app, root, Toast::new("Saved").with_duration(1.0));
+    hover(&mut app, &[(PointerId::Mouse, toast)]);
+    frames(&mut app, 6);
+    assert!(!alive(&app, toast));
+}
+
+#[test]
+fn the_time_stops_while_the_focus_is_in_a_toast() {
+    let (mut app, root) = answer_app();
+    let outside = app_button(&mut app, root);
+    let toast = raise(
+        &mut app,
+        root,
+        Toast::new("Gone").with_action("Undo").with_duration(1.0),
+    );
+    let action = refs_of(&app, toast).action().unwrap();
+    focus_on(&mut app, action);
+    frames(&mut app, 20);
+    assert!(alive(&app, toast), "gone with the focus in it");
+    focus_on(&mut app, outside);
+    frames(&mut app, 6);
+    assert!(!alive(&app, toast));
+    assert_eq!(focused(&app), Some(outside), "the focus had left already");
+}
+
+#[test]
+fn tab_reaches_the_buttons_and_goes_on_and_a_closed_toast_gives_the_focus_back() {
+    // Tab navigation observes the window that exists at startup.
+    let mut app = headless_app_with(|app| {
+        app.world_mut().spawn((Window::default(), PrimaryWindow));
+    });
+    app.init_resource::<Answers>();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let opener = app_button(&mut app, root);
+    let toast = raise(
+        &mut app,
+        root,
+        Toast::new("Gone").with_action("Undo").dismissible(),
+    );
+    let parts = refs_of(&app, toast);
+    focus_on(&mut app, opener);
+    let mut order = Vec::new();
+    for _ in 0..3 {
+        press_key_on(&mut app, KeyCode::Tab);
+        app.update();
+        order.push(focused(&app).unwrap());
+    }
+    assert_eq!(
+        order,
+        [parts.action().unwrap(), parts.close().unwrap(), opener]
+    );
+    press_key_on(&mut app, KeyCode::Tab);
+    app.update();
+    press_key_on(&mut app, KeyCode::Enter);
+    settle(&mut app);
+    assert!(!alive(&app, toast));
+    assert_eq!(app.world().get_resource::<Answers>().unwrap().0, [toast]);
+    assert_eq!(focused(&app), Some(opener));
+}
+
+#[test]
+fn closing_one_of_two_toasts_leaves_the_focus_in_the_other_and_the_last_gives_it_back() {
+    let (mut app, root) = answer_app();
+    let opener = app_button(&mut app, root);
+    let first = raise(&mut app, root, Toast::new("A").with_action("Undo"));
+    let second = raise(&mut app, root, Toast::new("B").with_action("Undo"));
+    let in_first = refs_of(&app, first).action().unwrap();
+    let in_second = refs_of(&app, second).action().unwrap();
+    focus_on(&mut app, opener);
+    focus_on(&mut app, in_first);
+    focus_on(&mut app, in_second);
+    activate(&mut app, in_first);
+    settle(&mut app);
+    assert!(!alive(&app, first) && alive(&app, second));
+    assert_eq!(focused(&app), Some(in_second));
+    activate(&mut app, in_second);
+    settle(&mut app);
+    assert_eq!(focused(&app), Some(opener));
+}
+
+#[test]
+fn a_focus_that_arrives_and_activates_in_one_frame_still_goes_back() {
+    let (mut app, root) = answer_app();
+    let opener = app_button(&mut app, root);
+    let toast = raise(&mut app, root, Toast::new("Gone").dismissible());
+    let close = refs_of(&app, toast).close().unwrap();
+    focus_on(&mut app, opener);
+    app.world_mut()
+        .get_resource_mut::<InputFocus>()
+        .unwrap()
+        .set(close, FocusCause::Pressed);
+    activate(&mut app, close);
+    settle(&mut app);
+    assert!(!alive(&app, toast));
+    assert_eq!(focused(&app), Some(opener));
+}
+
+#[test]
+fn a_focus_cleared_after_leaving_a_toast_stays_cleared_when_it_goes() {
+    let (mut app, root) = answer_app();
+    let opener = app_button(&mut app, root);
+    let toast = raise(
+        &mut app,
+        root,
+        Toast::new("Gone").with_action("Undo").with_duration(1.0),
+    );
+    let action = refs_of(&app, toast).action().unwrap();
+    focus_on(&mut app, opener);
+    focus_on(&mut app, action);
+    app.world_mut()
+        .get_resource_mut::<InputFocus>()
+        .unwrap()
+        .clear();
+    frames(&mut app, 8);
+    assert!(!alive(&app, toast));
+    assert_eq!(focused(&app), None);
+}
+
+#[test]
+fn a_focused_button_that_a_new_toast_takes_away_gives_the_focus_back() {
+    let (mut app, root) = answer_app();
+    let opener = app_button(&mut app, root);
+    let toast = raise(&mut app, root, Toast::new("Gone").with_action("Undo"));
+    let action = refs_of(&app, toast).action().unwrap();
+    focus_on(&mut app, opener);
+    focus_on(&mut app, action);
+    app.world_mut()
+        .entity_mut(toast)
+        .insert(Toast::new("Restored"));
+    settle(&mut app);
+    assert_eq!(focused(&app), Some(opener));
+}
+
+#[test]
+fn a_toned_toast_keeps_icon_text_action_and_close_in_order_as_parts_come_and_go() {
+    let (mut app, root) = answer_app();
+    let toast = raise(&mut app, root, Toast::new("Gone").with_action("Undo"));
+    for (tone, action, close) in [
+        (ToastTone::Warning, true, true),
+        (ToastTone::Neutral, true, true),
+        (ToastTone::Problem, false, true),
+        (ToastTone::Info, true, true),
+        (ToastTone::Info, true, false),
+    ] {
+        let mut config = Toast::new("Gone").with_tone(tone);
+        if action {
+            config = config.with_action("Undo");
+        }
+        if close {
+            config = config.dismissible();
+        }
+        app.world_mut().entity_mut(toast).insert(config);
+        settle(&mut app);
+        let parts = refs_of(&app, toast);
+        assert_eq!(parts.icon().is_some(), tone != ToastTone::Neutral);
+        assert_eq!(parts.action().is_some(), action);
+        assert_eq!(parts.close().is_some(), close);
+        let expected: Vec<Entity> = [
+            parts.icon(),
+            Some(parts.text()),
+            parts.action(),
+            parts.close(),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        assert_eq!(children_of(&app, toast), expected, "{tone:?}");
+    }
+    assert_eq!(access_of(&app, toast).0, Role::Status);
+}
+
+#[test]
+fn an_answerable_warning_toast_is_still_an_alert() {
+    let (mut app, root) = answer_app();
+    let toast = raise(
+        &mut app,
+        root,
+        Toast::new("Full")
+            .with_tone(ToastTone::Warning)
+            .with_action("Undo")
+            .dismissible(),
+    );
+    assert_eq!(access_of(&app, toast).0, Role::Alert);
+    let other = raise(&mut app, root, Toast::new("Full").dismissible());
+    assert!(alive(&app, toast) && alive(&app, other));
+}
+
+#[test]
+fn toasts_with_an_action_over_the_limit_wait_without_focus_or_time_and_show_in_turn() {
+    let mut app = headless_app_with(|app| {
+        app.world_mut().spawn((Window::default(), PrimaryWindow));
+    });
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+        250,
+    )));
+    app.insert_resource(ToastLimit(1));
+    app.init_resource::<Answers>();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let opener = app_button(&mut app, root);
+    let undo = || {
+        Toast::new("Train deleted")
+            .with_action("Undo")
+            .with_duration(10.0)
+    };
+    let first = raise(&mut app, root, undo());
+    let second = raise(&mut app, root, undo());
+    assert_eq!(showing(&app, &[first, second]), [0]);
+    let action = |app: &App, toast| refs_of(app, toast).action().unwrap();
+
+    focus_on(&mut app, opener);
+    for wanted in [action(&app, first), opener] {
+        press_key_on(&mut app, KeyCode::Tab);
+        app.update();
+        assert_eq!(focused(&app), Some(wanted), "a waiting button was reached");
+    }
+
+    for _ in 0..40 {
+        if !alive(&app, first) {
+            break;
+        }
+        app.update();
+    }
+    assert!(!alive(&app, first));
+    app.update();
+    assert_eq!(showing(&app, &[second]), [0]);
+    frames(&mut app, 30);
+    assert!(alive(&app, second), "its time ran while it waited");
+    press_key_on(&mut app, KeyCode::Tab);
+    app.update();
+    assert_eq!(focused(&app), Some(action(&app, second)));
+    press_key_on(&mut app, KeyCode::Enter);
+    settle(&mut app);
+    assert_eq!(app.world().get_resource::<Answers>().unwrap().0, [second]);
+    assert_eq!(focused(&app), Some(opener));
 }

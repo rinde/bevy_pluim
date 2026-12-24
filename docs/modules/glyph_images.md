@@ -1,14 +1,14 @@
 # `glyph_images.rs`
 
-Crate-private per-app cache of the images the library draws (check, chevron, minus, plus, sun, computer, moon, spinner ring, toast icons).
+Crate-private per-app cache of the images the library draws (check, chevron, minus, plus, sun, computer, moon, spinner ring, toast icons, cross).
 
 Read this before changing `src/glyph_images.rs`. When the module's behavior changes, update this file in the same PR.
 
 ## Behavior
 
-- `GlyphImages`, a per-app resource (added by `WidgetsPlugin`), caches one `Handle<Image>` per `GlyphKey` (`Check`, `Chevron`, `Minus`, `Plus`, `Sun`, `Computer`, `Moon`, `Spinner`, `ToastInfo`, `ToastWarning`, `ToastProblem`), so many widgets share eleven images.
-- `Combo`, `FilterCombo`, a `NumericStepper` with default icons, `LightDarkToggle`, `Spinner` and a toned `Toast` get theirs from `shared(world, key, generate)`.
-- The chevron, minus, plus, sun, computer and moon are 32 x 32 pixels (from `from_distance`, smooth edges, linear sampler) and shown 16 px wide: exact at a scale factor of 2, the average of four pixels at 1. The check mark (32 px, shown 12), the toast icons (32 px, shown 16) and the spinner ring (mip levels, see [spinner.md](spinner.md)) draw their own.
+- `GlyphImages`, a per-app resource (added by `WidgetsPlugin`), caches one `Handle<Image>` per `GlyphKey` (`Check`, `Chevron`, `Minus`, `Plus`, `Sun`, `Computer`, `Moon`, `Spinner`, `ToastInfo`, `ToastWarning`, `ToastProblem`, `Cross`), so many widgets share twelve images.
+- `Combo`, `FilterCombo`, a `NumericStepper` with default icons, `LightDarkToggle`, `Spinner` and a toned or dismissible `Toast` get theirs from `shared(world, key, generate)`.
+- The chevron, minus, plus, sun, computer, moon and cross are 32 x 32 pixels (from `from_distance`, smooth edges, linear sampler) and shown 16 px wide: exact at a scale factor of 2, the average of four pixels at 1. The check mark (32 px, shown 12), the toast icons (32 px, shown 16) and the spinner ring (mip levels, see [spinner.md](spinner.md)) draw their own.
 - The cache holds strong handles. A custom stepper icon is never touched.
 
 ## Edge cases

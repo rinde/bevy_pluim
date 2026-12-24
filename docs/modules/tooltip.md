@@ -9,7 +9,7 @@ Cross-cutting design: [popups](../design/popups.md).
 ## Behavior
 
 - `Tooltip { text }`: after the pointer rests on the node for `TOOLTIP_DELAY_SECS` (0.5 s) a `TooltipPopup` `Float` (`card_surface`, `border`, small text) is spawned as a child, hidden until laid out, then centered under the node.
-- It stays 6 px inside the window and goes above when it would run off the bottom. It never takes the pointer.
+- It stays 6 px inside the window and goes above when it would run off the bottom. It never takes the pointer. `GlobalZIndex` 1150, above toasts, whose buttons have tooltips.
 - It is at most 320 px wide, and 12 px less than a narrower window. Longer text wraps, within a word if the word does not fit. A popup whose width limit changes is placed after it has been laid out again.
 - Leaving the node, pressing it or its `Activate` hides it; after a press or `Activate` it stays hidden until the node is hovered or focused anew.
 - While a `NumericStepper` scrub holds `HoverLock`, none shows or counts its delay.
