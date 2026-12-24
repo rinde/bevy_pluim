@@ -47,7 +47,18 @@ button held, which widgets ignore but the `NumericStepper` (the scroll thumb's d
 read `PointerInput` releases and the hover map, not a `MouseEvent`, so a `Button` cannot
 starve them, and a tap works as a click (#796).
 
+Widgets observe `MouseEvent`, not the raw pointer events. The only other observers of those in
+the library are guards that hold back a Bevy headless observer, so add no others:
+`primary_press.rs` (other buttons, below), `list.rs` (nested, secondary, middle and panned
+clicks) and `tab_bar.rs` (panned clicks).
+
 ## Touch (#793, #795)
+
+Every widget works with a finger. A pan on a scroll area or list scrolls it and picks nothing;
+lifted while moving it flings, and a touch that stops a fling is no tap
+([scrolling](scrolling.md)). A slider and a stepper scrub follow the first finger only. A popup
+closes on a tap outside, and a tap on it does not reach what lies beneath. Each interactive
+gallery group needs a touch scenario ([testing](../testing.md#writing-a-scenario)).
 
 A finger is a `PointerId::Touch` pointer and sends every
 `MouseKind` a mouse does, as `PointerButton::Primary`, and `MouseEvent::touch()`
@@ -68,7 +79,7 @@ lifting activates nothing (`push_button_touch_*.ron` (looks, disabled, slide-off
 `breadcrumbs_touch_tap_trims.ron`, `breadcrumbs_touch_slide_off_and_disabled.ron`, `breadcrumbs_touch_looks.ron`, `panel_touch_close.ron`, `panel_touch_slide_off.ron`, `link_touch.ron`, `color_push_button_touch.ron`; the list widgets' `list_touch_*.ron`, `virtual_list_touch_*.ron` and `color_palette_touch_taps_pick.ron` (a tap picks as a click does, a custom row reads `Hovered`, which a finger never sets); the popups' (#796): `combo_touch_*.ron`, `filter_combo_touch_*.ron` and `color_palette_combo_touch_*.ron` (a tap opens, a second tap closes, a tap on an option picks, a tap outside closes, a tap on the popup does not reach what is beneath); the `TouchTaps` resource counts the `Activate`s of `compact button` and `no hover button` (end of the `Buttons` screen) and of `ButtonNames`' link and color button, and the `IconButtons` screen ends with a `disabled toggle button`; the other widgets' touch
 work is the rest of epic #793).
 
-**Long press on a `Tooltip` (#802).** A finger held `TOOLTIP_DELAY_SECS` on a `Tooltip` node without moving past `DRAG_THRESHOLD` shows the popup (above the node when it fits). When it shows, the press is canceled (`end_press`: `Pressed` removed, a `Cancel(CancelCause::Widget)` for the look), so the lift fires no `Activate` and the widget picks nothing; a short tap is unchanged. The - and + of a `NumericStepper` are the exception: they repeat while held. See [`tooltip.rs`](../modules/tooltip.md).
+**Long press on a `Tooltip` (#802).** A finger held `TOOLTIP_DELAY_SECS` on a `Tooltip` node without moving past `DRAG_THRESHOLD` (the shared `crate::DRAG_THRESHOLD`) shows the popup (above the node when it fits). When it shows, the press is canceled (`end_press`: `Pressed` removed, a `Cancel(CancelCause::Widget)` for the look), so the lift fires no `Activate` and the widget picks nothing; a short tap is unchanged. Every `Activate` widget (`IconButton`, `Toolbar`, `SegmentedControl`, an app's button) is covered without code of its own; a widget that picks on `MouseKind::Click` or `Released` would not be. The - and + of a `NumericStepper` are the exception (`NoLongPress`): they repeat while held. See [`tooltip.rs`](../modules/tooltip.md).
 
 **Context menus.** A node with a [`ContextMenu`](../modules/context_menu.md) opens its menu on a
 secondary click, a `MouseKind::Click(PointerButton::Secondary)` on it or inside it, and on a
