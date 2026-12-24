@@ -2043,3 +2043,22 @@ fn up_and_down_step_through_a_grid_whose_rows_are_not_item_view_children() {
         }
     }
 }
+
+#[test]
+fn a_list_row_goes_when_its_item_loses_its_string_and_comes_back_with_it() {
+    let mut app = headless_app();
+    let (list, views, source) = spawn_list(&mut app, Selection::builder().one(), &["a", "b"]);
+    let item = app.world().get::<ItemValues>(source).unwrap()[0];
+
+    app.world_mut().entity_mut(item).remove::<Item<String>>();
+    settle_frames(&mut app);
+    assert_eq!(children_of(&app, list), [views[1]]);
+
+    app.world_mut().entity_mut(item).insert(Item::new("c"));
+    settle_frames(&mut app);
+    let rows = children_of(&app, list);
+    assert_eq!(rows.len(), 2);
+    assert_eq!(row_text(&app, rows[0]), "c");
+    assert!(app.world().entity(rows[0]).contains::<Selected>());
+    assert_eq!(rows[1], views[1]);
+}
