@@ -16,7 +16,7 @@ use crate::common::{spawn_camera_and_root, widgets_app};
 use crate::widgets_check::WidgetsCheck;
 use crate::{
     ComboKind, LETTERS, ResizedCombo, a_capped_popup_moves_above_once_it_fits_there, edges,
-    full_popup_height, image_target_app, play, send_key, settle,
+    full_popup_height, image_target_app, item_views, play, send_key, settle,
 };
 
 fn picking_several_in_a_combo() -> Scenario {
@@ -378,17 +378,6 @@ fn a_long_combo_first_shows_its_popup_in_place_with_the_selected_row_in_view() {
         settle(&mut app);
         assert!(item_views(&app, list).is_empty());
     }
-}
-
-fn item_views(app: &App, list: Entity) -> Vec<Entity> {
-    app.world()
-        .get::<Children>(list)
-        .map_or_default(|children| {
-            children
-                .iter()
-                .filter(|child| app.world().entity(*child).contains::<ItemView>())
-                .collect()
-        })
 }
 
 #[test]
