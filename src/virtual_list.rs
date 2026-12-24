@@ -16,7 +16,7 @@ use bevy::ui_widgets::{ActiveDescendant, Button, ListItem};
 use crate::float::UiViewport;
 use crate::focus::{
     AccessibilitySync, DrawFocusRing, FOCUS_RING_REACH, TabStop, clear_label, sync_label,
-    tab_just_pressed,
+    sync_role, tab_just_pressed,
 };
 use crate::list::{
     CornerStyle, ItemLabel, ItemViewCreator, ItemViewSpawner, SEPARATED_ITEM_PADDING,
@@ -620,6 +620,10 @@ fn grow_pools(
     }
 }
 
+/// A pooled row that showed a header, whose heading role must not pass to its next contents.
+#[derive(Component)]
+struct HeaderHeading;
+
 /// Hands the rows of each [`VirtualList`] to the items in view, touching rows only, never all items.
 fn show_rows(
     mut lists: Query<(
@@ -642,6 +646,7 @@ fn show_rows(
             Option<&RowLabel>,
             &mut AccessibilityNode,
             Has<AccessibleLabel>,
+            Has<HeaderHeading>,
         ),
         Without<VirtualList>,
     >,
@@ -698,6 +703,7 @@ fn show_rows(
                 label,
                 mut accessibility,
                 has_accessible_label,
+                was_header,
             )) = rows.get_mut(row)
             else {
                 continue;
@@ -710,6 +716,11 @@ fn show_rows(
             if handed_on {
                 if *current != wanted {
                     commands.entity(row).insert(wanted);
+                }
+                // Before the creator runs, which may give the row a role of its own.
+                if was_header {
+                    sync_role(&mut accessibility, Role::ListItem);
+                    commands.entity(row).remove::<HeaderHeading>();
                 }
                 if creator.is_some() {
                     // The app's name is for the old contents; clear it before the creator runs.
@@ -1016,23 +1027,40 @@ fn deactivate_on_focus_lost(
     }
 }
 
-/// Sets each pooled row's position in the set among all items, and names a row that shows an
-/// `Item<String>`.
+/// Gives each pooled row its role and, unless it is a header, its position among the items that are
+/// not headers, and names a row that shows an `Item<String>`.
 fn sync_accessibility(
-    mut lists: Query<(Entity, &VirtualListState, &mut AccessibilityNode), With<VirtualList>>,
-    mut rows: Query<(&VirtualListRow, &mut AccessibilityNode, Has<RowLabel>), Without<VirtualList>>,
+    mut lists: Query<(
+        Entity,
+        &VirtualList,
+        Option<&VirtualListHeaders>,
+        &VirtualListState,
+        &mut AccessibilityNode,
+    )>,
+    mut rows: Query<
+        (
+            &VirtualListRow,
+            &mut AccessibilityNode,
+            Has<RowLabel>,
+            Has<HeaderHeading>,
+        ),
+        Without<VirtualList>,
+    >,
     texts: Query<&Item<String>>,
     selections: SelectionParam,
+    mut commands: Commands,
 ) {
-    for (list, state, mut node) in &mut lists {
+    for (list, virtual_list, headers, state, mut node) in &mut lists {
         let count = selections
             .get_item_values(list)
             .map_or(0, |(_, items)| items.len());
-        if node.size_of_set() != Some(count) {
-            node.set_size_of_set(count);
+        let layout = Rows::new(*virtual_list, headers);
+        let options = count - layout.headers_before(count);
+        if node.size_of_set() != Some(options) {
+            node.set_size_of_set(options);
         }
-        for &row in &state.rows {
-            let Ok((row, mut node, has_default_view)) = rows.get_mut(row) else {
+        for &entity in &state.rows {
+            let Ok((row, mut node, has_default_view, marked)) = rows.get_mut(entity) else {
                 continue;
             };
             if has_default_view {
@@ -1041,7 +1069,19 @@ fn sync_accessibility(
                     None => clear_label(&mut node),
                 }
             }
-            let position = row.shown.map(|shown| shown.index + 1);
+            let is_header = row
+                .shown
+                .is_some_and(|shown| headers.is_some_and(|headers| headers.contains(shown.index)));
+            if is_header {
+                sync_role(&mut node, Role::Heading);
+                if !marked {
+                    commands.entity(entity).insert(HeaderHeading);
+                }
+            }
+            let position = row
+                .shown
+                .filter(|_| !is_header)
+                .map(|shown| shown.index + 1 - layout.headers_before(shown.index));
             match position {
                 Some(position) if node.position_in_set() != Some(position) => {
                     node.set_position_in_set(position);
@@ -1049,7 +1089,7 @@ fn sync_accessibility(
                 None if node.position_in_set().is_some() => node.clear_position_in_set(),
                 _ => {}
             }
-            let size = position.map(|_| count);
+            let size = position.map(|_| options);
             match size {
                 Some(size) if node.size_of_set() != Some(size) => node.set_size_of_set(size),
                 None if node.size_of_set().is_some() => node.clear_size_of_set(),
