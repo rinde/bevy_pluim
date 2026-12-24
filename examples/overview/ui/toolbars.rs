@@ -102,7 +102,8 @@ pub(super) fn galleries(spawner: In<StackChildSpawner>, icon: Res<Icon>, mut com
     let car = |label: &str, kind: &str, paint: Color| Item {
         data: GalleryCard::new(icon.0.clone(), label, "Cars")
             .with_layers([
-                GalleryLayer::new(icon.0.clone()).with_tint(paint),
+                // The default handle is a white image: a plate for the cross on top.
+                GalleryLayer::new(Handle::default()).with_tint(paint),
                 GalleryLayer::new(icon.0.clone()).with_tint(Color::srgb(0.1, 0.1, 0.1)),
             ])
             .with_detail(kind),
