@@ -57,7 +57,7 @@ A press at or inside a [`ContextMenu`](context_menu.md) node starts no long pres
 - Unit tests in `tooltip.rs`: `only_a_hovered_or_showing_tooltip_is_visited`, `an_unmarked_tooltip_is_not_visited_in_a_quiet_frame`, `a_touch_is_visited_only_while_it_is_down_or_its_popup_shows`, `a_short_tap_or_a_moving_touch_shows_no_popup`, `only_the_first_finger_counts_and_a_cancel_ends_it`.
 - `a_tooltip_stays_hidden_while_a_numeric_stepper_is_scrubbed`, `a_resting_tooltip_marks_no_node_changed`.
 - `a_tooltip_describes_its_node_and_follows_a_changed_or_removed_tooltip`, `a_tooltip_that_repeats_the_label_describes_nothing`, `a_reset_accessibility_node_is_described_again_and_an_idle_frame_writes_none`, `a_description_the_app_set_stays_beside_a_tooltip`, `a_setting_row_keeps_its_description_beside_a_tooltip`, `a_badge_describes_its_button_before_the_tooltip_does`.
-- `a_long_tooltip_wraps_and_stays_inside_the_window`, in `tests/scenarios.rs`, with real text layout.
+- `a_long_tooltip_wraps_and_stays_inside_the_window`, in `tests/scenarios/tooltip.rs`, with real text layout.
 - Keyboard focus and claims, in `tests/headless/tooltip.rs`: `tab_shows_*`, `activating_a_focused_node_*`, `a_click_or_a_tap_*`, `only_the_node_hovered_or_focused_last_*`, `of_nested_tooltips_*`, `arrow_keys_in_a_*`, `escape_closes_a_modal_*`.
 - `tooltip_touch_long_press.ron`, `_toolbar.ron`, `_segmented_control.ron`.
 - Workloads `tooltips-hovering`, `tooltips-scrubbing`.

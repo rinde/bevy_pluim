@@ -27,5 +27,5 @@ Cross-cutting design: [pointer, touch and buttons](../design/pointer-and-buttons
 ## Tests
 
 - `tests/headless/switch.rs`: snapping, relabeling, batched inserts.
-- `a_switch_thumb_slides_by_transform_and_leaves_its_node_alone` and `a_switch_that_is_new_and_on_does_not_slide_in` in `tests/scenarios.rs`.
+- `a_switch_thumb_slides_by_transform_and_leaves_its_node_alone` and `a_switch_that_is_new_and_on_does_not_slide_in` in `tests/scenarios/switch.rs`.
 - `switch_touch.ron`, `switch_accessibility.ron`, `switch_keyboard_and_looks.ron`.

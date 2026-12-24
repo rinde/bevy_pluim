@@ -42,7 +42,7 @@ with a "Change theme" button.
   of each widget that restyles with the theme on one screen.
 - **A variant** is found by Bevy's automatic registration, so adding one
   needs no registration call; add it to the smoke test in
-  `tests/scenarios.rs` as well.
+  `tests/scenarios/plugin.rs` as well.
 - **`Buttons`** also keeps the `Clicks` resource, the `Activate`s of "Add",
   and has a "Disabled" button (`InteractionDisabled`), which Tab skips. "Toggle" is a `ToggleState` push button, off at first.
 - **`AppSetup::capture`** (recording a session from the app as it is) is not
@@ -393,7 +393,7 @@ list"), Role(role: ListItem, label: "Row 9999"))`, and an item out of view has n
 (`virtual_list_scrolls_to_the_bottom`, `virtual_list_keyboard_moves_and_selects`,
 `virtual_list_keyboard_pages`, where Page Down moves seven rows, the 200 px view of 28 px
 rows); `a_virtual_list_of_ten_thousand_rows_keeps_its_entities_bounded_at_any_scroll_position`
-in `tests/scenarios.rs` checks that rows and entities stay the same at any scroll
+in `tests/scenarios/virtual_list.rs` checks that rows and entities stay the same at any scroll
 position and when an item is added, and
 `a_virtual_list_tells_a_screen_reader_where_each_row_is_among_all_its_items` the rows'
 `position_in_set` and `size_of_set`, which

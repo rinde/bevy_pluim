@@ -71,7 +71,7 @@ keeps the `InputFocus` until the next key, which is how a stale focus is told fr
 is read per group. Tests: `*_roving_tab_stop.ron` for each widget (Tab, Shift+Tab with
 `Key(ShiftLeft)` held, because the tester's `Tap(.., modifiers: [Shift])` releases Shift in
 the frame it presses it, which Bevy's Tab navigation does not see), and the
-`composite_screen` tests of `tests/scenarios.rs` (held arrows, an app's directional
+`composite_screen` tests of `tests/scenarios/focus.rs` (held arrows, an app's directional
 navigation, disabled / hidden / empty groups, removal, reorder, a pick that lands on the
 already selected item, shared selections). The keyboard
 behavior of these four widgets changed in #493; nopjes tabs once into each and uses the
@@ -126,7 +126,7 @@ the list: its arrows, Home and End all go on past the list. Bevy's `ListBox` wou
 first press of one as its own, because the `focused_entity` it checks is the hop the event
 has reached, not the focus, so `pass_first_presses_from_descendants` in `list.rs` stops
 that press on the list's child it comes through and triggers it again from the list's
-parent (the window, for a list without one); the active row stays. `tests/scenarios.rs`
+parent (the window, for a list without one); the active row stays. `tests/scenarios/`
 turns it on for two buttons, a list and a stepper (`directional_navigation_screen`), for
 buttons in list rows (`button_in_a_list_row_app`), and for a tab bar
 (`a_held_arrow_key_does_not_move_the_focus_out_of_a_tab_bar`).

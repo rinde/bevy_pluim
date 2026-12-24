@@ -20,5 +20,5 @@ Read this before changing `src/label.rs`. When the module's behavior changes, up
 
 ## Tests
 
-- `a_label_lies_where_its_parents_align_items_puts_it` in `tests/scenarios.rs`.
+- `a_label_lies_where_its_parents_align_items_puts_it` in `tests/scenarios/label.rs`.
 - `restyling_text_widgets_*` in `tests/headless/theme.rs`; `compile_fail` doctests pin the immutability.

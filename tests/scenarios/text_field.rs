@@ -1,0 +1,1001 @@
+//! Scenario tests of `TextField`.
+
+use bevy::text::EditableText;
+
+use bevy::a11y::AccessibilityNode;
+use bevy::camera::NormalizedRenderTarget;
+use bevy::input::ButtonState;
+use bevy::input::keyboard::{Key, KeyboardInput};
+use bevy::input_focus::{FocusCause, InputFocus};
+use bevy::picking::pointer::{
+    Location, PointerAction, PointerButton, PointerId, PointerInput, PointerLocation,
+};
+use bevy::prelude::*;
+use bevy::ui::{CalculatedClip, ComputedNode, UiGlobalTransform};
+use bevy::window::PrimaryWindow;
+use bevy_pluim::scroll_area::{ScrollArea, ScrollContents};
+use bevy_pluim::text_field::{
+    DEFAULT_MAX_WIDTH_PX, DEFAULT_MIN_WIDTH_PX, TextField, TextFieldChange, TextFieldCommit,
+    TextFieldError, TextFieldRefs,
+};
+use bevy_pluim::theme::Theme;
+use bevy_stagecraft::{DEFAULT_WINDOW_SIZE, Scenario, Step, Target};
+
+use crate::common::{spawn_camera_and_root, widgets_app};
+use crate::{logical_width, settle};
+
+fn text_field_width(field: TextField, parent_width: Val, stretch: bool) -> f32 {
+    let mut app = widgets_app();
+    app.world_mut().spawn(Camera2d);
+    let parent = app
+        .world_mut()
+        .spawn(Node {
+            width: parent_width,
+            flex_direction: FlexDirection::Column,
+            align_items: if stretch {
+                AlignItems::Stretch
+            } else {
+                AlignItems::FlexStart
+            },
+            ..default()
+        })
+        .id();
+    let field = app.world_mut().spawn((field, ChildOf(parent))).id();
+    for _ in 0..6 {
+        app.update();
+    }
+    logical_width(&app, field)
+}
+
+fn assert_width(actual: f32, expected: f32) {
+    assert!(
+        (actual - expected).abs() < 1.0,
+        "width {actual}, expected {expected}"
+    );
+}
+
+#[test]
+fn a_text_field_with_a_minimum_above_its_maximum_is_as_wide_as_the_minimum() {
+    let default_max = TextField::new("").with_min_width(px(400));
+    assert_width(text_field_width(default_max, Val::Auto, false), 400.0);
+
+    let min_first = TextField::new("")
+        .with_min_width(px(400))
+        .with_max_width(px(320));
+    assert_width(text_field_width(min_first, Val::Auto, false), 400.0);
+
+    let max_first = TextField::new("")
+        .with_max_width(px(320))
+        .with_min_width(px(400));
+    assert_width(text_field_width(max_first, Val::Auto, false), 400.0);
+
+    let stretched = TextField::new("")
+        .with_max_width(px(320))
+        .with_min_width(px(400));
+    assert_eq!(stretched.min_width, px(400));
+    assert_eq!(stretched.max_width, px(320));
+    assert_width(text_field_width(stretched, px(1000), true), 400.0);
+}
+
+#[test]
+fn a_text_field_from_a_scene_keeps_its_default_widths() {
+    let mut app = App::new();
+    app.add_plugins(bevy_stagecraft::HeadlessPlugins::default());
+    app.init_resource::<ClearColor>();
+    app.add_plugins((bevy::scene::ScenePlugin, bevy_pluim::WidgetsPlugin));
+    app.finish();
+    app.cleanup();
+    app.world_mut().spawn(Camera2d);
+    let [hugging, stretching] = [AlignItems::FlexStart, AlignItems::Stretch].map(|align_items| {
+        let parent = app
+            .world_mut()
+            .spawn(Node {
+                width: px(1000),
+                flex_direction: FlexDirection::Column,
+                align_items,
+                ..default()
+            })
+            .id();
+        let mut field = app.world_mut().spawn(ChildOf(parent));
+        field
+            .apply_scene(bsn! { TextField { value: "Amsterdam Centraal" } })
+            .unwrap();
+        field.id()
+    });
+    settle(&mut app);
+
+    for (field, width) in [
+        (hugging, DEFAULT_MIN_WIDTH_PX),
+        (stretching, DEFAULT_MAX_WIDTH_PX),
+    ] {
+        let component = app.world().get::<TextField>(field).unwrap();
+        assert_eq!(component.min_width, px(DEFAULT_MIN_WIDTH_PX));
+        assert_eq!(component.max_width, px(DEFAULT_MAX_WIDTH_PX));
+        assert_width(logical_width(&app, field), width);
+    }
+}
+
+#[test]
+fn a_text_field_from_a_scene_takes_limits() {
+    let mut app = App::new();
+    app.add_plugins(bevy_stagecraft::HeadlessPlugins::default());
+    app.init_resource::<ClearColor>();
+    app.add_plugins((bevy::scene::ScenePlugin, bevy_pluim::WidgetsPlugin));
+    app.finish();
+    app.cleanup();
+    let mut field = app.world_mut().spawn_empty();
+    field
+        .apply_scene(bsn! {
+            TextField {
+                max_characters: {Some(6)},
+                filter: {Some::<fn(char) -> bool>(|c| c.is_ascii_digit())},
+            }
+        })
+        .unwrap();
+    let field = field.id();
+    settle(&mut app);
+
+    let input = app.world().get::<TextFieldRefs>(field).unwrap().input();
+    let editable = app.world().get::<EditableText>(input).unwrap();
+    assert_eq!(editable.max_characters, Some(6));
+    assert!(
+        app.world()
+            .get::<bevy::text::EditableTextFilter>(input)
+            .is_some()
+    );
+}
+
+#[test]
+fn a_long_text_field_error_wraps_within_the_field_and_has_room_below_it() {
+    let mut app = widgets_app();
+    app.world_mut().spawn(Camera2d);
+    let parent = app
+        .world_mut()
+        .spawn(Node {
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::FlexStart,
+            ..default()
+        })
+        .id();
+    let field = app
+        .world_mut()
+        .spawn((
+            TextField::new(""),
+            TextFieldError::new("Wrong"),
+            ChildOf(parent),
+        ))
+        .id();
+    let below = app
+        .world_mut()
+        .spawn((
+            Node {
+                height: px(10),
+                ..default()
+            },
+            ChildOf(parent),
+        ))
+        .id();
+    let rect = |app: &App, entity: Entity| {
+        let node = app.world().get::<ComputedNode>(entity).unwrap();
+        let center = app.world().get::<UiGlobalTransform>(entity).unwrap();
+        Rect::from_center_size(center.translation, node.size())
+    };
+    let shown = |app: &mut App| {
+        settle(app);
+        let message = app.world().get::<TextFieldRefs>(field).unwrap().error();
+        let [field, message, below] =
+            [field, message.unwrap(), below].map(|entity| rect(app, entity));
+        assert!(
+            message.min.x >= field.min.x && message.max.x <= field.max.x,
+            "{message:?} is not within {field:?}"
+        );
+        assert!(message.min.y > field.max.y, "{message:?} covers {field:?}");
+        assert!(below.min.y >= message.max.y - 0.5, "{below:?}, {message:?}");
+        message.height()
+    };
+
+    let one_line = shown(&mut app);
+    app.world_mut()
+        .entity_mut(field)
+        .insert(TextFieldError::new(
+            "Enter a name of at least three letters, so that this station can be told apart \
+             from all the other stations along the line",
+        ));
+    let wrapped = shown(&mut app);
+    assert!(wrapped > 2.0 * one_line, "{wrapped} against {one_line}");
+
+    app.world_mut()
+        .entity_mut(field)
+        .insert(TextFieldError::new(""));
+    settle(&mut app);
+    let margin = app.world().get::<Node>(field).unwrap().margin.bottom;
+    assert_eq!(margin, px(4), "the room of the long message stayed");
+}
+
+#[test]
+fn text_field_percentage_bounds_are_relative_to_the_parent() {
+    let max = TextField::new("")
+        .with_min_width(percent(30))
+        .with_max_width(percent(60));
+    assert_width(text_field_width(max, px(1000), true), 600.0);
+
+    let min = TextField::new("")
+        .with_min_width(percent(50))
+        .with_max_width(Val::Auto);
+    assert_width(text_field_width(min, px(400), false), 200.0);
+}
+
+#[test]
+fn text_field_auto_bounds_do_not_constrain_the_width() {
+    let auto = || {
+        TextField::new("")
+            .with_min_width(Val::Auto)
+            .with_max_width(Val::Auto)
+    };
+    assert_width(text_field_width(auto(), px(700), true), 700.0);
+    let narrow = text_field_width(auto(), Val::Auto, false);
+    assert!(narrow < 160.0, "no default minimum: {narrow}");
+}
+
+#[test]
+fn a_text_field_viewport_bound_follows_the_window() {
+    let (window_width, _) = DEFAULT_WINDOW_SIZE;
+    let expected = window_width as f32 / 2.0;
+    let min = TextField::new("")
+        .with_min_width(vw(50))
+        .with_max_width(Val::Auto);
+    assert_width(text_field_width(min, Val::Auto, false), expected);
+}
+
+#[test]
+fn replacing_a_text_field_changes_its_widths_without_respawning_or_a_change_event() {
+    #[derive(Resource, Default)]
+    struct Changes(usize);
+
+    let mut app = widgets_app();
+    app.init_resource::<Changes>();
+    app.world_mut().spawn(Camera2d);
+    let parent = app
+        .world_mut()
+        .spawn(Node {
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::FlexStart,
+            ..default()
+        })
+        .id();
+    let field = app
+        .world_mut()
+        .spawn((TextField::new("Alpha"), ChildOf(parent)))
+        .observe(|_: On<TextFieldChange>, mut changes: ResMut<Changes>| changes.0 += 1)
+        .id();
+    for _ in 0..6 {
+        app.update();
+    }
+    let refs = *app.world().get::<TextFieldRefs>(field).unwrap();
+    let children: Vec<Entity> = app.world().get::<Children>(field).unwrap().iter().collect();
+    let before = logical_width(&app, field);
+    assert_width(before, 160.0);
+
+    app.world_mut()
+        .entity_mut(field)
+        .insert(TextField::new("Alpha").with_min_width(px(400)));
+    for _ in 0..6 {
+        app.update();
+    }
+
+    assert_width(logical_width(&app, field), 400.0);
+    assert_eq!(
+        app.world().get::<TextFieldRefs>(field).unwrap().input(),
+        refs.input()
+    );
+    let after: Vec<Entity> = app.world().get::<Children>(field).unwrap().iter().collect();
+    assert_eq!(after, children, "the parts are not respawned");
+    assert_eq!(app.world().get_resource::<Changes>().unwrap().0, 0);
+}
+
+#[test]
+fn reinserting_a_text_field_updates_value_placeholder_name_and_widths_without_events() {
+    #[derive(Resource, Default)]
+    struct Events(usize);
+
+    let mut app = widgets_app();
+    app.init_resource::<Events>();
+    app.world_mut().spawn(Camera2d);
+    let parent = app
+        .world_mut()
+        .spawn(Node {
+            align_items: AlignItems::FlexStart,
+            ..default()
+        })
+        .id();
+    let field = app
+        .world_mut()
+        .spawn((
+            TextField::new("Alpha")
+                .with_placeholder("Old")
+                .with_name("Old name"),
+            ChildOf(parent),
+        ))
+        .observe(|_: On<TextFieldChange>, mut events: ResMut<Events>| events.0 += 1)
+        .observe(|_: On<TextFieldCommit>, mut events: ResMut<Events>| events.0 += 1)
+        .id();
+    for _ in 0..6 {
+        app.update();
+    }
+    let refs = *app.world().get::<TextFieldRefs>(field).unwrap();
+
+    app.world_mut().entity_mut(field).insert(
+        TextField::new("")
+            .with_placeholder("New")
+            .with_name("New name")
+            .with_min_width(px(300)),
+    );
+    for _ in 0..6 {
+        app.update();
+    }
+
+    let world = app.world();
+    assert_eq!(
+        world.get::<TextFieldRefs>(field).unwrap().input(),
+        refs.input()
+    );
+    assert_eq!(
+        world
+            .get::<EditableText>(refs.input())
+            .unwrap()
+            .value()
+            .to_string(),
+        ""
+    );
+    assert_eq!(world.get::<Text>(refs.placeholder()).unwrap().0, "New");
+    assert_eq!(
+        world.get::<Node>(refs.placeholder()).unwrap().display,
+        Display::Flex
+    );
+    assert_eq!(world.get::<Node>(field).unwrap().min_width, px(300));
+    let node = world.get::<AccessibilityNode>(refs.input()).unwrap();
+    assert_eq!(node.label(), Some("New name"));
+    assert_eq!(
+        world.get_resource::<Events>().unwrap().0,
+        0,
+        "no change or commit"
+    );
+}
+
+fn left_edge(app: &App, entity: Entity) -> f32 {
+    let world = app.world();
+    let node = world.get::<ComputedNode>(entity).unwrap();
+    (world
+        .get::<UiGlobalTransform>(entity)
+        .unwrap()
+        .translation
+        .x
+        - node.size().x / 2.0)
+        * node.inverse_scale_factor()
+}
+
+fn spawn_icon_field(app: &mut App, field: TextField) -> Entity {
+    app.world_mut().spawn(Camera2d);
+    let parent = app
+        .world_mut()
+        .spawn(Node {
+            align_items: AlignItems::FlexStart,
+            ..default()
+        })
+        .id();
+    let field = app.world_mut().spawn((field, ChildOf(parent))).id();
+    for _ in 0..6 {
+        app.update();
+    }
+    field
+}
+
+#[test]
+fn a_text_field_icon_sits_at_the_left_edge_and_the_text_and_placeholder_start_after_it() {
+    let image: Handle<Image> = bevy::asset::uuid_handle!("3e9f4051-6273-4d84-8eb5-a0b6fc718b29");
+    let mut app = widgets_app();
+    let field = spawn_icon_field(&mut app, TextField::new("").with_placeholder("Filter"));
+    let refs = *app.world().get::<TextFieldRefs>(field).unwrap();
+    assert_eq!(refs.icon(), None);
+    let plain_input = left_edge(&app, refs.input());
+    let plain_placeholder = left_edge(&app, refs.placeholder());
+
+    app.world_mut().entity_mut(field).insert(
+        TextField::new("")
+            .with_placeholder("Filter")
+            .with_icon(image.clone()),
+    );
+    for _ in 0..6 {
+        app.update();
+    }
+    let world = app.world();
+    let refs = *world.get::<TextFieldRefs>(field).unwrap();
+    let icon = refs.icon().unwrap();
+    assert_eq!(world.get::<ImageNode>(icon).unwrap().image, image);
+    assert!(world.get::<AccessibilityNode>(icon).is_none());
+    assert_eq!(
+        world.get::<Children>(field).unwrap().first(),
+        Some(&icon),
+        "the icon comes first"
+    );
+    let theme = world.get_resource::<Theme>().unwrap();
+    assert_eq!(
+        world.get::<ImageNode>(icon).unwrap().color,
+        theme.colors().text_secondary
+    );
+
+    let field_left = left_edge(&app, field);
+    let icon_node = world.get::<ComputedNode>(icon).unwrap();
+    let icon_right = icon_node
+        .size()
+        .x
+        .mul_add(icon_node.inverse_scale_factor(), left_edge(&app, icon));
+    assert!(
+        (left_edge(&app, icon) - field_left - 11.0).abs() < 1.0,
+        "inside the left edge"
+    );
+    assert!(left_edge(&app, refs.input()) >= icon_right - 0.5);
+    assert!(left_edge(&app, refs.placeholder()) >= icon_right - 0.5);
+    assert!(left_edge(&app, refs.input()) > plain_input);
+    assert!(left_edge(&app, refs.placeholder()) > plain_placeholder);
+
+    let field_node = world.get::<ComputedNode>(field).unwrap();
+    let field_center = world.get::<UiGlobalTransform>(field).unwrap().translation.y;
+    let icon_center = world.get::<UiGlobalTransform>(icon).unwrap().translation.y;
+    assert!((field_center - icon_center).abs() * field_node.inverse_scale_factor() < 1.0);
+
+    app.world_mut()
+        .entity_mut(field)
+        .insert(TextField::new("").with_placeholder("Filter"));
+    for _ in 0..6 {
+        app.update();
+    }
+    assert_eq!(
+        app.world().get::<TextFieldRefs>(field).unwrap().icon(),
+        None
+    );
+    assert!(app.world().get_entity(icon).is_err());
+    assert!((left_edge(&app, refs.input()) - plain_input).abs() < 0.5);
+}
+
+#[test]
+fn clicking_the_icon_of_a_text_field_focuses_its_input() {
+    use bevy::picking::backend::HitData;
+    use bevy::picking::pointer::{Location, PointerButton, PointerId};
+
+    let image: Handle<Image> = bevy::asset::uuid_handle!("3e9f4051-6273-4d84-8eb5-a0b6fc718b29");
+    let mut app = widgets_app();
+    let field = spawn_icon_field(&mut app, TextField::new("").with_icon(image));
+    let refs = *app.world().get::<TextFieldRefs>(field).unwrap();
+    app.world_mut()
+        .get_resource_mut::<InputFocus>()
+        .unwrap()
+        .clear();
+
+    app.world_mut().trigger(PointerPress {
+        entity: refs.icon().unwrap(),
+        pointer: Pointer::new(
+            PointerId::Mouse,
+            Location {
+                target: NormalizedRenderTarget::None {
+                    width: 1,
+                    height: 1,
+                },
+                position: Vec2::ZERO,
+            },
+        ),
+        count: 1,
+        button: PointerButton::Primary,
+        hit: HitData::new(Entity::PLACEHOLDER, 0.0, None, None),
+    });
+    app.update();
+    assert_eq!(
+        app.world().get_resource::<InputFocus>().unwrap().get(),
+        Some(refs.input())
+    );
+}
+
+#[derive(Resource, Default)]
+struct NotesCommits(Vec<String>);
+
+fn ten_lines() -> String {
+    (1..=10)
+        .map(|line| format!("line {line}"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// A 120 pixel high scroll area holding a three-line field with ten lines of text, one with a
+/// single line, and a filler that lets the area scroll.
+fn notes_app() -> App {
+    let mut app = widgets_app();
+    app.init_resource::<NotesCommits>();
+    let root = spawn_camera_and_root(app.world_mut());
+    let frame = app
+        .world_mut()
+        .spawn((
+            Node {
+                width: px(360),
+                height: px(180),
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+            ChildOf(root),
+        ))
+        .id();
+    app.world_mut().spawn((
+        ScrollArea::bundle(
+            |parent| {
+                let mut column = parent.spawn(Node {
+                    flex_direction: FlexDirection::Column,
+                    align_items: AlignItems::FlexStart,
+                    ..default()
+                });
+                column.with_children(|contents| {
+                    contents
+                        .spawn((
+                            TextField::new(ten_lines()).with_lines(3),
+                            Name::new("notes"),
+                            Node {
+                                flex_shrink: 0.0,
+                                ..default()
+                            },
+                        ))
+                        .observe(
+                            |commit: On<TextFieldCommit>, mut commits: ResMut<NotesCommits>| {
+                                commits.0.push(commit.value.clone());
+                            },
+                        );
+                    contents.spawn((
+                        TextField::new("short").with_lines(3),
+                        Name::new("short"),
+                        Node {
+                            flex_shrink: 0.0,
+                            ..default()
+                        },
+                    ));
+                    contents.spawn(Node {
+                        height: px(300),
+                        flex_shrink: 0.0,
+                        ..default()
+                    });
+                });
+            },
+            true,
+            false,
+        ),
+        ChildOf(frame),
+    ));
+    for _ in 0..6 {
+        app.update();
+    }
+    app
+}
+
+fn run_notes(app: &mut App, steps: impl IntoIterator<Item = Step>) {
+    let report = Scenario::new("a multi-line text field")
+        .steps(steps)
+        .run_in(app);
+    assert!(report.passed(), "{:#?}", report.failures());
+}
+
+fn entity_named(app: &mut App, name: &str) -> Entity {
+    let world = app.world_mut();
+    world
+        .query::<(Entity, &Name)>()
+        .iter(world)
+        .find(|(_, found)| found.as_str() == name)
+        .unwrap()
+        .0
+}
+
+/// The input of the field named `name`.
+fn notes_input(app: &mut App, name: &str) -> Entity {
+    let field = entity_named(app, name);
+    app.world().get::<TextFieldRefs>(field).unwrap().input()
+}
+
+fn text_offset(app: &mut App, name: &str) -> f32 {
+    let input = notes_input(app, name);
+    app.world()
+        .get::<EditableText>(input)
+        .unwrap()
+        .viewport
+        .offset
+        .y
+}
+
+fn area_offset(app: &mut App) -> f32 {
+    let world = app.world_mut();
+    world
+        .query_filtered::<&ScrollPosition, With<ScrollContents>>()
+        .single(world)
+        .unwrap()
+        .y
+}
+
+/// Presses `key` with its logical key, which a tapped key has none of but the editor reads.
+fn press_named_key(app: &mut App, key_code: KeyCode, logical_key: Key, state: ButtonState) {
+    let world = app.world_mut();
+    let window = world
+        .query_filtered::<Entity, With<PrimaryWindow>>()
+        .single(world)
+        .unwrap();
+    world.write_message(KeyboardInput {
+        key_code,
+        logical_key,
+        state,
+        text: None,
+        repeat: false,
+        window,
+    });
+    for _ in 0..3 {
+        app.update();
+    }
+}
+
+fn line_height(app: &mut App) -> f32 {
+    let input = notes_input(app, "notes");
+    app.world()
+        .get::<EditableText>(input)
+        .unwrap()
+        .viewport
+        .size
+        .y
+        / 3.0
+}
+
+#[test]
+fn a_text_field_of_three_lines_is_three_lines_high_and_one_with_a_short_text_does_not_scroll() {
+    let mut app = notes_app();
+    let single = spawn_icon_field(&mut app, TextField::new("one"));
+    let single = app.world().get::<TextFieldRefs>(single).unwrap().input();
+    let notes = notes_input(&mut app, "notes");
+    let height = |app: &App, input| {
+        app.world()
+            .get::<ComputedNode>(input)
+            .unwrap()
+            .content_box()
+            .height()
+    };
+    let one = height(&app, single);
+    assert!(
+        one.mul_add(-3.0, height(&app, notes)).abs() <= 2.0,
+        "{} for {one}",
+        height(&app, notes)
+    );
+
+    run_notes(
+        &mut app,
+        [
+            Step::move_to(Target::name("short")),
+            Step::wheel(0.0, -40.0),
+            Step::wait(2),
+        ],
+    );
+    assert_eq!(text_offset(&mut app, "short"), 0.0);
+    assert!(
+        area_offset(&mut app) > 0.0,
+        "a text that fits leaves the wheel"
+    );
+}
+
+#[test]
+fn the_wheel_over_a_text_field_scrolls_its_text_and_not_the_area_around_it() {
+    for scale in [1.0, 2.0] {
+        wheel_over_notes(scale);
+    }
+}
+
+fn wheel_over_notes(scale: f32) {
+    let mut app = notes_app();
+    app.insert_resource(UiScale(scale));
+    for _ in 0..6 {
+        app.update();
+    }
+    run_notes(
+        &mut app,
+        [
+            Step::move_to(Target::name("notes")),
+            Step::wheel(0.0, 1000.0),
+            Step::wait(2),
+        ],
+    );
+    assert_eq!(text_offset(&mut app, "notes"), 0.0, "stops at the start");
+    assert_eq!(area_offset(&mut app), 0.0);
+
+    run_notes(&mut app, [Step::wheel(0.0, -20.0), Step::wait(2)]);
+    assert_eq!(text_offset(&mut app, "notes"), 20.0 * scale);
+
+    run_notes(&mut app, [Step::wheel(0.0, -1000.0), Step::wait(2)]);
+    let end = text_offset(&mut app, "notes");
+    let line = line_height(&mut app);
+    assert!(
+        7.0f32.mul_add(line, -end).abs() < line / 2.0,
+        "ten lines less three, not {end} at {line} a line"
+    );
+    run_notes(&mut app, [Step::wheel(0.0, -40.0), Step::wait(2)]);
+    assert_eq!(text_offset(&mut app, "notes"), end);
+    assert_eq!(area_offset(&mut app), 0.0, "nothing passes on at the limit");
+}
+
+#[test]
+fn a_finger_scrolls_the_text_of_a_field_without_selecting_or_panning_the_area() {
+    let mut app = notes_app();
+    run_notes(
+        &mut app,
+        [
+            Step::move_to(Target::name("notes")),
+            Step::wheel(0.0, 1000.0),
+            Step::wait(2),
+        ],
+    );
+    let notes = entity_named(&mut app, "notes");
+    let center = app
+        .world()
+        .get::<UiGlobalTransform>(notes)
+        .unwrap()
+        .translation;
+    run_notes(
+        &mut app,
+        [
+            Step::touch_drag(
+                Target::screen(center),
+                Target::screen(center - Vec2::new(0.0, 60.0)),
+                6,
+            ),
+            Step::wait(3),
+        ],
+    );
+    let scrolled = text_offset(&mut app, "notes");
+    assert!((scrolled - 60.0).abs() <= 1.0, "{scrolled}");
+    assert_eq!(area_offset(&mut app), 0.0);
+    let input = notes_input(&mut app, "notes");
+    let selected = app
+        .world()
+        .get::<EditableText>(input)
+        .unwrap()
+        .editor
+        .selected_text()
+        .map(str::to_owned);
+    assert_eq!(selected, None);
+}
+
+#[test]
+fn a_finger_on_a_field_whose_text_fits_pans_the_area_around_it() {
+    let mut app = notes_app();
+    let short = entity_named(&mut app, "short");
+    let center = app
+        .world()
+        .get::<UiGlobalTransform>(short)
+        .unwrap()
+        .translation;
+    run_notes(
+        &mut app,
+        [
+            Step::touch_drag(
+                Target::screen(center),
+                Target::screen(center - Vec2::new(0.0, 40.0)),
+                6,
+            ),
+            Step::wait(3),
+        ],
+    );
+    assert!(area_offset(&mut app) > 0.0);
+    assert_eq!(text_offset(&mut app, "short"), 0.0);
+}
+
+#[test]
+fn the_caret_keys_move_and_scroll_a_text_field_of_several_lines() {
+    let mut app = notes_app();
+    let notes = notes_input(&mut app, "notes");
+    let line = line_height(&mut app);
+    let caret = move |app: &App| {
+        app.world()
+            .get::<EditableText>(notes)
+            .unwrap()
+            .editor
+            .raw_selection()
+            .focus()
+            .index()
+    };
+    // Lines 1 to 9 are 7 bytes with their line break.
+    run_notes(
+        &mut app,
+        [
+            Step::move_to(Target::name("notes")),
+            Step::wheel(0.0, 1000.0),
+            Step::wait(2),
+        ],
+    );
+    app.world_mut()
+        .get_resource_mut::<InputFocus>()
+        .unwrap()
+        .set(notes, FocusCause::Navigated);
+    let press = |app: &mut App, key_code, key| {
+        press_named_key(app, key_code, key, ButtonState::Pressed);
+    };
+    press_named_key(
+        &mut app,
+        KeyCode::ControlLeft,
+        Key::Control,
+        ButtonState::Pressed,
+    );
+    press(&mut app, KeyCode::Home, Key::Home);
+    press_named_key(
+        &mut app,
+        KeyCode::ControlLeft,
+        Key::Control,
+        ButtonState::Released,
+    );
+    assert_eq!(caret(&app), 0);
+    assert_eq!(text_offset(&mut app, "notes"), 0.0);
+
+    press(&mut app, KeyCode::ArrowDown, Key::ArrowDown);
+    assert_eq!(caret(&app), 7);
+    press(&mut app, KeyCode::PageDown, Key::PageDown);
+    assert_eq!(caret(&app), 28, "three lines down");
+    assert!(text_offset(&mut app, "notes") >= line);
+    press(&mut app, KeyCode::ArrowUp, Key::ArrowUp);
+    assert_eq!(caret(&app), 21);
+    press(&mut app, KeyCode::PageUp, Key::PageUp);
+    assert_eq!(caret(&app), 0);
+    assert_eq!(text_offset(&mut app, "notes"), 0.0);
+    assert_eq!(area_offset(&mut app), 0.0);
+    assert!(
+        app.world()
+            .get_resource::<NotesCommits>()
+            .unwrap()
+            .0
+            .is_empty()
+    );
+}
+
+#[test]
+fn a_long_line_wraps_in_a_text_field_of_several_lines_only() {
+    let text = "a long line of words ".repeat(8);
+    let mut app = notes_app();
+    let single = spawn_icon_field(&mut app, TextField::new(text.clone()));
+    let multi = spawn_icon_field(&mut app, TextField::new(text).with_lines(3));
+    let lines = |app: &App, field| {
+        let input = app.world().get::<TextFieldRefs>(field).unwrap().input();
+        app.world()
+            .get::<EditableText>(input)
+            .unwrap()
+            .editor
+            .try_layout()
+            .unwrap()
+            .len()
+    };
+    assert_eq!(lines(&app, single), 1);
+    assert!(lines(&app, multi) > 1);
+}
+
+/// Drags a finger on the notes field and lifts or cancels it in the frame of its last move, past
+/// the end of the text it scrolls, and returns what is selected.
+fn swipe_and_lift(from_the_end: bool, end: PointerAction) -> Option<String> {
+    let mut app = notes_app();
+    let wheel = if from_the_end { -1000.0 } else { 1000.0 };
+    run_notes(
+        &mut app,
+        [
+            Step::move_to(Target::name("notes")),
+            Step::wheel(0.0, wheel),
+            Step::wait(2),
+        ],
+    );
+    let notes = entity_named(&mut app, "notes");
+    let center = app
+        .world()
+        .get::<UiGlobalTransform>(notes)
+        .unwrap()
+        .translation;
+    let step = Vec2::new(0.0, if from_the_end { -25.0 } else { 25.0 });
+    run_notes(
+        &mut app,
+        [
+            Step::touch_down(Target::screen(center)),
+            Step::wait(2),
+            Step::touch_move(Target::screen(center + step)),
+            Step::wait(2),
+        ],
+    );
+    let world = app.world_mut();
+    let (id, location) = world
+        .query::<(&PointerId, &PointerLocation)>()
+        .iter(world)
+        .find_map(|(id, pointer)| {
+            matches!(id, PointerId::Touch(_)).then(|| (*id, pointer.location.clone()))
+        })
+        .unwrap();
+    let location = location.unwrap();
+    let last = Location {
+        position: center + step * 2.0,
+        ..location.clone()
+    };
+    world.write_message(PointerInput::new(
+        id,
+        last.clone(),
+        PointerAction::Move {
+            delta: last.position - location.position,
+        },
+    ));
+    world.write_message(PointerInput::new(id, last, end));
+    for _ in 0..3 {
+        app.update();
+    }
+    let input = notes_input(&mut app, "notes");
+    app.world()
+        .get::<EditableText>(input)
+        .unwrap()
+        .editor
+        .selected_text()
+        .map(str::to_owned)
+}
+
+#[test]
+fn a_finger_that_lifts_in_the_frame_of_its_last_move_selects_nothing() {
+    for from_the_end in [false, true] {
+        for end in [
+            PointerAction::Release(PointerButton::Primary),
+            PointerAction::Cancel,
+        ] {
+            assert_eq!(
+                swipe_and_lift(from_the_end, end),
+                None,
+                "from the end: {from_the_end}, {end:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_long_placeholder_and_the_icon_keep_to_the_lines_of_a_text_field() {
+    let image: Handle<Image> = bevy::asset::uuid_handle!("3e9f4051-6273-4d84-8eb5-a0b6fc718b29");
+    let mut app = widgets_app();
+    let field = spawn_icon_field(
+        &mut app,
+        TextField::new("")
+            .with_placeholder("a long placeholder ".repeat(12))
+            .with_icon(image)
+            .with_lines(3),
+    );
+    let world = app.world();
+    let refs = *world.get::<TextFieldRefs>(field).unwrap();
+    // The top and bottom of a node's content box, or of the whole node.
+    let edges = |entity, content: bool| {
+        let node = world.get::<ComputedNode>(entity).unwrap();
+        let center = world
+            .get::<UiGlobalTransform>(entity)
+            .unwrap()
+            .translation
+            .y;
+        let rect = if content {
+            node.content_box()
+        } else {
+            node.border_box()
+        };
+        (center + rect.min.y, center + rect.max.y)
+    };
+    let (lines_top, lines_bottom) = edges(refs.input(), true);
+    assert!(
+        edges(refs.placeholder(), false).1 > lines_bottom,
+        "the placeholder is longer than the field"
+    );
+    let frame = world.get::<ChildOf>(refs.placeholder()).unwrap().parent();
+    let (top, bottom) = edges(frame, false);
+    assert!((top - lines_top).abs() <= 1.0, "{top} {lines_top}");
+    assert!(
+        (bottom - lines_bottom).abs() <= 1.0,
+        "{bottom} {lines_bottom}"
+    );
+    let clip = world.get::<CalculatedClip>(refs.placeholder());
+    assert!(
+        matches!(clip, Some(CalculatedClip::Rects(clips)) if clips
+            .iter()
+            .any(|clip| (clip.rect.height() - (bottom - top)).abs() <= 1.0)),
+        "cut off at the frame: {clip:?}"
+    );
+    let icon = edges(refs.icon().unwrap(), false);
+    assert!((icon.0 - lines_top).abs() <= 1.0, "{icon:?} {lines_top}");
+}

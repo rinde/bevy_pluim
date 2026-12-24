@@ -201,7 +201,7 @@ spread (about 2.0 to 2.7 ms a frame, of which an empty frame is about 1.95 ms),
 so the system costs well under 50 us for 20 lists and the gate was not kept: it
 needed extra per-list state and change-detection queries for no measurable gain.
 The invalidation paths a gate would have to keep (idle frames, theme, selection,
-item text, added items) are covered by tests in `tests/scenarios.rs` so a later
+item text, added items) are covered by tests in `tests/scenarios/virtual_list.rs` so a later
 gate has a guard. Re-measure with the workloads above before adding one.
 
 ## NumericStepper value sync (#663)
@@ -805,7 +805,7 @@ The amended acceptance of #768 is: `indicators-animating` grows with the control
 moves writes no `Node` (`a_sliding_indicator_moves_by_transform_and_leaves_its_node_alone`). It is not
 a flat line in the control count, and the factor above the baseline is accepted, not
 within noise. The hide-time `UiTransform` reset is covered by
-`an_indicator_hidden_mid_slide_has_its_transform_back_at_rest` in `tests/scenarios.rs`, which slides an
+`an_indicator_hidden_mid_slide_has_its_transform_back_at_rest` in `tests/scenarios/indicator.rs`, which slides an
 indicator, clears the selection, and asserts `Display::None`, translation `Val2::ZERO` and scale
 `Vec2::ONE`.
 

@@ -34,4 +34,4 @@ Cross-cutting design: [popups](../design/popups.md).
 
 ## Tests
 
-- Unit tests in `src/popup.rs`; `*combo_popup*wide*` and `*width_of_its_button*` in `tests/scenarios.rs` (popup width); `disabling_a_combo_*`, `a_disabled_combo_*` and `an_interaction_disabled_*` in `tests/headless/combo.rs`; the combo tests and scenarios ([combo](combo.md), [filter_combo](filter_combo.md), [color_palette_combo](color_palette_combo.md)); the `*capped*` tests in `tests/scenarios.rs`; `combo_keyboard_tab_wraps_to_an_ancestor_closes.ron`.
+- Unit tests in `src/popup.rs`; `*combo_popup*wide*` and `*width_of_its_button*` in `tests/scenarios/combo.rs` (popup width); `disabling_a_combo_*`, `a_disabled_combo_*` and `an_interaction_disabled_*` in `tests/headless/combo.rs`; the combo tests and scenarios ([combo](combo.md), [filter_combo](filter_combo.md), [color_palette_combo](color_palette_combo.md)); the `*capped*` tests in `tests/scenarios/` (`combo.rs`, `filter_combo.rs`, `color_palette_combo.rs`); `combo_keyboard_tab_wraps_to_an_ancestor_closes.ron`.
