@@ -55,6 +55,10 @@ struct StackChildren(HashMap<Entity, Entity>);
 #[reflect(Component)]
 struct PrevDisplay(Display);
 
+/// A child to hide that has no `Node` yet, because its scene is not applied.
+#[derive(Component, Debug, Clone, Copy)]
+struct HideWhenReady;
+
 /// Shows the child of the selection of a stack that was just inserted or replaced.
 fn on_insert_stack(t: On<Insert<Stack>>, stacks: Query<&Stack>, mut commands: Commands) {
     let stack_ref = t.event().event_target();
@@ -82,6 +86,13 @@ fn on_selection_insert(
         if refers_to_it {
             commands.run_system_cached_with(switch_view, (stack_ref, *stack));
         }
+    }
+}
+
+fn hide(child: Entity, mut node: Mut<Node>, commands: &mut Commands) {
+    if node.display != Display::None {
+        commands.entity(child).insert(PrevDisplay(node.display));
+        node.display = Display::None;
     }
 }
 
@@ -113,20 +124,20 @@ fn switch_view(
     let mut show = |node: Option<Entity>| {
         if let Ok(children) = children.get(stack_ref) {
             for c in children.iter().filter(|c| node.is_none_or(|x| x != *c)) {
-                let Ok(mut node) = nodes.get_mut(c) else {
+                let Ok(node) = nodes.get_mut(c) else {
+                    commands.entity(c).insert(HideWhenReady);
                     continue;
                 };
-                if node.display != Display::None {
-                    commands.entity(c).insert(PrevDisplay(node.display));
-                    node.display = Display::None;
-                }
+                hide(c, node, &mut commands);
             }
         }
 
-        if let Some(node_ref) = node
-            && let (Ok(mut node), Ok(prev)) = (nodes.get_mut(node_ref), prev_displays.get(node_ref))
-        {
-            node.display = prev.0;
+        if let Some(node_ref) = node {
+            commands.entity(node_ref).remove::<HideWhenReady>();
+            if let (Ok(mut node), Ok(prev)) = (nodes.get_mut(node_ref), prev_displays.get(node_ref))
+            {
+                node.display = prev.0;
+            }
         }
     };
 
@@ -303,7 +314,7 @@ impl StackChildSpawner {
         let mut child = commands.spawn((Name::new("StackItem"), ChildOf(self.parent)));
         let id = child.id();
         child.queue_apply_scene(scene);
-        child.observe(add_node_when_scene_is_ready);
+        child.observe(on_scene_child_ready);
         commands.run_system_cached_with(update_stack_item, (self.parent, self.creator_item, id));
     }
 }
@@ -322,16 +333,28 @@ fn update_stack_item(
     }
 }
 
-/// Like [`add_node_if_absent`], once the scene has been applied.
-fn add_node_when_scene_is_ready(
+/// Like [`add_node_if_absent`], once the scene has been applied; hides a child deselected before.
+fn on_scene_child_ready(
     ready: On<Ready>,
-    nodes: Query<(), With<Node>>,
+    mut nodes: Query<&mut Node>,
+    hidden: Query<(), With<HideWhenReady>>,
     mut commands: Commands,
 ) {
     let entity = ready.event_target();
-    if !nodes.contains(entity) {
-        commands.entity(entity).insert(Node::default());
+    let hidden = hidden.contains(entity);
+    if let Ok(node) = nodes.get_mut(entity) {
+        if hidden {
+            hide(entity, node, &mut commands);
+        }
+    } else {
+        let mut node = Node::default();
+        if hidden {
+            commands.entity(entity).insert(PrevDisplay(node.display));
+            node.display = Display::None;
+        }
+        commands.entity(entity).insert(node);
     }
+    commands.entity(entity).remove::<HideWhenReady>();
 }
 
 /// Gives the stack child a default `Node` unless it or its required components bring one.

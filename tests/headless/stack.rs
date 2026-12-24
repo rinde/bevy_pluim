@@ -1,8 +1,8 @@
 //! `stack` tests.
 
 use crate::helpers::{
-    PanelA, PanelB, app_with_stack_child, headless_app, item_entities_of, no_entity_with,
-    node_display, single_entity_with, spawn_panel_a, spawn_panel_b, ui_root_count,
+    PanelA, PanelB, app_with_stack_child, headless_app, headless_app_with, item_entities_of,
+    no_entity_with, node_display, single_entity_with, spawn_panel_a, spawn_panel_b, ui_root_count,
 };
 use bevy::MinimalPlugins;
 use bevy::asset::AssetPlugin;
@@ -698,4 +698,106 @@ fn replacing_a_stacks_selection_ref_with_an_entity_without_a_selection_hides_the
     }
 
     assert_eq!(node_display(&app, panel_a), Display::None);
+}
+
+fn spawn_grid_scene(spawner: In<StackChildSpawner>, mut commands: Commands) {
+    spawner.spawn_scene(
+        &mut commands,
+        bsn! {
+            PanelA
+            Node { display: Display::Grid }
+        },
+    );
+}
+
+fn spawn_nodeless_scene(spawner: In<StackChildSpawner>, mut commands: Commands) {
+    spawner.spawn_scene(&mut commands, bsn! { PanelB });
+}
+
+fn scene_app() -> App {
+    headless_app_with(|app| {
+        app.add_plugins(bevy::scene::ScenePlugin);
+    })
+}
+
+/// A stack showing item `a`, one update old, so `a`'s scene is not applied yet.
+fn stack_with_a_pending_scene(app: &mut App) -> (Entity, Vec<Entity>) {
+    let grid = app.world_mut().register_system(spawn_grid_scene);
+    let nodeless = app.world_mut().register_system(spawn_nodeless_scene);
+    let selection_ref = app
+        .world_mut()
+        .spawn(Selection::builder().one().build_with_items([
+            (Item::new("a"), StackItem::new(grid)),
+            (Item::new("b"), StackItem::new(nodeless)),
+        ]))
+        .id();
+    let items = item_entities_of(app, selection_ref);
+    let root = app.world_mut().spawn(Node::default()).id();
+    app.world_mut()
+        .spawn((Node::default(), Stack { selection_ref }, ChildOf(root)));
+    app.update();
+    assert!(
+        no_entity_with::<PanelA>(app),
+        "the scene is applied already"
+    );
+    (selection_ref, items)
+}
+
+#[test]
+fn a_selection_change_before_the_scene_is_applied_shows_only_the_selected_child() {
+    let mut app = scene_app();
+    let (selection_ref, items) = stack_with_a_pending_scene(&mut app);
+
+    app.world_mut()
+        .entity_mut(selection_ref)
+        .insert(Selection::Value(SelectionValue::One(items[1])));
+    for _ in 0..4 {
+        app.update();
+    }
+
+    let a = single_entity_with::<PanelA>(&mut app);
+    let b = single_entity_with::<PanelB>(&mut app);
+    assert_eq!(node_display(&app, a), Display::None);
+    assert_eq!(node_display(&app, b), Display::Flex);
+
+    select_one(&mut app, selection_ref, items[0]);
+
+    assert_eq!(node_display(&app, a), Display::Grid);
+    assert_eq!(node_display(&app, b), Display::None);
+}
+
+#[test]
+fn switching_back_before_either_scene_is_applied_shows_the_selected_child() {
+    let mut app = scene_app();
+    let (selection_ref, items) = stack_with_a_pending_scene(&mut app);
+
+    for item in [items[1], items[0]] {
+        app.world_mut()
+            .entity_mut(selection_ref)
+            .insert(Selection::Value(SelectionValue::One(item)));
+    }
+    for _ in 0..4 {
+        app.update();
+    }
+
+    let a = single_entity_with::<PanelA>(&mut app);
+    let b = single_entity_with::<PanelB>(&mut app);
+    assert_eq!(node_display(&app, a), Display::Grid);
+    assert_eq!(node_display(&app, b), Display::None);
+}
+
+#[test]
+fn a_selection_cleared_before_the_scene_is_applied_shows_no_child() {
+    let mut app = scene_app();
+    let (selection_ref, _) = stack_with_a_pending_scene(&mut app);
+
+    app.world_mut()
+        .entity_mut(selection_ref)
+        .insert(Selection::Value(SelectionValue::ZeroOrOne(None)));
+    for _ in 0..4 {
+        app.update();
+    }
+
+    let a = single_entity_with::<PanelA>(&mut app);
+    assert_eq!(node_display(&app, a), Display::None);
 }
