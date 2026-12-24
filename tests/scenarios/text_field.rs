@@ -1566,3 +1566,86 @@ fn a_mouse_press_still_focuses_a_text_field_at_once() {
     );
     assert_eq!(focused(&app), Some(input));
 }
+
+/// How far the text of the input of `field` is scrolled, and where its caret is.
+fn view_and_caret(app: &App, field: Entity) -> (Vec2, usize) {
+    let input = app.world().get::<TextFieldRefs>(field).unwrap().input();
+    let editable = app.world().get::<EditableText>(input).unwrap();
+    (
+        editable.viewport.offset,
+        editable.editor.raw_selection().focus().index(),
+    )
+}
+
+#[test]
+fn a_long_text_field_value_shows_its_start_until_the_field_takes_the_focus() {
+    let long = "Amsterdam Centraal ".repeat(6);
+    for lines in [1, 3] {
+        let value = if lines == 1 {
+            long.clone()
+        } else {
+            ten_lines()
+        };
+        let mut app = notes_app();
+        let field = spawn_icon_field(&mut app, TextField::new(value.clone()).with_lines(lines));
+        assert_eq!(view_and_caret(&app, field), (Vec2::ZERO, value.len()));
+
+        let input = app.world().get::<TextFieldRefs>(field).unwrap().input();
+        app.world_mut()
+            .get_resource_mut::<InputFocus>()
+            .unwrap()
+            .set(input, FocusCause::Navigated);
+        settle(&mut app);
+        let (offset, caret) = view_and_caret(&app, field);
+        assert_eq!(caret, value.len());
+        let scrolled = if lines == 1 { offset.x } else { offset.y };
+        assert!(scrolled > 0.0, "{lines} lines: {offset}");
+    }
+}
+
+#[test]
+fn a_long_text_field_value_inserted_again_shows_its_start_unless_the_field_has_the_focus() {
+    let mut app = notes_app();
+    let field = spawn_icon_field(&mut app, TextField::new(""));
+    let insert = |app: &mut App, value: &str| {
+        app.world_mut()
+            .entity_mut(field)
+            .insert(TextField::new(value.repeat(6)));
+        settle(app);
+        view_and_caret(app, field).0.x
+    };
+    assert_eq!(insert(&mut app, "Amsterdam Centraal "), 0.0);
+
+    let input = app.world().get::<TextFieldRefs>(field).unwrap().input();
+    app.world_mut()
+        .get_resource_mut::<InputFocus>()
+        .unwrap()
+        .set(input, FocusCause::Navigated);
+    settle(&mut app);
+    assert!(insert(&mut app, "Rotterdam Centraal ") > 0.0);
+}
+
+#[test]
+fn a_press_on_a_long_text_field_value_places_the_caret_in_the_start_that_shows() {
+    let mut app = notes_app();
+    let field = spawn_icon_field(&mut app, TextField::new("Amsterdam Centraal ".repeat(6)));
+    app.world_mut()
+        .entity_mut(field)
+        .insert(Name::new("station"));
+    let input = app.world().get::<TextFieldRefs>(field).unwrap().input();
+    let center = center_of(&app, input);
+    let left = center - Vec2::new(logical_width(&app, input) / 4.0, 0.0);
+    run_notes(
+        &mut app,
+        [
+            Step::move_to(Target::screen(left)),
+            Step::click(),
+            Step::wait(2),
+        ],
+    );
+
+    assert_eq!(focused(&app), Some(input));
+    let (offset, caret) = view_and_caret(&app, field);
+    assert_eq!(offset.x, 0.0);
+    assert!(caret > 0 && caret < "Amsterdam Centraal ".len(), "{caret}");
+}
