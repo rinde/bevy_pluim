@@ -22,7 +22,7 @@ use bevy_pluim::popover::{Popover, PopoverState};
 use bevy_pluim::push_button::PushButton;
 use bevy_pluim::select::{Item, ItemValues, Selection};
 use bevy_pluim::tooltip::{Tooltip, TooltipPopup};
-use bevy_pluim::virtual_list::{RowHeight, VirtualList, VirtualListRow};
+use bevy_pluim::virtual_list::{RowHeight, VirtualList, VirtualListHeaders, VirtualListRow};
 
 const FINGER: PointerId = PointerId::Touch(1);
 const AT: Vec2 = Vec2::new(120.0, 90.0);
@@ -105,6 +105,55 @@ impl Screen {
             .filter(|&child| world.get::<ItemView>(child).is_some())
             .collect();
         (list, rows)
+    }
+
+    /// A list of 100 rows, two of them in view, in a scroll area.
+    fn virtual_list(&mut self) -> (Entity, Entity) {
+        let area = self
+            .app
+            .world_mut()
+            .spawn((
+                Node {
+                    overflow: Overflow::scroll_y(),
+                    ..default()
+                },
+                ChildOf(self.root),
+            ))
+            .id();
+        let list = self
+            .app
+            .world_mut()
+            .spawn((
+                VirtualList::new(RowHeight::new(28.0).unwrap()),
+                ContextMenu::new(self.menu),
+                Selection::builder()
+                    .zero_or_more()
+                    .build_with_items((0..100).map(|i| Item::new(i.to_string()))),
+                ChildOf(area),
+            ))
+            .id();
+        lay_out(&mut self.app, area, Vec2::new(200.0, 56.0), Vec2::ZERO);
+        lay_out(&mut self.app, list, Vec2::new(200.0, 2800.0), Vec2::ZERO);
+        self.app
+            .world_mut()
+            .entity_mut(list)
+            .insert(UiGlobalTransform::from_xy(0.0, 1372.0));
+        settle(&mut self.app);
+        (area, list)
+    }
+
+    fn virtual_row(&mut self, index: usize) -> Entity {
+        let world = self.app.world_mut();
+        let mut rows = world.query::<(Entity, &VirtualListRow)>();
+        rows.iter(world)
+            .find(|(_, row)| row.shown.is_some_and(|shown| shown.index == index))
+            .map(|(row, _)| row)
+            .unwrap()
+    }
+
+    fn virtual_item(&self, list: Entity, index: usize) -> Option<Entity> {
+        let items = self.app.world().get::<ItemValues>(list).unwrap();
+        items.iter().nth(index)
     }
 
     fn state(&self) -> PopoverState {
@@ -439,37 +488,7 @@ fn shift_f10_opens_it_below_the_focused_node() {
 #[test]
 fn a_row_of_a_scrolled_virtual_list_gives_its_own_item() {
     let mut screen = screen();
-    let area = screen
-        .app
-        .world_mut()
-        .spawn((
-            Node {
-                overflow: Overflow::scroll_y(),
-                ..default()
-            },
-            ChildOf(screen.root),
-        ))
-        .id();
-    let list = screen
-        .app
-        .world_mut()
-        .spawn((
-            VirtualList::new(RowHeight::new(28.0).unwrap()),
-            ContextMenu::new(screen.menu),
-            Selection::builder()
-                .zero_or_more()
-                .build_with_items((0..100).map(|i| Item::new(i.to_string()))),
-            ChildOf(area),
-        ))
-        .id();
-    lay_out(&mut screen.app, area, Vec2::new(200.0, 56.0), Vec2::ZERO);
-    lay_out(&mut screen.app, list, Vec2::new(200.0, 2800.0), Vec2::ZERO);
-    screen
-        .app
-        .world_mut()
-        .entity_mut(list)
-        .insert(UiGlobalTransform::from_xy(0.0, 1372.0));
-    settle(&mut screen.app);
+    let (area, list) = screen.virtual_list();
     screen
         .app
         .world_mut()
@@ -479,19 +498,8 @@ fn a_row_of_a_scrolled_virtual_list_gives_its_own_item() {
     // The scroll is no scroll under an open menu.
     settle(&mut screen.app);
 
-    let item = screen
-        .app
-        .world()
-        .get::<ItemValues>(list)
-        .unwrap()
-        .iter()
-        .nth(50);
-    let mut rows = screen.app.world_mut().query::<(Entity, &VirtualListRow)>();
-    let row = rows
-        .iter(screen.app.world())
-        .find(|(_, row)| row.shown.is_some_and(|shown| shown.index == 50))
-        .map(|(row, _)| row)
-        .unwrap();
+    let item = screen.virtual_item(list, 50);
+    let row = screen.virtual_row(50);
     secondary_click(&mut screen.app, row);
     assert_eq!(screen.state(), PopoverState::Open);
     assert_eq!(screen.target(), Some((list, item)));
@@ -503,6 +511,41 @@ fn a_row_of_a_scrolled_virtual_list_gives_its_own_item() {
     settle(&mut screen.app);
     assert_eq!(screen.target(), Some((list, item)));
     assert!(selected_items(&screen.app, list).is_empty());
+}
+
+#[test]
+fn a_header_row_of_a_virtual_list_gives_no_item() {
+    let mut screen = screen();
+    let (_, list) = screen.virtual_list();
+    screen
+        .app
+        .world_mut()
+        .entity_mut(list)
+        .insert(VirtualListHeaders::new(RowHeight::new(28.0).unwrap(), [0]));
+    settle(&mut screen.app);
+    let header = screen.virtual_row(0);
+    let inside = screen
+        .app
+        .world_mut()
+        .spawn((Node::default(), ChildOf(header)))
+        .id();
+    for node in [header, inside] {
+        secondary_click(&mut screen.app, node);
+        assert_eq!(screen.state(), PopoverState::Open);
+        assert_eq!(screen.target(), Some((list, None)), "click");
+        screen.close();
+        hold(&mut screen.app, node);
+        lift(&mut screen.app, node, FINGER, PointerButton::Primary);
+        settle(&mut screen.app);
+        assert_eq!(screen.state(), PopoverState::Open);
+        assert_eq!(screen.target(), Some((list, None)), "long press");
+        screen.close();
+    }
+
+    let item = screen.virtual_item(list, 1);
+    let row = screen.virtual_row(1);
+    secondary_click(&mut screen.app, row);
+    assert_eq!(screen.target(), Some((list, item)), "the row below");
 }
 
 #[test]
