@@ -703,3 +703,22 @@ fn a_primary_press_while_another_button_is_held_on_a_slider_does_nothing() {
     drag_with(&mut app, slider, PointerButton::Primary, PointerId::Mouse);
     assert_eq!(value_changes(&app), []);
 }
+
+#[test]
+fn a_slider_disabled_while_held_lets_go_of_its_press() {
+    let (mut app, slider, _) = pointed_slider();
+    let press = PointerAction::Press(PointerButton::Primary);
+    let release = PointerAction::Release(PointerButton::Primary);
+    real_input(&mut app, PointerId::Mouse, slider, Vec2::ZERO, press);
+    assert!(app.world().entity(slider).contains::<Pressed>());
+    app.world_mut()
+        .entity_mut(slider)
+        .insert(InteractionDisabled);
+    app.update();
+    real_input(&mut app, PointerId::Mouse, slider, Vec2::ZERO, release);
+    app.world_mut()
+        .entity_mut(slider)
+        .remove::<InteractionDisabled>();
+    app.update();
+    assert!(!app.world().entity(slider).contains::<Pressed>());
+}

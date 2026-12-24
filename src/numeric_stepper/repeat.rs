@@ -78,7 +78,6 @@ pub(super) fn track_holds(
     }
 }
 
-/// Bevy's `Button` keeps `Pressed` when released while disabled, as at a bound.
 fn end_hold(commands: &mut Commands, button: Entity) {
     commands
         .entity(button)
@@ -88,7 +87,6 @@ fn end_hold(commands: &mut Commands, button: Entity) {
 pub(super) fn repeat_holds(
     time: Res<Time>,
     mut holds: Query<(
-        Entity,
         &mut HoldRepeat,
         &ValueRef,
         &StepperPart,
@@ -101,7 +99,7 @@ pub(super) fn repeat_holds(
     mut values: Query<&mut Value>,
     mut commands: Commands,
 ) {
-    for (button, mut hold, value_ref, part, up, pressed, button_disabled) in &mut holds {
+    for (mut hold, value_ref, part, up, pressed, button_disabled) in &mut holds {
         if hold.stopped {
             continue;
         }
@@ -110,7 +108,6 @@ pub(super) fn repeat_holds(
         };
         if button_disabled || disabled.contains(part.0) {
             hold.stopped = true;
-            commands.entity(button).try_remove::<Pressed>();
             continue;
         }
         if !pressed || scrub.dragged || value_ref.0 != hold.target {
@@ -149,7 +146,6 @@ pub(super) fn repeat_holds(
         }
         if !can_step(&value) {
             hold.stopped = true;
-            commands.entity(button).try_remove::<Pressed>();
         }
     }
 }

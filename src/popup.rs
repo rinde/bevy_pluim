@@ -611,8 +611,6 @@ fn sync_disabled(
                 .insert(InteractionDisabled)
                 .insert(DisabledByCombo);
         }
-        // Bevy's `Button` keeps a `Pressed` whose release it sees while disabled.
-        button.remove::<Pressed>();
         if state == Some(&ComboState::Open) {
             commands.entity(combo.0).insert(ComboState::Closed);
         }

@@ -829,6 +829,16 @@ pub fn click_with(app: &mut App, target: Entity, button: PointerButton, pointer:
     app.update();
 }
 
+pub fn release_with(app: &mut App, target: Entity, button: PointerButton, pointer: PointerId) {
+    app.world_mut().trigger(PointerRelease {
+        entity: target,
+        pointer: Pointer::new(pointer, pointer_location()),
+        button,
+        hit: HitData::new(Entity::PLACEHOLDER, 0.0, None, None),
+    });
+    app.update();
+}
+
 pub fn input_text(app: &App, input: Entity) -> String {
     app.world()
         .entity(input)

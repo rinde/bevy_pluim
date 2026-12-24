@@ -2,11 +2,10 @@
 
 use crate::helpers::{
     background, click_with, headless_app_with, pointer_location, press_key_on, press_with,
-    real_input, wheel_app,
+    real_input, release_with, wheel_app,
 };
 use bevy::a11y::AccessibilityNode;
-use bevy::picking::backend::HitData;
-use bevy::picking::events::{Pointer, PointerClick, PointerRelease};
+use bevy::picking::events::PointerClick;
 use bevy::picking::pointer::{PointerAction, PointerButton, PointerId, PointerInput};
 use bevy::prelude::*;
 use bevy::ui::{Checked, InteractionDisabled, Pressed};
@@ -53,13 +52,7 @@ fn spawn_checkbox(app: &mut App) -> Entity {
 fn click(app: &mut App, target: Entity, button: PointerButton, pointer: PointerId) {
     press_with(app, target, button, pointer);
     click_with(app, target, button, pointer);
-    app.world_mut().trigger(PointerRelease {
-        entity: target,
-        pointer: Pointer::new(pointer, pointer_location()),
-        button,
-        hit: HitData::new(Entity::PLACEHOLDER, 0.0, None, None),
-    });
-    app.update();
+    release_with(app, target, button, pointer);
 }
 
 fn send(app: &mut App, pointer: PointerId, target: Entity, action: PointerAction) {
@@ -371,4 +364,34 @@ fn two_inserts_of_a_checkbox_in_one_command_batch_build_one_set_of_parts() {
     assert_eq!(app.world().get::<Children>(checkbox).unwrap().len(), 2);
     let refs = *app.world().get::<CheckboxRefs>(checkbox).unwrap();
     assert_eq!(app.world().get::<Text>(refs.label()).unwrap().0, "b");
+}
+
+#[test]
+fn a_checkbox_disabled_while_held_neither_stays_pressed_nor_toggles() {
+    let mut app = headless_app_with(|_| {});
+    let checkbox = spawn_checkbox(&mut app);
+    for enabled_before_the_lift in [false, true] {
+        press_with(&mut app, checkbox, PRIMARY, PointerId::Mouse);
+        app.world_mut()
+            .entity_mut(checkbox)
+            .insert(InteractionDisabled);
+        app.update();
+        assert!(!app.world().entity(checkbox).contains::<Pressed>());
+        if enabled_before_the_lift {
+            app.world_mut()
+                .entity_mut(checkbox)
+                .remove::<InteractionDisabled>();
+            app.update();
+        }
+        click_with(&mut app, checkbox, PRIMARY, PointerId::Mouse);
+        release_with(&mut app, checkbox, PRIMARY, PointerId::Mouse);
+        app.world_mut()
+            .entity_mut(checkbox)
+            .remove::<InteractionDisabled>();
+        app.update();
+        assert!(!app.world().entity(checkbox).contains::<Pressed>());
+    }
+    assert!(changes(&app).is_empty());
+    click(&mut app, checkbox, PRIMARY, PointerId::Mouse);
+    assert_eq!(changes(&app), [true], "the next click toggles");
 }

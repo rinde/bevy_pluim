@@ -79,7 +79,7 @@ which doc to open, and each doc links on to the design notes it relies on.
 - [`tailwind.rs`](docs/modules/tailwind.md): The 242 Tailwind colors and `color_name`.
 - [`focus.rs`](docs/modules/focus.md): Crate-private keyboard focus: tab stops, roving groups, the focus ring, hidden-state tracking and the accessibility sync helpers.
 - [`glyph_images.rs`](docs/modules/glyph_images.md): Crate-private per-app cache of the images the library draws.
-- [`disabled.rs`](docs/modules/disabled.md): Crate-private: passes a composite widget's `InteractionDisabled` on to its item buttons, and what draws a disabled entry.
+- [`disabled.rs`](docs/modules/disabled.md): Crate-private: ends the press of a disabled widget, passes a composite widget's `InteractionDisabled` on to its item buttons, and what draws a disabled entry.
 - [`step_range.rs`](docs/modules/step_range.md): Crate-private bounds and step that `Slider` and a float `Value` snap and step within.
 
 **Selection and lists**

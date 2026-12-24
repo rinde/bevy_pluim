@@ -2,10 +2,10 @@
 
 use crate::helpers::{
     Activations, background, click_with, headless_app_with, pointer_location, press_with,
-    real_input, spawn_push_button, wheel_app,
+    real_input, release_with, spawn_push_button, wheel_app,
 };
 use bevy::picking::backend::HitData;
-use bevy::picking::events::{Pointer, PointerRelease, PointerState};
+use bevy::picking::events::PointerState;
 use bevy::picking::pointer::{Location, PointerAction, PointerButton, PointerId};
 use bevy::prelude::*;
 use bevy::ui::{InteractionDisabled, Pressed};
@@ -16,16 +16,6 @@ const OTHERS: [PointerButton; 2] = [PointerButton::Secondary, PointerButton::Mid
 
 fn hit() -> HitData {
     HitData::new(Entity::PLACEHOLDER, 0.0, None, None)
-}
-
-fn release_with(app: &mut App, target: Entity, button: PointerButton, pointer: PointerId) {
-    app.world_mut().trigger(PointerRelease {
-        entity: target,
-        pointer: Pointer::new(pointer, pointer_location()),
-        button,
-        hit: hit(),
-    });
-    app.update();
 }
 
 /// Bevy's picking emits `Click` before `Release`.
@@ -179,4 +169,34 @@ fn only_a_primary_press_or_a_finger_activates_a_button_that_activates_on_press()
         send(&mut app, pointer, PointerAction::Release(primary));
         assert_eq!(activations(&app), count);
     }
+}
+
+#[test]
+fn a_button_disabled_while_held_lets_go_of_its_press() {
+    let (mut app, targets) = buttons(true);
+    let primary = PointerButton::Primary;
+    for target in targets {
+        for enabled_before_the_lift in [false, true] {
+            press_with(&mut app, target, primary, PointerId::Mouse);
+            app.world_mut()
+                .entity_mut(target)
+                .insert(InteractionDisabled);
+            app.update();
+            assert!(!app.world().entity(target).contains::<Pressed>());
+            if enabled_before_the_lift {
+                app.world_mut()
+                    .entity_mut(target)
+                    .remove::<InteractionDisabled>();
+                app.update();
+            }
+            click_with(&mut app, target, primary, PointerId::Mouse);
+            release_with(&mut app, target, primary, PointerId::Mouse);
+            app.world_mut()
+                .entity_mut(target)
+                .remove::<InteractionDisabled>();
+            app.update();
+            assert!(!app.world().entity(target).contains::<Pressed>());
+        }
+    }
+    assert_eq!(activations(&app), 0);
 }
