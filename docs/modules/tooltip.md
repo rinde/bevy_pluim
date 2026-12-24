@@ -11,6 +11,7 @@ Cross-cutting design: [popups](../design/popups.md).
 - `Tooltip { text }`: after the pointer rests on the node for `TOOLTIP_DELAY_SECS` (0.5 s) a `TooltipPopup` `Float` (`card_surface`, `border`, small text) is spawned as a child, hidden until laid out, then centered under the node.
 - It stays 6 px inside the window and goes above when it would run off the bottom. It never takes the pointer. `GlobalZIndex` 1150, above toasts, whose buttons have tooltips, or one more than a higher one around the node ([popups](../design/popups.md)).
 - It is at most 320 px wide, and 12 px less than a narrower window. Longer text wraps, within a word if the word does not fit. A popup whose width limit changes is placed after it has been laid out again.
+- While nothing of the node is inside what clips it (scrolled out of a [`ScrollArea`](scroll_area.md), say), the popup is hidden, also for keyboard focus; it is back as soon as part of the node is.
 - Leaving the node, pressing it or its `Activate` hides it; after a press or `Activate` it stays hidden until the node is hovered or focused anew.
 - While a `NumericStepper` scrub holds `HoverLock`, none shows or counts its delay.
 - `IconButton` and underlined `Toolbar` buttons get one.
@@ -20,7 +21,7 @@ Cross-cutting design: [popups](../design/popups.md).
 - The text is the `description` of the node's `AccessibilityNode`, whether the popup shows or not. A node without one is not given one; it is described once it has one.
 - A text that is empty or equals the label is left out, since an `IconButton` uses its name for both.
 - `Combo`, `FilterCombo`, `ColorPaletteCombo` and `TextField` take the focus on a part: the button, or the field's input. Their tooltip describes that part; the widgets mark it with the crate-private `FocusNodeOf`. A `Tooltip` on the part itself wins. A popup's contents (a `FilterCombo`'s search box) are not described.
-- A description from elsewhere (the app, `Badge`, `SettingRow`, `TextFieldError`) stays. `TooltipDescription` records what the tooltip wrote, and only that is updated or cleared; when the other description is cleared, the tooltip's returns.
+- A description from elsewhere (the app, `Badge`, `SettingRow`, `TextFieldError`) stays. A `Badge` puts its text after an app's description, never after the tooltip's. `TooltipDescription` records what the tooltip wrote, and only that is updated or cleared; when the other description is cleared, the tooltip's returns.
 - `sync_accessibility` runs after `AccessibilitySync`, where the labels are set, and visits only changed `Tooltip`s and `AccessibilityNode`s and removed `Tooltip`s.
 
 ## Keyboard focus
@@ -57,9 +58,9 @@ A press at or inside a [`ContextMenu`](context_menu.md) node starts no long pres
 
 - Unit tests in `tooltip.rs`: `only_a_hovered_or_showing_tooltip_is_visited`, `an_unmarked_tooltip_is_not_visited_in_a_quiet_frame`, `a_touch_is_visited_only_while_it_is_down_or_its_popup_shows`, `a_short_tap_or_a_moving_touch_shows_no_popup`, `only_the_first_finger_counts_and_a_cancel_ends_it`.
 - `a_tooltip_stays_hidden_while_a_numeric_stepper_is_scrubbed`, `a_resting_tooltip_marks_no_node_changed`.
-- `a_tooltip_describes_its_node_and_follows_a_changed_or_removed_tooltip`, `a_tooltip_that_repeats_the_label_describes_nothing`, `a_reset_accessibility_node_is_described_again_and_an_idle_frame_writes_none`, `a_description_the_app_set_stays_beside_a_tooltip`, `a_setting_row_keeps_its_description_beside_a_tooltip`, `a_badge_describes_its_button_before_the_tooltip_does`.
+- `a_tooltip_describes_its_node_and_follows_a_changed_or_removed_tooltip`, `a_tooltip_that_repeats_the_label_describes_nothing`, `a_reset_accessibility_node_is_described_again_and_an_idle_frame_writes_none`, `a_description_the_app_set_stays_beside_a_tooltip`, `a_setting_row_keeps_its_description_beside_a_tooltip`, `a_badge_describes_its_button_before_the_tooltip_does`, `a_badge_and_an_app_description_leave_the_tooltip_text_out`.
 - `a_tooltip_on_a_*_describes_its_*`, `a_text_field_error_and_a_tooltip_share_the_description_of_the_input`, in `tests/headless/tooltip.rs`.
-- `a_long_tooltip_wraps_and_stays_inside_the_window`, in `tests/scenarios/tooltip.rs`, with real text layout.
+- `a_long_tooltip_wraps_and_stays_inside_the_window` and `a_focused_tooltip_hides_while_its_node_is_scrolled_out_of_view`, in `tests/scenarios/tooltip.rs`, with real layout.
 - Keyboard focus and claims, in `tests/headless/tooltip.rs`: `tab_shows_*`, `activating_a_focused_node_*`, `a_click_or_a_tap_*`, `only_the_node_hovered_or_focused_last_*`, `of_nested_tooltips_*`, `arrow_keys_in_a_*`, `escape_closes_a_modal_*`.
 - `tooltip_touch_long_press.ron`, `_toolbar.ron`, `_segmented_control.ron`.
 - Workloads `tooltips-hovering`, `tooltips-scrubbing`.

@@ -20,7 +20,7 @@ publish.workspace = true
 workspace = true
 
 [features]
-# Needs a GPU; used only by `recorded_scenarios_gpu`.
+# Needs a GPU; used only by `recorded_scenarios_gpu` and `overview_pictures_gpu`.
 record = ["bevy_stagecraft/record"]
 
 [dependencies]
@@ -43,6 +43,10 @@ name = "ron_scenarios"
 
 [[test]]
 name = "recorded_scenarios_gpu"
+required-features = ["record"]
+
+[[test]]
+name = "overview_pictures_gpu"
 required-features = ["record"]
 
 [workspace.lints.rust]

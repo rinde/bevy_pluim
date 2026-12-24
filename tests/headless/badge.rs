@@ -320,3 +320,133 @@ fn a_badge_on_a_host_without_an_accessibility_node_describes_it_once_the_node_ap
     settle(&mut app);
     assert_eq!(access_of(&app, host).3, None);
 }
+
+fn set_description(app: &mut App, host: Entity, text: &str) {
+    app.world_mut()
+        .get_mut::<AccessibilityNode>(host)
+        .unwrap()
+        .set_description(text);
+}
+
+fn spawn_hinted_button(app: &mut App, hint: &str) -> Entity {
+    let root = app.world_mut().spawn(Node::default()).id();
+    let button = app
+        .world_mut()
+        .spawn((
+            IconButton::new(Handle::default(), "Trains", IconButtonSize::Regular),
+            ChildOf(root),
+        ))
+        .id();
+    settle(app);
+    set_description(app, button, hint);
+    settle(app);
+    button
+}
+
+#[test]
+fn a_badge_adds_its_text_to_the_description_the_app_set_and_gives_it_back() {
+    let mut app = headless_app();
+    let button = spawn_hinted_button(&mut app, "From the app");
+    let description = |app: &App| access_of(app, button).3;
+
+    for without in [None, Some(Badge::new(""))] {
+        app.world_mut().entity_mut(button).insert(Badge::count(4));
+        settle(&mut app);
+        assert_eq!(description(&app).as_deref(), Some("From the app, 4"));
+        app.world_mut().entity_mut(button).insert(Badge::count(5));
+        settle(&mut app);
+        assert_eq!(description(&app).as_deref(), Some("From the app, 5"));
+
+        match without {
+            Some(empty) => app.world_mut().entity_mut(button).insert(empty),
+            None => app.world_mut().entity_mut(button).remove::<Badge>(),
+        };
+        settle(&mut app);
+        assert_eq!(description(&app).as_deref(), Some("From the app"));
+    }
+}
+
+#[test]
+fn a_description_the_app_sets_or_clears_under_a_badge_is_the_one_that_stays() {
+    let mut app = headless_app();
+    let button = spawn_hinted_button(&mut app, "From the app");
+    let description = |app: &App| access_of(app, button).3;
+    app.world_mut().entity_mut(button).insert(Badge::count(5));
+    settle(&mut app);
+
+    set_description(&mut app, button, "New hint");
+    settle(&mut app);
+    assert_eq!(description(&app).as_deref(), Some("New hint, 5"));
+
+    app.world_mut()
+        .get_mut::<AccessibilityNode>(button)
+        .unwrap()
+        .clear_description();
+    settle(&mut app);
+    assert_eq!(description(&app).as_deref(), Some("5"));
+
+    app.world_mut()
+        .entity_mut(button)
+        .insert(AccessibilityNode::from(accesskit::Node::new(
+            accesskit::Role::Button,
+        )));
+    settle(&mut app);
+    assert_eq!(description(&app).as_deref(), Some("5"));
+
+    set_description(&mut app, button, "Last hint");
+    settle(&mut app);
+    app.world_mut().entity_mut(button).remove::<Badge>();
+    settle(&mut app);
+    assert_eq!(description(&app).as_deref(), Some("Last hint"));
+}
+
+#[test]
+fn a_description_the_app_sets_as_the_badge_goes_stays() {
+    let mut app = headless_app();
+    let button = spawn_hinted_button(&mut app, "From the app");
+    for without in [None, Some(Badge::new(""))] {
+        app.world_mut().entity_mut(button).insert(Badge::count(4));
+        settle(&mut app);
+        set_description(&mut app, button, "Same frame");
+        match without {
+            Some(empty) => app.world_mut().entity_mut(button).insert(empty),
+            None => app.world_mut().entity_mut(button).remove::<Badge>(),
+        };
+        settle(&mut app);
+        assert_eq!(access_of(&app, button).3.as_deref(), Some("Same frame"));
+    }
+}
+
+#[test]
+fn an_empty_description_adds_no_separator_to_a_badge() {
+    let mut app = headless_app();
+    let button = spawn_hinted_button(&mut app, "");
+    app.world_mut().entity_mut(button).insert(Badge::count(4));
+    settle(&mut app);
+    assert_eq!(access_of(&app, button).3.as_deref(), Some("4"));
+    app.world_mut().entity_mut(button).remove::<Badge>();
+    settle(&mut app);
+    assert_eq!(access_of(&app, button).3, None);
+}
+
+#[test]
+fn an_idle_frame_writes_no_combined_description() {
+    let mut app = headless_app();
+    let button = spawn_hinted_button(&mut app, "From the app");
+    app.world_mut().entity_mut(button).insert(Badge::count(4));
+    settle(&mut app);
+    let written = |app: &App| {
+        app.world()
+            .entity(button)
+            .get_ref::<AccessibilityNode>()
+            .unwrap()
+            .last_changed()
+    };
+    let before = written(&app);
+    settle(&mut app);
+    assert_eq!(written(&app), before);
+    assert_eq!(
+        access_of(&app, button).3.as_deref(),
+        Some("From the app, 4")
+    );
+}

@@ -25,7 +25,7 @@ use bevy_pluim::color_palette::ColorPalette;
 use bevy_pluim::combo::Combo;
 use bevy_pluim::filter_combo::FilterCombo;
 use bevy_pluim::list::{
-    CornerStyle, ItemHeader, ItemNote, ItemView, ItemViewCreator, List, ListLayout,
+    CornerStyle, ItemHeader, ItemNote, ItemView, ItemViewCreator, List, ListLayout, NoDefaultItems,
 };
 use bevy_pluim::select::{
     Item, ItemOf, ItemValues, ItemsRef, Selection, SelectionBuilder, SelectionBuilderWithValue,
@@ -1948,4 +1948,60 @@ fn a_held_up_or_down_arrow_moves_by_rows_of_a_grid_and_left_and_right_still_wrap
     assert_eq!(active_cell(&app, list, &rows), 9);
     hold_key_on(&mut app, KeyCode::ArrowRight);
     assert_eq!(active_cell(&app, list, &rows), 0);
+}
+
+#[test]
+fn up_and_down_step_through_a_grid_whose_rows_are_not_item_view_children() {
+    for (wrapped, item_view) in [(true, true), (false, false), (true, false)] {
+        let mut app = headless_app();
+        app.world_mut().spawn((Window::default(), PrimaryWindow));
+        let root = app.world_mut().spawn(Node::default()).id();
+        let list = app
+            .world_mut()
+            .spawn((
+                List,
+                NoDefaultItems,
+                ListLayout::VerticalGrid { columns: 3 },
+                Selection::builder()
+                    .zero_or_one()
+                    .build_with_items((0..6).map(|n| Item::new(n.to_string()))),
+                ChildOf(root),
+            ))
+            .id();
+        settle(&mut app);
+        let rows: Vec<Entity> = items_of(&app, list)
+            .into_iter()
+            .map(|item| {
+                let parent = if wrapped {
+                    app.world_mut().spawn((Node::default(), ChildOf(list))).id()
+                } else {
+                    list
+                };
+                let mut row = app.world_mut().spawn((Node::default(), ChildOf(parent)));
+                if item_view {
+                    row.insert(ItemView::new(item, list));
+                } else {
+                    row.insert(ListItem);
+                }
+                row.id()
+            })
+            .collect();
+        app.world_mut()
+            .get_resource_mut::<InputFocus>()
+            .unwrap()
+            .set(list, FocusCause::Navigated);
+        settle(&mut app);
+
+        let shape = format!("wrapped: {wrapped}, item view: {item_view}");
+        press_key_on(&mut app, KeyCode::ArrowDown);
+        assert_eq!(active_cell(&app, list, &rows), 1, "{shape}");
+        for expected in [2, 3, 4] {
+            hold_key_on(&mut app, KeyCode::ArrowDown);
+            assert_eq!(active_cell(&app, list, &rows), expected, "{shape}");
+        }
+        for expected in [3, 2] {
+            hold_key_on(&mut app, KeyCode::ArrowUp);
+            assert_eq!(active_cell(&app, list, &rows), expected, "{shape}");
+        }
+    }
 }

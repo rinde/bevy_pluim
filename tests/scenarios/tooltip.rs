@@ -4,10 +4,11 @@ use bevy::input_focus::{InputFocus, InputFocusVisible};
 use bevy::prelude::*;
 use bevy::ui::{ComputedNode, UiGlobalTransform};
 use bevy::window::{PrimaryWindow, WindowResized};
+use bevy_pluim::scroll_area::{ScrollArea, ScrollContents};
 use bevy_pluim::tooltip::{Tooltip, TooltipPopup};
 use bevy_stagecraft::{Registry, load_ron_file};
 
-use crate::common::widgets_app;
+use crate::common::{spawn_camera_and_root, widgets_app};
 
 #[test]
 fn a_long_tooltip_wraps_and_stays_inside_the_window() {
@@ -116,4 +117,59 @@ fn the_tooltip_scenario_passes_when_frames_are_shorter_than_a_sixtieth_of_a_seco
     ));
     let report = scenario.run_in(&mut app);
     assert!(report.passed(), "{:#?}", report.failures());
+}
+
+#[test]
+fn a_focused_tooltip_hides_while_its_node_is_scrolled_out_of_view() {
+    let mut app = widgets_app();
+    let root = spawn_camera_and_root(app.world_mut());
+    let sized = |height| Node {
+        width: px(100),
+        height: px(height),
+        flex_shrink: 0.0,
+        ..default()
+    };
+    app.world_mut().spawn((
+        ChildOf(root),
+        ScrollArea::bundle(
+            move |contents| {
+                contents.spawn((sized(20), Tooltip::new("Tip")));
+                contents.spawn(sized(400));
+            },
+            true,
+            false,
+        ),
+        sized(100),
+    ));
+    app.update();
+    let world = app.world_mut();
+    let node = world
+        .query_filtered::<Entity, With<Tooltip>>()
+        .single(world)
+        .unwrap();
+    let contents = world
+        .query_filtered::<Entity, With<ScrollContents>>()
+        .single(world)
+        .unwrap();
+    world.insert_resource(InputFocus::from_entity(node));
+    world.insert_resource(InputFocusVisible(true));
+
+    let mut visibility_at = |scroll: f32| {
+        app.world_mut()
+            .get_mut::<ScrollPosition>(contents)
+            .unwrap()
+            .y = scroll;
+        for _ in 0..60 {
+            app.update();
+        }
+        let world = app.world_mut();
+        *world
+            .query_filtered::<&Visibility, With<TooltipPopup>>()
+            .single(world)
+            .unwrap()
+    };
+    assert_eq!(visibility_at(0.0), Visibility::Inherited);
+    assert_eq!(visibility_at(10.0), Visibility::Inherited, "partly in view");
+    assert_eq!(visibility_at(200.0), Visibility::Hidden, "scrolled away");
+    assert_eq!(visibility_at(0.0), Visibility::Inherited, "scrolled back");
 }
