@@ -1085,3 +1085,60 @@ fn a_combo_takes_its_accessible_name_from_its_accessible_label() {
     assert_eq!(label_of(&app, button), Some("Speed"));
     assert!(app.world().get::<AccessibilityNode>(named).is_none());
 }
+
+#[test]
+fn moving_the_focus_between_the_controls_of_a_popup_keeps_it_open_and_leaving_closes_it() {
+    for filter in [false, true] {
+        let mut app = wheel_app();
+        let create = app.world_mut().register_system(
+            |spawner: In<ItemViewSpawner>, mut commands: Commands| {
+                commands.spawn((Node::default(), TabIndex(0), ChildOf(spawner.view)));
+            },
+        );
+        let create = ItemViewCreator::new(create);
+        let outside = app.world_mut().spawn((Node::default(), TabIndex(0))).id();
+        let items = Selection::builder()
+            .zero_or_one()
+            .build_with_items(["a", "b"].map(|s| Item::new(s.to_string())));
+        let (combo, list) = if filter {
+            let combo = app
+                .world_mut()
+                .spawn((FilterCombo::default(), create, items))
+                .id();
+            settle_frames(&mut app);
+            let list = app.world().get::<FilterComboRefs>(combo).unwrap().list();
+            (combo, list)
+        } else {
+            let combo = app.world_mut().spawn((Combo, items)).id();
+            app.update();
+            let list = app.world().get::<ComboRefs>(combo).unwrap().list();
+            app.world_mut().entity_mut(list).insert(create);
+            (combo, list)
+        };
+        app.world_mut().entity_mut(combo).insert(ComboState::Open);
+        settle_frames(&mut app);
+        let controls: Vec<Entity> = views_of_list(&mut app, list)
+            .into_iter()
+            .map(|view| app.world().get::<Children>(view).unwrap()[0])
+            .collect();
+        assert_eq!(controls.len(), 2);
+        // Only a resting pointer lets the focus leave the list for a control.
+        hover(&mut app, &[(PointerId::Mouse, list)]);
+        for (to, expected) in [
+            (controls[0], ComboState::Open),
+            (controls[1], ComboState::Open),
+            (outside, ComboState::Closed),
+        ] {
+            app.world_mut()
+                .get_resource_mut::<InputFocus>()
+                .unwrap()
+                .set(to, FocusCause::Navigated);
+            app.update();
+            app.update();
+            assert_eq!(app.world().get::<ComboState>(combo), Some(&expected));
+            if to == controls[0] {
+                hover(&mut app, &[]);
+            }
+        }
+    }
+}

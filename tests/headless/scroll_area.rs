@@ -1,8 +1,9 @@
 //! `scroll_area` tests.
 
 use crate::helpers::{
-    headless_app, hover, item_views, lay_out, pointer_location, real_input, selected_items,
-    settle_frames, tabs_of, tick, views_of_list, wheel_app,
+    background, headless_app, hover, item_views, lay_out, pointer_location, press, press_with,
+    real_input, release_with, selected_items, settle_frames, tabs_of, tick, views_of_list,
+    wheel_app,
 };
 use bevy::MinimalPlugins;
 use bevy::asset::AssetPlugin;
@@ -1717,12 +1718,15 @@ fn a_finger_on_an_area_nested_in_a_flinging_one_stops_it_and_taps_nothing() {
             1,
             0.2,
         );
-        tap_hits(&mut app, &[(button, 0.0), (around, 0.000_01)]);
+        // A popup blocks the pointer from what is below it.
+        let under = [(button, 0.0), (around, 0.000_01)];
+        tap_hits(&mut app, &under[..if popup { 1 } else { 2 }]);
         let caught = scroll_of(&app, outer).y;
         fling_gesture_settle(&mut app, 0.5);
         let taps = app.world().get_resource::<PanActivations>().unwrap().0;
         if popup {
             assert!(scroll_of(&app, outer).y > caught, "{case}");
+            assert_eq!(taps, 1, "{case}");
         } else {
             assert_eq!(scroll_of(&app, outer).y, caught, "{case}");
             assert_eq!(taps, 0, "{case}");
@@ -1731,6 +1735,98 @@ fn a_finger_on_an_area_nested_in_a_flinging_one_stops_it_and_taps_nothing() {
             assert_eq!(taps, 1, "{case}: the next tap taps");
         }
     }
+}
+
+/// A front scroll area over a `PushButton` outside it, one of: in another area, in none, or
+/// around the area. Returns the front area, its row and the outside button, which counts its
+/// activations in [`PanActivations`].
+fn button_outside_the_front_area(app: &mut App, place: &str) -> (Entity, Entity, Entity) {
+    app.init_resource::<PanActivations>();
+    let button = app
+        .world_mut()
+        .spawn(PushButton::from_label("tap me"))
+        .observe(|_: On<Activate>, mut count: ResMut<PanActivations>| count.0 += 1)
+        .id();
+    let parent = match place {
+        "around" => Some(button),
+        "in another area" => {
+            let (other, _) = unrelated_area(app);
+            app.world_mut().entity_mut(button).insert(ChildOf(other));
+            None
+        }
+        _ => None,
+    };
+    let area = scrolling_contents(app, parent, Overflow::scroll_y(), Vec2::ZERO, 1.0);
+    let row = target_at(app, Some(area), Vec2::ZERO, 1.0);
+    app.update();
+    app.update();
+    (area, row, button)
+}
+
+const OUTSIDE_PLACES: [&str; 3] = ["in another area", "in no area", "around"];
+
+#[test]
+fn a_pan_activates_no_button_under_the_finger_outside_its_area() {
+    for place in OUTSIDE_PLACES {
+        for reversed in [false, true] {
+            let case = format!("{place}, reversed: {reversed}");
+            let (mut app, _, _) = fling_app();
+            let (area, row, button) = button_outside_the_front_area(&mut app, place);
+            let mut under = [
+                (row, Entity::PLACEHOLDER, 0.0),
+                (button, Entity::PLACEHOLDER, 0.000_01),
+            ];
+            if reversed {
+                under.reverse();
+            }
+            press_hits_and_pan(&mut app, &under);
+            click(&mut app, button);
+            assert_eq!(scroll_of(&app, area), Vec2::new(0.0, 20.0), "{case}");
+            let taps = app.world().get_resource::<PanActivations>().unwrap().0;
+            assert_eq!(taps, 0, "{case}");
+        }
+    }
+}
+
+#[test]
+fn catching_a_fling_activates_no_button_under_the_finger_outside_its_area() {
+    for place in OUTSIDE_PLACES {
+        for reversed in [false, true] {
+            let case = format!("{place}, reversed: {reversed}");
+            let (mut app, _, _) = fling_app();
+            let (area, row, button) = button_outside_the_front_area(&mut app, place);
+            fling_gesture(
+                &mut app,
+                row,
+                &steady_moves(5, Vec2::new(0.0, -5.0)),
+                1,
+                0.2,
+            );
+            let mut under = [(row, 0.0), (button, 0.000_01)];
+            if reversed {
+                under.reverse();
+            }
+            let before = scroll_of(&app, area).y;
+            tap_hits(&mut app, &under);
+            fling_gesture_settle(&mut app, 0.5);
+            assert_eq!(scroll_of(&app, area).y, before, "{case}");
+            let taps = app.world().get_resource::<PanActivations>().unwrap().0;
+            assert_eq!(taps, 0, "{case}");
+        }
+    }
+}
+
+/// A finger's click on `entity`, as picking sends it before the release.
+fn click(app: &mut App, entity: Entity) {
+    app.world_mut().trigger(PointerClick {
+        entity,
+        pointer: Pointer::new(PointerId::Touch(1), pointer_location()),
+        count: 1,
+        button: PointerButton::Primary,
+        hit: HitData::new(Entity::PLACEHOLDER, 0.0, None, None),
+        duration: std::time::Duration::ZERO,
+    });
+    app.update();
 }
 
 /// One finger tap that lands on all of `under` (node and hit depth), in that order.
@@ -1970,6 +2066,21 @@ fn only_a_primary_press_or_a_finger_drives_a_scroll_bar() {
         press_and_move(&mut app, thumb, PointerButton::Primary, pointer);
         assert!(scroll_of(&app, contents).y > paged, "thumb, {pointer:?}");
     }
+}
+
+#[test]
+fn another_button_leaves_a_held_scroll_thumb_pressed() {
+    let (mut app, _, thumb, _) = pointed_bar();
+    press(&mut app, thumb);
+    let held = background(&app, thumb);
+    for button in [PointerButton::Secondary, PointerButton::Middle] {
+        press_with(&mut app, thumb, button, PointerId::Mouse);
+        release_with(&mut app, thumb, button, PointerId::Mouse);
+        assert!(app.world().get::<Pressed>(thumb).is_some(), "{button:?}");
+        assert_eq!(background(&app, thumb), held, "{button:?}");
+    }
+    release_with(&mut app, thumb, PointerButton::Primary, PointerId::Mouse);
+    assert!(app.world().get::<Pressed>(thumb).is_none(), "let go");
 }
 
 /// Ten thousand rows of 28 px.

@@ -37,7 +37,7 @@ Cross-cutting design: [popups](../design/popups.md), [keyboard focus and navigat
 
 ## Focus and closing
 
-- `close_on_focus_lost` on the input closes when focus leaves other than into the popup: a press in the popup gets the input back, a press on the button is left to its `Activate`, Shift+Tab to the button closes.
+- `close_on_focus_lost` on the popup, so it covers the search box, the list and the app's own controls in item views, closes when focus leaves other than into the popup: a press in the popup gets the input back, a press on the button is left to its `Activate`, Shift+Tab to the button closes.
 - An outside click needs press and release outside; inside is the button, the whole popup and the list's scroll bar.
 
 ## Edge cases

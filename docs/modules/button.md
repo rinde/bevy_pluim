@@ -25,3 +25,4 @@ Used by `PushButton`, `IconButton`, `Link` and `ColorPushButton`. Each keeps its
 ## Tests
 
 - `a_pressed_toggle_that_is_on_looks_pressed_on_both_buttons` in `tests/headless/icon_button.rs`.
+- `a_button_whose_press_another_button_ends_looks_released_and_does_not_activate` in `tests/headless/button.rs`.
