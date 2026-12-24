@@ -6,10 +6,9 @@ use bevy::ecs::world::DeferredWorld;
 use bevy::prelude::*;
 use bevy::ui::{ComputedUiRenderTargetInfo, ComputedUiTargetCamera, FixedNode};
 use bevy::window::PrimaryWindow;
-use itertools::Either;
 
 use crate::list::List;
-use crate::theme::Theme;
+use crate::theme::{Theme, one_or_all};
 
 /// Registers the systems of [`Float`].
 #[derive(Copy, Clone, Debug)]
@@ -47,12 +46,7 @@ fn theme_float(
     theme: Res<Theme>,
     mut query: Query<(&mut Node, &mut BoxShadow, Has<List>), With<Float>>,
 ) {
-    let iter = if let Some(float_id) = float_id.as_ref() {
-        Either::Left(query.get_mut(*float_id).into_iter())
-    } else {
-        Either::Right(query.iter_mut())
-    };
-    for (mut node, mut bs, is_list) in iter {
+    for (mut node, mut bs, is_list) in one_or_all(&mut query, float_id.0) {
         let mut wanted = node.clone();
         wanted.position_type = PositionType::Absolute;
         // A list's own theming rounds its corners; writing both would change the node twice.

@@ -9,7 +9,6 @@ use bevy::platform::collections::HashSet;
 use bevy::prelude::*;
 use bevy::ui::{InteractionDisabled, Selected};
 use bevy::ui_widgets::ListBoxMultiSelect;
-use itertools::Either;
 
 use crate::button::restyle_on;
 use crate::disabled::{faded, restyle_owner_on};
@@ -23,7 +22,7 @@ use crate::select::{
     StructureChanges, items_change,
 };
 use crate::tailwind::color_name;
-use crate::theme::Theme;
+use crate::theme::{Theme, one_or_all};
 use crate::{HoverLock, MouseEvent, MouseKind};
 
 const COLOR_SQUARE_SIZE: f32 = 35.0;
@@ -355,7 +354,7 @@ fn handle_mouse_events(
 fn theme_items(
     list_id: In<Option<Entity>>,
     theme: Res<Theme>,
-    color_palettes: Query<(Entity, Option<&Children>), With<ColorPalette>>,
+    mut color_palettes: Query<(Entity, Option<&Children>), With<ColorPalette>>,
     selections: SelectionParam,
     mut item_views: Query<(
         &Children,
@@ -369,13 +368,9 @@ fn theme_items(
     mut commands: Commands,
     hover_lock: Res<HoverLock>,
 ) {
-    let it = list_id.as_ref().map_or_else(
-        || Either::Right(color_palettes.iter()),
-        |list_id| Either::Left(color_palettes.get(*list_id).into_iter()),
-    );
     let no_selection = SelectionValue::default();
 
-    for (color_palette_ref, children) in it {
+    for (color_palette_ref, children) in one_or_all(&mut color_palettes, list_id.0) {
         let Some(children) = children else { continue };
         if (*children).is_empty() {
             continue;

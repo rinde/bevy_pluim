@@ -14,7 +14,6 @@ use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::ui_widgets::Activate;
-use itertools::Either;
 
 use crate::card::Card;
 use crate::glyph_images::{self, GLYPH_SIZE, GlyphKey, from_distance};
@@ -22,7 +21,7 @@ use crate::icon::{Icon, IconColor};
 use crate::icon_button::{IconButton, IconButtonSize};
 use crate::popup::FocusReturn;
 use crate::push_button::{ButtonSize, PushButton};
-use crate::theme::{Theme, ThemeColors};
+use crate::theme::{Theme, ThemeColors, one_or_all};
 
 const DEFAULT_DURATION_SECS: f32 = 3.0;
 /// One day: `Duration` cannot hold longer or infinite values, so durations are capped to it.
@@ -867,13 +866,7 @@ fn theme_toasts(
     mut toasts: Query<(&Toast, &ToastRefs, &mut BorderColor)>,
     mut texts: Query<(&mut TextColor, &mut TextFont)>,
 ) {
-    let iter = if let Some(toast) = toast.0 {
-        Either::Left(toasts.get_mut(toast).into_iter())
-    } else {
-        Either::Right(toasts.iter_mut())
-    };
-
-    for (toast, refs, mut border) in iter {
+    for (toast, refs, mut border) in one_or_all(&mut toasts, toast.0) {
         border.set_if_neq(BorderColor::all(toast.tone.border(theme.colors())));
         let Ok((mut color, mut font)) = texts.get_mut(refs.text) else {
             continue;

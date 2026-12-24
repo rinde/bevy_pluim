@@ -10,14 +10,13 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::ui::{Checked, InteractionDisabled, Pressed};
 use bevy::ui_widgets::{Checkbox as HeadlessCheckbox, ValueChange};
-use itertools::Either;
 
 use crate::HoverLock;
 use crate::button::ButtonState;
 use crate::focus::{AccessibilitySync, TabStop, sync_label};
 use crate::glyph_images::{GlyphKey, shared};
 use crate::icon::{Icon, IconColor};
-use crate::theme::{Theme, ThemeColors};
+use crate::theme::{Theme, ThemeColors, one_or_all};
 
 /// Registers the systems and observers of [`Checkbox`].
 #[derive(Copy, Clone, Debug)]
@@ -268,17 +267,14 @@ fn theme_checkboxes(
     mut texts: Query<(&mut TextColor, &mut TextFont)>,
     mut commands: Commands,
 ) {
-    let it = if let Some(checkbox) = checkbox.as_ref() {
-        Either::Left(checkboxes.get_mut(*checkbox).into_iter())
-    } else {
-        Either::Right(checkboxes.iter_mut())
-    };
     let font = TextFont {
         font: theme.body_font.clone().into(),
         font_size: Theme::font_size(theme.font_size_secondary),
         ..default()
     };
-    for ((refs, hovered, mut background, checked, pressed, disabled), mut node) in it {
+    for ((refs, hovered, mut background, checked, pressed, disabled), mut node) in
+        one_or_all(&mut checkboxes, checkbox.0)
+    {
         let state = ButtonState {
             disabled,
             pressed,

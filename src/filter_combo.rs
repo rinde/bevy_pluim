@@ -34,7 +34,7 @@ use crate::scroll_area::popup_scroll_bar;
 use crate::select::{ChangedItems, Item, PickedFor, Selection, SelectionParam, SelectionValue};
 use crate::stack_in_column;
 use crate::text_field::{OwnKeys, TextField, TextFieldChange, TextFieldRefs};
-use crate::theme::Theme;
+use crate::theme::{Theme, one_or_all};
 
 /// Registers the systems and observers of [`FilterCombo`].
 #[derive(Debug, Copy, Clone)]
@@ -1082,11 +1082,11 @@ fn style_active_options(
 fn theme_filter_combos(
     combo: In<Option<Entity>>,
     theme: Res<Theme>,
-    combos: Query<&FilterComboRefs>,
+    mut combos: Query<&FilterComboRefs>,
     mut popups: Query<(&mut Node, &mut BackgroundColor, &mut BorderColor), Without<FilterEmpty>>,
     mut empties: Query<(&mut TextColor, &mut TextFont), With<FilterEmpty>>,
 ) {
-    let mut theme_one = |refs: &FilterComboRefs| {
+    let theme_one = |refs: &FilterComboRefs| {
         if let Ok((mut node, mut background, mut border)) = popups.get_mut(refs.popup) {
             let width = UiRect::all(theme.border_thickness);
             if node.border != width {
@@ -1107,12 +1107,5 @@ fn theme_filter_combos(
             }
         }
     };
-    match combo.0 {
-        Some(combo) => {
-            if let Ok(refs) = combos.get(combo) {
-                theme_one(refs);
-            }
-        }
-        None => combos.iter().for_each(theme_one),
-    }
+    one_or_all(&mut combos, combo.0).for_each(theme_one);
 }

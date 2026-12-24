@@ -6,14 +6,13 @@ use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::ui::{InteractionDisabled, Pressed};
 use bevy::ui_widgets::Button;
-use itertools::Either;
 
 use crate::button::{
     ButtonName, ButtonState, OwnsAccessibility, changes_look, restyle_on, sync_toggle_buttons,
 };
 use crate::focus::{AccessibilitySync, TabStop};
 use crate::icon_button::{ToggleState, toggle_on_activate};
-use crate::theme::{Theme, ThemeColors};
+use crate::theme::{Theme, ThemeColors, one_or_all};
 use crate::{HoverLock, MouseEvent};
 
 /// Registers the systems and observers of [`PushButton`].
@@ -362,11 +361,6 @@ fn theme_push_button(
     >,
     hover_lock: Res<HoverLock>,
 ) {
-    let it = if let Some(button_id) = button_id.as_ref() {
-        Either::Left(buttons.get_mut(*button_id).into_iter())
-    } else {
-        Either::Right(buttons.iter_mut())
-    };
     for (
         mut background_color,
         mut border_color,
@@ -380,7 +374,7 @@ fn theme_push_button(
         size,
         placement,
         toggle,
-    ) in it
+    ) in one_or_all(&mut buttons, button_id.0)
     {
         let state = ButtonState::new(
             disabled,

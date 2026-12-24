@@ -23,6 +23,7 @@ mod context_menu;
 mod disabled;
 mod disabled_look;
 mod divider;
+mod entity_counts;
 mod examples;
 mod filter_chips;
 mod filter_combo;
