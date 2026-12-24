@@ -8,6 +8,7 @@ use bevy::ecs::entity::EntityHashSet;
 use bevy::ecs::lifecycle::HookContext;
 use bevy::ecs::system::SystemParam;
 use bevy::ecs::world::DeferredWorld;
+use bevy::input_focus::tab_navigation::TabIndex;
 use bevy::input_focus::{AcquireFocus, InputFocus};
 use bevy::picking::hover::HoverMap;
 use bevy::platform::collections::HashMap;
@@ -17,9 +18,11 @@ use bevy::text::LineBreak;
 use bevy::ui_widgets::Activate;
 
 use crate::card::Card;
+use crate::focus::is_hidden;
 use crate::glyph_images::{self, GLYPH_SIZE, GlyphKey, from_distance};
 use crate::icon::{Icon, IconColor};
 use crate::icon_button::{IconButton, IconButtonSize};
+use crate::modal::Modal;
 use crate::popup::FocusReturn;
 use crate::push_button::{ButtonSize, PushButton};
 use crate::theme::{Theme, ThemeColors, one_or_all};
@@ -43,6 +46,7 @@ impl Plugin for ToastPlugin {
             .init_resource::<ToastArrivals>()
             .init_resource::<FocusOrigin>()
             .add_observer(keep_focus_on_press)
+            .add_observer(keep_way_back_past_modal)
             .add_systems(
                 Update,
                 (
@@ -589,6 +593,120 @@ fn track_focus(
         }
     }
     *within = toast;
+}
+
+/// Sends a way back that leads into a closing modal to where the modal returns the focus.
+fn keep_way_back_past_modal(
+    remove: On<Remove<FocusReturn>>,
+    modals: Query<&FocusReturn, With<Modal>>,
+    returning: Query<(Entity, &FocusReturn), With<Answerable>>,
+    parents: Query<&ChildOf>,
+    mut origin: ResMut<FocusOrigin>,
+    mut commands: Commands,
+) {
+    let modal = remove.entity;
+    let Ok(&FocusReturn(to)) = modals.get(modal) else {
+        return;
+    };
+    let in_modal = |entity: Option<Entity>| {
+        entity.is_some_and(|entity| {
+            entity == modal || parents.iter_ancestors(entity).any(|a| a == modal)
+        })
+    };
+    for (toast, back) in &returning {
+        if in_modal(back.0) {
+            commands.entity(toast).try_insert(FocusReturn(to));
+        }
+    }
+    if in_modal(origin.0) {
+        origin.0 = to;
+    }
+}
+
+/// The buttons of the showing toasts beside a modal, which share its Tab cycle.
+#[derive(SystemParam)]
+pub(crate) struct ToastButtons<'w, 's> {
+    showing: Query<
+        'w,
+        's,
+        (Entity, &'static ToastRefs),
+        (With<Answerable>, With<ToastPlaced>, Without<ToastWaiting>),
+    >,
+    modals: Query<'w, 's, (), With<Modal>>,
+    stops: Query<'w, 's, &'static TabIndex>,
+    shown: Query<'w, 's, (Option<&'static Node>, Option<&'static InheritedVisibility>)>,
+    parents: Query<'w, 's, &'static ChildOf>,
+    children: Query<'w, 's, &'static Children>,
+}
+
+impl ToastButtons<'_, '_> {
+    /// Oldest toast first in tree order, in each the action before the close button.
+    pub(crate) fn beside(&self, modal: Entity) -> Vec<Entity> {
+        let mut toasts: Vec<(Vec<usize>, ToastRefs)> = self
+            .showing
+            .iter()
+            .filter(|&(toast, _)| self.is_beside(toast, modal))
+            .map(|(toast, refs)| (self.tree_position(toast), *refs))
+            .collect();
+        toasts.sort_unstable_by(|(a, _), (b, _)| a.cmp(b));
+        toasts
+            .into_iter()
+            .flat_map(|(_, refs)| [refs.action, refs.close])
+            .flatten()
+            .filter(|&button| self.takes_focus(button))
+            .collect()
+    }
+
+    /// Whether `entity` is one of the buttons of [`Self::beside`], without listing them.
+    pub(crate) fn contains(&self, entity: Entity, modal: Entity) -> bool {
+        let Ok(parent) = self.parents.get(entity) else {
+            return false;
+        };
+        self.showing
+            .get(parent.parent())
+            .is_ok_and(|(toast, refs)| {
+                [refs.action, refs.close].contains(&Some(entity))
+                    && self.is_beside(toast, modal)
+                    && self.takes_focus(entity)
+            })
+    }
+
+    /// Whether `entity` is a showing toast with a button.
+    pub(crate) fn is_toast(&self, entity: Entity) -> bool {
+        self.showing.contains(entity)
+    }
+
+    fn takes_focus(&self, button: Entity) -> bool {
+        self.stops.get(button).is_ok_and(|index| index.0 >= 0)
+            && !is_hidden(button, &self.shown, &self.parents)
+    }
+
+    /// In the UI tree of `modal`, and in no modal.
+    fn is_beside(&self, toast: Entity, modal: Entity) -> bool {
+        let root = |entity| self.parents.iter_ancestors(entity).last().unwrap_or(entity);
+        root(toast) == root(modal)
+            && !self
+                .parents
+                .iter_ancestors(toast)
+                .any(|ancestor| self.modals.contains(ancestor))
+    }
+
+    /// The child indices from the root down to `entity`.
+    fn tree_position(&self, entity: Entity) -> Vec<usize> {
+        let mut path = Vec::new();
+        let mut child = entity;
+        for parent in self.parents.iter_ancestors(entity) {
+            let index = self
+                .children
+                .get(parent)
+                .ok()
+                .and_then(|children| children.iter().position(|c| c == child));
+            path.push(index.unwrap_or_default());
+            child = parent;
+        }
+        path.reverse();
+        path
+    }
 }
 
 /// Keeps a press on a toast from clearing the focus by itself; what lies beneath handles the press
