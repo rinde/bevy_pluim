@@ -1318,7 +1318,6 @@ fn show_popup(commands: &mut Commands, open: bool, parts: PopupParts) {
     }
 }
 
-/// Moves the focus into the popup on open and back to the button on close.
 /// Names the combo a button belongs to.
 #[derive(Component, Debug, Copy, Clone)]
 pub(crate) struct ComboPartOf(pub(crate) Entity);
