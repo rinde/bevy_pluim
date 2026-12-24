@@ -12,6 +12,7 @@ fn widgets_of(module: &str) -> Vec<String> {
     match module {
         "breadcrumbs" => vec!["BreadCrumbs".into()],
         "reveal" => vec!["RevealGroup".into(), "RevealControl".into()],
+        "setting_row" => vec!["SettingRow".into(), "SettingRows".into()],
         _ => vec![
             module
                 .split('_')
@@ -38,7 +39,12 @@ fn the_readme_lists_every_public_widget() {
         .collect();
     let list = include_str!("../README.md")
         .split_once("## Widgets")
-        .and_then(|(_, rest)| rest.trim_start().split("\n\n").next())
+        .map(|(_, rest)| {
+            rest.trim_start()
+                .lines()
+                .take_while(|line| !line.is_empty())
+                .collect::<String>()
+        })
         .expect("the README has a list of widgets");
     let listed: BTreeSet<String> = list
         .split('`')

@@ -83,7 +83,7 @@ Selection: `List`, `VirtualList` (thousands of rows), `Combo`, `FilterCombo`,
 Inputs: `Checkbox`, `Switch`, `Slider`, `NumericStepper`, `TextField`, `LightDarkToggle`,
 `ThemeEditor`.
 Layout: `Card`, `CollapsibleCard`, `Panel`, `Modal`, `ConfirmDialog`, `Popover`, `ScrollArea`,
-`SettingRow`, `Divider`, `RevealGroup` with `RevealControl`.
+`SettingRow`, `SettingRows`, `Divider`, `RevealGroup` with `RevealControl`.
 Display: `Label`, `EllipsisLabel`, `Icon`, `Kbd`, `Badge`, `LineBadge`, `Pill`, `ProgressBar`, `Spinner`,
 `Tooltip`, `Toast`, `Callout`.
 
