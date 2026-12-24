@@ -3,10 +3,13 @@
 use accesskit::Role;
 use bevy::a11y::AccessibilityNode;
 use bevy::ecs::lifecycle::HookContext;
+use bevy::ecs::system::SystemParam;
 use bevy::ecs::world::DeferredWorld;
 use bevy::input::keyboard::KeyboardInput;
-use bevy::input_focus::tab_navigation::TabGroup;
-use bevy::input_focus::{AcquireFocus, FocusCause, FocusedInput, InputFocus, InputFocusSystems};
+use bevy::input_focus::tab_navigation::{NavAction, TabGroup, TabIndex, TabNavigation};
+use bevy::input_focus::{
+    AcquireFocus, FocusCause, FocusedInput, InputFocus, InputFocusSystems, InputFocusVisible,
+};
 use bevy::prelude::*;
 use bevy::ui::FixedNode;
 
@@ -16,6 +19,7 @@ use crate::focus::is_hidden;
 use crate::panel::{PANEL_WIDTH_PX, Panel, PanelClosed};
 use crate::popup::FocusReturn;
 use crate::theme::{Theme, one_or_all};
+use crate::toast::ToastButtons;
 
 /// Above the app's UI, below the popups (1000) a modal may hold.
 const MODAL_Z: i32 = 900;
@@ -28,6 +32,7 @@ impl Plugin for ModalPlugin {
     fn build(&self, app: &mut App) {
         app.add_observer(close_on_escape)
             .add_observer(keep_focus_on_press)
+            .add_observer(tab_through_toasts)
             .add_systems(
                 PreUpdate,
                 keep_focus_in_modal.before(InputFocusSystems::Dispatch),
@@ -49,7 +54,8 @@ pub(crate) struct InitialFocus(pub(crate) Entity);
 /// A dialog: a [`Panel`] centered on a backdrop that covers the window.
 ///
 /// Spawn it as a child of the app's UI root. While it is open, the backdrop takes all pointer
-/// and touch input and Tab stays inside. Escape and the panel's close button close it and
+/// and touch input and Tab stays inside, except that it also reaches the buttons of the showing
+/// [`Toast`](crate::toast::Toast)s. Escape and the panel's close button close it and
 /// trigger [`ModalClosed`]; a click on the backdrop does not. The app spawns contents into the
 /// panel named by [`ModalRefs`], and opens or closes it with [`ModalState`].
 ///
@@ -293,26 +299,116 @@ fn home(refs: ModalRefs, initial: Option<&InitialFocus>) -> Entity {
     initial.map_or(refs.panel, |initial| initial.0)
 }
 
-/// Returns a focus that was cleared or has left the top modal, so Tab cannot reach behind it.
+/// The open modals, with what is needed to pick the top one.
+#[derive(SystemParam)]
+struct OpenModals<'w, 's> {
+    open: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static GlobalZIndex,
+            &'static ModalRefs,
+            Option<&'static InitialFocus>,
+        ),
+        With<FocusReturn>,
+    >,
+    shown: Query<'w, 's, (Option<&'static Node>, Option<&'static InheritedVisibility>)>,
+    parents: Query<'w, 's, &'static ChildOf>,
+}
+
+impl OpenModals<'_, '_> {
+    fn top(&self) -> Option<(Entity, ModalRefs, Option<&InitialFocus>)> {
+        self.open
+            .iter()
+            .filter(|(modal, ..)| !is_hidden(*modal, &self.shown, &self.parents))
+            .max_by_key(|(_, z, ..)| z.0)
+            .map(|(modal, _, refs, initial)| (modal, *refs, initial))
+    }
+}
+
+/// Returns a focus that was cleared or has left the top modal and the toasts beside it, so Tab
+/// cannot reach behind it.
 fn keep_focus_in_modal(
-    open: Query<(Entity, &GlobalZIndex, &ModalRefs, Option<&InitialFocus>), With<FocusReturn>>,
-    shown: Query<(Option<&Node>, Option<&InheritedVisibility>)>,
+    modals: OpenModals,
+    toasts: ToastButtons,
     parents: Query<&ChildOf>,
     mut focus: ResMut<InputFocus>,
 ) {
-    let Some((modal, _, refs, initial)) = open
-        .iter()
-        .filter(|(modal, ..)| !is_hidden(*modal, &shown, &parents))
-        .max_by_key(|(_, z, ..)| z.0)
-    else {
+    let Some((modal, refs, initial)) = modals.top() else {
         return;
     };
-    let inside = focus.get().is_some_and(|focused| {
-        focused == modal || parents.iter_ancestors(focused).any(|a| a == modal)
+    let allowed = focus.get().is_some_and(|focused| {
+        focused == modal
+            || parents.iter_ancestors(focused).any(|a| a == modal)
+            || toasts.contains(focused, modal)
     });
-    if !inside {
-        focus.set(home(*refs, initial), FocusCause::Navigated);
+    if !allowed {
+        focus.set(home(refs, initial), FocusCause::Navigated);
     }
+}
+
+/// Joins the toasts' buttons to the Tab cycle of the top modal, after the dialog's own stops.
+///
+/// Takes Tab only where it would leave one of the two; Bevy moves it otherwise.
+fn tab_through_toasts(
+    mut input: On<FocusedInput<KeyboardInput>>,
+    modals: OpenModals,
+    toasts: ToastButtons,
+    navigation: TabNavigation,
+    stops: Query<&TabIndex>,
+    keys: Res<ButtonInput<KeyCode>>,
+    mut focus: ResMut<InputFocus>,
+    mut visible: ResMut<InputFocusVisible>,
+) {
+    let key = &input.input;
+    if key.key_code != KeyCode::Tab || !key.state.is_pressed() || key.repeat {
+        return;
+    }
+    let Some((modal, refs, _)) = modals.top() else {
+        return;
+    };
+    let target = input.event_target();
+    if target != modal && !toasts.is_toast(target) {
+        return;
+    }
+    let buttons = toasts.beside(modal);
+    if buttons.is_empty() {
+        return;
+    }
+    let focused = input.original_event_target();
+    let back = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
+    let first = navigation.initialize(modal, NavAction::First).ok();
+    let last = navigation.initialize(modal, NavAction::Last).ok();
+    let next = match buttons.iter().position(|&button| button == focused) {
+        Some(at) => {
+            let neighbor = if back {
+                at.checked_sub(1)
+            } else {
+                at.checked_add(1)
+            };
+            let dialog = if back { last } else { first };
+            neighbor
+                .and_then(|at| buttons.get(at).copied())
+                .or_else(|| Some(dialog.unwrap_or(refs.panel)))
+        }
+        None if target != modal => None,
+        None if back => {
+            let is_stop = stops.get(focused).is_ok_and(|index| index.0 >= 0);
+            (!is_stop || first == Some(focused))
+                .then(|| buttons.last().copied())
+                .flatten()
+        }
+        None => (first.is_none() || last == Some(focused))
+            .then(|| buttons.first().copied())
+            .flatten(),
+    };
+    let Some(next) = next else {
+        return;
+    };
+    input.propagate(false);
+    focus.set(next, FocusCause::Navigated);
+    visible.0 = true;
 }
 
 /// A press on nothing focusable inside a modal focuses its dialog instead of clearing the focus.

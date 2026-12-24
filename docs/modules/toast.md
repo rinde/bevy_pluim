@@ -24,12 +24,15 @@ Read this before changing `src/toast.rs`. When the module's behavior changes, up
 
 ## Action and close button
 
-- `with_action("Undo")` adds a compact `PushButton` after the text. Activating it triggers `ToastAction` on the toast, then despawns it; observe it on the spawned entity.
+- `with_action("Undo")` adds a compact `PushButton` after the text. Activating it triggers `ToastAction` on the toast, applies what its observers queued, then despawns it; observe it on the spawned entity.
 - `dismissible()` adds a small `IconButton` with a cross, named and tooltipped by `close_name` (`"Close"`, or `with_close_name`). It despawns the toast without an event.
 - With either, the toast is hoverable but blocks nothing: the pointer also reaches what lies beneath its message and padding. The toast itself does not take or clear the focus on a press there; what lies beneath handles the press as usual, so one that nothing focusable takes clears the focus.
 - The time stops while a mouse or finger is on the toast or a button, or the focus is in it, and goes on with what was left.
-- The buttons are ordinary tab stops in the root's tab order (no trap). An open `Modal` keeps the focus to itself, so Tab does not reach a toast then.
-- When a toast with the focus in it goes, the focus returns to where it was before it entered a toast. Focus that has left stays where it is.
+- The buttons are ordinary tab stops in the root's tab order (no trap).
+- While a `Modal` is open, the buttons of the showing toasts join the Tab cycle of the top one, after the dialog's own stops: oldest toast first (tree order), the action before the close button. Tab on the dialog's last stop goes to the first of them and on their last back to the dialog's first stop; Shift+Tab is the reverse, also from the panel. A dialog without a stop has its panel in that place. Only toasts under the modal's topmost ancestor and in no modal's own tree join.
+- A focus on such a button stays there, however it got there. A new toast does not take it. Escape there does not close the modal.
+- A modal that closes or is despawned leaves a focus in a toast where it is; when that toast goes, the focus returns to where the modal would have returned it.
+- When a toast with the focus in it goes, the focus returns to where it was before it entered a toast; if that is gone beside an open modal, to where the modal puts a lost focus. Focus that has left stays where it is.
 - Inserting a `Toast` again adds, updates and removes the buttons. A focus on a removed button goes back as above.
 
 ## Edge cases
@@ -43,7 +46,7 @@ Read this before changing `src/toast.rs`. When the module's behavior changes, up
 
 ## Tests and benchmarks
 
-- `WidgetsSetup::Toast`, `tests/ron/toast_*.ron`; `tests/headless/toast.rs` for the event, the timer, the focus and two toasts with an action.
+- `WidgetsSetup::Toast`, `tests/ron/toast_*.ron`; `tests/headless/toast.rs` for the event, the timer, the focus, two toasts with an action and toasts beside a modal.
 - `a_long_word_wraps_inside_the_toast_with_and_without_icon_and_buttons` (`tests/scenarios/toast.rs`, which lays text out).
 - `each_toast_tone_has_its_look_and_follows_a_change_of_the_theme`, `a_warning_and_a_problem_toast_are_alerts_and_the_others_polite_statuses`, `toasts_with_one_text_and_other_tones_are_two_toasts`; the accents' contrast is in `theme.rs`'s `the_default_themes_meet_wcag_aa_contrast`.
 - `a_stack_made_after_idle_frames_gets_a_placement_set_before_it_and_left_unchanged`, `bursts_of_toasts_under_many_parents_keep_one_stack_each_across_idle_frames`, `reinserting_a_shown_toast_after_idle_frames_updates_it_in_its_stack`.

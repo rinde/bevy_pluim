@@ -21,7 +21,7 @@ Read this before changing `src/confirm_dialog.rs`. When the module's behavior ch
 ## Focus
 
 - Starts on confirm, or on cancel when `dangerous`; Enter and Space activate the focused button.
-- Unlike in a plain modal, a press on nothing focusable leaves the focus on its button, and a focus cleared or moved outside returns to the starting button.
+- Unlike in a plain modal, a press on nothing focusable leaves the focus on its button, and a focus cleared or moved outside returns to the starting button (but stays on a [toast's button](toast.md#action-and-close-button)).
 - Closing returns the focus to where it was, as a `Modal` does.
 
 ## Look and accessibility

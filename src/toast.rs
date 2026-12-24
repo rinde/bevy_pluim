@@ -8,6 +8,7 @@ use bevy::ecs::entity::EntityHashSet;
 use bevy::ecs::lifecycle::HookContext;
 use bevy::ecs::system::SystemParam;
 use bevy::ecs::world::DeferredWorld;
+use bevy::input_focus::tab_navigation::TabIndex;
 use bevy::input_focus::{AcquireFocus, InputFocus};
 use bevy::picking::hover::HoverMap;
 use bevy::platform::collections::HashMap;
@@ -17,9 +18,11 @@ use bevy::text::LineBreak;
 use bevy::ui_widgets::Activate;
 
 use crate::card::Card;
+use crate::focus::is_hidden;
 use crate::glyph_images::{self, GLYPH_SIZE, GlyphKey, from_distance};
 use crate::icon::{Icon, IconColor};
 use crate::icon_button::{IconButton, IconButtonSize};
+use crate::modal::Modal;
 use crate::popup::FocusReturn;
 use crate::push_button::{ButtonSize, PushButton};
 use crate::theme::{Theme, ThemeColors, one_or_all};
@@ -43,6 +46,7 @@ impl Plugin for ToastPlugin {
             .init_resource::<ToastArrivals>()
             .init_resource::<FocusOrigin>()
             .add_observer(keep_focus_on_press)
+            .add_observer(keep_way_back_past_modal)
             .add_observer(pass_on_layout)
             .add_observer(reset_layout)
             .add_systems(
@@ -262,7 +266,28 @@ struct Answerable;
 
 /// Where the focus last was outside every answerable toast.
 #[derive(Resource, Default, Debug)]
-struct FocusOrigin(Option<Entity>);
+struct FocusOrigin {
+    to: Option<Entity>,
+    way: WayInto,
+}
+
+/// The modals a way back leads into, noted while its target is alive: a dead one has no ancestors.
+#[derive(Component, Clone, Default, Debug)]
+struct WayInto(Vec<Entity>);
+
+impl WayInto {
+    fn of(
+        to: Option<Entity>,
+        parent: impl Fn(Entity) -> Option<Entity>,
+        is_modal: impl Fn(Entity) -> bool,
+    ) -> Self {
+        Self(
+            std::iter::successors(to, |&entity| parent(entity))
+                .filter(|&entity| is_modal(entity))
+                .collect(),
+        )
+    }
+}
 
 impl Toast {
     /// A neutral toast showing `text` for three seconds.
@@ -563,6 +588,8 @@ fn close(world: &mut World, toast: Entity, action: bool) {
     keep_way_back(world, toast);
     if action {
         world.trigger(ToastAction { entity: toast });
+        // Apply what the observers queued first: closing a modal redirects the way back.
+        world.flush();
     }
     if let Ok(toast) = world.get_entity_mut(toast) {
         toast.despawn();
@@ -579,9 +606,10 @@ fn keep_way_back(world: &mut World, toast: Entity) {
     }
     if current.is_some()
         && !world.entity(toast).contains::<FocusReturn>()
-        && let Some(&FocusOrigin(origin)) = world.get_resource::<FocusOrigin>()
+        && let Some(origin) = world.get_resource::<FocusOrigin>()
     {
-        world.entity_mut(toast).insert(FocusReturn(origin));
+        let back = (FocusReturn(origin.to), origin.way.clone());
+        world.entity_mut(toast).insert(back);
     }
 }
 
@@ -605,6 +633,7 @@ fn track_focus(
     focus: Res<InputFocus>,
     toast_of: ToastOf,
     returning: Query<(Entity, &FocusReturn), With<Answerable>>,
+    modals: Query<(), With<Modal>>,
     mut origin: ResMut<FocusOrigin>,
     mut within: Local<Option<Entity>>,
     mut commands: Commands,
@@ -613,20 +642,149 @@ fn track_focus(
     let toast = focused.and_then(|entity| toast_of.of(entity));
     if let Some(toast) = toast {
         if *within != Some(toast) {
-            commands.entity(toast).try_insert(FocusReturn(origin.0));
+            commands
+                .entity(toast)
+                .try_insert((FocusReturn(origin.to), origin.way.clone()));
         }
     } else {
-        origin.0 = focused;
+        origin.to = focused;
+        origin.way = WayInto::of(
+            focused,
+            |entity| toast_of.parents.get(entity).ok().map(ChildOf::parent),
+            |entity| modals.contains(entity),
+        );
         // Focus cleared after it left a toast stays cleared when that toast goes.
         if focused.is_none() {
             for (toast, back) in &returning {
                 if back.0.is_some() {
-                    commands.entity(toast).try_insert(FocusReturn(None));
+                    commands
+                        .entity(toast)
+                        .try_insert((FocusReturn(None), WayInto::default()));
                 }
             }
         }
     }
     *within = toast;
+}
+
+/// Sends a way back that leads into a closing modal to where the modal returns the focus.
+fn keep_way_back_past_modal(
+    remove: On<Remove<FocusReturn>>,
+    modals: Query<(), With<Modal>>,
+    returns: Query<&FocusReturn>,
+    returning: Query<(Entity, &WayInto), (With<Answerable>, With<FocusReturn>)>,
+    parents: Query<&ChildOf>,
+    mut origin: ResMut<FocusOrigin>,
+    mut commands: Commands,
+) {
+    let modal = remove.entity;
+    let Ok(&FocusReturn(to)) = returns.get(modal) else {
+        return;
+    };
+    if !modals.contains(modal) {
+        return;
+    }
+    let way = WayInto::of(
+        to,
+        |entity| parents.get(entity).ok().map(ChildOf::parent),
+        |entity| modals.contains(entity),
+    );
+    for (toast, into) in &returning {
+        if into.0.contains(&modal) {
+            commands
+                .entity(toast)
+                .try_insert((FocusReturn(to), way.clone()));
+        }
+    }
+    if origin.way.0.contains(&modal) {
+        *origin = FocusOrigin { to, way };
+    }
+}
+
+/// The buttons of the showing toasts beside a modal, which share its Tab cycle.
+#[derive(SystemParam)]
+pub(crate) struct ToastButtons<'w, 's> {
+    showing: Query<
+        'w,
+        's,
+        (Entity, &'static ToastRefs),
+        (With<Answerable>, With<ToastPlaced>, Without<ToastWaiting>),
+    >,
+    modals: Query<'w, 's, (), With<Modal>>,
+    stops: Query<'w, 's, &'static TabIndex>,
+    shown: Query<'w, 's, (Option<&'static Node>, Option<&'static InheritedVisibility>)>,
+    parents: Query<'w, 's, &'static ChildOf>,
+    children: Query<'w, 's, &'static Children>,
+}
+
+impl ToastButtons<'_, '_> {
+    /// Oldest toast first in tree order, in each the action before the close button.
+    pub(crate) fn beside(&self, modal: Entity) -> Vec<Entity> {
+        let mut toasts: Vec<(Vec<usize>, ToastRefs)> = self
+            .showing
+            .iter()
+            .filter(|&(toast, _)| self.is_beside(toast, modal))
+            .map(|(toast, refs)| (self.tree_position(toast), *refs))
+            .collect();
+        toasts.sort_unstable_by(|(a, _), (b, _)| a.cmp(b));
+        toasts
+            .into_iter()
+            .flat_map(|(_, refs)| [refs.action, refs.close])
+            .flatten()
+            .filter(|&button| self.takes_focus(button))
+            .collect()
+    }
+
+    /// Whether `entity` is one of the buttons of [`Self::beside`], without listing them.
+    pub(crate) fn contains(&self, entity: Entity, modal: Entity) -> bool {
+        let Ok(parent) = self.parents.get(entity) else {
+            return false;
+        };
+        self.showing
+            .get(parent.parent())
+            .is_ok_and(|(toast, refs)| {
+                [refs.action, refs.close].contains(&Some(entity))
+                    && self.is_beside(toast, modal)
+                    && self.takes_focus(entity)
+            })
+    }
+
+    /// Whether `entity` is a showing toast with a button.
+    pub(crate) fn is_toast(&self, entity: Entity) -> bool {
+        self.showing.contains(entity)
+    }
+
+    fn takes_focus(&self, button: Entity) -> bool {
+        self.stops.get(button).is_ok_and(|index| index.0 >= 0)
+            && !is_hidden(button, &self.shown, &self.parents)
+    }
+
+    /// In the UI tree of `modal`, and in no modal.
+    fn is_beside(&self, toast: Entity, modal: Entity) -> bool {
+        let root = |entity| self.parents.iter_ancestors(entity).last().unwrap_or(entity);
+        root(toast) == root(modal)
+            && !self
+                .parents
+                .iter_ancestors(toast)
+                .any(|ancestor| self.modals.contains(ancestor))
+    }
+
+    /// The child indices from the root down to `entity`.
+    fn tree_position(&self, entity: Entity) -> Vec<usize> {
+        let mut path = Vec::new();
+        let mut child = entity;
+        for parent in self.parents.iter_ancestors(entity) {
+            let index = self
+                .children
+                .get(parent)
+                .ok()
+                .and_then(|children| children.iter().position(|c| c == child));
+            path.push(index.unwrap_or_default());
+            child = parent;
+        }
+        path.reverse();
+        path
+    }
 }
 
 /// Keeps a press on a toast from clearing the focus by itself; what lies beneath handles the press

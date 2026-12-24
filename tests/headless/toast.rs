@@ -6,7 +6,7 @@ use crate::helpers::{
 };
 use accesskit::{Live, Role};
 use bevy::a11y::AccessibilityNode;
-use bevy::input_focus::{FocusCause, InputFocus};
+use bevy::input_focus::{FocusCause, InputFocus, InputFocusVisible};
 use bevy::picking::pointer::PointerId;
 use bevy::prelude::*;
 use bevy::text::{LineBreak, TextLayout};
@@ -15,6 +15,8 @@ use bevy::ui_widgets::Activate;
 use bevy::window::PrimaryWindow;
 use bevy_pluim::card::Card;
 use bevy_pluim::icon::{Icon, IconColor};
+use bevy_pluim::modal::{Modal, ModalRefs, ModalState};
+use bevy_pluim::panel::{Panel, PanelRefs};
 use bevy_pluim::push_button::PushButton;
 use bevy_pluim::theme::{Theme, ThemeMode};
 use bevy_pluim::toast::{Toast, ToastAction, ToastLimit, ToastRefs, ToastTone};
@@ -1378,4 +1380,333 @@ fn toasts_with_an_action_over_the_limit_wait_without_focus_or_time_and_show_in_t
     settle(&mut app);
     assert_eq!(app.world().get_resource::<Answers>().unwrap().0, [second]);
     assert_eq!(focused(&app), Some(opener));
+}
+
+/// A modal over an app button, with `stops` buttons of its own.
+struct Dialog {
+    app: App,
+    root: Entity,
+    behind: Entity,
+    modal: Entity,
+    panel: Entity,
+    stops: Vec<Entity>,
+}
+
+fn open_modal(app: &mut App, root: Entity, stops: usize) -> (Entity, Entity, Vec<Entity>) {
+    let modal = app
+        .world_mut()
+        .spawn((Modal::new(Panel::new("Trains")), ChildOf(root)))
+        .id();
+    settle(app);
+    let panel = app.world().get::<ModalRefs>(modal).unwrap().panel();
+    let body = app.world().get::<PanelRefs>(panel).unwrap().body();
+    let stops = (0..stops)
+        .map(|_| {
+            app.world_mut()
+                .spawn((PushButton::from_label("Stop"), ChildOf(body)))
+                .id()
+        })
+        .collect();
+    settle(app);
+    (modal, panel, stops)
+}
+
+/// The app with a button behind the modal, which has the focus when the modal opens.
+fn dialog(stops: usize) -> Dialog {
+    let mut app = headless_app_with(|app| {
+        app.world_mut().spawn((Window::default(), PrimaryWindow));
+    });
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+        250,
+    )));
+    app.init_resource::<Answers>();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let behind = app_button(&mut app, root);
+    focus_on(&mut app, behind);
+    let (modal, panel, stops) = open_modal(&mut app, root, stops);
+    Dialog {
+        app,
+        root,
+        behind,
+        modal,
+        panel,
+        stops,
+    }
+}
+
+fn answerable(dialog: &mut Dialog) -> (Entity, Entity, Entity) {
+    let toast = raise(
+        &mut dialog.app,
+        dialog.root,
+        Toast::new("Gone")
+            .with_action("Undo")
+            .dismissible()
+            .with_duration(60.0),
+    );
+    let parts = refs_of(&dialog.app, toast);
+    (toast, parts.action().unwrap(), parts.close().unwrap())
+}
+
+fn tabs(app: &mut App, count: usize) -> Vec<Entity> {
+    (0..count)
+        .map(|_| {
+            press_key_on(app, KeyCode::Tab);
+            focused(app).unwrap()
+        })
+        .collect()
+}
+
+fn back_tabs(app: &mut App, count: usize) -> Vec<Entity> {
+    let shift = |app: &mut App, down: bool| {
+        let mut keys = app
+            .world_mut()
+            .get_resource_mut::<ButtonInput<KeyCode>>()
+            .unwrap();
+        if down {
+            keys.press(KeyCode::ShiftLeft);
+        } else {
+            keys.release(KeyCode::ShiftLeft);
+        }
+    };
+    shift(app, true);
+    let order = tabs(app, count);
+    shift(app, false);
+    order
+}
+
+#[test]
+fn tab_in_a_modal_goes_through_the_dialog_and_then_the_toast_and_back() {
+    let mut d = dialog(2);
+    let (_, action, close) = answerable(&mut d);
+    let (first, second) = (d.stops[0], d.stops[1]);
+    assert_eq!(focused(&d.app), Some(d.panel), "a new toast took the focus");
+    assert_eq!(
+        tabs(&mut d.app, 6),
+        [first, second, action, close, first, second]
+    );
+    assert!(d.app.world().get_resource::<InputFocusVisible>().unwrap().0);
+    assert_eq!(
+        back_tabs(&mut d.app, 5),
+        [first, close, action, second, first]
+    );
+}
+
+#[test]
+fn tab_in_a_modal_visits_the_showing_toasts_oldest_first() {
+    let mut d = dialog(1);
+    d.app.insert_resource(ToastLimit(3));
+    let stop = d.stops[0];
+    let raise_one = |d: &mut Dialog, toast| raise(&mut d.app, d.root, toast);
+    let long = |text| Toast::new(text).with_duration(60.0);
+    let first = raise_one(&mut d, long("A").with_action("Undo"));
+    raise_one(&mut d, long("Plain"));
+    let second = raise_one(&mut d, long("B").dismissible());
+    let waiting = raise_one(&mut d, long("C").with_action("Undo"));
+    assert_eq!(showing(&d.app, &[first, second, waiting]), [0, 1]);
+    let action = refs_of(&d.app, first).action().unwrap();
+    let close = refs_of(&d.app, second).close().unwrap();
+    assert_eq!(tabs(&mut d.app, 4), [stop, action, close, stop]);
+}
+
+#[test]
+fn tab_and_shift_tab_from_the_panel_of_a_modal_reach_the_dialog_and_the_last_toast() {
+    let mut d = dialog(2);
+    let (_, _, close) = answerable(&mut d);
+    assert_eq!(tabs(&mut d.app, 1), [d.stops[0]]);
+    focus_on(&mut d.app, d.panel);
+    assert_eq!(back_tabs(&mut d.app, 1), [close]);
+}
+
+#[test]
+fn tab_in_a_modal_without_a_stop_goes_from_the_panel_to_the_toast_and_back() {
+    let mut d = dialog(0);
+    let (_, action, close) = answerable(&mut d);
+    assert_eq!(tabs(&mut d.app, 4), [action, close, d.panel, action]);
+    focus_on(&mut d.app, d.panel);
+    assert_eq!(back_tabs(&mut d.app, 3), [close, action, d.panel]);
+}
+
+#[test]
+fn tab_in_stacked_modals_reaches_only_the_top_one_and_the_toast() {
+    let mut d = dialog(2);
+    let (_, _, top) = open_modal(&mut d.app, d.root, 1);
+    let (_, action, close) = answerable(&mut d);
+    assert_eq!(tabs(&mut d.app, 4), [top[0], action, close, top[0]]);
+}
+
+#[test]
+fn a_focus_on_a_toast_stays_beside_a_modal_and_one_behind_it_returns() {
+    let mut d = dialog(1);
+    let (_, action, close) = answerable(&mut d);
+    for button in [action, close] {
+        focus_on(&mut d.app, button);
+        frames(&mut d.app, 2);
+        assert_eq!(focused(&d.app), Some(button));
+    }
+    focus_on(&mut d.app, d.behind);
+    d.app.update();
+    assert_eq!(focused(&d.app), Some(d.panel));
+}
+
+#[test]
+fn a_toast_taken_with_the_keyboard_in_a_modal_gives_the_focus_back_to_the_dialog() {
+    for close_button in [false, true] {
+        let mut d = dialog(2);
+        let (toast, action, close) = answerable(&mut d);
+        focus_on(&mut d.app, d.stops[1]);
+        let order = tabs(&mut d.app, if close_button { 2 } else { 1 });
+        assert_eq!(
+            order.last(),
+            Some(if close_button { &close } else { &action })
+        );
+        press_key_on(&mut d.app, KeyCode::Enter);
+        settle(&mut d.app);
+        assert!(!alive(&d.app, toast));
+        let answers = &d.app.world().get_resource::<Answers>().unwrap().0;
+        assert_eq!(answers.len(), usize::from(!close_button));
+        assert_eq!(
+            d.app.world().get::<ModalState>(d.modal),
+            Some(&ModalState::Open)
+        );
+        assert_eq!(focused(&d.app), Some(d.stops[1]));
+    }
+}
+
+#[test]
+fn a_toast_goes_to_the_panel_when_the_stop_it_came_from_is_gone() {
+    let mut d = dialog(2);
+    let (_, action, _) = answerable(&mut d);
+    focus_on(&mut d.app, d.stops[1]);
+    focus_on(&mut d.app, action);
+    d.app.world_mut().entity_mut(d.stops[1]).despawn();
+    activate(&mut d.app, action);
+    settle(&mut d.app);
+    assert_eq!(focused(&d.app), Some(d.panel));
+}
+
+#[test]
+fn closing_a_modal_with_the_focus_in_a_toast_returns_to_the_opener_when_it_goes() {
+    for despawn in [false, true] {
+        let mut d = dialog(1);
+        let (toast, action, _) = answerable(&mut d);
+        focus_on(&mut d.app, d.stops[0]);
+        focus_on(&mut d.app, action);
+        if despawn {
+            d.app.world_mut().entity_mut(d.modal).despawn();
+        } else {
+            d.app
+                .world_mut()
+                .entity_mut(d.modal)
+                .insert(ModalState::Closed);
+        }
+        settle(&mut d.app);
+        assert_eq!(focused(&d.app), Some(action), "despawn: {despawn}");
+        activate(&mut d.app, action);
+        settle(&mut d.app);
+        assert!(!alive(&d.app, toast));
+        assert_eq!(focused(&d.app), Some(d.behind), "despawn: {despawn}");
+    }
+}
+
+#[test]
+fn a_modal_closed_by_the_toast_action_returns_the_focus_to_the_opener() {
+    for despawn in [false, true] {
+        let mut d = dialog(1);
+        let (toast, action, _) = answerable(&mut d);
+        let modal = d.modal;
+        d.app.world_mut().entity_mut(toast).observe(
+            move |_: On<ToastAction>, mut commands: Commands| {
+                if despawn {
+                    commands.entity(modal).despawn();
+                } else {
+                    commands.entity(modal).insert(ModalState::Closed);
+                }
+            },
+        );
+        assert_eq!(tabs(&mut d.app, 2), [d.stops[0], action]);
+        press_key_on(&mut d.app, KeyCode::Enter);
+        settle(&mut d.app);
+        assert!(!alive(&d.app, toast));
+        assert_eq!(focused(&d.app), Some(d.behind), "despawn: {despawn}");
+    }
+}
+
+#[test]
+fn escape_on_a_toast_leaves_the_modal_open() {
+    let mut d = dialog(1);
+    let (_, action, _) = answerable(&mut d);
+    focus_on(&mut d.app, action);
+    press_key_on(&mut d.app, KeyCode::Escape);
+    settle(&mut d.app);
+    assert_eq!(
+        d.app.world().get::<ModalState>(d.modal),
+        Some(&ModalState::Open)
+    );
+    assert_eq!(focused(&d.app), Some(action));
+}
+
+#[test]
+fn the_time_stops_while_the_focus_is_in_a_toast_beside_a_modal() {
+    let mut d = dialog(1);
+    let (toast, action, _) = answerable(&mut d);
+    focus_on(&mut d.app, action);
+    frames(&mut d.app, 250);
+    assert!(alive(&d.app, toast), "gone with the focus in it");
+    focus_on(&mut d.app, d.stops[0]);
+    frames(&mut d.app, 250);
+    assert!(!alive(&d.app, toast));
+}
+
+#[test]
+fn a_toast_inside_a_modal_is_listed_once() {
+    let mut d = dialog(0);
+    let body = d.app.world().get::<PanelRefs>(d.panel).unwrap().body();
+    let toast = Toast::new("In").with_action("Undo").with_duration(60.0);
+    let inside = raise(&mut d.app, body, toast);
+    let action = refs_of(&d.app, inside).action().unwrap();
+    assert_eq!(tabs(&mut d.app, 2), [action, action]);
+}
+
+#[test]
+fn closing_a_modal_returns_to_the_opener_also_when_the_stop_behind_the_toast_is_gone() {
+    for despawn in [false, true] {
+        let mut d = dialog(2);
+        let (toast, action, _) = answerable(&mut d);
+        focus_on(&mut d.app, d.stops[1]);
+        focus_on(&mut d.app, action);
+        d.app.world_mut().entity_mut(d.stops[1]).despawn();
+        settle(&mut d.app);
+        if despawn {
+            d.app.world_mut().entity_mut(d.modal).despawn();
+        } else {
+            d.app
+                .world_mut()
+                .entity_mut(d.modal)
+                .insert(ModalState::Closed);
+        }
+        settle(&mut d.app);
+        activate(&mut d.app, action);
+        settle(&mut d.app);
+        assert!(!alive(&d.app, toast));
+        assert_eq!(focused(&d.app), Some(d.behind), "despawn: {despawn}");
+    }
+}
+
+#[test]
+fn a_toast_action_that_drops_its_stop_and_closes_the_modal_returns_to_the_opener() {
+    let mut d = dialog(2);
+    let (toast, action, _) = answerable(&mut d);
+    let (modal, stop) = (d.modal, d.stops[1]);
+    d.app.world_mut().entity_mut(toast).observe(
+        move |_: On<ToastAction>, mut commands: Commands| {
+            commands.entity(stop).despawn();
+            commands.entity(modal).insert(ModalState::Closed);
+        },
+    );
+    focus_on(&mut d.app, stop);
+    assert_eq!(tabs(&mut d.app, 1), [action]);
+    press_key_on(&mut d.app, KeyCode::Enter);
+    settle(&mut d.app);
+    assert!(!alive(&d.app, toast));
+    assert_eq!(focused(&d.app), Some(d.behind));
 }

@@ -33,7 +33,9 @@ registry for checks (`App(Active(of: .., is: ..))`, `WidgetsCheck::Active`); a c
 (`tests/ron/keyboard_tab_order.ron`). A focused entity with the crate-private `RingOn(target)` (a `TextField`'s input) has the ring on its `RingTarget` (the field's box) whether the focus is visible or not, so a clicked field shows where the keys go. `keyboard_focus_ring_in_both_themes.ron` Tabs to "Change theme" and toggles the theme, to record the ring on both. The `*_keyboard_*.ron` files drive lists, palettes and the tab bar (`tabs_keyboard_switches_panel.ron`) with the arrow keys. The lists of closed combos are skipped by Tab, so the palette scenario Tabs 8 times.
 
 An open `Modal` is a modal `TabGroup` of its own that keeps the focus inside it; see
-[`docs/modules/modal.md`](../modules/modal.md).
+[`docs/modules/modal.md`](../modules/modal.md). The buttons of the showing toasts are the
+exception: Bevy's `TabNavigation` gathers only the modal's descendants, so `modal.rs` moves the
+focus between the dialog's ends and the toasts itself, before the key reaches the window.
 
 ## Tab groups of the app
 
