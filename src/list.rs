@@ -421,6 +421,12 @@ impl ItemView {
 #[relationship(relationship_target = NoteViews)]
 pub(crate) struct NoteViewOf(Entity);
 
+impl NoteViewOf {
+    pub(crate) const fn new(item: Entity) -> Self {
+        Self(item)
+    }
+}
+
 /// The views that show an item.
 #[derive(Component, Debug)]
 #[relationship_target(relationship = NoteViewOf)]
@@ -879,7 +885,8 @@ fn handle_mouse_events(
     theme: Res<Theme>,
 ) {
     // A drag can arrive after the pointer left the view, so it must not recolor it.
-    if matches!(t.event().kind, MouseKind::Click(_) | MouseKind::Drag { .. }) {
+    let kind = t.event().kind;
+    if matches!(kind, MouseKind::Click(_) | MouseKind::Drag { .. }) || kind.of_another_button() {
         return;
     }
     let Ok((
@@ -965,7 +972,7 @@ fn handle_custom_view_mouse_events(
     if !(pressed
         || matches!(
             t.event().kind,
-            MouseKind::Released(_) | MouseKind::Cancel(_)
+            MouseKind::Released(PointerButton::Primary) | MouseKind::Cancel(_)
         ))
     {
         return;

@@ -12,6 +12,7 @@ use accesskit::Role;
 use bevy::a11y::AccessibilityNode;
 use bevy::ecs::lifecycle::HookContext;
 use bevy::ecs::spawn::SpawnWith;
+use bevy::ecs::system::SystemParam;
 use bevy::ecs::template::TemplateContext;
 use bevy::ecs::world::DeferredWorld;
 use bevy::input::mouse::{MouseScrollPixelsPerLine, MouseScrollUnit, MouseWheel};
@@ -46,6 +47,7 @@ impl Plugin for ScrollAreaPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<TouchPans>()
             .add_observer(scroll_into_view)
+            .add_observer(scroll_rect_into_view)
             .add_observer(pan_with_finger)
             .add_observer(forget_pointer)
             .add_systems(First, close_presses)
@@ -373,7 +375,7 @@ fn handle_hover(
     mut commands: Commands,
 ) {
     let kind = trigger.event().kind;
-    if matches!(kind, MouseKind::Click(_) | MouseKind::Drag { .. }) {
+    if matches!(kind, MouseKind::Click(_) | MouseKind::Drag { .. }) || kind.of_another_button() {
         return;
     }
     let thumb = trigger.event().event_target();
@@ -415,72 +417,139 @@ fn restyle_thumbs_on_drag_change(
     }
 }
 
-/// Scrolls the [`ScrollContents`] around an entity just far enough to show it and its focus ring.
+/// Asks the areas around `entity` to show `rect`, in logical window pixels, as if it were a part
+/// of `entity`: for something with no node of its own.
+#[derive(EntityEvent, Clone, Copy, Debug)]
+pub(crate) struct ScrollRectIntoView {
+    pub(crate) entity: Entity,
+    pub(crate) rect: Rect,
+}
+
+/// The nodes a scroll-into-view reads and moves.
+#[derive(SystemParam)]
+struct Scrollers<'w, 's> {
+    nodes: Query<'w, 's, (&'static ComputedNode, &'static UiGlobalTransform)>,
+    parents: Query<'w, 's, &'static ChildOf>,
+    fixed_nodes: Query<'w, 's, (), With<FixedNode>>,
+    contents: Query<
+        'w,
+        's,
+        (&'static mut ScrollPosition, &'static Node),
+        Or<(With<ScrollContents>, With<FixedNode>)>,
+    >,
+}
+
+impl Scrollers<'_, '_> {
+    /// The window rect of a laid-out `entity`, in logical pixels.
+    fn rect_of(&self, entity: Entity) -> Option<Rect> {
+        let (computed, transform) = self.nodes.get(entity).ok()?;
+        let scale = computed.inverse_scale_factor();
+        Some(Rect::from_center_size(
+            transform.translation * scale,
+            computed.size() * scale,
+        ))
+    }
+
+    /// `rect` cut to what `area` shows of it, along the axes `area` scrolls.
+    fn clip(&self, area: Entity, mut rect: Rect) -> Rect {
+        let (Ok((_, node)), Some(view)) = (self.contents.get(area), self.rect_of(area)) else {
+            return rect;
+        };
+        if node.overflow.x == OverflowAxis::Scroll {
+            rect.min.x = rect.min.x.clamp(view.min.x, view.max.x);
+            rect.max.x = rect.max.x.clamp(view.min.x, view.max.x);
+        }
+        if node.overflow.y == OverflowAxis::Scroll {
+            rect.min.y = rect.min.y.clamp(view.min.y, view.max.y);
+            rect.max.y = rect.max.y.clamp(view.min.y, view.max.y);
+        }
+        rect
+    }
+
+    /// Scrolls every area above `from`, innermost first, to show `rect`, up to the first
+    /// [`FixedNode`]. Returns whether there was one to scroll.
+    fn show(&mut self, from: Entity, mut rect: Rect) -> bool {
+        let mut found = false;
+        let mut current = from;
+        while let Ok(area) = self.parents.get(current).map(ChildOf::parent) {
+            current = area;
+            if !self.contents.contains(area) {
+                continue;
+            }
+            let (Some(view), Ok((computed, _))) = (self.rect_of(area), self.nodes.get(area)) else {
+                break;
+            };
+            let max = max_scroll(computed);
+            let fixed = self.fixed_nodes.contains(area);
+            let Ok((mut scroll_position, node)) = self.contents.get_mut(area) else {
+                break;
+            };
+            let scrolls_x = node.overflow.x == OverflowAxis::Scroll;
+            let scrolls_y = node.overflow.y == OverflowAxis::Scroll;
+            if fixed && !scrolls_x && !scrolls_y {
+                break;
+            }
+            found = true;
+
+            let before = scroll_position.0;
+            // The rect's position already includes the current scroll position.
+            let local_top_left = rect.min - view.min + before;
+            let local_bottom_right = rect.max - view.min + before;
+            let size = view.size();
+            let mut after = before;
+            if scrolls_x {
+                if local_top_left.x < before.x {
+                    after.x = local_top_left.x.clamp(0.0, max.x);
+                } else if local_bottom_right.x > before.x + size.x {
+                    after.x = (local_bottom_right.x - size.x).clamp(0.0, max.x);
+                }
+            }
+            if scrolls_y {
+                if local_top_left.y < before.y {
+                    after.y = local_top_left.y.clamp(0.0, max.y);
+                } else if local_bottom_right.y > before.y + size.y {
+                    after.y = (local_bottom_right.y - size.y).clamp(0.0, max.y);
+                }
+            }
+            // Write only a position that moves: a spurious change closes a combo in an ancestor.
+            if after != before {
+                scroll_position.0 = after;
+                rect.min -= after - before;
+                rect.max -= after - before;
+            }
+            // A popup is placed in the window, not in the contents of the areas around it.
+            if fixed {
+                break;
+            }
+            rect = self.clip(area, rect);
+        }
+        found
+    }
+}
+
+/// Scrolls every [`ScrollContents`] around an entity just far enough to show it and its focus
+/// ring.
 ///
 /// Answers [`ScrollIntoView`]. An entity in a [`FixedNode`] scrolls that popup or nothing, never
 /// the area around it.
-fn scroll_into_view(
-    mut event: On<ScrollIntoView>,
-    nodes: Query<(&ComputedNode, &UiGlobalTransform)>,
-    parents: Query<&ChildOf>,
-    fixed_nodes: Query<(), With<FixedNode>>,
-    mut contents: Query<(&mut ScrollPosition, &Node), Or<(With<ScrollContents>, With<FixedNode>)>>,
-) {
+fn scroll_into_view(mut event: On<ScrollIntoView>, mut scrollers: Scrollers) {
     let target = event.entity;
     // A popup is placed in the window, not in the contents of the area it is a child of.
-    if fixed_nodes.contains(target) {
+    if scrollers.fixed_nodes.contains(target) {
         return;
     }
-    let Ok((target_computed, target_transform)) = nodes.get(target) else {
+    let Some(rect) = scrollers.rect_of(target) else {
         return;
     };
-    let Some(area) = parents
-        .iter_ancestors(target)
-        .find(|ancestor| contents.contains(*ancestor))
-    else {
-        return;
-    };
-    let Ok((area_computed, area_transform)) = nodes.get(area) else {
-        return;
-    };
-    let Ok((mut scroll_position, node)) = contents.get_mut(area) else {
-        return;
-    };
-    if fixed_nodes.contains(area)
-        && node.overflow.x != OverflowAxis::Scroll
-        && node.overflow.y != OverflowAxis::Scroll
-    {
-        return;
+    if scrollers.show(target, rect.inflate(FOCUS_RING_REACH)) {
+        event.propagate(false);
     }
-    event.propagate(false);
+}
 
-    let target_scale = target_computed.inverse_scale_factor();
-    let area_scale = area_computed.inverse_scale_factor();
-    let target_size = target_computed.size() * target_scale;
-    let area_size = area_computed.size() * area_scale;
-    // The target's position already includes its current scroll position.
-    let target_top_left = target_transform.translation * target_scale - target_size * 0.5;
-    let area_top_left = area_transform.translation * area_scale - area_size * 0.5;
-    let ring = Vec2::splat(FOCUS_RING_REACH);
-    let local_top_left = target_top_left - area_top_left + scroll_position.0 - ring;
-    let local_bottom_right = local_top_left + target_size + ring * 2.0;
-    let max = max_scroll(area_computed);
-
-    if node.overflow.x == OverflowAxis::Scroll {
-        let view = scroll_position.x;
-        if local_top_left.x < view {
-            scroll_position.x = local_top_left.x.clamp(0.0, max.x);
-        } else if local_bottom_right.x > view + area_size.x {
-            scroll_position.x = (local_bottom_right.x - area_size.x).clamp(0.0, max.x);
-        }
-    }
-    if node.overflow.y == OverflowAxis::Scroll {
-        let view = scroll_position.y;
-        if local_top_left.y < view {
-            scroll_position.y = local_top_left.y.clamp(0.0, max.y);
-        } else if local_bottom_right.y > view + area_size.y {
-            scroll_position.y = (local_bottom_right.y - area_size.y).clamp(0.0, max.y);
-        }
+/// Answers [`ScrollRectIntoView`].
+fn scroll_rect_into_view(event: On<ScrollRectIntoView>, mut scrollers: Scrollers) {
+    if !scrollers.fixed_nodes.contains(event.entity) {
+        scrollers.show(event.entity, event.rect);
     }
 }
 

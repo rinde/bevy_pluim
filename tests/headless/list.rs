@@ -6,7 +6,7 @@ use crate::helpers::{
     click_with, despawns_the_source_of_a_widget, headless_app, hold_key_on, hover_and_toggle_theme,
     item_label, item_views, items_of, label_of, mislabel, node_writes, pointer_over_or_out,
     points_a_live_selection_at_items_that_are_gone, press, press_key_on, press_with,
-    record_node_writes, rename, reset_accessibility_node, row_text, selected_colors,
+    record_node_writes, release_with, rename, reset_accessibility_node, row_text, selected_colors,
     selected_items, selection_labels, settle, settle_frames, spawn_drawn, spawn_item_source,
     spawn_palette, spawn_row, toggle_theme, views_of_list,
 };
@@ -1757,7 +1757,7 @@ fn a_secondary_or_middle_click_picks_no_custom_row_or_swatch() {
 fn a_secondary_or_middle_press_shows_no_custom_row_or_swatch_pressed() {
     let mut app = headless_app();
     let (list, _) = spawn_custom_list(&mut app, Selection::builder().zero_or_more());
-    let (_, swatches, _) = spawn_palette(&mut app, Selection::builder().zero_or_more());
+    let (palette, swatches, _) = spawn_palette(&mut app, Selection::builder().zero_or_more());
     let row = item_views(&app, list)[1];
     let (text, _) = nested(&app, row);
     let colors = *app.world().get_resource::<Theme>().unwrap().colors();
@@ -1783,11 +1783,49 @@ fn a_secondary_or_middle_press_shows_no_custom_row_or_swatch_pressed() {
     let pressed = border(&app);
     assert_eq!(background(&app, row), colors.selected_item);
     assert_ne!(pressed, resting);
-    for target in [text, swatches[0]] {
-        press_with(&mut app, target, PointerButton::Secondary, PointerId::Mouse);
+    for button in [PointerButton::Secondary, PointerButton::Middle] {
+        for target in [text, swatches[0]] {
+            press_with(&mut app, target, button, PointerId::Mouse);
+            assert_eq!(background(&app, row), colors.selected_item, "{button:?}");
+            assert_eq!(border(&app), pressed, "{button:?}");
+            release_with(&mut app, target, button, PointerId::Mouse);
+            assert_eq!(background(&app, row), colors.selected_item, "{button:?}");
+            assert_eq!(border(&app), pressed, "{button:?}");
+        }
     }
-    assert_eq!(background(&app, row), colors.selected_item, "still held");
-    assert_eq!(border(&app), pressed, "still held");
+    for target in [text, swatches[0]] {
+        click_with(&mut app, target, PointerButton::Primary, PointerId::Mouse);
+        release_with(&mut app, target, PointerButton::Primary, PointerId::Mouse);
+    }
+    assert!(
+        app.world().entity(row).contains::<Selected>(),
+        "still picks"
+    );
+    assert!(!selected_colors(&app, palette).is_empty(), "still picks");
+}
+
+#[test]
+fn another_button_leaves_the_pressed_look_of_a_held_default_row_alone() {
+    let mut app = headless_app();
+    let (_, views, _) = spawn_list(&mut app, Selection::builder().zero_or_more(), &["a", "b"]);
+    let row = views[1];
+    let resting = background(&app, row);
+    press(&mut app, row);
+    let pressed = background(&app, row);
+    assert_ne!(pressed, resting);
+
+    for button in [PointerButton::Secondary, PointerButton::Middle] {
+        press_with(&mut app, row, button, PointerId::Mouse);
+        assert_eq!(background(&app, row), pressed, "press {button:?}");
+        release_with(&mut app, row, button, PointerId::Mouse);
+        assert_eq!(background(&app, row), pressed, "release {button:?}");
+    }
+    click_with(&mut app, row, PointerButton::Primary, PointerId::Mouse);
+    release_with(&mut app, row, PointerButton::Primary, PointerId::Mouse);
+    assert!(
+        app.world().entity(row).contains::<Selected>(),
+        "still picks"
+    );
 }
 
 #[test]

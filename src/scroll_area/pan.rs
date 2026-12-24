@@ -62,6 +62,8 @@ enum PanTarget {
 
 #[derive(Debug, Default)]
 struct Pan {
+    /// Every node the press went down on, whatever it scrolls.
+    pressed: Vec<Entity>,
     /// The nodes under the finger when it went down that some scroll area scrolls.
     under: Vec<UnderFinger>,
     /// The nodes under the finger when it went down that belong to an [`OwnsTouchDrag`] widget.
@@ -85,7 +87,6 @@ type HitRank = (Reverse<isize>, FloatOrd);
 /// A node the finger went down on, with the scroll area above it.
 #[derive(Debug)]
 struct UnderFinger {
-    node: Entity,
     area: Entity,
     rank: HitRank,
     /// The area was flinging when the finger went down.
@@ -121,19 +122,39 @@ impl Pan {
         flinging: bool,
         hierarchy: &Query<(Option<&ChildOf>, Has<FixedNode>)>,
     ) {
+        self.pressed.push(node);
         match found {
             PanTarget::Nothing => return,
             PanTarget::OwnDrag(widget) => {
                 self.own_drags.push(OwnDragNode { node, widget, rank });
             }
             PanTarget::Area(area) => self.under.push(UnderFinger {
-                node,
                 area,
                 rank,
                 flinging,
             }),
         }
         self.target = self.resolve(hierarchy);
+    }
+
+    /// Ends the press on every node under the finger, inside the panned area or not, and on their
+    /// ancestors: a `Button` among them would fire on the lift. A widget that drags ends its own
+    /// press on [`DragTaken`], as another finger may hold it.
+    fn end_presses(
+        &self,
+        commands: &mut Commands,
+        pointer: PointerId,
+        hierarchy: &Query<(Option<&ChildOf>, Has<FixedNode>)>,
+    ) {
+        for &node in &self.pressed {
+            let own = self.own_drags.iter().find(|own| own.node == node);
+            let Some(first) = own.map_or(Some(node), |own| parent_in(hierarchy, own.widget)) else {
+                continue;
+            };
+            end_press(commands, pointer, first, Entity::PLACEHOLDER, |child| {
+                parent_in(hierarchy, child)
+            });
+        }
     }
 
     /// The area the nodes gathered so far pan, unless a widget inside it or in front of it keeps
@@ -224,8 +245,8 @@ pub(super) fn forget_pointer(
 }
 
 /// Scrolls the front-most scroll area under a finger, or the innermost one nested in it, as the
-/// finger drags, once it has moved past [`DRAG_THRESHOLD`], and ends the press the drag began on
-/// so the lift neither activates nor picks it.
+/// finger drags, once it has moved past [`DRAG_THRESHOLD`], and ends the press under the finger
+/// so the lift neither activates nor picks anything.
 ///
 /// A finger that goes down on an [`OwnsTouchDrag`] node inside that area, or in front of it,
 /// keeps its own drag and does not pan. One seen through the area gets a [`DragTaken`].
@@ -300,11 +321,7 @@ pub(super) fn pan_with_finger(
                     return;
                 }
                 pan.panning = true;
-                for hit in pan.under.iter().filter(|hit| hit.area == target) {
-                    end_press(&mut commands, event.pointer, hit.node, target, |child| {
-                        parent_in(&hierarchy, child)
-                    });
-                }
+                pan.end_presses(&mut commands, event.pointer, &hierarchy);
             }
             let delta = distance - pan.applied;
             pan.applied = distance;
@@ -503,8 +520,8 @@ pub(crate) fn step_flings(
     }
 }
 
-/// Stops the fling of the area a finger's press resolves to and ends the press there, so its
-/// lift activates nothing; as on iOS. Runs after the frame's pointer events, so the whole press is
+/// Stops the fling of the area a finger's press resolves to and ends the press under the finger,
+/// so its lift activates nothing; as on iOS. Runs after the frame's pointer events, so the whole press is
 /// gathered and `Pressed` is inserted.
 pub(super) fn catch_flings(
     mut pans: ResMut<TouchPans>,
@@ -523,11 +540,7 @@ pub(super) fn catch_flings(
         for offer in pan.offers(pointer) {
             commands.trigger(offer);
         }
-        for hit in pan.under.iter().filter(|hit| hit.area == area) {
-            end_press(&mut commands, pointer, hit.node, area, |child| {
-                parent_in(&hierarchy, child)
-            });
-        }
+        pan.end_presses(&mut commands, pointer, &hierarchy);
     }
 }
 

@@ -145,7 +145,9 @@ pointer button, so [`primary_press.rs`](../modules/primary_press.md) holds the o
 every one of the app: a secondary or middle press leaves no `Pressed`, fires no `Activate` (with
 or without `ActivateOnPress`), moves no slider and pages or drags no scroll bar. The same goes
 for a primary press on a widget while another button is held on it, and another button that
-starts to drag during a primary drag ends that drag.
+starts to drag during a primary drag ends that drag. A button whose press another button ends looks
+released. A list row and a scroll thumb stay held: another button's press or release leaves their
+pressed look.
 
 A button: `Pressed` while held, `Activate`
 on release over the button and on Enter / Space for a focused one, never while

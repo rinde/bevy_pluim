@@ -434,7 +434,9 @@ fn finish_setup(parts: In<Parts>, fields: Query<&TextFieldRefs>, mut commands: C
     commands
         .entity(input)
         .insert((FilterPart(root), OwnKeys))
-        .observe(on_key)
+        .observe(on_key);
+    commands
+        .entity(popup)
         .observe(popup::close_on_focus_lost(root));
     commands.entity(list).observe(on_list_focus);
     close_on_picks(&mut commands, root, list);

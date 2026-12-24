@@ -81,7 +81,7 @@ back to the value they had at the press, with a `ValueChange` (the slider's fina
 finger holds them or the slider is disabled. Until then they
 behave as ever, so a tap reaches them and a slider's track press jumps before a pan undoes it. A
 scroll bar seen through an area still drags. A press that moves more than
-`DRAG_THRESHOLD` becomes a pan and ends there: the buttons it went down on lose `Pressed`, a
+`DRAG_THRESHOLD` becomes a pan and ends there: the buttons under the finger, inside the area or not, lose `Pressed`, a
 `Cancel` restores their look, and `TouchPans` makes the producer in `lib.rs` drop the
 `MouseKind::Click` that would follow and the combos ignore its lift, so nothing it started on
 is activated, picked or closed. A `ListBox` picks on Bevy's `PointerClick`, which still follows
@@ -114,14 +114,18 @@ nothing for a list with no active row. A `VirtualList`'s active row may be
 pooled by no row, so `virtual_list.rs`'s `scroll_to_tabbed_row` scrolls to it
 by index instead, as for its arrow keys. Both run after the layout and, for a
 `ListBox`, the focus events of the frame with the Tab press, so a list already
-has its active row; a pointer press or other focus change scrolls nothing. It finds
-the `ScrollContents` above the entity and moves its `ScrollPosition` by the
-least that shows the entity, per axis only where the contents scroll and within
-`[0, max]`; an entity outside any scroll area is left alone, and so is one in a
+has its active row; a pointer press or other focus change scrolls nothing. It takes
+every `ScrollContents` above the entity, innermost first, and moves its `ScrollPosition`
+by the least that shows the entity, per axis only where the contents scroll and within
+`[0, max]`; each area further out shows what the one inside it shows of the entity, where
+that one's scroll leaves it. A `VirtualList` sends its active row the same way, as a
+rectangle (`ScrollRectIntoView`), after scrolling the nearest vertical area itself to where
+the row will be. An
+entity outside any scroll area is left alone, and so is one in a
 `FixedNode` (a combo's popup) inside one, since scrolling the area would not
 show it; a `FixedNode` that itself scrolls (a `Combo` or `ColorPaletteCombo` popup
-capped to the window height) has its own `ScrollPosition` moved instead, never the
-area's (`combo_taller_than_window_keyboard_scrolls_the_list.ron`; a `Popover` is one too). A
+capped to the window height) has its own `ScrollPosition` moved, and the areas inside it,
+never the ones around it (`combo_taller_than_window_keyboard_scrolls_the_list.ron`; a `Popover` is one too). A
 target that is itself a `FixedNode` scrolls nothing. It reads the
 entity's laid-out position, so it is one layout pass behind like the wheel's
 `ComputedNode`. The wheel is untouched, and so is the `Scrollbar`, which

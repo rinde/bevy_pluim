@@ -10,7 +10,7 @@ Read this before changing `src/progress_bar.rs`. When the module's behavior chan
 - `Progress` is the live state, a component of its own that a `ProgressBar` requires: `Progress::Done(0.0)` to `Done(1.0)`, or `Progress::Unknown`. It starts at `Done(0.0)`.
 - `Progress::fraction` is what the bar shows: a value outside 0 to 1 is clamped and one that is not a number is 0. The component keeps what the app wrote.
 - While `Unknown`, a piece of 30% of the track moves from side to side, one way in a second. It slides through `UiTransform`, so it does not run the layout.
-- The track is `ThemeColors::slider_track`, the fill `ThemeColors::accent`.
+- The track is `ThemeColors::slider_track`, the fill `ThemeColors::progress_fill`, which has 3:1 contrast with the track in both default themes.
 - 200 by 6 px unless the app's `Node` says otherwise.
 - It takes no input and is no tab stop.
 - Accessibility: `Role::ProgressIndicator` with the name, and the fraction as numeric value from 0 to 1; no value while `Unknown`.
