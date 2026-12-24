@@ -9,7 +9,9 @@ use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::ui_widgets::{ControlOrientation, Scrollbar};
 
-use super::{MIN_THUMB_LENGTH, ScrollBar, ScrollContents, ThumbData, ThumbFilter, theme_bar};
+use super::{
+    MIN_THUMB_LENGTH, ScrollBar, ScrollContents, ThumbData, ThumbFilter, max_scroll, theme_bar,
+};
 use crate::HoverLock;
 use crate::theme::{Theme, one_or_all};
 
@@ -66,11 +68,11 @@ pub(super) fn place_popup_scroll_bars(
             Val::Px(px) => px.max(0.0),
             _ => 0.0,
         };
-        let contents = computed.content_size().y.mul_add(scale, -bottom_padding);
+        let overflow = max_scroll(computed).y - bottom_padding;
         if visible < f32::EPSILON {
             continue;
         }
-        visibility.set_if_neq(if visible >= contents {
+        visibility.set_if_neq(if overflow <= 0.0 {
             Visibility::Hidden
         } else {
             Visibility::Inherited

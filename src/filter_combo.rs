@@ -30,7 +30,7 @@ use crate::list::{
 };
 use crate::popup::{self, ComboNames, PopupKind, PopupParts, ValueChanges};
 use crate::push_button::{NoDefaultHover, PushButton, PushButtonLabel, PushButtonRefs};
-use crate::scroll_area::popup_scroll_bar;
+use crate::scroll_area::{max_scroll, popup_scroll_bar};
 use crate::select::{ChangedItems, Item, PickedFor, Selection, SelectionParam, SelectionValue};
 use crate::stack_in_column;
 use crate::text_field::{OwnKeys, TextField, TextFieldChange, TextFieldRefs};
@@ -866,9 +866,7 @@ fn keep_active_in_view(
         };
         let scale = list_computed.inverse_scale_factor();
         let list_size = list_computed.size() * scale;
-        let max = ((list_computed.content_size() - list_computed.size()) * scale)
-            .max(Vec2::ZERO)
-            .y;
+        let max = max_scroll(list_computed).y;
         let mut position = scroll.0.y.clamp(0.0, max);
         if let Some(active) = filter.active
             && let Ok((row_computed, row_transform)) = nodes.get(active.view)

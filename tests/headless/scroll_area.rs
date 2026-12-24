@@ -15,6 +15,7 @@ use bevy::picking::backend::HitData;
 use bevy::picking::events::{Pointer, PointerClick, PointerDrag, PointerPress, PointerRelease};
 use bevy::picking::pointer::{PointerAction, PointerButton, PointerId};
 use bevy::prelude::*;
+use bevy::sprite::BorderRect;
 use bevy::ui::{ComputedNode, FixedNode, InteractionDisabled, Pressed, UiGlobalTransform};
 use bevy::ui_widgets::{
     Activate, ControlOrientation, ScrollIntoView, Scrollbar, ScrollbarDragState, ScrollbarThumb,
@@ -605,6 +606,40 @@ fn lay_out_scroll_contents(app: &mut App, size: Vec2, content_size: Vec2) {
 
 fn bar_visibility(app: &App, bar: Entity) -> Visibility {
     *app.world().get::<Visibility>(bar).unwrap()
+}
+
+#[test]
+fn a_popup_bar_shows_for_rows_that_overflow_by_no_more_than_the_borders() {
+    let mut app = headless_app();
+    let combo = app
+        .world_mut()
+        .spawn((
+            Combo,
+            Selection::builder()
+                .zero_or_one()
+                .build_with_items([Item::new("a".to_string())]),
+        ))
+        .id();
+    app.update();
+    let list = app.world().get::<ComboRefs>(combo).unwrap().list();
+    let bar = app
+        .world()
+        .get::<Children>(list)
+        .unwrap()
+        .iter()
+        .find(|child| app.world().get::<ScrollBar>(*child).is_some())
+        .unwrap();
+    for (height, expected) in [(99.0, Visibility::Inherited), (98.0, Visibility::Hidden)] {
+        app.world_mut().entity_mut(list).insert(ComputedNode {
+            size: Vec2::splat(100.0),
+            content_size: Vec2::new(98.0, height),
+            border: BorderRect::all(1.0),
+            inverse_scale_factor: 1.0,
+            ..default()
+        });
+        app.update();
+        assert_eq!(bar_visibility(&app, bar), expected, "{height}");
+    }
 }
 
 #[test]

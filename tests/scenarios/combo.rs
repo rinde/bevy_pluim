@@ -381,6 +381,29 @@ fn a_long_combo_first_shows_its_popup_in_place_with_the_selected_row_in_view() {
 }
 
 #[test]
+fn a_long_combo_popup_scrolls_its_last_row_inside_its_border() {
+    let (mut app, combo) = long_combo_app();
+    let list = app.world().get::<ComboRefs>(combo).unwrap().list();
+    app.world_mut().entity_mut(combo).insert(ComboState::Open);
+    settle(&mut app);
+    let rows = item_views(&app, list);
+    let inside = |app: &App| {
+        let computed = app.world().get::<ComputedNode>(list).unwrap();
+        computed
+            .border
+            .max_inset
+            .y
+            .mul_add(-computed.inverse_scale_factor(), edges(app, list).1)
+    };
+
+    send_key(&mut app, KeyCode::End, ButtonState::Pressed, false);
+    send_key(&mut app, KeyCode::End, ButtonState::Released, false);
+    settle(&mut app);
+    let bottom = edges(&app, rows[199]).1;
+    assert!(bottom <= inside(&app) + 0.1, "{bottom} {}", inside(&app));
+}
+
+#[test]
 fn a_key_right_after_opening_a_long_combo_keeps_the_active_row_in_view() {
     // The key arrives in the frame of the opening, and in each of the two after it.
     for frames_before_key in 0..3 {
