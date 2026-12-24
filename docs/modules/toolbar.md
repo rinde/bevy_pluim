@@ -33,4 +33,4 @@ Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.m
 
 - `a_structural_change_to_a_toolbar_keeps_its_buttons_and_regroups_the_dividers`, `a_toolbar_does_not_look_at_its_buttons_in_a_frame_without_a_change`, `toolbar_buttons_always_have_the_children_of_their_toolbars_style`, `a_toolbar_clears_and_refills_as_its_source_is_replaced_emptied_and_restored`.
 - `toolbar_touch.ron`.
-- Workload `toolbar-editing`.
+- Workloads `toolbar-editing`, `item-extras-idle`, `item-bare-idle`.

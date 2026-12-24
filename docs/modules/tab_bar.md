@@ -32,4 +32,4 @@ Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.m
 - `a_tab_bar_follows_only_the_selection_it_draws_from`, `a_tab_bar_slides_its_indicator_to_a_newly_selected_tab`, `changing_an_items_text_updates_its_tab_in_place`, `an_item_inserted_in_the_middle_puts_its_tab_there`, `reordering_items_reorders_their_tabs`, `a_tab_bar_added_after_its_selection_shows_its_tabs`, `a_tab_bar_is_cleared_when_the_source_behind_its_selection_is_despawned`, `a_hidden_tab_bar_gives_its_tabs_tab_index_minus_one_until_shown`, `tab_skips_a_tab_bar_in_a_hidden_stack_panel`, `replacing_one_bars_selection_restyles_only_that_bar`, `hovering_a_tab_restyles_only_its_bar`, `renaming_a_shared_item_updates_the_tab_of_every_bar_that_shows_it`.
 - `a_disabled_selected_tab_stays_selected` (`tests/scenarios/tab_bar.rs`, which has the UI plugin that announces `Selected`).
 - `tab_bar_accessible_tab_list.ron`, `tab_bar_touch_tap.ron`.
-- Workloads `tab-bars-idle`, `tab-items-adding`.
+- Workloads `tab-bars-idle`, `tab-items-adding`, `item-extras-idle`, `item-bare-idle`.
