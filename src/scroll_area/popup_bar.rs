@@ -10,7 +10,8 @@ use bevy::prelude::*;
 use bevy::ui_widgets::{ControlOrientation, Scrollbar};
 
 use super::{
-    MIN_THUMB_LENGTH, ScrollBar, ScrollContents, ThumbData, ThumbFilter, max_scroll, theme_bar,
+    MIN_THUMB_LENGTH, ScrollBar, ScrollContents, ThumbData, ThumbFilter, max_scroll, overflow,
+    theme_bar,
 };
 use crate::HoverLock;
 use crate::theme::{Theme, one_or_all};
@@ -23,6 +24,9 @@ use crate::theme::{Theme, one_or_all};
 #[derive(Component, Clone, Copy, Debug)]
 pub(crate) struct PopupScrollBar {
     list: Entity,
+    stand_in: Entity,
+    /// The position when the stand-in and the list last agreed.
+    shown: f32,
 }
 
 impl PopupScrollBar {
@@ -51,29 +55,86 @@ pub(crate) fn overlay_scroll_bar(target: Entity) -> impl Bundle {
     )
 }
 
+/// A child of a bar that stands in for what it scrolls, as its `Scrollbar` target.
+///
+/// `complete` gets the stand-in and returns the rest of the bar.
+pub(crate) fn scroll_stand_in<B: Bundle>(
+    name: &'static str,
+    complete: impl FnOnce(Entity) -> B + Send + Sync + 'static,
+) -> impl Bundle {
+    Children::spawn(SpawnWith(move |bar: &mut ChildSpawner| {
+        let bar_entity = bar.target_entity();
+        let stand_in = bar
+            .spawn((
+                Name::new(name),
+                ScrollPosition::default(),
+                ComputedNode::default(),
+            ))
+            .id();
+        bar.world_mut()
+            .entity_mut(bar_entity)
+            .insert(complete(stand_in));
+    }))
+}
+
 /// The bundle of a [`PopupScrollBar`] for `list`, a child of it.
 pub(crate) fn popup_scroll_bar(list: Entity) -> impl Bundle {
+    // Not `list` itself: Bevy's `Scrollbar` leaves the borders out of how far its target scrolls.
+    let stand_in = scroll_stand_in("PopupScrollProxy", move |stand_in| {
+        (
+            overlay_scroll_bar(stand_in),
+            PopupScrollBar {
+                list,
+                stand_in,
+                shown: 0.0,
+            },
+        )
+    });
     (
-        overlay_scroll_bar(list),
-        PopupScrollBar { list },
         Node {
             position_type: PositionType::Absolute,
             ..default()
         },
+        stand_in,
         ChildOf(list),
     )
 }
 
-/// Puts each popup bar at the right edge of the visible part of its list and shows it only
-/// while the list's rows overflow.
+/// Puts each popup bar at the right edge of the visible part of its list, shows it only while
+/// the list's rows overflow and keeps its stand-in and the list scrolled alike.
 pub(super) fn place_popup_scroll_bars(
-    lists: Query<(&ComputedNode, &ScrollPosition, &Node), Without<PopupScrollBar>>,
-    mut bars: Query<(&PopupScrollBar, &mut Node, &mut Visibility)>,
+    mut lists: Query<(&ComputedNode, &mut ScrollPosition, &Node), Without<PopupScrollBar>>,
+    mut bars: Query<(&mut PopupScrollBar, &mut Node, &mut Visibility)>,
+    mut stand_ins: Query<(&mut ScrollPosition, &mut ComputedNode), Without<Node>>,
 ) {
-    for (bar, mut node, mut visibility) in &mut bars {
-        let Ok((computed, position, list_node)) = lists.get(bar.list) else {
+    for (mut bar, mut node, mut visibility) in &mut bars {
+        let Ok((computed, mut position, list_node)) = lists.get_mut(bar.list) else {
             continue;
         };
+        if let Ok((mut dragged, mut stand_in_node)) = stand_ins.get_mut(bar.stand_in) {
+            // Bevy scrolls to `content_size - size`: give it what layout allows, borders included.
+            let size = computed.size();
+            let content = size + overflow(computed);
+            let scale = computed.inverse_scale_factor();
+            if stand_in_node.size != size
+                || stand_in_node.content_size != content
+                || stand_in_node.inverse_scale_factor.to_bits() != scale.to_bits()
+            {
+                stand_in_node.size = size;
+                stand_in_node.content_size = content;
+                stand_in_node.inverse_scale_factor = scale;
+            }
+            let by_bar = bar.shown.to_bits() != dragged.y.to_bits();
+            if by_bar && position.y.to_bits() != dragged.y.to_bits() {
+                position.y = dragged.y;
+            }
+            if dragged.y.to_bits() != position.y.to_bits() {
+                dragged.y = position.y;
+            }
+            if bar.shown.to_bits() != position.y.to_bits() {
+                bar.shown = position.y;
+            }
+        }
         let scale = computed.inverse_scale_factor();
         let visible = computed.size().y * scale;
         // Layout counts the bottom padding of a padded list as overflow; it is not.
@@ -81,11 +142,11 @@ pub(super) fn place_popup_scroll_bars(
             Val::Px(px) => px.max(0.0),
             _ => 0.0,
         };
-        let overflow = max_scroll(computed).y - bottom_padding;
+        let hidden_rows = max_scroll(computed).y - bottom_padding;
         if visible < f32::EPSILON {
             continue;
         }
-        visibility.set_if_neq(if overflow <= 0.0 {
+        visibility.set_if_neq(if hidden_rows <= 0.0 {
             Visibility::Hidden
         } else {
             Visibility::Inherited

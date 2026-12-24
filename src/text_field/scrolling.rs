@@ -17,7 +17,7 @@ use bevy::text::{EditableText, EditableTextSystems, TextEdit, TextLayoutInfo, ap
 use bevy::ui::{InteractionDisabled, UiSystems};
 
 use super::{TextField, TextFieldInput, TextFieldRefs};
-use crate::scroll_area::overlay_scroll_bar;
+use crate::scroll_area::{overlay_scroll_bar, scroll_stand_in};
 use crate::{MouseEvent, MouseKind};
 
 pub(super) fn build(app: &mut App) {
@@ -52,23 +52,15 @@ pub(super) fn build(app: &mut App) {
 /// The scroll bar of the field `field`, a child of it, with the node it scrolls.
 pub(super) fn scroll_bar(field: Entity) -> impl Bundle {
     // Bevy's `Scrollbar` scrolls a `ScrollPosition`, which the text does not have: this stands in.
-    let proxy = SpawnWith(move |bar: &mut ChildSpawner| {
-        let bar_entity = bar.target_entity();
-        let target = bar
-            .spawn((
-                Name::new("TextFieldScrollProxy"),
-                ScrollPosition::default(),
-                ComputedNode::default(),
-            ))
-            .id();
-        bar.world_mut().entity_mut(bar_entity).insert((
+    let stand_in = scroll_stand_in("TextFieldScrollProxy", move |target| {
+        (
             overlay_scroll_bar(target),
             TextScrollBar {
                 field,
                 target,
                 shown: 0.0,
             },
-        ));
+        )
     });
     (
         Name::new("TextFieldScrollBar"),
@@ -79,7 +71,7 @@ pub(super) fn scroll_bar(field: Entity) -> impl Bundle {
             bottom: Val::Px(0.0),
             ..default()
         },
-        Children::spawn(proxy),
+        stand_in,
         ChildOf(field),
     )
 }

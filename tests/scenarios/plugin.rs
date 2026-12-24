@@ -3,7 +3,6 @@
 use std::path::Path;
 
 use bevy::prelude::*;
-use bevy::ui::ComputedNode;
 use bevy_pluim::badge::Badge;
 use bevy_pluim::callout::Callout;
 use bevy_pluim::checkbox::Checkbox;
@@ -280,7 +279,8 @@ fn layout_of(app: &App, widget: Entity) -> Vec<(Vec2, Vec2)> {
     let mut found = Vec::new();
     let mut open = vec![widget];
     while let Some(entity) = open.pop() {
-        if app.world().get::<ComputedNode>(entity).is_some() {
+        // A scroll bar's stand-in has a `ComputedNode` but no place.
+        if app.world().get::<UiGlobalTransform>(entity).is_some() {
             let rect = laid_out(app, entity);
             found.push((rect.size(), rect.center() - origin));
         }
