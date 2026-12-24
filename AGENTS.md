@@ -160,7 +160,8 @@ which doc to open, and each doc links on to the design notes it relies on.
   benchmark; `scroll-flings-idle` and `scroll-flings-active` cover flings) and `gallery` (plays the scenario files in a window). See
   [`docs/examples.md`](docs/examples.md).
 - Tests: `tests/headless/` (behavior in a headless `App`, one module per widget),
-  `tests/reflection.rs` (type registry), `tests/logs.rs` (what the library logs), `tests/scenarios/` (one module per widget) and
+  `tests/reflection.rs` (type registry), `tests/readme.rs` (the README's widget list),
+  `tests/logs.rs` (what the library logs), `tests/scenarios/` (one module per widget) and
   `tests/ron_scenarios.rs` (scripted scenarios, `tests/ron/*.ron`), and the
   GPU-only `tests/recorded_scenarios_gpu.rs`. See
   [`docs/testing.md`](docs/testing.md).
@@ -366,7 +367,8 @@ comments use American English (`color`, `behavior`, `center`, `canceled`).
 3. A `theme_my_widgets` system in the pattern of "Styling comes from `Res<Theme>`".
 4. `MouseEvent` observers for hover and press.
 5. `pub mod my_widget;` and `add_plugins(MyWidgetPlugin)` in `lib.rs`.
-6. Its variants on a page of the `overview` example, a one-line row under
+6. Its variants on a page of the `overview` example, its name in the README's
+   list (`tests/readme.rs` checks it), a one-line row under
    [Modules](#modules) and a `docs/modules/my_widget.md` in the shape of the
    others.
 7. A `WidgetsSetup` screen for the scenarios: a variant in
