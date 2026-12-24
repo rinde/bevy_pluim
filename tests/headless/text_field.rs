@@ -3,7 +3,7 @@
 use crate::helpers::{focus_text_input, headless_app_with, input_text, press_text_key};
 use accesskit::{Invalid, Role};
 use bevy::a11y::AccessibilityNode;
-use bevy::clipboard::Clipboard;
+use bevy::clipboard::{Clipboard, ClipboardRead};
 use bevy::input::ButtonState;
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::input_focus::InputFocus;
@@ -524,6 +524,62 @@ fn pasting_respects_the_limits_of_a_text_field() {
     paste(&mut app, input, "123");
     assert_eq!(input_text(&app, input), "123");
     assert_eq!(changes(&app), ["123"]);
+}
+
+#[test]
+fn a_paste_into_a_field_of_one_line_turns_line_breaks_into_spaces() {
+    for (pasted, shown) in [
+        ("one\ntwo", "one two"),
+        ("one\r\ntwo\rthree", "one two three"),
+        ("one\n\ntwo", "one  two"),
+        ("one\u{2028}two\u{2029}three", "one two three"),
+        ("\r\none\r\n", "one"),
+    ] {
+        let (mut app, window, _, input) = text_field_app("");
+        focus_text_input(&mut app, input);
+        app.world_mut()
+            .get_resource_mut::<Clipboard>()
+            .unwrap()
+            .set_text(pasted)
+            .unwrap();
+        press_with_held(
+            &mut app,
+            window,
+            (KeyCode::ControlLeft, Key::Control),
+            KeyCode::KeyV,
+            Key::Character("v".into()),
+        );
+        assert_eq!(input_text(&app, input), shown, "{pasted:?}");
+        assert_eq!(changes(&app), [shown], "{pasted:?}");
+        app.world_mut()
+            .get_resource_mut::<InputFocus>()
+            .unwrap()
+            .clear();
+        app.update();
+        assert_eq!(log(&app).commits, [shown], "{pasted:?}");
+    }
+}
+
+#[test]
+fn a_paste_into_a_field_of_one_line_is_joined_before_the_limits_are_checked() {
+    let (mut app, _, field, input) = text_field_app("");
+    replace_field(&mut app, field, limited(""));
+    focus_text_input(&mut app, input);
+    paste(&mut app, input, "123\n");
+    assert_eq!(input_text(&app, input), "123");
+}
+
+#[test]
+fn a_paste_into_a_field_of_one_line_that_arrives_later_is_joined() {
+    let (mut app, _, _, input) = text_field_app("");
+    focus_text_input(&mut app, input);
+    // As the web leaves a read that Bevy has yet to insert.
+    app.world_mut()
+        .get_mut::<EditableText>(input)
+        .unwrap()
+        .pending_paste = Some(ClipboardRead::Ready(Ok("one\ntwo".into())));
+    app.update();
+    assert_eq!(input_text(&app, input), "one two");
 }
 
 #[test]

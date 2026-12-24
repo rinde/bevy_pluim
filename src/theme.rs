@@ -1024,6 +1024,20 @@ mod tests {
                 }
             }
             let tones = [Tone::Neutral, Tone::Warning, Tone::Danger];
+            for tone in tones {
+                for (pressed, hovered, on) in iproduct!([false, true], [false, true], [false, true])
+                {
+                    let state = ButtonState::new(false, pressed, hovered, Some(&ToggleState(on)));
+                    let look = push_button::look(&c, tone, state);
+                    let ratio = contrast_ratio(look.ink, look.background);
+                    if ratio < 4.5 {
+                        failures.push(format!(
+                            "{theme}: {tone:?} PushButton (pressed {pressed}, hovered {hovered}, \
+                             on {on}) is {ratio:.2}, needs 4.5"
+                        ));
+                    }
+                }
+            }
             let sizes = [
                 IconButtonSize::Regular,
                 IconButtonSize::Small,
