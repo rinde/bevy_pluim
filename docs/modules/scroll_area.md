@@ -16,6 +16,7 @@ Cross-cutting design: [scrolling](../design/scrolling.md).
 
 - `ScrollArea::bundle` (through `Commands`) or `ScrollArea::scene(contents, vertical, horizontal)` for `bsn!`, where `contents` is a factory `impl Fn() -> impl SceneList`. It runs on every build, so each area gets fresh contents and its own scroll bar targets; clone captured data inside the closure.
 - Put a `List` or palette in one to scroll it.
+- The end of a scroll (`max_scroll`) is where layout puts it, borders included. `ComputedNode::content_size` alone leaves them out. Bevy's headless scroll bar does too, so dragging a popup bar's thumb stops short of a bordered list's end by the border width.
 - `ScrollContents` has 3 px padding (`FOCUS_RING_REACH`) so an edge focus ring is not clipped; `scroll_into_view` counts it.
 - Accessibility: the area is a `Role::ScrollView`; bars and thumbs have no node.
 
@@ -43,7 +44,7 @@ An area clips to a rectangle. One at the bottom of a rounded `Card` needs the op
 
 ## Popup scroll bar
 
-`PopupScrollBar { list }` is the bar of a popup that scrolls itself (a capped combo list, a `Popover`). It is a child of it, inside its borders, above its rows (`ZIndex(1)`, so a press does not pick the row behind). `place_popup_scroll_bars` keeps it at the visible top and right edge, hidden while the rows fit. A press or release on it counts as inside the popup.
+`PopupScrollBar { list }` is the bar of a popup that scrolls itself (a capped combo list, a `Popover`). It is a child of it, inside its borders, above its rows (`ZIndex(1)`, so a press does not pick the row behind). `place_popup_scroll_bars` keeps it at the visible top and right edge, hidden while the rows fit inside the borders. A press or release on it counts as inside the popup.
 
 ## Touch
 

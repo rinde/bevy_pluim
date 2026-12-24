@@ -192,9 +192,12 @@ fn vertical_span(app: &App, entity: Entity) -> (f32, f32) {
 fn assert_active_in_view(app: &App, list: Entity, view: Entity) {
     let (top, bottom) = vertical_span(app, active_row(app, list).unwrap());
     let (view_top, view_bottom) = vertical_span(app, view);
-    // A popup's largest scroll position leaves out its 1 px border.
+    let computed = app.world().get::<ComputedNode>(view).unwrap();
+    let scale = computed.inverse_scale_factor();
+    let view_top = computed.border.min_inset.y.mul_add(scale, view_top);
+    let view_bottom = computed.border.max_inset.y.mul_add(-scale, view_bottom);
     assert!(
-        top >= view_top - 0.5 && bottom <= view_bottom + 1.5,
+        top >= view_top - 0.5 && bottom <= view_bottom + 0.5,
         "row {top}..{bottom} is outside {view_top}..{view_bottom}"
     );
 }

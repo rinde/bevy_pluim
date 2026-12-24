@@ -23,6 +23,7 @@ use crate::list::{
     SEPARATED_LIST_PADDING, SEPARATED_RING_WIDTH, SEPARATED_ROW_GAP, item_border, row_background,
     sync_selected,
 };
+use crate::scroll_area::max_scroll;
 use crate::select::{Item, SelectionParam};
 use crate::theme::{Theme, one_or_all};
 use crate::{HoverLock, MouseEvent, MouseKind};
@@ -557,8 +558,7 @@ impl Views<'_, '_> {
             area: Some(area),
             offset: list_top - area_top + laid_out_scroll,
             scroll: scroll.y,
-            max_scroll: ((area_computed.content_size().y - area_computed.size().y) * area_scale)
-                .max(0.0),
+            max_scroll: max_scroll(area_computed).y,
             height: area_height,
         })
     }

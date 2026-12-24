@@ -456,7 +456,7 @@ fn scroll_into_view(
     let ring = Vec2::splat(FOCUS_RING_REACH);
     let local_top_left = target_top_left - area_top_left + scroll_position.0 - ring;
     let local_bottom_right = local_top_left + target_size + ring * 2.0;
-    let max = ((area_computed.content_size() - area_computed.size()) * area_scale).max(Vec2::ZERO);
+    let max = max_scroll(area_computed);
 
     if node.overflow.x == OverflowAxis::Scroll {
         let view = scroll_position.x;
@@ -618,9 +618,13 @@ fn scroll_by(
     }
 }
 
-/// How far the contents of `computed` overflow it, in logical pixels.
-fn max_scroll(computed: &ComputedNode) -> Vec2 {
-    ((computed.content_size() - computed.size()) * computed.inverse_scale_factor()).max(Vec2::ZERO)
+/// The largest scroll position of `computed` that layout allows, in logical pixels.
+// `content_size` omits the borders: dropping them here stops short of the end.
+pub(crate) fn max_scroll(computed: &ComputedNode) -> Vec2 {
+    let size = computed.size();
+    let border = computed.border.min_inset + computed.border.max_inset;
+    let overflow = computed.content_size() + computed.scrollbar_size.min(size) + border - size;
+    (overflow * computed.inverse_scale_factor()).max(Vec2::ZERO)
 }
 
 /// Buffers [`update_scroll_position`] keeps between frames.
