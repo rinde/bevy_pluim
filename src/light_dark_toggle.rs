@@ -2,12 +2,10 @@
 
 use accesskit::Role;
 use bevy::a11y::AccessibilityNode;
-use bevy::asset::RenderAssetUsages;
 use bevy::ecs::lifecycle::HookContext;
 use bevy::ecs::world::DeferredWorld;
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
-use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::ui::{InteractionDisabled, Selected};
 use bevy::ui_widgets::{Activate, Button};
 use bevy::window::{PrimaryWindow, WindowTheme, WindowThemeChanged};
@@ -17,7 +15,7 @@ use crate::button::restyle_on;
 use crate::focus::{
     AccessibilitySync, RovingGroup, RovingItem, TabStop, sync_label, sync_role, sync_toggled,
 };
-use crate::glyph_images::{GlyphKey, shared};
+use crate::glyph_images::{GLYPH_SIZE, GlyphKey, box_distance, from_distance, shared};
 use crate::indicator::{self, Indicator};
 use crate::list::sync_selected;
 use crate::segmented_control::segment_colors;
@@ -28,7 +26,6 @@ const OPTION_SIDE_PADDING: f32 = 10.0;
 const TRACK_PADDING: f32 = 3.0;
 const OPTION_GAP: f32 = 2.0;
 const ICON_GAP: f32 = 6.0;
-const ICON_SIZE: u32 = 16;
 const OPTION_FONT_SIZE: f32 = 13.0;
 const DEFAULT_NAME: &str = "Theme";
 
@@ -402,8 +399,8 @@ impl LightDarkToggle {
                         OptionIcon,
                         ImageNode::new(icon.unwrap_or_default()),
                         Node {
-                            width: Val::Px(ICON_SIZE as f32),
-                            height: Val::Px(ICON_SIZE as f32),
+                            width: Val::Px(GLYPH_SIZE),
+                            height: Val::Px(GLYPH_SIZE),
                             margin: UiRect::right(Val::Px(ICON_GAP)),
                             ..default()
                         },
@@ -436,14 +433,9 @@ fn segment_distance(p: Vec2, a: Vec2, b: Vec2) -> f32 {
     p.distance(a + ab * t)
 }
 
-fn box_distance(p: Vec2, half: Vec2) -> f32 {
-    let q = p.abs() - half;
-    q.max(Vec2::ZERO).length() + q.x.max(q.y).min(0.0)
-}
-
 /// The signed distance of a point of the icon to the shape: negative inside.
 fn shape_distance(icon: Glyph, p: Vec2) -> f32 {
-    let center = Vec2::splat(ICON_SIZE as f32 / 2.0);
+    let center = Vec2::splat(GLYPH_SIZE / 2.0);
     match icon {
         Glyph::Sun => {
             let disc = p.distance(center) - 3.2;
@@ -469,33 +461,7 @@ fn shape_distance(icon: Glyph, p: Vec2) -> f32 {
 }
 
 fn icon_image(icon: Glyph) -> Image {
-    let mut data = vec![0u8; (ICON_SIZE * ICON_SIZE * 4) as usize];
-    for y in 0..ICON_SIZE {
-        for x in 0..ICON_SIZE {
-            let p = Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
-            let coverage = (0.5 - shape_distance(icon, p)).clamp(0.0, 1.0);
-            let at = ((y * ICON_SIZE + x) * 4) as usize;
-            if let Some(pixel) = data.get_mut(at..at + 4) {
-                #[expect(
-                    clippy::cast_sign_loss,
-                    reason = "coverage is clamped to 0..=1, so the alpha is 0..=255"
-                )]
-                let alpha = (coverage * 255.0).round() as u8;
-                pixel.copy_from_slice(&[255, 255, 255, alpha]);
-            }
-        }
-    }
-    Image::new(
-        Extent3d {
-            width: ICON_SIZE,
-            height: ICON_SIZE,
-            depth_or_array_layers: 1,
-        },
-        TextureDimension::D2,
-        data,
-        TextureFormat::Rgba8UnormSrgb,
-        RenderAssetUsages::default(),
-    )
+    from_distance(|p| shape_distance(icon, p))
 }
 
 fn preference_or_system_changed(

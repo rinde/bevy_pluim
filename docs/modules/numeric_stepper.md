@@ -63,7 +63,7 @@ Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.m
 ## Typing
 
 - A click or tap on the value, or F2 on a focused button (not a repeat; Enter is that button's `Activate`), opens a `TextField` `ScrubEditor` named by the stepper's `name`, else "Value", empty with the value as placeholder, in place of the label.
-- Enter, or a press or tap elsewhere, sets the leading number of the text (`parse_number`; `set_number` clamps and rounds integers, no snapping; no number changes nothing). Escape leaves the value.
+- Enter, or a press or tap elsewhere, sets the leading number of the text (`parse_number`: a point is the decimal point, and so is a comma when the text has one comma and no point, so "7,5" is 7.5 and "1,000" is 1; `set_number` clamps and rounds integers, no snapping; no number changes nothing). Escape leaves the value.
 - Closing with the focus unclaimed returns it to the part that had it (`ScrubEditor::restore_focus`).
 - While the editor is open, the keys above and scrubbing leave the stepper alone. It is closed in `Last`, after the focus-loss commit.
 

@@ -29,6 +29,7 @@ pub mod color_palette_combo;
 pub mod color_push_button;
 pub mod combo;
 pub mod confirm_dialog;
+pub mod context_menu;
 pub(crate) mod disabled;
 pub mod divider;
 pub mod filter_chips;
@@ -102,6 +103,7 @@ use crate::color_palette_combo::ColorPaletteComboPlugin;
 use crate::color_push_button::ColorPushButtonPlugin;
 use crate::combo::ComboPlugin;
 use crate::confirm_dialog::ConfirmDialogPlugin;
+use crate::context_menu::ContextMenuPlugin;
 use crate::disabled::DisabledPlugin;
 use crate::divider::DividerPlugin;
 use crate::filter_chips::FilterChipsPlugin;
@@ -167,6 +169,7 @@ impl Plugin for WidgetsPlugin {
             .add_plugins(PopupPlugin)
             .add_plugins(PopoverPlugin)
             .add_plugins(MenuPlugin)
+            .add_plugins(ContextMenuPlugin)
             .add_plugins(ComboPlugin)
             .add_plugins(ThemeEditorPlugin)
             .add_plugins(FilterComboPlugin)
@@ -368,8 +371,10 @@ struct MouseEvent {
     entity: Entity,
     kind: MouseKind,
     pointer: PointerId,
-    /// The camera and depth of the hit a press came from.
+    /// The camera and depth of the hit a press or click came from.
     press_hit: Option<(Entity, f32)>,
+    /// Where the pointer is, in logical pixels of its render target.
+    position: Vec2,
 }
 
 impl MouseEvent {
@@ -420,6 +425,10 @@ impl ToMouseEvent for PointerRelease {
 impl ToMouseEvent for PointerClick {
     fn to_mouse_kind(&self) -> MouseKind {
         MouseKind::Click(self.button)
+    }
+
+    fn press_hit(&self) -> Option<(Entity, f32)> {
+        Some((self.hit.camera, self.hit.depth))
     }
 }
 
@@ -491,6 +500,7 @@ fn restore_hover(
             kind: MouseKind::Over,
             pointer: PointerId::Mouse,
             press_hit: None,
+            position: Vec2::ZERO,
         });
     }
 }
@@ -522,6 +532,7 @@ fn observer_transformer<E>(
             kind,
             pointer,
             press_hit: trigger.event().press_hit(),
+            position: trigger.event().pointer().location().position,
         });
     }
 }
@@ -544,6 +555,7 @@ fn end_press(
             kind: MouseKind::Cancel(CancelCause::Widget),
             pointer,
             press_hit: None,
+            position: Vec2::ZERO,
         });
         if entity == last {
             break;
@@ -573,6 +585,7 @@ mod tests {
             kind,
             pointer,
             press_hit: None,
+            position: Vec2::ZERO,
         }
     }
 

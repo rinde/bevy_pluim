@@ -67,6 +67,15 @@ home-made `Float`, not `bevy_ui_widgets`' `MenuButton` / popover: that would
 change positioning, z-index and outside-click behavior, so it is a ticket of
 its own if wanted.
 
+## A list popup is at least as wide as its button
+
+The popup of a `Combo` and a `FilterCombo` takes the button's width as its `min_width`, so short
+options do not leave a narrow strip under a wide button and each row takes the pointer over the
+whole width; a longer option still widens it. `place` sets it on every placement, so it follows a
+button that changes while open, a frame later. The window clamp counts that width before layout has
+applied it, so a popup at the right edge does not leave the window in the frame its button widens.
+A palette popup keeps the width of its swatches, and a `Popover` the width of its contents.
+
 ## An ancestor scrolling closes a combo's popup; a resize does not
 
 `Combo`, `FilterCombo` and `ColorPaletteCombo` share one policy. When the `ScrollPosition` of
@@ -105,6 +114,15 @@ are the popover's. The popover takes the focus when it opens; `sync_state` marks
 and once it shows, `focus_opened_menus` moves the focus on to the menu's first enabled entry. Only
 then, so that Shift+Tab can still reach the popover and leave it. It waits for the popover to show,
 since a roving group moves the focus off a hidden item.
+
+## A context menu is a popover opened at a point
+
+A [`ContextMenu`](../modules/context_menu.md) opens the popover around its menu with `AtPoint` on
+it: `PopupPlacement::place` then puts it at the point with `fit_at_point`, not beside an anchor.
+While open, its `PopupParts::button` is the node with the `ContextMenu`, so scrolling around that
+node, hiding it and despawning it close the menu, but a press on it counts as outside (it is no
+button that toggles) and the anchor's accessibility node is left alone. Closing restores the
+popover's own anchor.
 
 ## Hiding a combo closes its popup
 

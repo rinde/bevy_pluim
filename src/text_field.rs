@@ -133,6 +133,8 @@ fn own_node() -> Node {
 /// Insert [`InteractionDisabled`] on the field to disable it: it cannot be edited or focused by
 /// a click or Tab, and one that has the focus gives it up without a [`TextFieldCommit`].
 ///
+/// Copy and paste reach other programs only with Bevy's `system_clipboard` feature, or on the web.
+///
 /// `max_characters` and `filter` refuse a typed or pasted edit as a whole, without a
 /// [`TextFieldChange`]. They do not apply to `value`, which is shown as it is and logged with
 /// `error!` when it breaks one.

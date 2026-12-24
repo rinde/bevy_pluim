@@ -56,6 +56,27 @@ pub(super) fn feedback(spawner: In<StackChildSpawner>, icon: Res<Icon>, mut comm
                         })
                     })
                     --
+                    @variant("Toast: information", bsn! {
+                        ~{PushButton::from_label("Inform")}
+                        on(|_: On<Activate>, mut commands: Commands, root: Single<Entity, With<UiRoot>>| {
+                            commands.spawn((Toast::new("The timetable was updated").with_tone(ToastTone::Info), ChildOf(*root)));
+                        })
+                    })
+                    --
+                    @variant("Toast: warning", bsn! {
+                        ~{PushButton::from_label("Warn")}
+                        on(|_: On<Activate>, mut commands: Commands, root: Single<Entity, With<UiRoot>>| {
+                            commands.spawn((Toast::new("A train waits at the junction").with_tone(ToastTone::Warning), ChildOf(*root)));
+                        })
+                    })
+                    --
+                    @variant("Toast: problem", bsn! {
+                        ~{PushButton::from_label("Fail")}
+                        on(|_: On<Activate>, mut commands: Commands, root: Single<Entity, With<UiRoot>>| {
+                            commands.spawn((Toast::new("Could not save the file").with_tone(ToastTone::Problem), ChildOf(*root)));
+                        })
+                    })
+                    --
                     @variant("Progress bar", bsn! {
                         ~{ProgressBar::new("Loading map")}
                         ~{Progress::Done(0.4)}
@@ -260,6 +281,10 @@ pub(super) fn fill_modals(
         commands.entity(modal).remove::<DemoModal>();
         commands.spawn((
             Label::regular("Trains on it stop at the next station."),
+            Node {
+                align_self: AlignSelf::Center,
+                ..default()
+            },
             ChildOf(panel.body()),
         ));
         commands.spawn((

@@ -15,7 +15,7 @@ Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.m
 - A changed item text updates in place; inserted or reordered items are ordered without respawning; a second tab of one item is despawned.
 - The bar can be inserted before or after its `Selection`.
 - `InteractionDisabled` goes on the bar: no click, tap or key picks, also not on a tab added later, and there is no tab stop. It is not passed on to the tabs, as Bevy unselects a disabled tab. A tab can be disabled by itself ([disabled widgets](../design/keyboard-focus.md#disabled-widgets)).
-- Touch: a tap picks, a finger that slides off picks nothing, no hover look stays, and the roving stop follows the tap.
+- Touch: a tap picks, a finger that slides off, pans a scroll area or has opened a [context menu](context_menu.md) picks nothing (`keep_panned_clicks_from_tab_list` holds the click back from Bevy's tab list), no hover look stays, and the roving stop follows the tap.
 - Accessibility: `Role::TabList`; each `Role::Tab` labeled with its text, `selected` while it is `SelectedTab`.
 - It owns these fields of its `Node`, also when the app brings the `Node`: `padding`, `column_gap` and `align_items`. A value the app gave one at spawn is kept; every other field is the app's.
 - Look when disabled (see [disabled](disabled.md#look)): a disabled tab, and every tab of a disabled bar, has `text_disabled` text and no hover look. A disabled bar keeps the indicator behind its selected tab; Bevy unselects a tab that is disabled itself, so that one loses it.

@@ -32,7 +32,9 @@ use bevy::ui_widgets::{Activate, ActiveDescendant};
 
 use crate::HoverLock;
 use crate::color_palette;
-use crate::float::{Float, UiViewport, WINDOW_MARGIN, fit_vertically, keep_in_window_x};
+use crate::float::{
+    Float, UiViewport, VerticalFit, WINDOW_MARGIN, fit_at_point, fit_vertically, keep_in_window_x,
+};
 use crate::focus::{
     FOCUS_RING_REACH, HiddenDirty, Unreachable, clear_label, collect_hidden_changes, is_hidden,
     sync_controls, sync_label, sync_role, sync_value,
@@ -269,6 +271,11 @@ pub(crate) enum PopupPhase {
     Sleeping,
 }
 
+/// On a popover opened at a point rather than beside its anchor, until it closes: the point, in
+/// UI coordinates. Its [`PopupParts::button`] is then the node it was opened on.
+#[derive(Component, Debug, Copy, Clone)]
+pub(crate) struct AtPoint(pub(crate) Vec2);
+
 /// Toggles `combo` when its button activates.
 pub(crate) fn toggle_on_activate(
     combo: Entity,
@@ -397,7 +404,7 @@ pub(crate) fn close_on_focus_lost(
         }
         if open {
             // The release on the button toggles the popup; closing here would reopen it.
-            if pointers.pressed_over(parts.button) {
+            if !pointers.points.contains(parts.popup) && pointers.pressed_over(parts.button) {
                 // A release elsewhere leaves it open, where Escape still has to reach it.
                 if focus.get().is_none_or(|new| new == parts.button) {
                     focus.set(parts.focus, FocusCause::Navigated);
@@ -658,6 +665,7 @@ pub(crate) struct PopupPointers<'w, 's> {
     parents: Query<'w, 's, &'static ChildOf>,
     bars: Query<'w, 's, &'static PopupScrollBar>,
     pans: Res<'w, TouchPans>,
+    points: Query<'w, 's, (), With<AtPoint>>,
 }
 
 impl PopupPointers<'_, '_> {
@@ -760,7 +768,9 @@ fn close_on_outside_click(
             if !just_opened
                 && closes_on_outside_release(
                     popup.is_open(),
-                    pointers.touched(&release, parts.button),
+                    // The node a context menu was opened on is no button of its.
+                    !pointers.points.contains(parts.popup)
+                        && pointers.touched(&release, parts.button),
                     pointers.touched(&release, parts.popup)
                         || pointers.touched_scroll_bar(&release, parts.list),
                 )
@@ -870,6 +880,7 @@ pub(crate) struct PopupPlacement<'w, 's> {
     children: Query<'w, 's, &'static Children>,
     parents: Query<'w, 's, &'static ChildOf>,
     scrolls: Query<'w, 's, &'static mut ScrollPosition>,
+    points: Query<'w, 's, &'static AtPoint>,
 }
 
 type RowData = (
@@ -912,33 +923,53 @@ impl PopupPlacement<'_, '_> {
             PopupKind::Popover => (popup_size.x, POPOVER_GAP),
             PopupKind::List | PopupKind::Filter => (button_size.x, 0.0),
         };
-        let left = Val::Px(keep_in_window_x(
-            button_center.x - width / 2.0,
-            popup_size.x,
-            target.x,
-            WINDOW_MARGIN,
-        ));
-        let fit = fit_vertically(
-            button_center.y - button_size.y / 2.0,
-            button_center.y + button_size.y / 2.0,
-            gap,
-            full_height,
-            target.y,
-        );
+        let as_wide_as_button = matches!(parts.kind, PopupKind::List | PopupKind::Filter);
+        let (left, fit) = if let Ok(&AtPoint(point)) = self.points.get(parts.popup) {
+            let size = Vec2::new(popup_size.x, full_height);
+            let fit = fit_at_point(point, Vec2::ZERO, size, target);
+            (
+                fit.left,
+                VerticalFit {
+                    top: fit.top,
+                    max_height: fit.max_height,
+                },
+            )
+        } else {
+            // The layout that sized the popup may predate its `min_width`.
+            let laid_out_width = if as_wide_as_button {
+                popup_size.x.max(button_size.x)
+            } else {
+                popup_size.x
+            };
+            let left = keep_in_window_x(
+                button_center.x - width / 2.0,
+                laid_out_width,
+                target.x,
+                WINDOW_MARGIN,
+            );
+            let fit = fit_vertically(
+                button_center.y - button_size.y / 2.0,
+                button_center.y + button_size.y / 2.0,
+                gap,
+                full_height,
+                target.y,
+            );
+            (left, fit)
+        };
+        let left = Val::Px(left);
         let top = Val::Px(fit.top);
         let max_height = Val::Px(if parts.kind == PopupKind::Palette {
             fit.max_height.min(PALETTE_MAX_HEIGHT)
         } else {
             fit.max_height
         });
-        // The filter popup is as wide as its button at least and scrolls in its list.
-        let filter = parts.kind == PopupKind::Filter;
-        let min_width = if filter {
+        let min_width = if as_wide_as_button {
             Val::Px(button_size.x)
         } else {
             node.min_width
         };
-        let overflow_y = if filter {
+        // The filter popup scrolls in its list.
+        let overflow_y = if parts.kind == PopupKind::Filter {
             node.overflow.y
         } else {
             OverflowAxis::Scroll
