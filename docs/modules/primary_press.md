@@ -26,7 +26,7 @@ Bevy's observers run in no set order with ours, and all see the world as it was 
 
 ## Tests
 
-- `tests/headless/button.rs`: which buttons activate, on press too, with Bevy's observers added before and after the library's.
+- `tests/headless/button.rs`: which clicks and taps activate a button, with Bevy's observers added before and after the library's, and which presses activate an `ActivateOnPress` button.
 - `tests/headless/checkbox.rs`, `checkbox_touch.ron`: rejected buttons, pans and long presses on a checkbox.
 - `tests/headless/slider.rs`: `a_secondary_or_middle_press_or_drag_leaves_a_slider_alone` and the tests after it.
 - `tests/headless/scroll_area.rs`: `only_a_primary_press_or_a_finger_drives_a_scroll_bar`.
