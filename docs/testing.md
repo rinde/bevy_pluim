@@ -66,6 +66,15 @@ systems (like `breadcrumbs.rs`'s `selection_change`) react. Register
 If a widget can't be exercised headlessly because it needs a render or text
 plugin, note it in the PR rather than pulling in a window.
 
+## Entity counts
+
+What a widget costs depends mostly on how many entities it has, because Bevy goes through all of them. `tests/headless/entity_counts.rs` spawns each widget with a fixed content and compares the number of entities it adds with `TABLE` in that file.
+
+- **What counts.** The widget's own entity, its parts, its popups (also those outside its tree) and its observers. What the app brings does not: items, anchors and parents. A first instance is spawned before the count, so what an app has once is left out.
+- **Per item.** A row of a widget with items also holds what each item adds, measured by spawning twice as many. It is 0 where items add nothing: a closed `Combo` or `ColorPaletteCombo`, and a `VirtualList`, which pools its rows.
+- **A count differs.** Higher and lower both fail, and the message names the row, the field (`total` or `per_item`) and the new number. Change it and give the reason in the pull request.
+- **A new widget.** Each `pub mod` of `lib.rs` needs a row, or a place in `NOT_WIDGETS`; add a second row for a second widget in one module.
+
 ## Writing a scenario
 
 A scenario drives the widgets with scripted pointer and keyboard input through

@@ -373,6 +373,8 @@ comments use American English (`color`, `behavior`, `center`, `canceled`).
    `tests/widgets_setup/mod.rs`, added to the smoke test in
    `tests/scenarios.rs`, and its notes under the screens of
    [`docs/scenario-files.md`](docs/scenario-files.md).
+8. A row in the table of `tests/headless/entity_counts.rs`, see
+   [Entity counts](docs/testing.md#entity-counts).
 
 ## Running things
 
