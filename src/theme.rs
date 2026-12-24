@@ -715,8 +715,6 @@ mod tests {
         assert!((contrast_ratio(Color::WHITE, Color::WHITE) - 1.0).abs() < 0.001);
     }
 
-    /// Exempt: `text_disabled`, `text_tertiary` and the decorative colors (`border`, `divider`,
-    /// `chip_border`, `accent_subtle_bar`, `slider_track`).
     #[test]
     fn a_selected_row_is_colored_unlike_a_hovered_one() {
         for c in [DEFAULT_LIGHT_THEME_COLORS, DEFAULT_DARK_THEME_COLORS] {
@@ -726,6 +724,8 @@ mod tests {
         }
     }
 
+    /// Exempt: `text_disabled`, `text_tertiary` and the decorative colors (`border`, `divider`,
+    /// `chip_border`, `accent_subtle_bar`, `slider_track`).
     #[test]
     fn the_default_themes_meet_wcag_aa_contrast() {
         let mut failures = Vec::new();
