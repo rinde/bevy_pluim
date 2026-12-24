@@ -87,13 +87,13 @@ impl Plugin for PopupPlugin {
                 ),
             )
             // Before the focus events: their observer needs fresh visibility, and would else
-            // close the combo first, leaving its popup unhidden for a frame. Keep it ordered with
-            // the placing, which could else show a popup closed here.
+            // close the combo first, leaving its popup unhidden for a frame. Before the placing,
+            // which drops the phase that marks a combo as just opened.
             .add_systems(
                 PostUpdate,
                 close_hidden_popups
                     .after(collect_hidden_changes)
-                    .after(place_opened_popups)
+                    .before(place_opened_popups)
                     .before(InputFocusSystems::FocusChangeEvents),
             )
             .add_observer(on_insert_state)
@@ -802,11 +802,12 @@ fn close_on_ancestor_scroll(
     }
 }
 
-/// Closes the open popups that were just hidden, leaving their hidden buttons without the focus,
-/// and the popovers whose anchor is gone.
+/// Closes the open popups that were just hidden, and the combos opened while hidden, leaving
+/// their hidden buttons without the focus, and the popovers whose anchor is gone.
 fn close_hidden_popups(
     dirty: Res<HiddenDirty>,
     combos: Query<Popup, With<ComboState>>,
+    phases: Query<(Entity, &PopupPhase)>,
     popovers: Query<(Popup, Option<&ChildOf>), With<PopoverState>>,
     nodes: Query<(), With<Node>>,
     shown: Query<(Option<&Node>, Option<&InheritedVisibility>)>,
@@ -815,7 +816,11 @@ fn close_hidden_popups(
     mut commands: Commands,
 ) {
     let hidden = |entity| is_hidden(entity, &shown, &parents);
-    for entity in dirty.iter() {
+    let opened = phases
+        .iter()
+        .filter(|&(entity, &phase)| phase == PopupPhase::Placing && !dirty.contains(entity))
+        .map(|(entity, _)| entity);
+    for entity in dirty.iter().chain(opened) {
         let Ok(combo) = combos.get(entity) else {
             continue;
         };

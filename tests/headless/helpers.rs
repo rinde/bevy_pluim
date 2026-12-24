@@ -1389,7 +1389,7 @@ pub fn lay_out(app: &mut App, entity: Entity, size: Vec2, content: Vec2) {
 }
 
 /// Hides `panel` around the closed `combo` from code, both ways, with its popup open and checks
-/// that the popup closes at once and stays closed.
+/// that the popup closes at once and stays closed, and that opening it while hidden does too.
 pub fn check_that_hiding_a_panel_closes_the_combo(
     app: &mut App,
     panel: Entity,
@@ -1464,6 +1464,27 @@ pub fn check_that_hiding_a_panel_closes_the_combo(
     assert!(!visible(app), "the popup never shows");
     settle_frames(app);
     assert!(!visible(app), "the popup never shows");
+
+    // Nor does one that is opened on a combo already hidden.
+    set_hidden(app, true, false);
+    for by_display in [true, false] {
+        set_hidden(app, by_display, true);
+        settle_frames(app);
+        app.world_mut().entity_mut(combo).insert(ComboState::Open);
+        app.update();
+        assert_eq!(state(app), ComboState::Closed, "{by_display}");
+        assert!(!visible(app), "the popup never shows");
+        settle_frames(app);
+        assert!(!visible(app), "the popup never shows");
+        let focus = app
+            .world()
+            .get_resource::<InputFocus>()
+            .and_then(InputFocus::get);
+        assert_eq!(focus, None, "the popup does not keep the focus");
+        set_hidden(app, by_display, false);
+        settle_frames(app);
+        assert_eq!(state(app), ComboState::Closed);
+    }
 }
 
 /// Names, renames and unnames `combo`, whose button is `button` and had no name.
