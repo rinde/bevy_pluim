@@ -17,6 +17,7 @@ use bevy::prelude::*;
 use bevy::ui::{InteractionDisabled, Selected, UiSystems};
 use bevy::ui_widgets::{Activate, ActiveDescendant, ListItem, ScrollIntoView, Tab};
 
+use crate::scroll_area::ScrollArea;
 use crate::select::SelectionParam;
 use crate::theme::Theme;
 use crate::virtual_list::VirtualList;
@@ -60,8 +61,8 @@ impl Plugin for FocusPlugin {
             .add_systems(
                 PostUpdate,
                 (
-                    sync_tab_index,
-                    sync_roving_groups.after(sync_tab_index),
+                    (sync_tab_index, sync_roving_groups.after(sync_tab_index))
+                        .in_set(SyncTabStops),
                     sync_accessibility_hidden,
                 )
                     .after(collect_hidden_changes),
@@ -75,6 +76,10 @@ impl Plugin for FocusPlugin {
             );
     }
 }
+
+/// The systems that set the [`TabIndex`] of the widgets' tab stops.
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct SyncTabStops;
 
 /// The system that draws the focus ring, before the layout.
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -638,7 +643,13 @@ fn draw_focus_ring(
             Has<FocusRingOutline>,
             Option<&OutlineUnderRing>,
         ),
-        Or<(With<TabStop>, With<ListItem>, With<Tab>, With<RingTarget>)>,
+        Or<(
+            With<TabStop>,
+            With<ListItem>,
+            With<Tab>,
+            With<RingTarget>,
+            With<ScrollArea>,
+        )>,
     >,
     active: Query<&ActiveDescendant>,
     ring_on: Query<&RingOn>,

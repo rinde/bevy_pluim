@@ -27,7 +27,7 @@ Read this before changing `src/confirm_dialog.rs`. When the module's behavior ch
 ## Look and accessibility
 
 - The panel is a `Role::AlertDialog` marked modal, named by its title and described by its text.
-- A long text wraps and, in a low window, scrolls while the buttons stay in view. A dangerous action looks like any other; only the focus differs.
+- A long text wraps and, in a low window, scrolls while the buttons stay in view. Tab then reaches the body, and the keys [scroll it](scroll_area.md#keyboard); a press in it moves the focus there from the button. A dangerous action looks like any other; only the focus differs.
 
 ## Tests
 

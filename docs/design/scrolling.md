@@ -1,6 +1,7 @@
 # Scrolling
 
 Scroll areas: focus-ring room, natural content size, the wheel, a finger's pan and scroll-into-view.
+The keys are in [`scroll_area.md`](../modules/scroll_area.md#keyboard).
 
 When the behavior described here changes, update this file in the same PR.
 

@@ -20,7 +20,10 @@
         Check(App(Focused(of: Name("dangerous cancel")))),
         Tap(key: Tab),
         Check(App(Focused(of: Name("dangerous confirm")))),
+        // Backwards: with large text the long body overflows and is a tab stop after confirm.
+        Key(key: ShiftLeft),
         Tap(key: Tab),
+        KeyUp(key: ShiftLeft),
         Check(App(Focused(of: Name("dangerous cancel")))),
         Tap(key: Enter),
         Wait(3),
