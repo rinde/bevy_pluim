@@ -63,6 +63,11 @@ fmt-check:
 unused-deps:
     cargo machete --with-metadata
 
+# Check Cargo.lock for security advisories, yanked crates and unknown sources (needs
+# cargo-deny and the network). Not part of `just ci`: it can fail without a change here.
+deny:
+    cargo deny --locked check advisories sources
+
 # Run Bevy's own linter, which catches mistakes clippy cannot see.
 bevy-lint:
     # Keep out of `just ci`: each bevy_lint release targets one Bevy version.
