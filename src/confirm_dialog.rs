@@ -7,6 +7,7 @@ use bevy::ecs::world::DeferredWorld;
 use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
 
+use crate::icon_button::Tone;
 use crate::label::Label;
 use crate::modal::{InitialFocus, Modal, ModalClosed, ModalRefs, ModalState};
 use crate::panel::{Panel, PanelRefs};
@@ -30,8 +31,8 @@ impl Plugin for ConfirmDialogPlugin {
 /// Spawn it as a child of the app's UI root; it is open at once, or hidden with
 /// [`ModalState::Closed`] in the spawn. Each answer closes it and triggers
 /// [`ConfirmAnswered`] once: the confirm button says yes; the cancel button and Escape say no.
-/// The focus starts on the confirm button, or on the cancel button of a
-/// [`dangerous`](Self::dangerous) action. It never despawns itself.
+/// The focus starts on the confirm button. For a [`dangerous`](Self::dangerous) action it starts
+/// on the cancel button, and the confirm button has [`Tone::Danger`]. It never despawns itself.
 ///
 /// Immutable: insert a new value to change it.
 ///
@@ -54,7 +55,7 @@ pub struct ConfirmDialog {
     pub confirm_label: String,
     /// The label of the button that says no.
     pub cancel_label: String,
-    /// Whether the action is dangerous, so the focus starts on the cancel button.
+    /// Whether the action is dangerous.
     pub dangerous: bool,
 }
 
@@ -220,13 +221,18 @@ fn fill_dialog(
     commands
         .entity(refs.text)
         .insert(Label::regular(config.text.clone()));
-    for (button, label) in [
-        (refs.cancel, &config.cancel_label),
-        (refs.confirm, &config.confirm_label),
+    let tone = if config.dangerous {
+        Tone::Danger
+    } else {
+        Tone::Neutral
+    };
+    for (button, label, tone) in [
+        (refs.cancel, &config.cancel_label, Tone::Neutral),
+        (refs.confirm, &config.confirm_label, tone),
     ] {
         commands
             .entity(button)
-            .insert(PushButton::from_label(label.clone()));
+            .insert(PushButton::from_label(label.clone()).with_tone(tone));
     }
     if let Ok(mut node) = accessible.get_mut(modal.panel()) {
         node.set_role(Role::AlertDialog);

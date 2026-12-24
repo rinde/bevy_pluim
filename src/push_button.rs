@@ -11,7 +11,7 @@ use crate::button::{
     ButtonName, ButtonState, OwnsAccessibility, changes_look, restyle_on, sync_toggle_buttons,
 };
 use crate::focus::{AccessibilitySync, TabStop};
-use crate::icon_button::{ToggleState, toggle_on_activate};
+use crate::icon_button::{ToggleState, Tone, toggle_on_activate};
 use crate::theme::{Theme, ThemeColors, one_or_all};
 use crate::{HoverLock, MouseEvent};
 
@@ -77,6 +77,7 @@ fn own_node() -> Node {
 pub struct PushButton {
     label: String,
     icon: Option<String>,
+    tone: Tone,
 }
 
 /// The size of a [`PushButton`].
@@ -163,6 +164,7 @@ impl PushButton {
         Self {
             label: label.into(),
             icon: Some(icon.into()),
+            tone: Tone::Neutral,
         }
     }
 
@@ -171,7 +173,15 @@ impl PushButton {
         Self {
             label: label.into(),
             icon: None,
+            tone: Tone::Neutral,
         }
+    }
+
+    /// This button with `tone`.
+    #[must_use]
+    pub const fn with_tone(mut self, tone: Tone) -> Self {
+        self.tone = tone;
+        self
     }
 
     fn on_add(mut world: DeferredWorld, context: HookContext) {
@@ -304,10 +314,74 @@ pub(crate) const fn ink_for(colors: &ThemeColors, state: ButtonState) -> Color {
     }
 }
 
+const WARNING_HOVER_MIX: f32 = 0.1;
+
+/// The colors of a [`PushButton`].
+#[derive(Debug, Copy, Clone)]
+pub(crate) struct Look {
+    pub(crate) background: Color,
+    pub(crate) ink: Color,
+    pub(crate) border: Color,
+}
+
+pub(crate) fn look(colors: &ThemeColors, tone: Tone, state: ButtonState) -> Look {
+    let neutral = Look {
+        background: background_for(colors, state),
+        ink: ink_for(colors, state),
+        border: colors.border,
+    };
+    if state.disabled {
+        return neutral;
+    }
+    let toned = match tone {
+        Tone::Neutral => return neutral,
+        Tone::Danger if state.on => Look {
+            background: colors.danger,
+            ink: colors.danger_text,
+            border: colors.danger,
+        },
+        // `danger_hover_text` is too faint for text on `hovered_item`.
+        Tone::Danger => Look {
+            ink: colors.warning_text,
+            border: colors.warning_border,
+            ..neutral
+        },
+        Tone::Warning if state.on => Look {
+            background: colors.warning_text,
+            ink: colors.warning_background,
+            border: colors.warning_text,
+        },
+        Tone::Warning => Look {
+            background: if state.hovered {
+                colors
+                    .warning_background
+                    .mix(&colors.warning_border, WARNING_HOVER_MIX)
+            } else {
+                colors.warning_background
+            },
+            ink: colors.warning_text,
+            border: colors.warning_border,
+        },
+    };
+    if state.pressed {
+        Look {
+            border: toned.border,
+            ..neutral
+        }
+    } else {
+        toned
+    }
+}
+
 fn handle_hover(
     trigger: On<MouseEvent>,
     mut query: Query<
-        (&mut BackgroundColor, &PushButtonRefs, Option<&ToggleState>),
+        (
+            &PushButton,
+            &mut BackgroundColor,
+            &PushButtonRefs,
+            Option<&ToggleState>,
+        ),
         (Without<InteractionDisabled>, Without<NoDefaultHover>),
     >,
     mut texts: Query<&mut TextColor, Or<(With<PushButtonLabel>, With<PushButtonIcon>)>>,
@@ -318,10 +392,13 @@ fn handle_hover(
     }
     let pressed = trigger.event().pressed();
     let hovered = trigger.event().hovered();
-    if let Ok((mut background, refs, toggle)) = query.get_mut(trigger.event().event_target()) {
+    if let Ok((button, mut background, refs, toggle)) =
+        query.get_mut(trigger.event().event_target())
+    {
         let state = ButtonState::new(false, pressed, hovered, toggle);
-        *background = BackgroundColor(background_for(theme.colors(), state));
-        let ink = TextColor(ink_for(theme.colors(), state));
+        let look = look(theme.colors(), button.tone, state);
+        *background = BackgroundColor(look.background);
+        let ink = TextColor(look.ink);
         for id in std::iter::once(refs.label_id).chain(refs.icon_id) {
             if let Ok(mut color) = texts.get_mut(id) {
                 color.set_if_neq(ink);
@@ -348,23 +425,21 @@ fn restyle_on_size_change(
 fn theme_push_button(
     button_id: In<Option<Entity>>,
     theme: Res<Theme>,
-    mut buttons: Query<
-        (
-            &mut BackgroundColor,
-            &mut BorderColor,
-            &mut BoxShadow,
-            &mut Node,
-            &PushButtonRefs,
-            Has<InteractionDisabled>,
-            Has<Pressed>,
-            &Hovered,
-            Has<NoDefaultHover>,
-            &ButtonSize,
-            &IconPlacement,
-            Option<&ToggleState>,
-        ),
-        With<PushButton>,
-    >,
+    mut buttons: Query<(
+        &PushButton,
+        &mut BackgroundColor,
+        &mut BorderColor,
+        &mut BoxShadow,
+        &mut Node,
+        &PushButtonRefs,
+        Has<InteractionDisabled>,
+        Has<Pressed>,
+        &Hovered,
+        Has<NoDefaultHover>,
+        &ButtonSize,
+        &IconPlacement,
+        Option<&ToggleState>,
+    )>,
     mut labels: Query<
         (&mut TextColor, &mut TextFont),
         (With<PushButtonLabel>, Without<PushButtonIcon>),
@@ -376,6 +451,7 @@ fn theme_push_button(
     hover_lock: Res<HoverLock>,
 ) {
     for (
+        button,
         mut background_color,
         mut border_color,
         mut box_shadow,
@@ -396,10 +472,11 @@ fn theme_push_button(
             hover_lock.hovered(*hovered) && !no_default_hover,
             toggle,
         );
-        let ink = TextColor(ink_for(theme.colors(), state));
+        let look = look(theme.colors(), button.tone, state);
+        let ink = TextColor(look.ink);
         let mut wanted = node.clone();
-        background_color.0 = background_for(theme.colors(), state);
-        border_color.set_all(theme.colors().border);
+        background_color.0 = look.background;
+        border_color.set_all(look.border);
         wanted.border = UiRect::all(theme.border_thickness);
         wanted.flex_direction = placement.flex_direction();
         let compact = *size == ButtonSize::Compact;

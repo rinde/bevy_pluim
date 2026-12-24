@@ -43,6 +43,15 @@ pub(super) fn buttons(spawner: In<StackChildSpawner>, mut commands: Commands) {
                         ]
                     })
                     --
+                    @variant("Tones: warning, danger", bsn! {
+                        ~{row()}
+                        Children [
+                            ~{PushButton::from_label("Warning").with_tone(Tone::Warning)}
+                            --
+                            ~{PushButton::from_label("Delete").with_tone(Tone::Danger)}
+                        ]
+                    })
+                    --
                     @variant("Icon placement: left, right, top, bottom", bsn! {
                         ~{row()}
                         Children [
