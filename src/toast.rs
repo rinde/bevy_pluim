@@ -42,6 +42,8 @@ impl Plugin for ToastPlugin {
             .init_resource::<ToastArrivals>()
             .init_resource::<FocusOrigin>()
             .add_observer(keep_focus_on_press)
+            .add_observer(pass_on_layout)
+            .add_observer(reset_layout)
             .add_systems(
                 Update,
                 (
@@ -213,6 +215,9 @@ fn toast_node() -> Node {
 /// it, and the focus goes back to where it was when it goes. The pointer still reaches what lies
 /// beneath, except through the buttons.
 ///
+/// A [`TextLayout`] on the toast is passed on to the message: insert a new one to change it, as
+/// a mutation in place is not seen.
+///
 /// Insert a new `Toast` on a live entity to change it. The component is immutable, so it cannot
 /// be queried mutably:
 ///
@@ -366,9 +371,13 @@ impl Toast {
 
 /// Spawns the children of a toast, or updates the ones it has.
 fn build_parts(world: &mut World, toast: Entity) {
-    let Some((config, refs)) = world.get_entity(toast).ok().and_then(|entity| {
+    let Some((config, refs, layout)) = world.get_entity(toast).ok().and_then(|entity| {
         let this = entity.get::<Toast>()?;
-        Some((this.clone(), entity.get::<ToastRefs>().copied()))
+        Some((
+            this.clone(),
+            entity.get::<ToastRefs>().copied(),
+            entity.get::<TextLayout>().copied(),
+        ))
     }) else {
         return;
     };
@@ -382,6 +391,10 @@ fn build_parts(world: &mut World, toast: Entity) {
     );
     if let Ok(mut entity) = world.get_entity_mut(text) {
         entity.insert(Text(config.text));
+        // Without one, keep what the app set on the message itself.
+        if let Some(layout) = layout {
+            entity.insert(layout);
+        }
     }
 
     let wanted = ToastRefs {
@@ -413,6 +426,26 @@ fn build_parts(world: &mut World, toast: Entity) {
             .entity_mut(toast)
             .insert_children(0, &parts)
             .insert(wanted);
+    }
+}
+
+fn pass_on_layout(
+    insert: On<Insert<TextLayout>>,
+    toasts: Query<(&TextLayout, &ToastRefs), With<Toast>>,
+    mut commands: Commands,
+) {
+    if let Ok((&layout, refs)) = toasts.get(insert.entity) {
+        commands.entity(refs.text).try_insert(layout);
+    }
+}
+
+fn reset_layout(
+    remove: On<Remove<TextLayout>>,
+    toasts: Query<&ToastRefs, With<Toast>>,
+    mut commands: Commands,
+) {
+    if let Ok(refs) = toasts.get(remove.entity) {
+        commands.entity(refs.text).try_insert(TextLayout::default());
     }
 }
 
