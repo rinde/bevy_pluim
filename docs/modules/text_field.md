@@ -63,7 +63,8 @@ A line break is a character like any other to the [limits](#limits): it counts t
 - A new `TextField` without a limit takes it off.
 - In `bsn!`: `max_characters: {Some(6)}`, `filter: {Some::<fn(char) -> bool>(|c| c.is_ascii_digit())}`.
 - `filter` is not reflected.
-- An IME composition is checked only when it commits: until then its preedit text shows, and it replaces a selection even if the commit is then refused.
+- An IME composition is checked only when it commits: until then its preedit text shows and replaces a selection, with a `TextFieldChange` for the removal. A refused commit puts the text and selection back, with another `TextFieldChange`. A composition that ends without a commit leaves the selection removed.
+- An IME commit goes in as typing does (`TextEdit::Insert`), so the maximum is counted without the selection it replaces. `keep_selection_from_refused_commits` rewrites Bevy's `ImeCommit` for this, which does not.
 
 ## Leading icon
 
@@ -95,5 +96,6 @@ A line break is a character like any other to the [limits](#limits): it counts t
 - `a_text_field_from_a_scene_keeps_its_default_widths` in `tests/scenarios/text_field.rs`.
 - Several lines: `*_of_several_lines*`, `control_or_command_enter_*`, `pasted_line_breaks_*` and `the_lines_of_a_text_field_*` in `tests/headless/text_field.rs`; with a laid-out text, `a_text_field_of_three_lines_*`, `the_wheel_over_a_text_field_*`, `a_finger_*`, `the_caret_keys_*`, `a_long_line_wraps_*` and `a_long_placeholder_*` in `tests/scenarios/text_field.rs`.
 - `text_field_accessible_text_input.ron`, `text_field_border_click_focuses.ron`, `text_field_touch_border_tap_focuses.ron`, `text_field_touch_tap_elsewhere_commits.ron`.
+- `an_ime_*` in `tests/scenarios/text_field.rs` (compositions over a selection against the limits).
 - `typing_respects_the_limits_of_a_text_field`, `pasting_respects_the_limits_of_a_text_field`, `a_value_that_breaks_a_limit_is_shown_as_it_is_and_escape_restores_it`, `a_new_text_field_changes_and_takes_off_the_limits` in `tests/headless/text_field.rs`; `a_text_field_value_that_breaks_a_limit_is_logged` in `tests/logs.rs`; `a_text_field_from_a_scene_takes_limits` in `tests/scenarios/text_field.rs`.
 - `a_disabled_text_field_*`, `a_text_field_disabled_*` and `enabling_a_text_field_*` in `tests/headless/text_field.rs`; `text_field_disabled_ignores_the_pointer.ron`, `text_field_disabled_is_skipped_by_tab.ron`.

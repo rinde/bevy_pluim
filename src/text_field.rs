@@ -17,8 +17,8 @@ use bevy::picking::events::{PointerDrag, PointerState};
 use bevy::picking::pointer::{PointerButton, PointerId};
 use bevy::prelude::*;
 use bevy::text::{
-    EditableText, EditableTextFilter, EditableTextSystems, LineBreak, TextCursorStyle, TextEdit,
-    TextEditChange, TextLayoutInfo, TextReadWriteMode, apply_text_edits,
+    EditableText, EditableTextFilter, EditableTextSystems, FontCx, LayoutCx, LineBreak,
+    TextCursorStyle, TextEdit, TextEditChange, TextLayoutInfo, TextReadWriteMode, apply_text_edits,
 };
 use bevy::ui::{InteractionDisabled, UiSystems};
 use bevy::ui_widgets::TextInput;
@@ -59,6 +59,14 @@ impl Plugin for TextFieldPlugin {
                 .before(apply_text_edits)
                 .run_if(resource_exists::<PointerState>)
                 .run_if(resource_exists::<Messages<PointerDrag>>),
+        )
+        .add_systems(
+            PostUpdate,
+            keep_selection_from_refused_commits
+                .in_set(EditableTextSystems)
+                .before(apply_text_edits)
+                .run_if(resource_exists::<FontCx>)
+                .run_if(resource_exists::<LayoutCx>),
         )
         .add_observer(on_disabled_added)
         .add_observer(on_disabled_removed);
@@ -376,6 +384,7 @@ impl TextField {
                     field,
                     value: String::new(),
                     on_focus: None,
+                    composed_over: None,
                 },
                 TextInput,
                 TextLayout::no_wrap(),
@@ -689,6 +698,95 @@ struct TextFieldInput {
     value: String,
     /// The text when the field took the focus, while it has it.
     on_focus: Option<String>,
+    /// The selection an IME composition replaced, while it composes.
+    composed_over: Option<ComposedOver>,
+}
+
+/// The text of an input and its selection, as byte indices, before an IME composition.
+#[derive(Clone, Debug)]
+struct ComposedOver {
+    value: String,
+    anchor: usize,
+    focus: usize,
+}
+
+impl ComposedOver {
+    /// The characters left once the composition has replaced the selection.
+    fn kept_characters(&self) -> usize {
+        let selected = &self.value[self.anchor.min(self.focus)..self.anchor.max(self.focus)];
+        self.value.chars().count() - selected.chars().count()
+    }
+}
+
+/// An IME composition replaces the selection before `max_characters` and the filter see its
+/// commit, so a refused commit puts the text back.
+fn keep_selection_from_refused_commits(
+    mut inputs: Query<(&mut TextFieldInput, &mut EditableText)>,
+    fields: Query<&TextField>,
+    mut font_context: ResMut<FontCx>,
+    mut layout_context: ResMut<LayoutCx>,
+) {
+    for (mut input, mut editable) in &mut inputs {
+        if editable.pending_edits.is_empty() && input.composed_over.is_none() {
+            continue;
+        }
+        let composes = editable
+            .pending_edits
+            .iter()
+            .any(|edit| matches!(edit, TextEdit::ImeSetCompose { value, .. } if !value.is_empty()));
+        let commit =
+            editable
+                .pending_edits
+                .iter()
+                .enumerate()
+                .find_map(|(index, edit)| match edit {
+                    TextEdit::ImeCommit { value } => Some((index, value.clone())),
+                    _ => None,
+                });
+        if !editable.is_composing() {
+            if composes {
+                let selection = editable.editor.raw_selection();
+                let (anchor, focus) = (selection.anchor().index(), selection.focus().index());
+                input.composed_over = (anchor != focus).then(|| ComposedOver {
+                    value: editable.value().to_string(),
+                    anchor,
+                    focus,
+                });
+            } else if commit.is_none() && input.composed_over.is_some() {
+                input.composed_over = None;
+            }
+        }
+        let Some((index, text)) = commit else {
+            continue;
+        };
+        let Ok(field) = fields.get(input.field) else {
+            continue;
+        };
+        let refused = |over: &ComposedOver| {
+            field.filter.is_some_and(|filter| !text.chars().all(filter))
+                || field
+                    .max_characters
+                    .is_some_and(|max| over.kept_characters() + text.chars().count() > max)
+        };
+        match input.composed_over.take() {
+            Some(over) if refused(&over) => {
+                editable.pending_edits.drain(..=index);
+                let mut driver = editable
+                    .editor
+                    .driver(&mut font_context, &mut layout_context.0);
+                driver.clear_compose();
+                driver.editor.set_text(&over.value);
+                driver.select_byte_range(over.anchor, over.focus);
+            }
+            // `Insert` counts the maximum without the selection, which `ImeCommit` does not.
+            _ => {
+                editable.pending_edits.splice(
+                    index..=index,
+                    [TextEdit::clear_ime_compose(), TextEdit::Insert(text)],
+                );
+            }
+        }
+    }
 }
 
 fn apply_text_field(
@@ -755,6 +853,7 @@ fn apply_text_field(
             editable.pending_edits.clear();
             editable.editor.set_text(&text_field.value);
             editable.queue_edit(TextEdit::TextEnd(false));
+            input.composed_over = None;
         }
         input.value.clone_from(&text_field.value);
         let multiline = text_field.multiline();

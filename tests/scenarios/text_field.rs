@@ -1,6 +1,6 @@
 //! Scenario tests of `TextField`.
 
-use bevy::text::EditableText;
+use bevy::text::{EditableText, TextEdit};
 
 use bevy::a11y::AccessibilityNode;
 use bevy::camera::NormalizedRenderTarget;
@@ -12,7 +12,7 @@ use bevy::picking::pointer::{
 };
 use bevy::prelude::*;
 use bevy::ui::{CalculatedClip, ComputedNode, UiGlobalTransform};
-use bevy::window::PrimaryWindow;
+use bevy::window::{Ime, PrimaryWindow};
 use bevy_pluim::scroll_area::{ScrollArea, ScrollContents};
 use bevy_pluim::text_field::{
     DEFAULT_MAX_WIDTH_PX, DEFAULT_MIN_WIDTH_PX, TextField, TextFieldChange, TextFieldCommit,
@@ -998,4 +998,137 @@ fn a_long_placeholder_and_the_icon_keep_to_the_lines_of_a_text_field() {
     );
     let icon = edges(refs.icon().unwrap(), false);
     assert!((icon.0 - lines_top).abs() <= 1.0, "{icon:?} {lines_top}");
+}
+
+/// A focused field of `field` with all of its text selected, and its window.
+fn selected_field(field: TextField) -> (App, Entity, Entity) {
+    let mut app = widgets_app();
+    app.world_mut().spawn(Camera2d);
+    app.init_resource::<Changes>();
+    let field = app
+        .world_mut()
+        .spawn(field)
+        .observe(
+            |change: On<TextFieldChange>, mut changes: ResMut<Changes>| {
+                changes.0.push(change.value.clone());
+            },
+        )
+        .id();
+    settle(&mut app);
+    let input = app.world().get::<TextFieldRefs>(field).unwrap().input();
+    app.world_mut()
+        .get_resource_mut::<InputFocus>()
+        .unwrap()
+        .set(input, FocusCause::Navigated);
+    app.update();
+    app.world_mut()
+        .get_mut::<EditableText>(input)
+        .unwrap()
+        .queue_edit(TextEdit::SelectAll);
+    app.update();
+    let window = app
+        .world_mut()
+        .query_filtered::<Entity, With<PrimaryWindow>>()
+        .single(app.world())
+        .unwrap();
+    (app, input, window)
+}
+
+#[derive(Resource, Default)]
+struct Changes(Vec<String>);
+
+fn changes(app: &App) -> &[String] {
+    &app.world().get_resource::<Changes>().unwrap().0
+}
+
+fn preedit(app: &mut App, window: Entity, value: &str) {
+    app.world_mut().write_message(Ime::Preedit {
+        window,
+        value: value.into(),
+        cursor: (!value.is_empty()).then_some((value.len(), value.len())),
+    });
+}
+
+/// What winit sends for a commit: the empty preedit, then the text.
+fn commit(app: &mut App, window: Entity, value: &str) {
+    preedit(app, window, "");
+    app.world_mut().write_message(Ime::Commit {
+        window,
+        value: value.into(),
+    });
+    app.update();
+}
+
+fn value_and_selection(app: &App, input: Entity) -> (String, Option<String>) {
+    let editable = app.world().get::<EditableText>(input).unwrap();
+    (
+        editable.value().to_string(),
+        editable.editor.selected_text().map(ToOwned::to_owned),
+    )
+}
+
+fn digits(value: &str) -> TextField {
+    TextField::new(value)
+        .with_max_characters(3)
+        .with_filter(|c| c.is_ascii_digit())
+}
+
+#[test]
+fn an_ime_commit_a_limit_refuses_puts_the_selected_text_back() {
+    for refused in ["x", "4567"] {
+        let (mut app, input, window) = selected_field(digits("123"));
+        preedit(&mut app, window, "nihon");
+        app.update();
+        assert_eq!(value_and_selection(&app, input).0, "");
+
+        commit(&mut app, window, refused);
+
+        assert_eq!(
+            value_and_selection(&app, input),
+            ("123".into(), Some("123".into()))
+        );
+        assert_eq!(changes(&app), ["", "123"]);
+    }
+}
+
+#[test]
+fn an_ime_composition_refused_within_one_frame_leaves_the_text_alone() {
+    let (mut app, input, window) = selected_field(digits("123"));
+    preedit(&mut app, window, "nihon");
+    commit(&mut app, window, "x");
+
+    assert_eq!(
+        value_and_selection(&app, input),
+        ("123".into(), Some("123".into()))
+    );
+    assert!(changes(&app).is_empty());
+}
+
+#[test]
+fn an_ime_commit_over_a_selection_counts_the_maximum_without_it() {
+    for composes in [false, true] {
+        let (mut app, input, window) = selected_field(digits("123"));
+        if composes {
+            preedit(&mut app, window, "nihon");
+            app.update();
+        }
+
+        commit(&mut app, window, "456");
+
+        assert_eq!(value_and_selection(&app, input), ("456".into(), None));
+    }
+}
+
+#[test]
+fn an_ime_commit_refused_after_a_canceled_composition_restores_nothing() {
+    let (mut app, input, window) = selected_field(digits("123"));
+    preedit(&mut app, window, "nihon");
+    app.update();
+    preedit(&mut app, window, "");
+    app.update();
+    app.update();
+
+    commit(&mut app, window, "x");
+
+    assert_eq!(value_and_selection(&app, input), (String::new(), None));
 }
