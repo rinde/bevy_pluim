@@ -1,9 +1,10 @@
 (
     format_version: 3,
-    name: "a grouped virtual list shows header rows and item rows and picks both",
+    name: "a grouped virtual list shows header rows and item rows and picks only items",
     setup: App(GroupedVirtualList),
     steps: [
         Wait(3),
+        Check(App(Selected(of: Name("grouped virtual list"), items: ["Row 2"]))),
         Check(Visible(Within(Name("grouped virtual list"), Role(role: ListItem, label: "Group 1")))),
         Check(Visible(Within(Name("grouped virtual list"), Role(role: ListItem, label: "Row 2")))),
         Check(Not(Exists(Within(Name("grouped virtual list"), Role(role: ListItem, label: "Group 2"))))),
@@ -21,9 +22,12 @@
         MoveTo(Within(Name("grouped virtual list"), Role(role: ListItem, label: "Group 1"))),
         Click(Left),
         Wait(1),
-        Check(App(Selected(of: Name("grouped virtual list"), items: ["Group 1"]))),
+        Check(App(Selected(of: Name("grouped virtual list"), items: ["Row 9999"]))),
+        TouchTap(Within(Name("grouped virtual list"), Role(role: ListItem, label: "Group 1"))),
+        Wait(1),
+        Check(App(Selected(of: Name("grouped virtual list"), items: ["Row 9999"]))),
     ],
     expect: [
-        App(Selected(of: Name("grouped virtual list"), items: ["Group 1"])),
+        App(Selected(of: Name("grouped virtual list"), items: ["Row 9999"])),
     ],
 )

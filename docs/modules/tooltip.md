@@ -45,7 +45,7 @@ Cross-cutting design: [popups](../design/popups.md).
 - A finger is not `Hovered`. `track_touch` observes `MouseEvent`: a press on the node or a descendant starts a `TouchPress`; the first finger wins.
 - After the delay, if the finger has not moved more than `DRAG_THRESHOLD` (3 px), the popup shows (`TouchPopup`), above the node when it fits, since the finger covers what is below.
 - A release, a system cancel, leaving the pressed entity or a drag past the threshold before the popup shows ends the touch and hides it.
-- When the popup shows, `end_press` removes `Pressed` up to the tooltip node and sends `MouseKind::Cancel(CancelCause::Widget)`, so `Button` fires no `Activate` on the lift. A widget that picks on `Click` or `Released` would not be covered.
+- When the popup shows, `end_press` removes `Pressed` up to the tooltip node and sends `MouseKind::Cancel(CancelCause::Widget)`, so `Button` fires no `Activate` on the lift. A widget that picks on `Click` or `Released` would not be covered; [`RevealGroup`](reveal.md) skips the `Click` that follows.
 - A short tap shows nothing and activates as usual.
 - A node with the crate-private `NoLongPress` starts no `TouchPress`: a [`NumericStepper`](numeric_stepper.md)'s - and + repeat while held instead. Their tooltip still shows on hover, and an ancestor's does not stand in.
 
@@ -63,7 +63,7 @@ A press at or inside a [`ContextMenu`](context_menu.md) node starts no long pres
 - `a_tooltip_stays_hidden_while_a_numeric_stepper_is_scrubbed`, `a_resting_tooltip_marks_no_node_changed`.
 - `a_tooltip_describes_its_node_and_follows_a_changed_or_removed_tooltip`, `a_tooltip_that_repeats_the_label_describes_nothing`, `a_reset_accessibility_node_is_described_again_and_an_idle_frame_writes_none`, `a_description_the_app_set_stays_beside_a_tooltip`, `a_setting_row_keeps_its_description_beside_a_tooltip`, `a_badge_describes_its_button_before_the_tooltip_does`, `a_badge_and_an_app_description_leave_the_tooltip_text_out`.
 - `a_tooltip_on_a_*_describes_its_*`, `a_text_field_error_and_a_tooltip_share_the_description_of_the_input`, in `tests/headless/tooltip.rs`.
-- `a_long_tooltip_wraps_and_stays_inside_the_window` and `a_focused_tooltip_hides_while_its_node_is_scrolled_out_of_view`, in `tests/scenarios/tooltip.rs`, with real layout.
+- `a_long_tooltip_wraps_and_stays_inside_the_window`, `a_tooltip_in_a_narrow_window_is_first_shown_laid_out_at_its_narrower_limit` and `a_focused_tooltip_hides_while_its_node_is_scrolled_out_of_view`, in `tests/scenarios/tooltip.rs`, with real layout.
 - Keyboard focus and claims, in `tests/headless/tooltip.rs`: `tab_shows_*`, `activating_a_focused_node_*`, `a_click_or_a_tap_*`, `only_the_node_hovered_or_focused_last_*`, `of_nested_tooltips_*`, `arrow_keys_in_a_*`, `escape_closes_a_modal_*`, `a_tooltip_on_a_text_field_*`, `a_tooltip_on_a_numeric_stepper_*`, `a_tooltip_around_focusable_nodes_*`, `focus_in_a_popup_*`.
 - `tooltip_touch_long_press.ron`, `_toolbar.ron`, `_segmented_control.ron`.
 - Workloads `tooltips-hovering`, `tooltips-scrubbing`.

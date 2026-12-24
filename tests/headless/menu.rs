@@ -1,12 +1,16 @@
 //! `menu` tests.
 
 use crate::helpers::{
-    accessibility_changed_at, activate, background, headless_app, label, settle, toggle_theme,
+    accessibility_changed_at, activate, background, headless_app, headless_app_with, label, press,
+    settle, toggle_theme,
 };
 use accesskit::Role;
 use bevy::a11y::AccessibilityNode;
+use bevy::input_focus::pointer_focus::PointerFocusPlugin;
+use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::prelude::*;
 use bevy::ui::InteractionDisabled;
+use bevy::window::{PrimaryWindow, Window};
 use bevy_pluim::menu::{Menu, MenuActivated, MenuEntry, MenuEntryView};
 use bevy_pluim::popover::{Popover, PopoverClosed, PopoverState};
 use bevy_pluim::push_button::PushButton;
@@ -34,7 +38,10 @@ fn entries() -> [Item<MenuEntry>; 4] {
 }
 
 fn screen() -> Screen {
-    let mut app = headless_app();
+    screen_in(headless_app())
+}
+
+fn screen_in(mut app: App) -> Screen {
     app.init_resource::<Events>();
     let root = app.world_mut().spawn(Node::default()).id();
     let anchor = app
@@ -187,6 +194,49 @@ fn choosing_an_entry_closes_the_popover_then_reports_it_and_selects_nothing() {
     assert_eq!(
         app.world().get::<Selection>(menu),
         Some(&Selection::Value(SelectionValue::ZeroOrOne(None)))
+    );
+}
+
+#[test]
+fn a_press_on_a_disabled_entry_leaves_the_focus_where_it_was() {
+    let Screen {
+        mut app,
+        popover,
+        menu,
+    } = screen_in(headless_app_with(|app| {
+        app.add_plugins(PointerFocusPlugin);
+    }));
+    app.world_mut().spawn((Window::default(), PrimaryWindow));
+    open(&mut app, popover);
+    let views = views(&app, menu);
+    let focus = |app: &App| app.world().get_resource::<InputFocus>().unwrap().get();
+    app.world_mut()
+        .get_resource_mut::<InputFocus>()
+        .unwrap()
+        .set(views[1], FocusCause::Navigated);
+    settle(&mut app);
+    let label_of_archive = app.world().get::<Children>(views[2]).unwrap()[0];
+
+    for target in [views[2], label_of_archive] {
+        press(&mut app, target);
+        settle(&mut app);
+        assert_eq!(focus(&app), Some(views[1]));
+    }
+
+    set_entry(&mut app, menu, 1, |entry| entry.disabled = true);
+    assert_eq!(
+        focus(&app),
+        Some(views[3]),
+        "the focused entry passes it on"
+    );
+
+    set_entry(&mut app, menu, 2, |entry| entry.disabled = false);
+    press(&mut app, views[2]);
+    settle(&mut app);
+    assert_eq!(
+        focus(&app),
+        Some(views[2]),
+        "an enabled again entry takes it"
     );
 }
 

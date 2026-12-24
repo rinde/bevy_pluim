@@ -2067,6 +2067,13 @@ fn menu(world: &mut World) {
         .map(|line| MenuEntry::new(format!("Line {line}")))
         .collect();
     spawn_menu(world, root, "tall", spot(600, 100), tall);
+    let locked = (1..=30)
+        .map(|line| {
+            let entry = MenuEntry::new(format!("Line {line}"));
+            if line <= 25 { entry.disabled() } else { entry }
+        })
+        .collect();
+    spawn_menu(world, root, "locked", spot(900, 100), locked);
     world.entity_mut(root).with_children(|root| {
         root.spawn(spot(300, 600)).with_children(spawn_theme_button);
     });
@@ -2820,11 +2827,13 @@ fn grouped_virtual_list(world: &mut World) {
                         Selection::builder()
                             .one()
                             .build_with_items((0..VIRTUAL_LIST_ROWS).map(|index| {
-                                if index % GROUP_SIZE == 0 {
-                                    Item::new(format!("Group {}", index / GROUP_SIZE + 1))
+                                let header = index % GROUP_SIZE == 0;
+                                let name = if header {
+                                    format!("Group {}", index / GROUP_SIZE + 1)
                                 } else {
-                                    Item::new(format!("Row {}", index + 1))
-                                }
+                                    format!("Row {}", index + 1)
+                                };
+                                (Item::new(name), ItemHeader(header))
                             })),
                     ));
                 },
@@ -3091,6 +3100,11 @@ fn reveal(world: &mut World) {
             ),
         ));
         spawn_theme_button(root);
+        root.spawn((
+            Name::new("reveal hint"),
+            Label::secondary("Hint"),
+            Tooltip::new("Hint tip"),
+        ));
     });
 }
 
@@ -3122,6 +3136,8 @@ fn reveal_group(strip: &mut ChildSpawner, name: &str) {
             group
                 .spawn((
                     Card,
+                    Name::new(format!("{name} card")),
+                    Tooltip::new(format!("{name} tip")),
                     Node {
                         width: px(160),
                         height: px(60),

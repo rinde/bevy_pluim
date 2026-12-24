@@ -53,7 +53,7 @@ for the first three, `::toolbar()`, `::menu()`, `::marked_radio()` for the toggl
 `GalleryCardView`, `ToolbarButton`, `MenuEntryView`, `LightDarkOption`) carries a `RovingItem { owner, item }`, put on when the
 widget spawns it. `sync_tab_index` leaves those buttons alone; `sync_roving_groups` (same
 module, `PostUpdate` after it) owns their `TabIndex`: 0 for exactly one eligible button, -1 for
-the rest, and the container is no stop. Eligible means not `InteractionDisabled`, not
+the rest (a disabled one has no `TabIndex`, see below), and the container is no stop. Eligible means not `InteractionDisabled`, not
 `Unreachable` and not hidden (the same `is_hidden` rule); a group with no eligible button, or
 none at all, has no stop. The stop is the focused item (the roving choice follows the focus,
 also after a click), else the group's entry: `RovingEntry::Selected` (the radio widgets) the
@@ -99,6 +99,13 @@ the widget is disabled, stays disabled when the widget is enabled. A `TabBar` pa
 on: its `TabList` ignores clicks and keys itself, and
 `tab_bar.rs` gives every tab -1 and clears a focus on one. Tests: `tests/headless/disabled.rs`.
 How a disabled entry looks: [disabled](../modules/disabled.md#look).
+
+A press on a disabled item of a `RovingGroup` leaves the focus where it was. Bevy focuses on
+press whatever has a `TabIndex`, even -1, and lets a press on anything else bubble on to the
+window, which clears the focus. So `focus.rs` removes the `TabIndex` of a disabled item, puts it
+back when the item is enabled, and stops the item's `AcquireFocus`. An item that becomes
+disabled while focused still passes the focus on. Tests: `a_press_on_a_disabled_*` in
+`tests/headless/menu.rs` and `tests/headless/toolbar.rs`.
 
 ## Directional navigation is the app's
 

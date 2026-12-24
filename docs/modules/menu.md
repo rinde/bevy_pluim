@@ -23,7 +23,7 @@ Cross-cutting design: [popups](../design/popups.md#a-menu-is-contents-of-a-popov
 - The items come from its `Selection` (own or `Selection::Ref`, of any kind), as in the other widgets. The menu never changes it and draws nothing as selected.
 - `MenuEntry { label, icon, shortcut, tone, disabled, group }`. A `Divider` separates neighboring entries of different `group`. The shortcut is text only; the app binds the keys.
 - `Activate` on an entry (click, tap, Enter, Space) closes the popover, then triggers `MenuActivated { entity, item }` on the menu, then `PopoverClosed`. So the focus is back where it was when the app acts, and an app that despawns the popover on `PopoverClosed` still hears the choice.
-- Opening the popover focuses the first enabled entry, each time.
+- Opening the popover focuses the first enabled entry, each time, and scrolls it into view.
 - Up and down move between the enabled entries and wrap, Home and End go to the ends (`RovingGroup::menu`). One tab stop: Tab leaves the popover, which closes it. Escape is the popover's.
 - A menu higher than the window scrolls in its popover, and the entry that the keys move to is scrolled into view.
 - A disabled entry (`MenuEntry::disabled`, `InteractionDisabled` on the entry, or on the whole `Menu`) is skipped by the keys and cannot be chosen.

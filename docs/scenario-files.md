@@ -164,10 +164,10 @@ the scroll area `area` (at 900, 100); `edit` opens `modal`, whose `details` popo
 
 ### The `Menu` screen
 
-Push buttons `more` (at 300, 100) and `tall` (600, 100) each toggle a popover `NAME popover` with a
+Push buttons `more` (at 300, 100), `tall` (600, 100) and `locked` (900, 100) each toggle a popover `NAME popover` with a
 menu `NAME menu`; `Clicks` counts `PopoverClosed`. `more menu` has `Rename` (icon, `F2`),
 `Duplicate`, `Archive` (disabled) and, in a new group, `Delete` (danger); `tall menu` has 30
-entries, so it scrolls. A label reads `Nothing chosen`, then `Chose LABEL`. The scenario tester
+entries, so it scrolls; `locked menu` is the same with the first 25 disabled. A label reads `Nothing chosen`, then `Chose LABEL`. The scenario tester
 refuses to click a disabled target, so the scenarios hit `Archive` by position.
 
 ### The `ContextMenu` screen
@@ -380,11 +380,11 @@ A `separated virtual list` of ten thousand rows (`VirtualList::separated(RowHeig
 
 ### The `GroupedVirtualList` screen
 
-A `grouped virtual list` of ten thousand rows in the 240 by 200 `grouped virtual list scroll area`, and "Change theme": 28 px item rows ("Row 2" to "Row 50", then "Row 52", ..) with a 40 px header row ("Group 1", "Group 2", ..) at every 50th index (`VirtualListHeaders`), a `One` selection of its own. It has its own screen because the `VirtualList` screen's files count its single-height list.
+A `grouped virtual list` of ten thousand rows in the 240 by 200 `grouped virtual list scroll area`, and "Change theme": 28 px item rows ("Row 2" to "Row 50", then "Row 52", ..) with a 40 px header row ("Group 1", "Group 2", ..) at every 50th index (`VirtualListHeaders`), a `One` selection of its own. The header items are `ItemHeader(true)`, so the selection starts on "Row 2"; a header row cannot be picked or made active. It has its own screen because the `VirtualList` screen's files count its single-height list.
 
 ### The `Reveal` screen
 
-A 360 px `reveal strip`, a horizontal scroll area holding the `RevealGroup`s `engine`, `wagon` and `tender` (200 px each, so the last is out of view), and "Change theme". Each group has a `RevealControl` with a large `IconButton` named `engine remove` and so on, above a card. `Clicks` counts their `Activate`s.
+A 360 px `reveal strip`, a horizontal scroll area holding the `RevealGroup`s `engine`, `wagon` and `tender` (200 px each, so the last is out of view), and "Change theme". Each group has a `RevealControl` with a large `IconButton` named `engine remove` and so on, above a card named `engine card` and so on, with a `Tooltip`. A `reveal hint` label with a `Tooltip` lies outside the groups. `Clicks` counts their `Activate`s.
 
 ### The `VirtualList` screen
 

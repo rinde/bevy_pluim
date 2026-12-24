@@ -698,6 +698,36 @@ fn queued_selections_do_not_carry_over_to_the_next_run_of_a_system_or_observer()
 }
 
 #[test]
+fn an_observer_that_runs_again_before_a_flush_builds_on_its_queued_selection() {
+    let mut app = headless_app();
+    let (holder, reference, [a, b, c]) = shared_selection(&mut app);
+    app.world_mut()
+        .add_observer(|pick: On<Pick>, mut selections: SelectionParam| {
+            for item in pick.items {
+                selections.update_selection(pick.entity, |s| s.toggle_selected(item));
+            }
+        });
+
+    app.world_mut().trigger(Pick {
+        entity: holder,
+        items: [a, b],
+    });
+    app.world_mut().trigger(Pick {
+        entity: reference,
+        items: [c, c],
+    });
+    app.world_mut().flush();
+    assert_eq!(selected_of(&app, holder), vec![a, b]);
+
+    app.world_mut().trigger(Pick {
+        entity: holder,
+        items: [a, c],
+    });
+    app.world_mut().flush();
+    assert_eq!(selected_of(&app, holder), vec![b, c]);
+}
+
+#[test]
 fn a_selection_param_says_its_name_when_debugged() {
     let mut app = headless_app();
     let debug = app

@@ -1,14 +1,14 @@
 //! The selection model: [`Selection`], its items and the helpers that reconcile views with them.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use bevy::ecs::change_detection::ContiguousRef;
 use bevy::ecs::entity::{EntityHashMap, EntityHashSet};
 use bevy::ecs::query::{ArchetypeFilter, QueryData, QueryFilter, QuerySingleError, ROQueryItem};
 use bevy::ecs::relationship::{RelatedSpawner, RelationshipTarget};
 use bevy::ecs::spawn::SpawnIter;
-use bevy::ecs::system::{Deferred, SystemBuffer, SystemChangeTick, SystemMeta, SystemParam};
-use bevy::ecs::world::DeferredWorld;
+use bevy::ecs::system::{SystemChangeTick, SystemParam};
 use bevy::prelude::*;
 use bevy::scene::{EmptySceneEffect, Scene, bsn};
 use derive_more::Deref;
@@ -765,8 +765,8 @@ pub(crate) struct PickedFor(pub(crate) Entity);
 ///
 /// `F` narrows the selections that [`Self::iter`] and [`Self::single`] see.
 ///
-/// A change is a command, but the getters and later updates of this parameter see it at once.
-/// Another system, or another `SelectionParam` of the same system, sees it once it is applied.
+/// A change is a command, but the getters and later updates of this parameter see it at once,
+/// also in a later run of its system or observer before then. Another system, or another `SelectionParam` of the same system, sees it once it is applied.
 #[derive(SystemParam)]
 pub struct SelectionParam<'w, 's, F: QueryFilter + 'static = ()> {
     selection_refs: Query<'w, 's, &'static Selection>,
@@ -776,17 +776,22 @@ pub struct SelectionParam<'w, 's, F: QueryFilter + 'static = ()> {
     entities: Query<'w, 's, Entity>,
     picked_for: Query<'w, 's, &'static PickedFor>,
     commands: Commands<'w, 's>,
-    queued: Deferred<'s, QueuedSelections>,
+    queued: Local<'s, QueuedSelections>,
 }
 
 /// The values a [`SelectionParam`] has queued, by the entity holding them.
 #[derive(Default)]
-struct QueuedSelections(EntityHashMap<SelectionValue>);
+struct QueuedSelections(EntityHashMap<QueuedSelection>);
 
-// Forget on `queue`, not only `apply`: an observer never gets `apply`.
-impl SystemBuffer for QueuedSelections {
-    fn queue(&mut self, _: &SystemMeta, _: DeferredWorld) {
-        self.0.clear();
+// Not a `SystemBuffer`: an observer's is queued after every run, before its commands are applied.
+struct QueuedSelection {
+    value: SelectionValue,
+    applied: Arc<AtomicBool>,
+}
+
+impl QueuedSelection {
+    fn is_applied(&self) -> bool {
+        self.applied.load(Ordering::Relaxed)
     }
 }
 
@@ -862,7 +867,8 @@ where
             }
             Selection::Value(value) => (entity, value),
         };
-        Some((holder, self.queued.0.get(&holder).unwrap_or(value)))
+        let queued = self.queued.0.get(&holder).filter(|q| !q.is_applied());
+        Some((holder, queued.map_or(value, |q| &q.value)))
     }
 
     /// The items that the selection on `selection_ref` chooses from, with the entity holding them.
@@ -979,10 +985,22 @@ where
     }
 
     fn do_update_selection(&mut self, selection_ref: Entity, new_selection: SelectionValue) {
-        self.queued.0.insert(selection_ref, new_selection.clone());
+        let applied = Arc::new(AtomicBool::new(false));
+        self.queued.0.retain(|_, queued| !queued.is_applied());
+        self.queued.0.insert(
+            selection_ref,
+            QueuedSelection {
+                value: new_selection.clone(),
+                applied: applied.clone(),
+            },
+        );
         self.commands
             .entity(selection_ref)
-            .insert(new_selection.into_component());
+            .queue(move |mut entity: EntityWorldMut| {
+                // Before the insert, so its observers read the component.
+                applied.store(true, Ordering::Relaxed);
+                entity.insert(new_selection.into_component());
+            });
     }
 }
 
