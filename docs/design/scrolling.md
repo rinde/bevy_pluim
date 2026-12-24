@@ -79,9 +79,10 @@ non-blocking list or overlay (`should_block_lower: false`) does not keep the lis
 Picking still sends that control the finger, so once the drag becomes a pan, or the touch stops a
 fling, the pan takes the press from it (`DragTaken`): a slider and a stepper drop their drag and go
 back to the value they had at the press, with a `ValueChange` (the slider's final), unless another
-finger holds them or the slider is disabled. Until then they
-behave as ever, so a tap reaches them and a slider's track press jumps before a pan undoes it. A
-scroll bar seen through an area still drags. A press that moves more than
+finger holds them or the slider is disabled. A scroll bar drops its thumb drag and puts its
+target back where it was at the press, along its own axis, unless another finger holds its thumb.
+Until then they behave as ever, so a tap reaches them, and a slider's track press jumps and a
+scroll bar's pages before a pan undoes it. A press that moves more than
 `DRAG_THRESHOLD` becomes a pan and ends there: the buttons under the finger, inside the area or not, lose `Pressed`, a
 `Cancel` restores their look, and `TouchPans` makes the producer in `lib.rs` drop the
 `MouseKind::Click` that would follow and the combos ignore its lift, so nothing it started on
