@@ -522,24 +522,54 @@ fn mismatch(name: &str, field: &str, expected: usize, actual: usize) -> String {
     )
 }
 
+/// What to report if `total` entities with `items` items and `doubled` with twice as many do not
+/// make `per_item` for each item.
+fn per_item_mismatch(
+    name: &str,
+    items: usize,
+    per_item: usize,
+    total: usize,
+    doubled: usize,
+) -> Option<String> {
+    match doubled.checked_sub(total) {
+        Some(added) if added % items == 0 => {
+            let actual = added / items;
+            (actual != per_item).then(|| mismatch(name, "per_item", per_item, actual))
+        }
+        _ => Some(format!(
+            "`{name}` adds {total} entities with {items} items and {doubled} with {}, which no \
+             `per_item` describes: change `items` or `per_item` (now {items} and {per_item}) of \
+             its row in `TABLE` of tests/headless/entity_counts.rs, and give the reason in the \
+             pull request",
+            items * 2
+        )),
+    }
+}
+
 #[test]
 fn each_widget_adds_as_many_entities_as_the_table_says() {
     let mut mismatches = Vec::new();
     for row in TABLE {
-        let (items, per_item) = row.items.unwrap_or_default();
-        let total = count(row, items);
+        let total = count(row, row.items.map_or(0, |(items, _)| items));
         if total != row.total {
             mismatches.push(mismatch(row.name, "total", row.total, total));
         }
-        if row.items.is_some() {
-            let added = count(row, items * 2).saturating_sub(total);
-            assert_eq!(added % items, 0, "`{}` adds unevenly per item", row.name);
-            if added / items != per_item {
-                mismatches.push(mismatch(row.name, "per_item", per_item, added / items));
-            }
+        if let Some((items, per_item)) = row.items {
+            let doubled = count(row, items * 2);
+            mismatches.extend(per_item_mismatch(row.name, items, per_item, total, doubled));
         }
     }
     assert!(mismatches.is_empty(), "\n{}", mismatches.join("\n"));
+}
+
+#[test]
+fn a_per_item_count_that_the_table_cannot_say_is_reported() {
+    assert_eq!(per_item_mismatch("List", 3, 2, 8, 14), None);
+    for (per_item, doubled) in [(2, 15), (0, 7)] {
+        let message = per_item_mismatch("List", 3, per_item, 8, doubled).unwrap();
+        assert!(message.contains("`per_item`"), "{message}");
+        assert!(message.contains("pull request"), "{message}");
+    }
 }
 
 #[test]
