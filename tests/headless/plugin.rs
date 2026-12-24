@@ -275,9 +275,15 @@ fn tab_and_shift_tab_visit_every_control_past_a_wrapped_tab_group_of_the_app() {
 // Fails once Bevy lists such a group once: then drop the limit from the docs.
 #[test]
 fn a_tab_group_of_the_app_directly_under_the_root_traps_tab() {
-    let (visited, [a, ..]) = tab_past_an_app_group(false);
+    let (visited, controls) = tab_past_an_app_group(false);
 
-    assert!(!visited[..8].contains(&a), "{visited:?}");
+    // Which control is left out depends on entity ids, so any resource added by a plugin moves it.
+    assert!(
+        controls
+            .iter()
+            .any(|control| !visited[..8].contains(control)),
+        "{visited:?}"
+    );
 }
 
 #[test]

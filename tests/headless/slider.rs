@@ -2,6 +2,7 @@
 
 use crate::helpers::{background, headless_app, lay_out, real_input, wheel_app};
 use bevy::a11y::AccessibilityNode;
+use bevy::input::touch::{TouchInput, TouchPhase};
 use bevy::input_focus::InputFocus;
 use bevy::picking::pointer::{PointerAction, PointerButton, PointerId};
 use bevy::prelude::*;
@@ -721,4 +722,111 @@ fn a_slider_disabled_while_held_lets_go_of_its_press() {
         .remove::<InteractionDisabled>();
     app.update();
     assert!(!app.world().entity(slider).contains::<Pressed>());
+}
+
+/// One frame of `pointer` over `target`, with the touch that goes with a finger.
+fn touch_input(
+    app: &mut App,
+    id: u64,
+    target: Entity,
+    x: f32,
+    phase: TouchPhase,
+    action: PointerAction,
+) {
+    let at = Vec2::new(x, 0.0);
+    app.world_mut().write_message(TouchInput {
+        phase,
+        position: at,
+        window: Entity::PLACEHOLDER,
+        force: None,
+        id,
+    });
+    real_input(app, PointerId::Touch(id), target, at, action);
+}
+
+/// Every pointer input a second finger can send over `target`, ending in a lift or a cancel.
+fn second_finger(app: &mut App, target: Entity, cancel: bool) {
+    let press = PointerAction::Press(PointerButton::Primary);
+    let step = |x| PointerAction::Move {
+        delta: Vec2::new(x, 0.0),
+    };
+    touch_input(app, 8, target, -60.0, TouchPhase::Started, press);
+    touch_input(app, 8, target, -30.0, TouchPhase::Moved, step(30.0));
+    touch_input(app, 8, target, 90.0, TouchPhase::Moved, step(120.0));
+    let (phase, end) = if cancel {
+        (TouchPhase::Canceled, PointerAction::Cancel)
+    } else {
+        let release = PointerAction::Release(PointerButton::Primary);
+        (TouchPhase::Ended, release)
+    };
+    touch_input(app, 8, target, 90.0, phase, end);
+}
+
+#[test]
+fn a_second_finger_changes_nothing_on_a_slider_another_finger_holds() {
+    let press = PointerAction::Press(PointerButton::Primary);
+    let release = PointerAction::Release(PointerButton::Primary);
+    let step = |x| PointerAction::Move {
+        delta: Vec2::new(x, 0.0),
+    };
+    // Whether the first finger holds the thumb or the track, and has moved yet.
+    for (first_on_thumb, dragging) in [(false, false), (false, true), (true, false), (true, true)] {
+        for second_on_thumb in [false, true] {
+            for cancel in [false, true] {
+                let case = format!(
+                    "{first_on_thumb} {dragging}, second: {second_on_thumb}, cancel: {cancel}"
+                );
+                let (mut app, slider, thumb) = pointed_slider();
+                let first = if first_on_thumb { thumb } else { slider };
+                let second = if second_on_thumb { thumb } else { slider };
+                touch_input(&mut app, 7, first, 0.0, TouchPhase::Started, press);
+                if dragging {
+                    touch_input(&mut app, 7, first, 20.0, TouchPhase::Moved, step(20.0));
+                }
+                let state = |app: &App| {
+                    let entity = app.world().entity(slider);
+                    (
+                        entity.get::<SliderValue>().unwrap().0.to_bits(),
+                        entity.contains::<Pressed>(),
+                        entity.get::<SliderDragState>().unwrap().dragging,
+                    )
+                };
+                let before = state(&app);
+                let changes = value_changes(&app).len();
+
+                second_finger(&mut app, second, cancel);
+
+                assert_eq!(state(&app), before, "{case}");
+                assert_eq!(value_changes(&app).len(), changes, "{case}");
+                touch_input(&mut app, 7, first, 60.0, TouchPhase::Moved, step(40.0));
+                touch_input(&mut app, 7, first, 60.0, TouchPhase::Ended, release);
+                assert!(value_changes(&app).len() > changes, "{case}");
+                assert_ne!(state(&app).0, before.0, "{case}");
+                assert!(!state(&app).1 && !state(&app).2, "{case}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_finger_drives_a_slider_once_the_finger_that_held_it_is_gone() {
+    let press = PointerAction::Press(PointerButton::Primary);
+    for (phase, end) in [
+        (
+            TouchPhase::Ended,
+            PointerAction::Release(PointerButton::Primary),
+        ),
+        (TouchPhase::Canceled, PointerAction::Cancel),
+    ] {
+        let (mut app, slider, _) = pointed_slider();
+        touch_input(&mut app, 7, slider, 0.0, TouchPhase::Started, press);
+        touch_input(&mut app, 7, slider, 0.0, phase, end);
+        let changes = value_changes(&app).len();
+        touch_input(&mut app, 8, slider, 60.0, TouchPhase::Started, press);
+        assert!(value_changes(&app).len() > changes, "{phase:?}");
+        assert!(
+            app.world().entity(slider).contains::<Pressed>(),
+            "{phase:?}"
+        );
+    }
 }
