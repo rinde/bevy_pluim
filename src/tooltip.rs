@@ -1,7 +1,9 @@
-//! `Tooltip`: a small popup with a short text on a node that is hovered, held or keyboard-focused.
+//! `Tooltip`: a small popup with a short text on a node that is hovered or held, or has the
+//! keyboard focus in it.
 
 use bevy::a11y::{AccessibilityNode, AccessibilitySystems};
 use bevy::ecs::entity::EntityHashSet;
+use bevy::ecs::system::SystemParam;
 use bevy::input_focus::{InputFocus, InputFocusVisible};
 use bevy::picking::hover::Hovered;
 use bevy::picking::pointer::PointerId;
@@ -66,6 +68,9 @@ impl Plugin for TooltipPlugin {
 /// A short text shown in a popup after the pointer rests on the node for [`TOOLTIP_DELAY_SECS`],
 /// a finger is held on it that long without moving, or it has had the keyboard focus that long.
 ///
+/// A node has the keyboard focus also while a descendant has it, unless a `Tooltip` or a popup
+/// lies in between.
+///
 /// One shows at a time: that of the node hovered, held or focused last. A long press cancels the
 /// press: the lift activates nothing (a stepper's - and + repeat instead). Empty text shows no
 /// popup. Insert a `Tooltip` again to change the text.
@@ -114,15 +119,39 @@ impl TooltipClock {
 #[derive(Resource, Debug, Default)]
 struct TooltipClaims(u64);
 
-/// The node with the focus while the keyboard's focus indicator is on.
-fn keyboard_focus(
-    focus: Option<&InputFocus>,
-    visible: Option<&InputFocusVisible>,
-) -> Option<Entity> {
-    visible
-        .is_some_and(|visible| visible.0)
-        .then(|| focus.and_then(InputFocus::get))
-        .flatten()
+/// The node whose [`Tooltip`] the keyboard focus asks for.
+#[derive(SystemParam)]
+struct KeyboardFocus<'w, 's> {
+    focus: Option<Res<'w, InputFocus>>,
+    visible: Option<Res<'w, InputFocusVisible>>,
+    parents: Query<'w, 's, &'static ChildOf>,
+    nodes: Query<'w, 's, (Has<Tooltip>, Has<Float>)>,
+}
+
+impl KeyboardFocus<'_, '_> {
+    /// The focused entity while the keyboard's focus indicator is on.
+    fn entity(&self) -> Option<Entity> {
+        self.visible
+            .as_deref()
+            .is_some_and(|visible| visible.0)
+            .then(|| self.focus.as_deref().and_then(InputFocus::get))
+            .flatten()
+    }
+
+    /// The nearest [`Tooltip`] node at or around the focused one, not looking out of a [`Float`].
+    fn node(&self) -> Option<Entity> {
+        let focused = self.entity()?;
+        for entity in std::iter::once(focused).chain(self.parents.iter_ancestors(focused)) {
+            let (tooltip, float) = self.nodes.get(entity).unwrap_or_default();
+            if tooltip {
+                return Some(entity);
+            }
+            if float {
+                break;
+            }
+        }
+        None
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -184,8 +213,7 @@ fn track_active_tooltips(
     fresh: Query<(), (Changed<Tooltip>, Without<TooltipActive>)>,
     mut nodes: Query<(&Hovered, &mut TooltipClock), With<Tooltip>>,
     parents: Query<&ChildOf>,
-    focus: Option<Res<InputFocus>>,
-    visible: Option<Res<InputFocusVisible>>,
+    focus: KeyboardFocus,
     mut claims: ResMut<TooltipClaims>,
     mut last_focus: Local<Option<Entity>>,
     mut commands: Commands,
@@ -207,7 +235,7 @@ fn track_active_tooltips(
             commands.entity(entity).insert(TooltipActive);
         }
     }
-    let focused = keyboard_focus(focus.as_deref(), visible.as_deref());
+    let focused = focus.node();
     let moved = *last_focus != focused;
     *last_focus = focused;
     if let Some(entity) = focused.filter(|&entity| moved || fresh.contains(entity))
@@ -233,9 +261,19 @@ pub(crate) fn dismiss_at(
     }
 }
 
-/// Hides the tooltip of an activated node until it is hovered or focused anew.
-fn dismiss_on_activate(t: On<Activate>, mut nodes: Query<&mut TooltipClock, With<TooltipActive>>) {
-    if let Ok(mut clock) = nodes.get_mut(t.event().entity) {
+/// Hides the tooltip of an activated node, or of the node around an activated focused one, until
+/// it is hovered or focused anew.
+fn dismiss_on_activate(
+    t: On<Activate>,
+    focus: KeyboardFocus,
+    mut nodes: Query<&mut TooltipClock, With<TooltipActive>>,
+) {
+    let activated = t.event().entity;
+    let node = focus
+        .node()
+        .filter(|_| focus.entity() == Some(activated))
+        .unwrap_or(activated);
+    if let Ok(mut clock) = nodes.get_mut(node) {
         clock.suppressed = true;
         clock.elapsed = 0.0;
     }
@@ -319,12 +357,11 @@ fn update_tooltips(
     hover_lock: Option<Res<HoverLock>>,
     parents: Query<&ChildOf>,
     z_indices: Query<&GlobalZIndex>,
-    focus: Option<Res<InputFocus>>,
-    visible: Option<Res<InputFocusVisible>>,
+    focus: KeyboardFocus,
     mut commands: Commands,
 ) {
     let locked = hover_lock.is_some_and(|lock| lock.0);
-    let focused = keyboard_focus(focus.as_deref(), visible.as_deref());
+    let focused = focus.node();
     let latest = nodes
         .iter()
         .filter(|(entity, tooltip, hovered, _, clock, _)| {
