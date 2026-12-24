@@ -24,8 +24,8 @@ use bevy::ui::{InteractionDisabled, UiSystems};
 use bevy::ui_widgets::TextInput;
 
 use crate::focus::{
-    AccessibilitySync, RingOn, RingTarget, TabStop, clear_label, sync_invalid, sync_label,
-    sync_value,
+    AccessibilitySync, FocusNodeOf, RingOn, RingTarget, TabStop, clear_label, sync_invalid,
+    sync_label, sync_value,
 };
 use crate::icon::{Icon, IconColor};
 use crate::theme::{Theme, one_or_all};
@@ -387,6 +387,7 @@ impl TextField {
                     ..default()
                 },
                 RingOn(field),
+                FocusNodeOf(field),
                 ChildOf(field),
             ))
             .observe(on_focus_gained)

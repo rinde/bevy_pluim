@@ -75,9 +75,14 @@ finger, each with its own event and in no fixed order, so the events of a frame 
 node that scrolls nothing (a popup card) names no area, the area of the front-most hit (camera
 order, then depth) wins, or the innermost one nested in it. One of those controls among them
 vetoes the pan only when it is inside that area or in front of it: a slider seen through a
-non-blocking list or overlay (`should_block_lower: false`) does not keep the list from scrolling,
-though picking still sends it the drag. A press that moves more than
-`DRAG_THRESHOLD` becomes a pan and ends there: the buttons it went down on lose `Pressed`, a
+non-blocking list or overlay (`should_block_lower: false`) does not keep the list from scrolling.
+Picking still sends that control the finger, so once the drag becomes a pan, or the touch stops a
+fling, the pan takes the press from it (`DragTaken`): a slider and a stepper drop their drag and go
+back to the value they had at the press, with a `ValueChange` (the slider's final), unless another
+finger holds them or the slider is disabled. Until then they
+behave as ever, so a tap reaches them and a slider's track press jumps before a pan undoes it. A
+scroll bar seen through an area still drags. A press that moves more than
+`DRAG_THRESHOLD` becomes a pan and ends there: the buttons under the finger, inside the area or not, lose `Pressed`, a
 `Cancel` restores their look, and `TouchPans` makes the producer in `lib.rs` drop the
 `MouseKind::Click` that would follow and the combos ignore its lift, so nothing it started on
 is activated, picked or closed. A `ListBox` picks on Bevy's `PointerClick`, which still follows

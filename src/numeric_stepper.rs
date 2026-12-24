@@ -34,7 +34,7 @@ use editor::{
     on_editor_focus_lost, open_editor,
 };
 use repeat::{HoldRepeat, end_stale_holds, repeat_holds, track_holds};
-use scrub::{SCRUB_CURSOR, Scrub, ScrubFill, end_scrub, on_mouse};
+use scrub::{SCRUB_CURSOR, Scrub, ScrubFill, drop_taken_scrub, end_scrub, on_mouse};
 pub use value::{FloatValue, UInt, UIntValue, Value, ValueChange, ValueError};
 
 /// The system that removes a finished editor and gives its button the focus back.
@@ -50,6 +50,7 @@ impl Plugin for NumericStepperPlugin {
         app.add_observer(on_activate)
             .add_observer(on_key_input)
             .add_observer(on_mouse)
+            .add_observer(drop_taken_scrub)
             .add_observer(track_holds)
             .add_observer(on_editor_commit)
             .add_observer(on_editor_focus_lost)

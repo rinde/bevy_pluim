@@ -81,6 +81,22 @@ impl Plugin for FocusPlugin {
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct SyncTabStops;
 
+/// Marks the part of a widget that takes the focus in place of the widget itself.
+#[derive(Component, Debug, Clone, Copy)]
+#[relationship(relationship_target = FocusNode)]
+pub(crate) struct FocusNodeOf(pub Entity);
+
+/// The [`FocusNodeOf`] part of a widget.
+#[derive(Component, Debug)]
+#[relationship_target(relationship = FocusNodeOf)]
+pub(crate) struct FocusNode(Entity);
+
+impl FocusNode {
+    pub(crate) const fn get(&self) -> Entity {
+        self.0
+    }
+}
+
 /// The system that draws the focus ring, before the layout.
 #[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct DrawFocusRing;

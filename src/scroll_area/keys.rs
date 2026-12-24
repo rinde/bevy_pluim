@@ -14,10 +14,21 @@ use crate::focus::{HiddenDirty, TabStop};
 #[derive(Component, Clone, Copy, Debug)]
 pub(super) struct ScrollStop;
 
-/// Makes a tab stop of every area that only the keys on it could scroll, looking again when its
-/// layout or what can take the focus changes.
+/// Whether a [`ScrollContents`] overflowed when [`sync_scroll_stops`] last looked at its area.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Overflowed(bool);
+
+fn overflows(computed: &ComputedNode, node: &Node) -> bool {
+    let max = max_scroll(computed);
+    (node.overflow.x == OverflowAxis::Scroll && max.x > 0.5)
+        || (node.overflow.y == OverflowAxis::Scroll && max.y > 0.5)
+}
+
+/// Makes a tab stop of every area that only the keys on it could scroll, looking again when it
+/// starts or stops overflowing or what can take the focus changes.
 pub(super) fn sync_scroll_stops(
-    laid_out: Query<&ChildOf, (With<ScrollContents>, Changed<ComputedNode>)>,
+    // Scrolling changes `ComputedNode` too: do not look into an area for that alone.
+    laid_out: Query<(Entity, &ChildOf), (With<ScrollContents>, Changed<ComputedNode>)>,
     changed_indices: Query<(), Changed<TabIndex>>,
     mut removed_indices: RemovedComponents<TabIndex>,
     hidden_changes: Res<HiddenDirty>,
@@ -25,7 +36,7 @@ pub(super) fn sync_scroll_stops(
     areas: Query<(&Children, Has<ScrollStop>, Has<TabIndex>), With<ScrollArea>>,
     stops: Query<Entity, With<ScrollStop>>,
     every_area: Query<Entity, With<ScrollArea>>,
-    contents: Query<(&ComputedNode, &Node), With<ScrollContents>>,
+    mut contents: Query<(&ComputedNode, &Node, &mut Overflowed)>,
     children: Query<&Children>,
     indices: Query<&TabIndex>,
     mut dirty: Local<Vec<Entity>>,
@@ -39,7 +50,10 @@ pub(super) fn sync_scroll_stops(
     {
         dirty.extend(every_area.iter());
     } else {
-        dirty.extend(laid_out.iter().map(ChildOf::parent));
+        dirty.extend(laid_out.iter().filter_map(|(part, child_of)| {
+            let (computed, node, before) = contents.get(part).ok()?;
+            (overflows(computed, node) != before.0).then(|| child_of.parent())
+        }));
         if focus.is_changed() {
             dirty.extend(stops.iter());
         }
@@ -51,19 +65,20 @@ pub(super) fn sync_scroll_stops(
         let Ok((parts, is_ours, has_index)) = areas.get(area) else {
             continue;
         };
-        let wanted = parts.iter().any(|part| {
-            contents.get(part).is_ok_and(|(computed, node)| {
-                let max = max_scroll(computed);
-                let overflows = (node.overflow.x == OverflowAxis::Scroll && max.x > 0.5)
-                    || (node.overflow.y == OverflowAxis::Scroll && max.y > 0.5);
-                // A scroll area inside is no way to scroll this one.
-                overflows
-                    && !children.iter_descendants(part).any(|inner| {
-                        !every_area.contains(inner)
-                            && indices.get(inner).is_ok_and(|index| index.0 >= 0)
-                    })
-            })
-        });
+        let mut wanted = false;
+        for &part in parts {
+            let Ok((computed, node, mut before)) = contents.get_mut(part) else {
+                continue;
+            };
+            let now = Overflowed(overflows(computed, node));
+            before.set_if_neq(now);
+            // A scroll area inside is no way to scroll this one.
+            wanted |= now.0
+                && !children.iter_descendants(part).any(|inner| {
+                    !every_area.contains(inner)
+                        && indices.get(inner).is_ok_and(|index| index.0 >= 0)
+                });
+        }
         if wanted && !has_index {
             commands.entity(area).try_insert((TabStop, ScrollStop));
         } else if !wanted && is_ours && focus.get() != Some(area) {

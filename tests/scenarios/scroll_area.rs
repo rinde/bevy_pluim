@@ -348,3 +348,30 @@ fn the_keys_scroll_the_body_of_a_modal_that_holds_only_text() {
 
     assert!(scroll_of(&app, refs.scroll_area()).y > 100.0);
 }
+
+#[test]
+fn scrolling_alone_does_not_look_inside_an_area_again() {
+    let (mut app, refs) = keyboard_panel(10);
+    let button = app
+        .world_mut()
+        .spawn((PushButton::from_label("Accept"), ChildOf(refs.body())))
+        .id();
+    settle(&mut app);
+    assert!(app.world().get::<TabIndex>(refs.scroll_area()).is_none());
+    // Unseen by change detection, so only another look inside would find it.
+    app.world_mut()
+        .get_mut::<TabIndex>(button)
+        .unwrap()
+        .bypass_change_detection()
+        .0 = -1;
+
+    let contents = app.world().get::<Children>(refs.scroll_area()).unwrap()[0];
+    app.world_mut()
+        .get_mut::<ScrollPosition>(contents)
+        .unwrap()
+        .0
+        .y = 50.0;
+    settle(&mut app);
+
+    assert!(app.world().get::<TabIndex>(refs.scroll_area()).is_none());
+}

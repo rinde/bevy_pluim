@@ -138,7 +138,7 @@ pub(super) fn repeat_holds(
             }
             hold.repeated = true;
             // A scrub that starts now goes on from here, not from the press.
-            scrub.rebase(hold.pointer, value.fraction());
+            scrub.rebase(hold.pointer, *value);
             commands.trigger(ValueChange {
                 entity: hold.target,
                 value: *value,
