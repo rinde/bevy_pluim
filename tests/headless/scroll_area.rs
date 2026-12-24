@@ -3074,6 +3074,56 @@ fn a_second_finger_that_pans_an_area_leaves_the_scrub_of_a_stepper_to_the_first(
     assert_eq!(value(&app), "8");
 }
 
+#[test]
+fn a_second_finger_on_a_button_of_a_held_stepper_steps_nothing() {
+    // The stepper's children by index: 1 is -, 2 the value and 3 is +.
+    for (first, second, pans) in [(2, 3, true), (1, 3, true), (3, 3, true), (3, 3, false)] {
+        let case = format!("first on {first}, second on {second}, pans: {pans}");
+        let (mut app, area, row) = fling_app();
+        let stepper = app
+            .world_mut()
+            .spawn((
+                NumericStepper::default(),
+                Value::new_u8(3, 0, 99, 1).unwrap(),
+            ))
+            .id();
+        app.update();
+        app.update();
+        give_width(&mut app, stepper);
+        let parts = app.world().get::<Children>(stepper).unwrap();
+        let (first_part, second_part) = (parts[first], parts[second]);
+        let value = |app: &App| app.world().get::<Value>(stepper).unwrap().to_string();
+
+        finger_down(&mut app, &[first_part], Vec2::ZERO);
+        let under = if pans {
+            vec![row, second_part]
+        } else {
+            vec![second_part]
+        };
+        let press = PointerAction::Press(PointerButton::Primary);
+        numbered_finger(&mut app, 8, &under, Vec2::ZERO, TouchPhase::Started, press);
+        let mut end = Vec2::ZERO;
+        if pans {
+            end.y = -40.0;
+            let action = PointerAction::Move { delta: end };
+            numbered_finger(&mut app, 8, &under, end, TouchPhase::Moved, action);
+            assert!(scroll_of(&app, area).y > 0.0, "{case}");
+        }
+        let release = PointerAction::Release(PointerButton::Primary);
+        numbered_finger(&mut app, 8, &under, end, TouchPhase::Ended, release);
+        assert_eq!(value(&app), "3", "{case}");
+
+        // The first finger holds on: a button goes on to repeat.
+        if first != 2 {
+            assert!(app.world().get::<Pressed>(first_part).is_some(), "{case}");
+            for _ in 0..30 {
+                app.update();
+            }
+            assert_ne!(value(&app), "3", "{case}");
+        }
+    }
+}
+
 /// The vertical bar of an area outside [`fling_app`]'s, its thumb and its contents, at 100 of 300.
 fn bar_behind(app: &mut App) -> (Entity, Entity, Entity) {
     let root = app.world_mut().spawn(Node::default()).id();

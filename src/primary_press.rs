@@ -1,13 +1,15 @@
 //! Lets only a primary button or a finger drive Bevy's headless buttons, checkboxes, sliders and
-//! scroll bars, and keeps the focus off a disabled checkbox.
+//! scroll bars, keeps the focus off a disabled checkbox and other pointers off a held widget.
 
 #![expect(clippy::redundant_pub_crate, reason = "pub would trip unreachable_pub")]
 
+use bevy::ecs::query::QueryFilter;
 use bevy::ecs::system::SystemParam;
 use bevy::input_focus::InputFocus;
 use bevy::picking::PickingSystems;
+use bevy::picking::backend::HitData;
 use bevy::picking::events::{PointerState, pointer_events};
-use bevy::picking::hover::{HoverMap, PointerCaptureMap, update_interactions};
+use bevy::picking::hover::{HoverMap, PointerCaptureMap, PreviousHoverMap, update_interactions};
 use bevy::picking::pointer::{PointerAction, PointerId, PointerInput};
 use bevy::prelude::*;
 use bevy::ui::{InteractionDisabled, Pressed};
@@ -24,6 +26,7 @@ impl Plugin for PrimaryPressPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<RejectedPress>()
             .init_resource::<Suspended>()
+            .init_resource::<SetAside>()
             .add_observer(reject_other_presses)
             .add_observer(drop_rejected_press)
             .add_observer(end_other_drags)
@@ -36,10 +39,85 @@ impl Plugin for PrimaryPressPlugin {
                         .after(update_interactions)
                         .before(pointer_events)
                         .run_if(resource_exists::<Messages<PointerInput>>),
-                    restore_press_reactions.after(pointer_events),
+                    (restore_press_reactions, put_hits_back).after(pointer_events),
                 )
                     .in_set(PickingSystems::Hover),
             );
+    }
+}
+
+/// The finger or mouse holding the widget it is on, for [`set_aside_other_pointers`].
+pub(crate) trait Holder: Component {
+    fn pointer(&self) -> PointerId;
+}
+
+/// The hits kept from picking while it sends its events: the pointer, whether from the previous
+/// hover map, and the hit.
+#[derive(Resource, Default)]
+pub(crate) struct SetAside(Vec<(PointerId, bool, Entity, HitData)>);
+
+// A button event of any other pointer reaches Bevy's headless widget, which takes it, so hide the
+// held widget from that pointer. Run after `update_interactions`, before `pointer_events`.
+pub(crate) fn set_aside_other_pointers<H: Holder, F: QueryFilter + 'static>(
+    mut inputs: MessageReader<PointerInput>,
+    hover_map: Option<ResMut<HoverMap>>,
+    previous: Option<ResMut<PreviousHoverMap>>,
+    held: Query<(Entity, &H), F>,
+    parents: Query<&ChildOf>,
+    mut aside: ResMut<SetAside>,
+) {
+    let (Some(mut hover_map), Some(mut previous)) = (hover_map, previous) else {
+        return;
+    };
+    for input in inputs.read() {
+        if !matches!(
+            input.action,
+            PointerAction::Press(_) | PointerAction::Release(_) | PointerAction::Cancel
+        ) {
+            continue;
+        }
+        let pointer = input.pointer_id;
+        let on_held = |hit: Entity| {
+            held.iter().any(|(widget, holder)| {
+                holder.pointer() != pointer
+                    && (hit == widget || parents.iter_ancestors(hit).any(|a| a == widget))
+            })
+        };
+        // A release is sent to what the pointer was over the frame before.
+        for (from_previous, map) in [(false, &mut **hover_map), (true, &mut **previous)] {
+            let Some(hits) = map.get_mut(&pointer) else {
+                continue;
+            };
+            hits.retain(|&hit, data| {
+                let keep = !on_held(hit);
+                if !keep {
+                    aside.0.push((pointer, from_previous, hit, data.clone()));
+                }
+                keep
+            });
+        }
+    }
+}
+
+// Everything else still needs to know where the pointer is: a popup closes on a lift outside it.
+fn put_hits_back(
+    mut aside: ResMut<SetAside>,
+    hover_map: Option<ResMut<HoverMap>>,
+    previous: Option<ResMut<PreviousHoverMap>>,
+) {
+    if aside.0.is_empty() {
+        return;
+    }
+    let (Some(mut hover_map), Some(mut previous)) = (hover_map, previous) else {
+        return;
+    };
+    for (pointer, from_previous, hit, data) in aside.0.drain(..) {
+        let map = if from_previous {
+            &mut **previous
+        } else {
+            &mut **hover_map
+        };
+        map.entry(pointer).or_default().insert(hit, data);
     }
 }
 
