@@ -384,7 +384,7 @@ A `grouped virtual list` of ten thousand rows in the 240 by 200 `grouped virtual
 
 ### The `Reveal` screen
 
-A 360 px `reveal strip`, a horizontal scroll area holding the `RevealGroup`s `engine`, `wagon` and `tender` (200 px each, so the last is out of view), and "Change theme". Each group has a `RevealControl` with a large `IconButton` named `engine remove` and so on, above a card. `Clicks` counts their `Activate`s.
+A 360 px `reveal strip`, a horizontal scroll area holding the `RevealGroup`s `engine`, `wagon` and `tender` (200 px each, so the last is out of view), and "Change theme". Each group has a `RevealControl` with a large `IconButton` named `engine remove` and so on, above a card named `engine card` and so on, with a `Tooltip`. A `reveal hint` label with a `Tooltip` lies outside the groups. `Clicks` counts their `Activate`s.
 
 ### The `VirtualList` screen
 

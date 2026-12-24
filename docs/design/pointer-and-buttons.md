@@ -76,11 +76,13 @@ release away from the node: no `Click`, no `Activate`. `CancelCause::System` is
 picking's `PointerCancel` (sent to every hovered node, nothing follows it);
 `CancelCause::Widget` is sent by `end_press` in `lib.rs` when a touch pan or a
 `Tooltip` long press takes a press over, with the finger still down. A finger does not
-hover: **`MouseEvent::hovered()` is the one place that tells touch from mouse**
+hover: **the hover look asks `MouseEvent::hovered()`**
 (false for a touch `Over`, and for `Out` and `Cancel`), `pressed()` is true for a
 primary `Pressed`, and the shared look functions (`background_for`, `item_background`,
 `popup.rs`'s `button_look` for the combos, and the link, thumb and swatch handlers) use
-them, never a per-widget `touch` test. So a finger down shows the pressed look, and after
+them, never a per-widget `touch` test. What a finger *does* differently (a `Tooltip`'s
+long press, a `RevealGroup`'s tap, a touch pan, a context menu's long press) reads
+`touch()`. So a finger down shows the pressed look, and after
 a lift, slide off or cancel no hover look stays. Picking's `Hovered` follows
 `PointerId::Mouse` only, so a system that reads it never sees a finger. A tap
 activates once, a disabled button ignores it and a finger that slides off before
@@ -88,7 +90,7 @@ lifting activates nothing (`push_button_touch_*.ron` (looks, disabled, slide-off
 `breadcrumbs_touch_tap_trims.ron`, `breadcrumbs_touch_slide_off_and_disabled.ron`, `breadcrumbs_touch_looks.ron`, `panel_touch_close.ron`, `panel_touch_slide_off.ron`, `link_touch.ron`, `color_push_button_touch.ron`; the list widgets' `list_touch_*.ron`, `virtual_list_touch_*.ron` and `color_palette_touch_taps_pick.ron` (a tap picks as a click does, a custom row reads `Hovered`, which a finger never sets); the popups' (#796): `combo_touch_*.ron`, `filter_combo_touch_*.ron` and `color_palette_combo_touch_*.ron` (a tap opens, a second tap closes, a tap on an option picks, a tap outside closes, a tap on the popup does not reach what is beneath); the `TouchTaps` resource counts the `Activate`s of `compact button` and `no hover button` (end of the `Buttons` screen) and of `ButtonNames`' link and color button, and the `IconButtons` screen ends with a `disabled toggle button`; the other widgets' touch
 work is the rest of epic #793).
 
-**Long press on a `Tooltip` (#802).** A finger held `TOOLTIP_DELAY_SECS` on a `Tooltip` node without moving past `DRAG_THRESHOLD` (the shared `crate::DRAG_THRESHOLD`) shows the popup (above the node when it fits). When it shows, the press is canceled (`end_press`: `Pressed` removed, a `Cancel(CancelCause::Widget)` for the look), so the lift fires no `Activate` and the widget picks nothing; a short tap is unchanged. Every `Activate` widget (`IconButton`, `Toolbar`, `SegmentedControl`, an app's button) is covered without code of its own; a widget that picks on `MouseKind::Click` or `Released` would not be. The - and + of a `NumericStepper` are the exception (`NoLongPress`): they repeat while held. See [`tooltip.rs`](../modules/tooltip.md).
+**Long press on a `Tooltip` (#802).** A finger held `TOOLTIP_DELAY_SECS` on a `Tooltip` node without moving past `DRAG_THRESHOLD` (the shared `crate::DRAG_THRESHOLD`) shows the popup (above the node when it fits). When it shows, the press is canceled (`end_press`: `Pressed` removed, a `Cancel(CancelCause::Widget)` for the look), so the lift fires no `Activate` and the widget picks nothing; a short tap is unchanged. Every `Activate` widget (`IconButton`, `Toolbar`, `SegmentedControl`, an app's button) is covered without code of its own; a widget that picks on `MouseKind::Click` or `Released` would not be (`RevealGroup` takes its tap from `Click`, so it skips one that follows the `Cancel`). The - and + of a `NumericStepper` are the exception (`NoLongPress`): they repeat while held. See [`tooltip.rs`](../modules/tooltip.md).
 
 **Context menus.** A node with a [`ContextMenu`](../modules/context_menu.md) opens its menu on a
 secondary click, a `MouseKind::Click(PointerButton::Secondary)` on it or inside it, and on a

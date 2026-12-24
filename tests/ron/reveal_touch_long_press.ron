@@ -1,0 +1,34 @@
+(
+    format_version: 3,
+    name: "a long press on a tooltip is no tap: it reveals and hides nothing",
+    setup: App(Reveal),
+    steps: [
+        Wait(10),
+        // Inside a group, it does not reveal.
+        TouchDown(at: Name("engine card"), finger: 0),
+        Check(Within(600, Visible(Text("engine tip")))),
+        TouchUp(finger: 0),
+        Wait(10),
+        Check(Component(target: Name("engine remove"), path: "Pickable.is_hoverable", is: Eq(false))),
+        // A short tap on the same node still does.
+        TouchTap(Name("engine card")),
+        Wait(10),
+        // Outside every group, or in another one, it keeps what a tap revealed.
+        TouchDown(at: Name("reveal hint"), finger: 0),
+        Check(Within(600, Visible(Text("Hint tip")))),
+        TouchUp(finger: 0),
+        Wait(10),
+        TouchDown(at: Name("wagon card"), finger: 0),
+        Check(Within(600, Visible(Text("wagon tip")))),
+        TouchUp(finger: 0),
+        Wait(10),
+        Check(Component(target: Name("wagon remove"), path: "Pickable.is_hoverable", is: Eq(false))),
+        TouchTap(Name("engine remove")),
+        Check(Resource(path: "Clicks.0", is: Eq(1))),
+        // The next tap of the same finger counts again.
+        TouchTap(Name("reveal hint")),
+        Wait(10),
+        Check(Component(target: Name("engine remove"), path: "Pickable.is_hoverable", is: Eq(false))),
+    ],
+    expect: [],
+)
