@@ -19,8 +19,8 @@ use crate::combo::{
 };
 use crate::float::Float;
 use crate::focus::{
-    AccessibilitySync, FOCUS_RING_OFFSET, FOCUS_RING_REACH, FOCUS_RING_WIDTH, Unreachable, node_id,
-    sync_controls, sync_label, sync_role, sync_value,
+    AccessibilitySync, FOCUS_RING_OFFSET, FOCUS_RING_REACH, FOCUS_RING_WIDTH, FocusNodeOf,
+    Unreachable, node_id, sync_controls, sync_label, sync_role, sync_value,
 };
 use crate::glyph_images::{GlyphKey, shared};
 use crate::icon::Icon;
@@ -186,6 +186,7 @@ impl FilterCombo {
                 ComboButton,
                 NoDefaultHover,
                 FilterPart(root),
+                FocusNodeOf(root),
                 Pickable {
                     should_block_lower: false,
                     ..default()
