@@ -577,12 +577,19 @@ fn a_held_arrow_key_repeats_and_no_navigation_key_reaches_the_application() {
     }
     assert_eq!(fa.active().as_deref(), Some("Den Haag"));
     fa.key(KeyCode::ArrowUp);
+    fa.key(KeyCode::PageDown);
+    fa.key(KeyCode::PageUp);
     fa.key(KeyCode::Enter);
     let bubbled = fa.bubbled_keys();
     assert!(
-        !bubbled
-            .iter()
-            .any(|key| matches!(key, KeyCode::ArrowDown | KeyCode::ArrowUp | KeyCode::Enter)),
+        !bubbled.iter().any(|key| matches!(
+            key,
+            KeyCode::ArrowDown
+                | KeyCode::ArrowUp
+                | KeyCode::PageDown
+                | KeyCode::PageUp
+                | KeyCode::Enter
+        )),
         "{bubbled:?}"
     );
 }

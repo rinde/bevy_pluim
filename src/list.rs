@@ -1273,7 +1273,7 @@ fn row_step(pickable: &[bool], columns: usize, from: usize, forward: bool) -> Op
 
 /// Measures how far Page Up and Page Down move in a [`List`], from the last layout.
 #[derive(SystemParam)]
-struct Pages<'w, 's> {
+pub(crate) struct Pages<'w, 's> {
     nodes: Query<'w, 's, (&'static ComputedNode, &'static UiGlobalTransform)>,
     areas: Query<'w, 's, (&'static Node, Has<FixedNode>)>,
     parents: Query<'w, 's, &'static ChildOf>,
@@ -1283,7 +1283,7 @@ struct Pages<'w, 's> {
 impl Pages<'_, '_> {
     /// The index in `rows` a page on from `current`: the furthest row within the length of
     /// the view, one row on at least, and the end of the list when there is none.
-    fn from(
+    pub(crate) fn from(
         &self,
         list: Entity,
         layout: ListLayout,
