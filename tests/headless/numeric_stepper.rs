@@ -2,7 +2,7 @@
 
 use crate::helpers::{
     FakeHover, accessibility_node_of, activate, click_and_release, focus_text_input, give_width,
-    headless_app, headless_app_with, label_of, pointer_location, press, press_and_drag,
+    headless_app, headless_app_with, is_hovered, label_of, pointer_location, press, press_and_drag,
     press_text_key, scrub_stepper_app, single_entity_with, tick, tools, write_fake_hover,
 };
 use bevy::a11y::AccessibilityNode;
@@ -10,7 +10,7 @@ use bevy::input::ButtonState;
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::input_focus::{FocusedInput, InputFocus};
 use bevy::picking::backend::HitData;
-use bevy::picking::events::{Pointer, PointerDrag, PointerPress, pointer_events};
+use bevy::picking::events::{Pointer, PointerDrag, PointerPress};
 use bevy::picking::hover::Hovered;
 use bevy::picking::pointer::{PointerButton, PointerId};
 use bevy::prelude::*;
@@ -1863,7 +1863,7 @@ fn disabling_a_scrubbed_stepper_shows_hover_under_the_mouse() {
         PreUpdate,
         write_fake_hover
             .after(bevy::picking::hover::generate_hovermap)
-            .before(pointer_events),
+            .before(bevy::picking::hover::update_interactions),
     );
     let button = app
         .world_mut()
@@ -1879,8 +1879,8 @@ fn disabling_a_scrubbed_stepper_shows_hover_under_the_mouse() {
         .press(MouseButton::Left);
     press_and_drag(&mut app, label, PointerButton::Primary, 100.0);
     app.world_mut().get_resource_mut::<FakeHover>().unwrap().0 = vec![(PointerId::Mouse, button)];
-    app.world_mut().entity_mut(button).insert(Hovered(true));
     app.update();
+    assert!(is_hovered(&app, button));
     assert_eq!(background(&app), resting, "the scrub keeps it at rest");
 
     app.world_mut()

@@ -65,6 +65,11 @@ systems (like `breadcrumbs.rs`'s `selection_change`) react. Register
 `StackItem` creator systems with `world.register_system`, matching the
 `In<StackChildSpawner>` pattern in `examples/tabs.rs`.
 
+No pointer is over anything here, so `app.update` puts a hand-set
+`Hovered(true)` back to false. To assert a hovered look, run only the schedules
+that restyle (`run_restyle_schedules`), or drive picking with `FakeHover`
+(`wheel_app` and `hover` in `helpers.rs`).
+
 If a widget can't be exercised headlessly because it needs a render or text
 plugin, note it in the PR rather than pulling in a window.
 

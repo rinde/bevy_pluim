@@ -2,7 +2,7 @@
 
 use crate::helpers::{
     Activations, background, border_top, click_and_release, headless_app, hover_and_toggle_theme,
-    pointer_over_or_out, press, release, toggle_theme,
+    is_hovered, pointer_over_or_out, press, release, toggle_theme,
 };
 use bevy::a11y::AccessibilityNode;
 use bevy::picking::hover::Hovered;
@@ -274,7 +274,8 @@ fn a_hovered_toggle_that_is_on_looks_hovered_on_both_buttons() {
             app.world_mut()
                 .entity_mut(button)
                 .insert((Hovered(true), ToggleState(true)));
-            app.update();
+            app.world_mut().run_schedule(Update);
+            assert!(is_hovered(&app, button));
             assert_eq!(background(&app, button), colors.accent_subtle_hovered);
             app.world_mut().entity_mut(button).insert(Hovered(false));
         }
@@ -435,7 +436,7 @@ fn a_warning_icon_button_has_the_warning_colors_at_rest_hovered_and_on() {
 
     let dark = DEFAULT_DARK_THEME_COLORS;
     hover_and_toggle_theme(&mut app, button);
-    app.update();
+    assert!(is_hovered(&app, button));
     let brighter = dark.warning_background.mix(&dark.warning_border, 0.25);
     assert_eq!(background(&app, button), brighter);
     assert_ne!(brighter, dark.warning_background);
@@ -469,7 +470,7 @@ fn a_danger_icon_button_turns_danger_when_hovered_and_filled_when_on() {
 
     let dark = DEFAULT_DARK_THEME_COLORS;
     hover_and_toggle_theme(&mut app, button);
-    app.update();
+    assert!(is_hovered(&app, button));
     assert_eq!(background(&app, button), dark.hovered_item);
     assert_eq!(icon_tint(&app, button), dark.danger_hover_text);
 

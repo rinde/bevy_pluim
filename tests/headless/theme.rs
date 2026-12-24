@@ -1,9 +1,9 @@
 //! `theme` tests.
 
 use crate::helpers::{
-    NodeWrites, RED, chip_views, headless_app, node_writes, record_node_writes, settle,
-    spawn_chips, spawn_combo, spawn_gallery, spawn_segmented_control, spawn_tab_bar, three_chips,
-    tick, toggle_theme, tooltip_app,
+    NodeWrites, RED, chip_views, headless_app, is_hovered, node_writes, record_node_writes,
+    run_restyle_schedules, settle, spawn_chips, spawn_combo, spawn_gallery,
+    spawn_segmented_control, spawn_tab_bar, three_chips, tick, toggle_theme, tooltip_app,
 };
 use bevy::camera::ClearColor;
 use bevy::picking::hover::Hovered;
@@ -20,6 +20,7 @@ use bevy_pluim::color_palette_combo::ColorPaletteCombo;
 use bevy_pluim::color_push_button::ColorPushButton;
 use bevy_pluim::divider::Divider;
 use bevy_pluim::ellipsis_label::EllipsisLabel;
+use bevy_pluim::filter_chips::ChipRefs;
 use bevy_pluim::filter_combo::FilterCombo;
 use bevy_pluim::float::Float;
 use bevy_pluim::icon_button::{IconButton, IconButtonSize};
@@ -189,8 +190,12 @@ fn hovering_a_filter_chip_writes_no_text_font() {
     let view = chip_views(&app, chips)[1];
     settle(&mut app);
     app.world_mut().get_resource_mut::<FontWrites>().unwrap().0 = 0;
+    let label = app.world().get::<ChipRefs>(view).unwrap().label();
+    let resting = app.world().get::<TextColor>(label).unwrap().0;
     app.world_mut().entity_mut(view).insert(Hovered(true));
-    settle(&mut app);
+    run_restyle_schedules(&mut app);
+    assert!(is_hovered(&app, view));
+    assert_ne!(app.world().get::<TextColor>(label).unwrap().0, resting);
     assert_eq!(app.world().get_resource::<FontWrites>().unwrap().0, 0);
 }
 

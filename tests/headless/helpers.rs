@@ -225,6 +225,17 @@ pub fn hover_and_toggle_theme(app: &mut App, entity: Entity) {
     app.world_mut().run_schedule(Update);
 }
 
+pub fn is_hovered(app: &App, entity: Entity) -> bool {
+    app.world().get::<Hovered>(entity).is_some_and(Hovered::get)
+}
+
+/// The schedules of a frame that restyle, without the `PreUpdate` that clears a hand-set hover.
+pub fn run_restyle_schedules(app: &mut App) {
+    app.world_mut().run_schedule(Update);
+    app.world_mut().run_schedule(PostUpdate);
+    app.world_mut().run_schedule(Last);
+}
+
 pub fn expanded(app: &App, entity: Entity) -> Option<bool> {
     app.world()
         .entity(entity)
