@@ -139,6 +139,7 @@ which doc to open, and each doc links on to the design notes it relies on.
 - [`confirm_dialog.rs`](docs/modules/confirm_dialog.md): `ConfirmDialog`: a `Modal` with a title, a text and two buttons that sends one yes or no answer.
 - [`setting_row.rs`](docs/modules/setting_row.md): `SettingRow` and `SettingRows`: a title, description and control slot, divided rows.
 - [`label.rs`](docs/modules/label.md): `Label`: themed text in the styles of the type scale.
+- [`ellipsis_label.rs`](docs/modules/ellipsis_label.md): `EllipsisLabel`: a `Label` on one line that ends in an ellipsis where it does not fit.
 - [`kbd.rs`](docs/modules/kbd.md): `Kbd`: a display-only key cap.
 - [`pill.rs`](docs/modules/pill.md): `Pill`: a small uppercase status tag.
 - [`progress_bar.rs`](docs/modules/progress_bar.md): `ProgressBar`: a track with a fill for how far a task is, also of unknown length.
