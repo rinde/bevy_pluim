@@ -3,12 +3,10 @@
 use bevy::ecs::entity::{EntityHashMap, EntityHashSet};
 use bevy::input_focus::InputFocus;
 use bevy::picking::hover::Hovered;
-use bevy::picking::pointer::PointerId;
-use bevy::platform::collections::HashSet;
 use bevy::prelude::*;
 use bevy::ui::UiSystems;
 
-use crate::{CancelCause, HoverLock, MouseEvent, MouseKind};
+use crate::{HoverLock, MouseEvent, MouseKind};
 
 /// Seconds a control takes to fade in or out.
 pub const REVEAL_FADE_SECS: f32 = 0.12;
@@ -172,23 +170,11 @@ fn track_taps(
     t: On<MouseEvent>,
     parents: Query<&ChildOf>,
     mut groups: Query<(Entity, &mut GroupState), With<RevealGroup>>,
-    mut long_pressed: Local<HashSet<PointerId>>,
 ) {
     let event = t.event();
-    // A tap is a `Click`, which a pan never sends, so scrolling keeps what is shown.
+    // A tap is a `Click`, which neither a pan nor a long press sends, so both keep what is shown.
     let tapped_node = match event.kind {
-        // A long press takes the press over, yet its lift still sends a `Click`.
-        MouseKind::Cancel(CancelCause::Widget) if event.touch() => {
-            long_pressed.insert(event.pointer);
-            return;
-        }
-        MouseKind::Pressed(_) if event.touch() => {
-            long_pressed.remove(&event.pointer);
-            return;
-        }
-        MouseKind::Click(_) if event.touch() && !long_pressed.contains(&event.pointer) => {
-            Some(event.entity)
-        }
+        MouseKind::Click(_) if event.touch() => Some(event.entity),
         MouseKind::Pressed(_) if !event.touch() => None,
         _ => return,
     };

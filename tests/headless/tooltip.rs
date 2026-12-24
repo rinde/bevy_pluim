@@ -1,10 +1,11 @@
 //! `tooltip` tests.
 
 use crate::helpers::{
-    NodeWrites, access_of, give_width, headless_app, headless_app_with, node_writes,
+    NodeWrites, access_of, click_with, give_width, headless_app, headless_app_with, node_writes,
     pointer_location, press_and_drag, press_key_on, press_with, record_node_writes,
-    reset_accessibility_node, scrub_stepper_app, segments_of, set_render_target, settle,
-    spawn_segmented_control, spawn_toolbar, tick, toolbar_buttons, tooltip_app,
+    reset_accessibility_node, scrub_stepper_app, segments_of, selected_items, set_render_target,
+    settle, spawn_segmented_control, spawn_tab_bar, spawn_toolbar, tabs_of, tick, toolbar_buttons,
+    tooltip_app,
 };
 use bevy::a11y::AccessibilityNode;
 use bevy::input_focus::pointer_focus::PointerFocusPlugin;
@@ -23,12 +24,13 @@ use bevy_pluim::combo::{Combo, ComboRefs};
 use bevy_pluim::filter_combo::{FilterCombo, FilterComboRefs};
 use bevy_pluim::float::Float;
 use bevy_pluim::icon_button::{IconButton, IconButtonSize};
+use bevy_pluim::list::{ItemView, List};
 use bevy_pluim::modal::{Modal, ModalRefs, ModalState};
 use bevy_pluim::numeric_stepper::{NumericStepper, Value};
 use bevy_pluim::panel::Panel;
 use bevy_pluim::push_button::PushButton;
 use bevy_pluim::segmented_control::SegmentLabels;
-use bevy_pluim::select::Selection;
+use bevy_pluim::select::{Item, Selection};
 use bevy_pluim::setting_row::SettingRow;
 use bevy_pluim::text_field::{TextField, TextFieldError, TextFieldRefs};
 use bevy_pluim::toolbar::ToolbarStyle;
@@ -1133,4 +1135,64 @@ fn a_badge_and_an_app_description_leave_the_tooltip_text_out() {
     app.world_mut().entity_mut(node).remove::<Badge>();
     settle(&mut app);
     assert_eq!(description(&app, node).as_deref(), Some("From the app"));
+}
+
+fn lift_finger(app: &mut App, node: Entity, finger: PointerId) {
+    click_with(app, node, PointerButton::Primary, finger);
+    app.world_mut().trigger(PointerRelease {
+        entity: node,
+        pointer: Pointer::new(finger, pointer_location()),
+        button: PointerButton::Primary,
+        hit: HitData::new(Entity::PLACEHOLDER, 0.0, None, None),
+    });
+    settle(app);
+}
+
+#[test]
+fn a_long_press_that_shows_a_tooltip_selects_nothing_on_the_lift() {
+    let items = || {
+        Selection::builder()
+            .one()
+            .build_with_items(["First", "Second"].map(|s| Item::new(s.to_string())))
+    };
+    for (tip_on_bar, list) in [(true, false), (false, false), (true, true)] {
+        let mut app = tooltip_app().0;
+        let widget = if list {
+            let widget = app.world_mut().spawn((List, items())).id();
+            settle(&mut app);
+            widget
+        } else {
+            spawn_tab_bar(&mut app, items())
+        };
+        let second = if list {
+            let children = app.world().get::<Children>(widget).unwrap();
+            children
+                .iter()
+                .filter(|&child| app.world().get::<ItemView>(child).is_some())
+                .nth(1)
+                .unwrap()
+        } else {
+            tabs_of(&app, widget)[1]
+        };
+        let tipped = if tip_on_bar { widget } else { second };
+        app.world_mut()
+            .entity_mut(tipped)
+            .insert(Tooltip::new("tip"));
+        settle(&mut app);
+        let before = selected_items(&app, widget);
+
+        let finger = PointerId::Touch(0);
+        press_with(&mut app, second, PointerButton::Primary, finger);
+        wait(&mut app);
+        assert_eq!(tooltip_popups(&mut app), ["tip"]);
+        lift_finger(&mut app, second, finger);
+        assert_eq!(selected_items(&app, widget), before, "{tip_on_bar} {list}");
+        assert!(tooltip_popups(&mut app).is_empty());
+
+        // Each touch is a pointer of its own.
+        let finger = PointerId::Touch(1);
+        press_with(&mut app, second, PointerButton::Primary, finger);
+        lift_finger(&mut app, second, finger);
+        assert_ne!(selected_items(&app, widget), before, "a tap selects");
+    }
 }
