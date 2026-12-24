@@ -7,6 +7,7 @@ use bevy_pluim::color_palette_combo::ColorPaletteCombo;
 use bevy_pluim::combo::{Combo, ComboState};
 use bevy_pluim::filter_combo::FilterCombo;
 use bevy_pluim::float::Float;
+use bevy_pluim::popover::Popover;
 use bevy_pluim::select::{Item, Selection};
 use bevy_pluim::tooltip::{Tooltip, TooltipPopup};
 
@@ -134,5 +135,51 @@ fn a_tooltip_inside_an_app_float_draws_above_it() {
             .single(app.world())
             .unwrap();
         assert_above(&app, popup, float, &format!("tooltip at {z:?}"));
+    }
+}
+
+#[test]
+fn a_popover_inside_an_app_float_or_a_combo_popup_draws_above_it() {
+    for z in [None, Some(1200)] {
+        let mut app = widgets_app();
+        let root = spawn_camera_and_root(app.world_mut());
+        let float = app.world_mut().spawn((Float, ChildOf(root))).id();
+        if let Some(z) = z {
+            app.world_mut().entity_mut(float).insert(GlobalZIndex(z));
+        }
+        let combo = app.world_mut().spawn((Combo, items(), ChildOf(float))).id();
+        update(&mut app, 3);
+        app.world_mut().entity_mut(combo).insert(ComboState::Open);
+        update(&mut app, 4);
+        let popup = popup_of(&mut app, combo);
+        for (around, parent) in [("float", float), ("combo popup", popup)] {
+            // Spawned as a child, and beside a node inside while under the root.
+            for spawned_in in [parent, root] {
+                let anchor = app
+                    .world_mut()
+                    .spawn((Node::default(), ChildOf(parent)))
+                    .id();
+                update(&mut app, 2);
+                let popover = app
+                    .world_mut()
+                    .spawn((Popover::new(anchor), ChildOf(spawned_in)))
+                    .with_child((
+                        Node {
+                            width: px(20),
+                            height: px(20),
+                            ..default()
+                        },
+                        BackgroundColor(Color::WHITE),
+                    ))
+                    .id();
+                update(&mut app, 4);
+                let case = format!("popover in {around} at {z:?}, spawned in {spawned_in}");
+                assert_above(&app, popover, parent, &case);
+                app.world_mut().entity_mut(popover).despawn();
+                app.world_mut().entity_mut(anchor).despawn();
+                app.world_mut().entity_mut(combo).insert(ComboState::Open);
+                update(&mut app, 4);
+            }
+        }
     }
 }

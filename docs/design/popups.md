@@ -98,8 +98,9 @@ hiding, Escape and focus loss are the systems above, reading `ComboState` or `Po
 Where it differs:
 
 - "Its own" focus is the popover and everything in it, not one list, so a combo, a text field or
-  another popover inside does not close it. It relies on those being descendants: a combo popup
-  is one, and a popover opened from a popover must be spawned as one.
+  another popover inside does not close it. A combo popup inside is a descendant; a popover
+  opened from a popover also counts as inside it when its anchor is
+  ([below](#a-popover-is-part-of-what-holds-its-anchor)).
 - Focus lost to nothing is not leaving, since a text field and a stepper editor clear it on Enter
   and Escape: `refocus_popovers` (`Last`, after the stepper has restored its own button) gives it
   to the innermost such popover. A press outside is still closed by `close_on_outside_click`.
@@ -108,7 +109,16 @@ Where it differs:
 - It also closes when its anchor is despawned.
 - A release in the frame it opened is not an outside press, since the control that opens it
   need not be the anchor.
-- A combo popup inside has the higher `GlobalZIndex` (1000 over 950).
+- A combo popup inside has the higher `GlobalZIndex` (`z_above`, below).
+
+## A popover is part of what holds its anchor
+
+A popover spawned under the UI root for a node in a combo popup or popover, as a context menu on
+a row is, is no descendant of it. `popup.rs`'s `Beside` keeps the node it last opened beside, and
+`PopupPointers` follows it as well as `ChildOf`: a press in the popover is no press outside the
+popup, and the focus moving into it is not leaving. `Beside` stays after closing, since a press
+on a menu entry closes the popover before the outside press is read. Tab out of such a popover
+closes it and each combo popup and popover holding its anchor that the focus did not move into.
 
 ## A `Menu` is contents of a popover
 
@@ -130,10 +140,11 @@ popover's own anchor.
 ## A popup draws above the `Float` around its widget
 
 Bevy stacks every node with a `GlobalZIndex` by that value alone: nesting does not order equal
-ones, so a popup of 1000 inside an app's `Float` of 1000 could draw under it. A combo popup, as
-it opens, and a tooltip popup, as it spawns, take their own z (1000, 1150) or one more than the
-highest `GlobalZIndex` among their ancestors (`float.rs`'s `z_above`). A z the app changes while
-the popup is open counts from the next opening.
+ones, so a popup of 1000 inside an app's `Float` of 1000 could draw under it. A combo popup and
+a popover, as they open, and a tooltip popup, as it spawns, take their own z (1000, 950, 1150) or
+one more than the highest `GlobalZIndex` among their ancestors (`float.rs`'s `z_above`), for a
+popover also among its anchor and the anchor's ancestors. A z the app changes while the popup is
+open counts from the next opening.
 
 ## Hiding a combo closes its popup
 
