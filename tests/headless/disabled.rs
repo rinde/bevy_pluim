@@ -11,6 +11,7 @@ use bevy::picking::pointer::{PointerButton, PointerId};
 use bevy::prelude::*;
 use bevy::ui::{InteractionDisabled, Pressed, Selected};
 use bevy::window::{PrimaryWindow, Window};
+use bevy_pluim::color_palette::ColorPalette;
 use bevy_pluim::color_palette_combo::ColorPaletteCombo;
 use bevy_pluim::combo::Combo;
 use bevy_pluim::filter_chips::{Chip, ChipView, FilterChips};
@@ -19,7 +20,7 @@ use bevy_pluim::float::Float;
 use bevy_pluim::gallery::{Gallery, GalleryActivated, GalleryActs, GalleryCard, GalleryCardView};
 use bevy_pluim::light_dark_toggle::{LightDarkOption, LightDarkToggle, ThemePreference};
 use bevy_pluim::link::Link;
-use bevy_pluim::list::List;
+use bevy_pluim::list::{ItemView, List};
 use bevy_pluim::numeric_stepper::{NumericStepper, Value};
 use bevy_pluim::push_button::PushButton;
 use bevy_pluim::segmented_control::{Segment, SegmentedControl};
@@ -441,6 +442,7 @@ enum Control {
     TextField,
     Stepper,
     List,
+    PaletteRows,
     VirtualList,
     Combo,
     FilterCombo,
@@ -451,13 +453,14 @@ enum Control {
 
 impl Control {
     // `Checkbox` and `Switch` need a real press, see `checkbox.rs`.
-    const ALL: [Self; 12] = [
+    const ALL: [Self; 13] = [
         Self::Button,
         Self::Link,
         Self::Slider,
         Self::TextField,
         Self::Stepper,
         Self::List,
+        Self::PaletteRows,
         Self::VirtualList,
         Self::Combo,
         Self::FilterCombo,
@@ -478,6 +481,10 @@ impl Control {
                 Value::new_f32(0.0, 0.0, 9.0, 1.0).unwrap(),
             )),
             Self::List => world.spawn((List, items())),
+            Self::PaletteRows => world.spawn((
+                ColorPalette,
+                selection([Color::BLACK, Color::WHITE, Color::NONE]),
+            )),
             Self::VirtualList => {
                 world.spawn((VirtualList::new(RowHeight::new(30.0).unwrap()), items()))
             }
@@ -567,6 +574,35 @@ fn a_button_enabled_again_takes_the_focus_on_a_press() {
     press(&mut app, button);
     settle_frames(&mut app);
     assert_eq!(focus_of(&app), Some(button));
+}
+
+#[test]
+fn a_press_on_a_disabled_row_leaves_the_focus_where_it_was() {
+    for control in [Control::List, Control::PaletteRows] {
+        let mut app = headless_app_with(|app| {
+            app.add_plugins(PointerFocusPlugin);
+        });
+        app.world_mut().spawn((Window::default(), PrimaryWindow));
+        let widget = control.spawn(app.world_mut());
+        settle_frames(&mut app);
+        let row = parts_of(&app, widget)
+            .into_iter()
+            .find(|part| app.world().get::<ItemView>(*part).is_some())
+            .unwrap();
+        app.world_mut().entity_mut(row).insert(InteractionDisabled);
+        let elsewhere = app.world_mut().spawn(Node::default()).id();
+        app.world_mut()
+            .get_resource_mut::<InputFocus>()
+            .unwrap()
+            .set(elsewhere, FocusCause::Navigated);
+        settle_frames(&mut app);
+
+        for part in parts_of(&app, row) {
+            press(&mut app, part);
+            settle_frames(&mut app);
+            assert_eq!(focus_of(&app), Some(elsewhere), "{control:?}");
+        }
+    }
 }
 
 fn tab_screen() -> (App, Entity, Vec<Entity>, Entity) {

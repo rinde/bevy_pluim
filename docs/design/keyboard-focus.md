@@ -110,7 +110,7 @@ on: its `TabList` ignores clicks and keys itself, and its tabs lose their `TabIn
 ### A press leaves the focus where it was
 
 This holds for every widget of the library: a press on any part of a disabled one, or on a
-disabled tab or item, neither takes the focus nor clears it. An app's own focusable node with
+disabled tab, item or list row (of a list, combo or palette), neither takes the focus nor clears it. An app's own focusable node with
 `InteractionDisabled` is the app's to handle.
 
 Bevy focuses on press whatever has a `TabIndex`, even -1, and lets a press on anything else
@@ -119,8 +119,8 @@ bubble on to the window, which clears the focus. So both are prevented:
 - A disabled `TabStop` or `RovingItem`, a disabled tab and every tab of a disabled `TabBar` have
   no `TabIndex` (`focus.rs`, `tab_bar.rs`); it comes back when they are enabled.
 - `AcquireFocus` stops at a disabled `TabStop`, `RovingItem`, `RovingGroup` or
-  `KeepsDisabledPress` (the parts that are none of those: `TabBar`, a tab, `NumericStepper`,
-  `TextField` and the three combos).
+  `KeepsDisabledPress` (the parts that are none of those: `TabBar`, a tab, `ItemView`,
+  `NumericStepper`, `TextField` and the three combos).
 - Bevy's headless checkbox (`Checkbox`, `Switch`) sets `InputFocus` itself on a press, so
   [`primary_press.rs`](../modules/primary_press.md) puts the focus back. A `PointerPress`
   triggered by hand, past picking, is not covered.
