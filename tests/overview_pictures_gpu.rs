@@ -129,7 +129,7 @@ fn compare_page(title: &'static str) {
             name: name.into(),
             of: None,
             tolerance: Tolerance::default()
-                .with_colour(CHANNEL_TOLERANCE)
+                .with_color(CHANNEL_TOLERANCE)
                 .with_pixels(PIXEL_SHARE_TOLERANCE),
         };
         let scenario = Scenario::new(slug(title))
@@ -147,7 +147,7 @@ fn compare_page(title: &'static str) {
             .scenarios
             .into_iter()
             .filter(|scenario| !scenario.passed())
-            .map(move |scenario| format!("{name}: {:#?}", scenario.report.failures()))
+            .map(move |scenario| format!("{name}: {:#?}", scenario.failures()))
     })
     .collect();
     assert!(failures.is_empty(), "{}", failures.join("\n"));
