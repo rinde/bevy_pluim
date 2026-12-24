@@ -2,7 +2,8 @@
 
 use crate::helpers::{
     Activations, accessible_label, background, click_and_release, headless_app,
-    hover_and_toggle_theme, pointer_over_or_out, press, spawn_push_button, text_of, toggle_theme,
+    hover_and_toggle_theme, is_hovered, pointer_over_or_out, press, spawn_push_button, text_of,
+    toggle_theme,
 };
 use bevy::a11y::AccessibilityNode;
 use bevy::picking::hover::Hovered;
@@ -556,6 +557,7 @@ fn a_toned_push_button_keeps_its_tone_through_hover_press_and_a_new_theme() {
     );
 
     hover_and_toggle_theme(&mut app, button);
+    assert!(is_hovered(&app, button));
     let c = DEFAULT_DARK_THEME_COLORS;
     assert_eq!(
         look(&app),

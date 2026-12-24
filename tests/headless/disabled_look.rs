@@ -214,7 +214,11 @@ impl Screen {
         pointer_over_or_out(&mut self.app, entry, true);
         press(&mut self.app, entry);
         settle_frames(&mut self.app);
-        // Those frames cleared the hover.
+    }
+
+    /// Sets the hover `hover_and_press` lost to its frames and restyles; this repaints what the
+    /// press drew, so compare looks before calling it too.
+    fn restyle_hovered(&mut self, entry: Entity) {
         self.app.world_mut().entity_mut(entry).insert(Hovered(true));
         // Lists and swatches watch no `Hovered`; a theme change makes them read it.
         self.app
@@ -345,6 +349,8 @@ fn check_the_whole_widget(kind: Kind, dark: bool) {
     for entry in &entries {
         screen.hover_and_press(*entry);
         assert_eq!(screen.looks(), disabled, "{kind:?}: hover and press");
+        screen.restyle_hovered(*entry);
+        assert_eq!(screen.looks(), disabled, "{kind:?}: resting hover");
         screen.leave(*entry);
         assert_eq!(screen.looks(), disabled, "{kind:?}: leave");
     }
@@ -415,7 +421,13 @@ fn a_disabled_entry_alone_looks_disabled_until_it_is_enabled() {
             assert_eq!(looks[2], enabled[2], "{kind:?}");
 
             screen.hover_and_press(entries[1]);
-            assert_eq!(screen.look(entries[1]), looks[1], "{kind:?}: hover");
+            assert_eq!(
+                screen.look(entries[1]),
+                looks[1],
+                "{kind:?}: hover and press"
+            );
+            screen.restyle_hovered(entries[1]);
+            assert_eq!(screen.look(entries[1]), looks[1], "{kind:?}: resting hover");
             screen.leave(entries[1]);
             assert_eq!(screen.look(entries[1]), looks[1], "{kind:?}: leave");
 
