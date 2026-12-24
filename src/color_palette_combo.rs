@@ -207,15 +207,12 @@ fn on_insert_combo(
         list: palette_id,
         footer: None,
     };
-    commands.entity(combo).insert((
-        ComboState::Closed,
-        parts,
-        ColorPaletteComboRefs {
-            button: button_id,
-            popup: float_id,
-            palette: palette_id,
-        },
-    ));
+    let refs = ColorPaletteComboRefs {
+        button: button_id,
+        popup: float_id,
+        palette: palette_id,
+    };
+    popup::insert_parts(&mut commands, combo, refs, parts);
 
     commands
         .entity(palette_id)

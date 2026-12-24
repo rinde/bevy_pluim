@@ -456,27 +456,24 @@ fn finish_setup(parts: In<Parts>, fields: Query<&TextFieldRefs>, mut commands: C
     commands
         .entity(button)
         .observe(popup::toggle_on_activate(root));
-    commands.entity(root).insert((
-        FilterComboRefs {
-            button,
-            popup,
-            field,
-            input,
-            list,
-            empty,
-            value,
-        },
-        FilterState::default(),
-        ComboState::Closed,
-        PopupParts {
-            kind: PopupKind::Filter,
-            button,
-            popup,
-            focus: input,
-            list,
-            footer: None,
-        },
-    ));
+    let refs = FilterComboRefs {
+        button,
+        popup,
+        field,
+        input,
+        list,
+        empty,
+        value,
+    };
+    let parts = PopupParts {
+        kind: PopupKind::Filter,
+        button,
+        popup,
+        focus: input,
+        list,
+        footer: None,
+    };
+    popup::insert_parts(&mut commands, root, (refs, FilterState::default()), parts);
     commands.run_system_cached_with(theme_filter_combos, Some(root));
 }
 

@@ -183,11 +183,12 @@ impl Combo {
             list: list_id,
             footer: None,
         };
-        world.commands().entity(combo_id).insert((
-            ComboState::Closed,
+        popup::insert_parts(
+            &mut world.commands(),
+            combo_id,
             ComboRefs { button_id, list_id },
             parts,
-        ));
+        );
         world
             .commands()
             .entity(button_id)
