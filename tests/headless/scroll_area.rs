@@ -541,38 +541,81 @@ fn a_target_outside_any_scroll_area_is_left_alone_without_a_panic() {
     assert_eq!(scroll_of(&app, parent), Vec2::splat(7.0));
 }
 
+/// An outer area with an inner one 100 px down and right of its view.
+fn nested_scroll_contents(app: &mut App) -> (Entity, Entity) {
+    let outer = scrolling_contents(app, None, SCROLL_BOTH, Vec2::ZERO, 1.0);
+    let inner = scrolling_contents(app, Some(outer), SCROLL_BOTH, Vec2::ZERO, 1.0);
+    app.world_mut()
+        .entity_mut(inner)
+        .insert(UiGlobalTransform::from_translation(Vec2::splat(250.0)));
+    (outer, inner)
+}
+
 #[test]
-fn only_the_innermost_scroll_area_takes_a_scroll_into_view() {
+fn every_scroll_area_around_a_target_scrolls_to_show_it() {
     let mut app = headless_app();
-    let outer = scrolling_contents(&mut app, None, SCROLL_BOTH, Vec2::ZERO, 1.0);
-    let inner = scrolling_contents(&mut app, Some(outer), SCROLL_BOTH, Vec2::ZERO, 1.0);
-    let target = target_at(&mut app, Some(inner), Vec2::new(150.0, 150.0), 1.0);
+    let (outer, inner) = nested_scroll_contents(&mut app);
+    let target = target_at(&mut app, Some(inner), Vec2::splat(350.0), 1.0);
     scroll_to(&mut app, target);
     assert_eq!(scroll_of(&app, inner), Vec2::splat(73.0));
+    // The inner area moved the target to 277..297.
+    assert_eq!(scroll_of(&app, outer), Vec2::splat(200.0));
+}
+
+#[test]
+fn an_outer_area_scrolls_for_a_target_the_inner_one_already_shows() {
+    let mut app = headless_app();
+    let (outer, inner) = nested_scroll_contents(&mut app);
+    let target = target_at(&mut app, Some(inner), Vec2::splat(250.0), 1.0);
+    scroll_to(&mut app, target);
+    assert_eq!(scroll_of(&app, inner), Vec2::ZERO);
+    assert_eq!(scroll_of(&app, outer), Vec2::splat(173.0));
+}
+
+#[test]
+fn an_outer_area_shows_only_what_the_inner_one_shows_of_a_large_target() {
+    let mut app = headless_app();
+    let (outer, inner) = nested_scroll_contents(&mut app);
+    let target = target_at(&mut app, Some(inner), Vec2::splat(200.0), 1.0);
+    app.world_mut().entity_mut(target).insert((
+        ComputedNode {
+            size: Vec2::splat(300.0),
+            inverse_scale_factor: 1.0,
+            ..default()
+        },
+        UiGlobalTransform::from_translation(Vec2::splat(350.0)),
+    ));
+    scroll_to(&mut app, target);
+    assert_eq!(scroll_of(&app, inner), Vec2::ZERO);
+    assert_eq!(scroll_of(&app, outer), Vec2::splat(200.0));
+}
+
+#[test]
+fn a_scroll_into_view_stops_at_a_popup_that_scrolls() {
+    let mut app = headless_app();
+    let (outer, popup) = nested_scroll_contents(&mut app);
+    app.world_mut().entity_mut(popup).insert(FixedNode);
+    let target = target_at(&mut app, Some(popup), Vec2::splat(350.0), 1.0);
+    scroll_to(&mut app, target);
+    assert_eq!(scroll_of(&app, popup), Vec2::splat(73.0));
     assert_eq!(scroll_of(&app, outer), Vec2::ZERO);
 }
 
 #[test]
-fn a_scroll_into_view_that_propagates_stops_at_the_innermost_scroll_area() {
+fn a_scroll_into_view_that_propagates_is_answered_once() {
     // `World::trigger` runs the observers of the first hop only, so it cannot tell whether the
     // observer stops the event. Trigger it with propagation switched on, so it climbs from
-    // the target's area to the outer one unless `scroll_into_view` stops it.
+    // the target to its areas unless `scroll_into_view` stops it.
     let mut app = headless_app();
-    let outer = scrolling_contents(&mut app, None, SCROLL_BOTH, Vec2::ZERO, 1.0);
-    let inner = scrolling_contents(&mut app, Some(outer), SCROLL_BOTH, Vec2::ZERO, 1.0);
-    // The inner area lies 300 px down and right in the outer one, outside its 100 px view, so
-    // an outer area that took the event would scroll to show it.
-    app.world_mut()
-        .entity_mut(inner)
-        .insert(UiGlobalTransform::from_translation(Vec2::splat(350.0)));
-    let target = target_at(&mut app, Some(inner), Vec2::splat(450.0), 1.0);
+    let (outer, inner) = nested_scroll_contents(&mut app);
+    let target = target_at(&mut app, Some(inner), Vec2::splat(350.0), 1.0);
     let mut trigger = PropagateEntityTrigger::<false, ScrollIntoView, &ChildOf>::default();
     trigger.propagate = true;
     app.world_mut()
         .trigger_with(ScrollIntoView { entity: target }, trigger);
     tick(&mut app);
     assert_eq!(scroll_of(&app, inner), Vec2::splat(73.0));
-    assert_eq!(scroll_of(&app, outer), Vec2::ZERO);
+    assert_eq!(scroll_of(&app, outer), Vec2::splat(200.0));
 }
 
 #[test]
