@@ -1,9 +1,11 @@
 //! Scenario tests of `Tooltip`.
 
+use bevy::a11y::AccessibilityNode;
 use bevy::input_focus::{InputFocus, InputFocusVisible};
 use bevy::prelude::*;
 use bevy::ui::{ComputedNode, UiGlobalTransform};
 use bevy::window::{PrimaryWindow, WindowResized};
+use bevy_pluim::label::Label;
 use bevy_pluim::scroll_area::{ScrollArea, ScrollContents};
 use bevy_pluim::tooltip::{Tooltip, TooltipPopup};
 use bevy_stagecraft::{Registry, load_ron_file};
@@ -213,4 +215,30 @@ fn a_focused_tooltip_hides_while_its_node_is_scrolled_out_of_view() {
     assert_eq!(visibility_at(10.0), Visibility::Inherited, "partly in view");
     assert_eq!(visibility_at(200.0), Visibility::Hidden, "scrolled away");
     assert_eq!(visibility_at(0.0), Visibility::Inherited, "scrolled back");
+}
+
+#[test]
+fn a_tooltip_that_repeats_a_label_adds_no_description() {
+    let mut app = widgets_app();
+    let label = app
+        .world_mut()
+        .spawn((Label::regular("Trains"), Tooltip::new("Trains")))
+        .id();
+    let overline = app
+        .world_mut()
+        .spawn((Label::overline("Trains"), Tooltip::new("Trains")))
+        .id();
+    let other = app
+        .world_mut()
+        .spawn((Label::regular("Trains"), Tooltip::new("All trains")))
+        .id();
+    for _ in 0..3 {
+        app.update();
+    }
+    let access = |entity| app.world().get::<AccessibilityNode>(entity).unwrap();
+    assert_eq!(access(label).value(), Some("Trains"));
+    assert_eq!(access(label).description(), None);
+    assert_eq!(access(overline).value(), Some("TRAINS"));
+    assert_eq!(access(overline).description(), None);
+    assert_eq!(access(other).description(), Some("All trains"));
 }
