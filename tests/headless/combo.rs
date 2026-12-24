@@ -1142,3 +1142,98 @@ fn moving_the_focus_between_the_controls_of_a_popup_keeps_it_open_and_leaving_cl
         }
     }
 }
+
+/// Spawns one kind of combo with `ComboState::Open` and `extra` in its bundle under `parent`,
+/// its second option selected; returns the combo, its popup and its option list.
+fn spawn_open_combo(
+    app: &mut App,
+    kind: &str,
+    parent: Node,
+    extra: impl Bundle,
+) -> (Entity, Entity, Entity) {
+    let parent = app.world_mut().spawn(parent).id();
+    let world = app.world_mut();
+    let bundle = (ComboState::Open, ChildOf(parent), extra);
+    let texts = Selection::builder()
+        .zero_or_one()
+        .build_with_items(["a", "b"].map(|s| Item::new(s.to_string())));
+    let combo = match kind {
+        "combo" => world.spawn((texts, Combo, bundle)).id(),
+        "filter" => world.spawn((texts, FilterCombo::default(), bundle)).id(),
+        _ => {
+            let colors = Selection::builder()
+                .zero_or_one()
+                .build_with_items([Color::BLACK, Color::WHITE].map(|data| Item { data }));
+            world.spawn((colors, ColorPaletteCombo, bundle)).id()
+        }
+    };
+    let item = items_of(app, combo)[1];
+    app.world_mut()
+        .run_system_once(move |mut selections: SelectionParam| {
+            selections.update_selection(combo, |s| s.set_selection([item]));
+        })
+        .unwrap();
+    settle_frames(app);
+    let (popup, list) = match kind {
+        "combo" => {
+            let list = app.world().get::<ComboRefs>(combo).unwrap().list();
+            (list, list)
+        }
+        "filter" => {
+            let refs = app.world().get::<FilterComboRefs>(combo).unwrap();
+            (refs.popup(), refs.list())
+        }
+        _ => {
+            let refs = app.world().get::<ColorPaletteComboRefs>(combo).unwrap();
+            (refs.popup(), refs.palette())
+        }
+    };
+    (combo, popup, list)
+}
+
+#[test]
+fn a_combo_spawned_open_opens() {
+    for kind in ["combo", "filter", "palette"] {
+        let mut app = wheel_app();
+        let (combo, popup, list) = spawn_open_combo(&mut app, kind, Node::default(), ());
+        assert_eq!(
+            app.world().get::<ComboState>(combo),
+            Some(&ComboState::Open),
+            "{kind}"
+        );
+        assert_eq!(
+            app.world().get::<Visibility>(popup),
+            Some(&Visibility::Visible),
+            "{kind}"
+        );
+        assert_eq!(item_views(&app, list).len(), 2, "{kind}");
+    }
+}
+
+#[test]
+fn a_combo_spawned_open_while_hidden_or_disabled_ends_closed() {
+    let hidden = Node {
+        display: Display::None,
+        ..default()
+    };
+    for kind in ["combo", "filter", "palette"] {
+        for (parent, disabled) in [(hidden.clone(), false), (Node::default(), true)] {
+            let mut app = wheel_app();
+            let (combo, popup, _) = if disabled {
+                spawn_open_combo(&mut app, kind, parent, InteractionDisabled)
+            } else {
+                spawn_open_combo(&mut app, kind, parent, ())
+            };
+            assert_eq!(
+                app.world().get::<ComboState>(combo),
+                Some(&ComboState::Closed),
+                "{kind}, disabled: {disabled}"
+            );
+            assert_eq!(
+                app.world().get::<Visibility>(popup),
+                Some(&Visibility::Hidden),
+                "{kind}, disabled: {disabled}"
+            );
+        }
+    }
+}
