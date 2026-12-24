@@ -34,6 +34,17 @@ registry for checks (`App(Active(of: .., is: ..))`, `WidgetsCheck::Active`); a c
 An open `Modal` is a modal `TabGroup` of its own that keeps the focus inside it; see
 [`docs/modules/modal.md`](../modules/modal.md).
 
+## Tab groups of the app
+
+A non-modal `TabGroup` on a direct child of the UI root, or of any other non-modal group, is
+not supported. Bevy 0.20.1's `TabNavigation` lists the controls of such a group twice (as part
+of the parent group and as a group of its own), and Tab then loops over a part of the screen
+and never reaches the rest. Put a plain node between the two
+(`root > Node > (Node, TabGroup) > controls`): every control is then listed once, and
+`TabGroup::order` above 0 puts the group after the root's controls. A modal group directly
+under the root works. Both cases are tested in `tests/headless/plugin.rs`; recheck the limit
+when Bevy is upgraded.
+
 ## Composite widgets are one tab stop with arrow keys
 
 A `SegmentedControl`, `FilterChips`,

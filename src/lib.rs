@@ -324,8 +324,11 @@ fn report_extra_ui_roots(roots: Query<(), With<UiRoot>>) {
 ///
 /// Added to a parentless [`Node`] without a [`UiTargetCamera`]; insert the camera in the same
 /// bundle. Removed when the node gets a [`ChildOf`], with the [`Name`] and [`TabGroup`] it
-/// brought; the app's own stay. An error is logged when a root
-/// appears and it is not the only one.
+/// brought; the app's own stay, unless equal to those and inserted after the spawn. An error
+/// is logged when a root appears and it is not the only one.
+///
+/// A non-modal [`TabGroup`] on a direct child of the root is not supported: Tab no longer
+/// reaches every control. Put the group on a node below a plain one.
 #[derive(Component, Debug, Copy, Clone)]
 #[require(Name::new("UiRoot"), TabGroup::new(0))]
 pub struct UiRoot;
