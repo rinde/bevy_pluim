@@ -21,7 +21,7 @@ use crate::focus::{
     AccessibilitySync, RovingGroup, RovingItem, TabStop, sync_label, sync_role, sync_toggled,
 };
 use crate::indicator::{self, Indicator};
-use crate::list::sync_selected;
+use crate::list::{NoteViewOf, NoteViews, sync_selected};
 use crate::select::{
     ChangedItems, ChangedRows, Item, NoData, Selection, SelectionParam, SelectionValue,
     StructureChanges, items_change, items_in_order,
@@ -457,11 +457,11 @@ fn theme_segmented_controls(
 fn sync_icons(
     changed_icons: ChangedRows<ItemIcon>,
     mut removed_icons: RemovedComponents<ItemIcon>,
-    changed_labels: Query<(), Changed<SegmentLabels>>,
+    changed_labels: Query<&Children, (With<SegmentedControl>, Changed<SegmentLabels>)>,
     changed_items: ChangedItems<String>,
-    added: Query<(), Added<Segment>>,
+    views_of_item: Query<&NoteViews>,
+    added: Query<Entity, Added<Segment>>,
     segments: Query<(
-        Entity,
         &Segment,
         Option<&Tooltip>,
         Option<&OwnedTooltip>,
@@ -474,17 +474,22 @@ fn sync_icons(
     mut labels: Query<&mut Node, With<SegmentLabel>>,
     mut commands: Commands,
 ) {
-    let removed = removed_icons.read().count() > 0;
-    if !removed
-        && !changed_icons.any()
-        && changed_labels.is_empty()
-        && changed_items.iter().next().is_none()
-        && added.is_empty()
+    let mut affected: EntityHashSet = added.iter().collect();
+    affected.extend(changed_labels.iter().flat_map(RelationshipTarget::iter));
+    for item in removed_icons
+        .read()
+        .chain(changed_icons.iter())
+        .chain(changed_items.iter().map(|(item, _)| item))
     {
-        return;
+        if let Ok(views) = views_of_item.get(item) {
+            affected.extend(views.iter());
+        }
     }
     let mut restyle = EntityHashSet::default();
-    for (segment_id, segment, tooltip, owned, children) in &segments {
+    for segment_id in affected {
+        let Ok((segment, tooltip, owned, children)) = segments.get(segment_id) else {
+            continue;
+        };
         let children = children.map_or(&[][..], |c| &c[..]);
         let icon = item_icons.get(segment.item()).ok();
         let hidden = controls
@@ -563,21 +568,22 @@ fn sync_icons(
 /// Shows the current text of each segment's item.
 fn sync_label_text(
     changed_items: ChangedItems<String>,
-    segments: Query<&Segment>,
-    items: Query<&Item<String>>,
-    mut labels: Query<(&ChildOf, &mut Text), With<SegmentLabel>>,
+    items: Query<(&Item<String>, &NoteViews)>,
+    segments: Query<&Children, With<Segment>>,
+    mut labels: Query<&mut Text, With<SegmentLabel>>,
 ) {
-    if changed_items.iter().next().is_none() {
-        return;
-    }
-    for (child_of, mut text) in &mut labels {
-        let Ok(segment) = segments.get(child_of.parent()) else {
-            continue;
-        };
-        if let Ok(item) = items.get(segment.item())
-            && text.0 != item.data
-        {
-            text.0.clone_from(&item.data);
+    for (item, views) in changed_items
+        .iter()
+        .filter_map(|(item, _)| items.get(item).ok())
+    {
+        for children in views.iter().filter_map(|view| segments.get(view).ok()) {
+            for &child in children {
+                if let Ok(mut text) = labels.get_mut(child)
+                    && text.0 != item.data
+                {
+                    text.0.clone_from(&item.data);
+                }
+            }
         }
     }
 }
@@ -609,6 +615,7 @@ fn sync_accessibility(
     )>,
     items: Query<&Item<String>>,
     changed_items: ChangedItems<String>,
+    views_of_item: Query<&NoteViews>,
     changed_selections: Query<Entity, Changed<Selection>>,
     children: Query<&Children>,
     selections: SelectionParam,
@@ -646,19 +653,17 @@ fn sync_accessibility(
             }
         }
     }
-    let deselected: EntityHashSet = deselected.read().collect();
-    let changed_items: EntityHashSet = changed_items.iter().map(|(item, _)| item).collect();
-    if deselected.is_empty() && changed_items.is_empty() {
+    let mut touched: EntityHashSet = deselected.read().collect();
+    for (item, _) in changed_items.iter() {
+        if let Ok(views) = views_of_item.get(item) {
+            touched.extend(views.iter());
+        }
+    }
+    if touched.is_empty() {
         return;
     }
     let mut all = segments.p1();
-    for (segment, mut node, selected) in &mut all {
-        if changed_items.contains(&segment.item()) {
-            let clearable = owner_is_clearable(&selections, segment.owner());
-            sync_segment(segment, &mut node, selected, clearable, &items);
-        }
-    }
-    for entity in deselected {
+    for entity in touched {
         if let Ok((segment, mut node, selected)) = all.get_mut(entity) {
             let clearable = owner_is_clearable(&selections, segment.owner());
             sync_segment(segment, &mut node, selected, clearable, &items);
@@ -798,6 +803,7 @@ fn sync_segments(
             let mut segment = spawner.spawn((
                 Segment::new(item_ref, *control_ref),
                 RovingItem::new(*control_ref, item_ref),
+                NoteViewOf::new(item_ref),
                 Node::default(),
             ));
             segment.observe(on_activate).with_children(|parent| {
