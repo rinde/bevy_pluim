@@ -61,7 +61,8 @@ starve them, and a tap works as a click (#796).
 Widgets observe `MouseEvent`, not the raw pointer events. The only other observers of those in
 the library are guards that hold back a Bevy headless observer, so add no others:
 `primary_press.rs` (other buttons, below), `list.rs` (nested, secondary, middle and panned
-clicks) and `tab_bar.rs` (panned clicks).
+clicks), `tab_bar.rs` (panned clicks) and `focus.rs` (which pointer's press an `AcquireFocus`
+comes from).
 
 ## Touch (#793, #795)
 

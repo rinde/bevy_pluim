@@ -13,7 +13,8 @@ Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.m
 - `TabStop` marker (requires `TabIndex`) and `sync_tab_index`; `SyncTabStops` is the set it and `sync_roving_groups` run in.
 - `RovingItem` / `RovingGroup` (the `Vertical` keys are the menu's) and `sync_roving_groups` for [composite widgets](../design/keyboard-focus.md#composite-widgets-are-one-tab-stop-with-arrow-keys).
 - A disabled `TabStop` or `RovingItem` has no `TabIndex`, and `AcquireFocus` stops at those, a disabled `RovingGroup` and a disabled `KeepsDisabledPress`, so a press on a disabled widget [leaves the focus](../design/keyboard-focus.md#a-press-leaves-the-focus-where-it-was).
-- A press that reaches both a node and something inside it (a combo's button lets it through to the combo) moves the focus by the inner request only: the outer node's `AcquireFocus` is stopped, so it cannot clear the focus or give it to a modal's panel.
+- A press that reaches both a node and something inside it (a combo's button lets it through to the combo) does not let the outer node's `AcquireFocus` bubble on, so it cannot clear the focus or give it to a modal's panel. Only the hits of the pressing pointer count, and an `AcquireFocus` the app triggers itself is left alone.
+  - Limitation: an outer node with a `TabIndex` of its own is still focused by Bevy's `acquire_focus_tab_index`, which observes the same entity and cannot be stopped from here, so it races the inner request. Give only one of the two a `TabIndex`.
 - The focus ring: `draw_focus_ring`, in the set `DrawFocusRing` (`PostUpdate`, before layout). It touches only the entity that should have the ring and the one that had it.
 - `scroll_to_tabbed_focus` (`PostUpdate`, after layout and the focus events): in a frame with a Tab press, triggers `ScrollIntoView` on the entity the ring goes to, leaving a `VirtualList` to `virtual_list.rs` ([scrolling](../design/scrolling.md#a-scroll-area-scrolls-what-the-keys-focus-into-view)).
 - `AccessibilitySync` (`PostUpdate`, after `UiSystems::PostLayout`, where Bevy's `button_changed` sets `Role::Button`, and before `AccessibilitySystems::Update`): widgets set roles, toggled states and labels here so Bevy does not undo them. Helpers `sync_role`, `sync_toggled`, `sync_label`, `sync_value`, `clear_label`, `sync_controls`, `sync_labeled_by` write only on a difference; `node_id` maps an entity to its `accesskit::NodeId`.
@@ -33,5 +34,6 @@ The convention: [`sync_accessibility` systems look at what changed](../conventio
 
 ## Tests and benchmarks
 
+- `a_press_leaves_the_focus_to_what_the_same_pointer_hit_inside_the_node`, `a_press_is_not_held_back_by_another_pointer_resting_inside_the_node`, `a_focus_request_the_app_triggers_is_not_held_back_by_a_resting_pointer`.
 - `overlapping_display_flips_and_a_reparent_in_one_frame_reach_every_consumer_of_a_deep_tree`, `filter_chips_leave_their_accessibility_nodes_alone_on_idle_frames_and_for_other_chips`.
 - Workloads `deep-trees-*`, `roving-groups-*`, `segmented-controls-idle`, `galleries-idle`; numbers in [benchmarks](../benchmarks.md).

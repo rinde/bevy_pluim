@@ -1,12 +1,17 @@
 //! `focus` tests.
 
-use crate::helpers::{headless_app, spawn_push_button};
+use crate::helpers::{headless_app, headless_app_with, press_with, spawn_push_button};
 use bevy::a11y::AccessibilityNode;
+use bevy::input_focus::pointer_focus::PointerFocusPlugin;
 use bevy::input_focus::tab_navigation::TabIndex;
-use bevy::input_focus::{InputFocus, InputFocusVisible};
+use bevy::input_focus::{AcquireFocus, InputFocus, InputFocusVisible};
+use bevy::picking::backend::HitData;
+use bevy::picking::hover::HoverMap;
+use bevy::picking::pointer::{PointerButton, PointerId};
 use bevy::prelude::*;
 use bevy::ui::InteractionDisabled;
 use bevy::ui_widgets::{ActiveDescendant, ListItem};
+use bevy::window::{PrimaryWindow, Window};
 use bevy_pluim::push_button::PushButton;
 use bevy_pluim::theme::Theme;
 
@@ -264,4 +269,73 @@ fn overlapping_display_flips_and_a_reparent_in_one_frame_reach_every_consumer_of
     app.update();
     app.update();
     assert!(app.world().get_entity(button).is_err());
+}
+
+/// A node with a child, with `resting` on both and another node focused.
+fn covered_node(resting: PointerId) -> (App, Entity, Entity, Entity) {
+    let mut app = headless_app_with(|app| {
+        app.add_plugins(PointerFocusPlugin);
+    });
+    let window = app
+        .world_mut()
+        .spawn((Window::default(), PrimaryWindow))
+        .id();
+    let outer = app
+        .world_mut()
+        .spawn((Node::default(), ChildOf(window)))
+        .id();
+    let inner = app
+        .world_mut()
+        .spawn((Node::default(), ChildOf(outer)))
+        .id();
+    let elsewhere = app.world_mut().spawn(Node::default()).id();
+    app.update();
+    app.world_mut()
+        .insert_resource(InputFocus::from_entity(elsewhere));
+    hit(&mut app, resting, outer);
+    hit(&mut app, resting, inner);
+    (app, window, outer, elsewhere)
+}
+
+fn hit(app: &mut App, pointer: PointerId, entity: Entity) {
+    let data = HitData::new(Entity::PLACEHOLDER, 0.0, None, None);
+    let mut hover_map = app.world_mut().get_resource_mut::<HoverMap>().unwrap();
+    hover_map.entry(pointer).or_default().insert(entity, data);
+}
+
+fn focus_of(app: &App) -> Option<Entity> {
+    app.world().get_resource::<InputFocus>().unwrap().get()
+}
+
+#[test]
+fn a_press_leaves_the_focus_to_what_the_same_pointer_hit_inside_the_node() {
+    let (mut app, _, outer, elsewhere) = covered_node(PointerId::Mouse);
+
+    press_with(&mut app, outer, PointerButton::Primary, PointerId::Mouse);
+
+    assert_eq!(focus_of(&app), Some(elsewhere));
+}
+
+#[test]
+fn a_press_is_not_held_back_by_another_pointer_resting_inside_the_node() {
+    let finger = PointerId::Touch(0);
+    let (mut app, _, outer, _) = covered_node(PointerId::Mouse);
+    hit(&mut app, finger, outer);
+
+    press_with(&mut app, outer, PointerButton::Primary, finger);
+
+    assert_eq!(focus_of(&app), None);
+}
+
+#[test]
+fn a_focus_request_the_app_triggers_is_not_held_back_by_a_resting_pointer() {
+    let (mut app, window, outer, _) = covered_node(PointerId::Mouse);
+
+    app.world_mut().trigger(AcquireFocus {
+        focused_entity: outer,
+        window,
+    });
+    app.update();
+
+    assert_eq!(focus_of(&app), None);
 }
