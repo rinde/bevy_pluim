@@ -24,10 +24,11 @@ use bevy::ui_widgets::{
     ControlOrientation, ScrollIntoView, Scrollbar, ScrollbarDragState, ScrollbarThumb,
 };
 
+use crate::button::changes_look;
 use crate::focus::FOCUS_RING_REACH;
 use crate::text_field::TextScroller;
 use crate::theme::{Theme, ThemeColors, one_or_all};
-use crate::{HoverLock, MouseEvent, MouseKind};
+use crate::{HoverLock, MouseEvent};
 
 pub(crate) use pan::{Fling, OwnsTouchDrag, TouchPans, step_flings};
 use pan::{catch_flings, close_presses, forget_pointer, pan_with_finger};
@@ -367,7 +368,7 @@ fn handle_hover(
     mut commands: Commands,
 ) {
     let kind = trigger.event().kind;
-    if matches!(kind, MouseKind::Click(_) | MouseKind::Drag { .. }) {
+    if !changes_look(kind) {
         return;
     }
     let thumb = trigger.event().event_target();

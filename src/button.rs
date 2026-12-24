@@ -4,6 +4,7 @@
 
 use bevy::a11y::AccessibilityNode;
 use bevy::ecs::query::QueryFilter;
+use bevy::picking::pointer::PointerButton;
 use bevy::prelude::*;
 
 use crate::MouseKind;
@@ -44,10 +45,17 @@ impl ButtonState {
     }
 }
 
-/// Whether a pointer event of this kind can change how a button looks.
+/// Whether a pointer event of this kind can change how a button, row or scroll thumb looks.
 pub(crate) const fn changes_look(kind: MouseKind) -> bool {
-    // A `Drag` can arrive after `Out` and would bring the hover look back.
-    !matches!(kind, MouseKind::Click(_) | MouseKind::Drag { .. })
+    match kind {
+        // A `Drag` can arrive after `Out` and would bring the hover look back.
+        MouseKind::Click(_) | MouseKind::Drag { .. } => false,
+        // Another button must not redraw a held widget as let go.
+        MouseKind::Pressed(button) | MouseKind::Released(button) => {
+            matches!(button, PointerButton::Primary)
+        }
+        MouseKind::Over | MouseKind::Out | MouseKind::Cancel(_) => true,
+    }
 }
 
 /// Runs `theme` for a `W` when an `M` is inserted on it or removed from it.

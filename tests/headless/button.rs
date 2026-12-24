@@ -1,8 +1,8 @@
 //! Which pointer buttons activate a headless button.
 
 use crate::helpers::{
-    Activations, background, click_with, headless_app_with, pointer_location, press_with,
-    real_input, release_with, spawn_push_button, wheel_app,
+    Activations, background, click_with, headless_app, headless_app_with, pointer_location,
+    pointer_over_or_out, press_with, real_input, release_with, spawn_push_button, wheel_app,
 };
 use bevy::picking::backend::HitData;
 use bevy::picking::events::PointerState;
@@ -10,6 +10,10 @@ use bevy::picking::pointer::{Location, PointerAction, PointerButton, PointerId};
 use bevy::prelude::*;
 use bevy::ui::{InteractionDisabled, Pressed};
 use bevy::ui_widgets::{Activate, ActivateOnPress, Button, UiWidgetsPlugins};
+use bevy_pluim::color_push_button::ColorPushButton;
+use bevy_pluim::icon_button::{IconButton, IconButtonSize};
+use bevy_pluim::link::Link;
+use bevy_pluim::push_button::PushButton;
 use bevy_pluim::theme::DEFAULT_LIGHT_THEME_COLORS;
 
 const OTHERS: [PointerButton; 2] = [PointerButton::Secondary, PointerButton::Middle];
@@ -76,9 +80,72 @@ fn only_a_primary_click_or_a_tap_activates_a_button() {
 fn a_secondary_press_does_not_show_a_push_button_pressed() {
     let (mut app, [push, _]) = buttons(true);
     let colors = DEFAULT_LIGHT_THEME_COLORS;
+    pointer_over_or_out(&mut app, push, true);
     press_with(&mut app, push, PointerButton::Secondary, PointerId::Mouse);
     assert_ne!(background(&app, push), colors.pressed_background);
     assert_eq!(background(&app, push), colors.hovered_item);
+}
+
+/// The background and the label or icon color of a button.
+fn look(app: &App, button: Entity) -> (Color, Vec<Color>) {
+    let inks = app
+        .world()
+        .get::<Children>(button)
+        .into_iter()
+        .flatten()
+        .filter_map(|&child| {
+            let child = app.world().entity(child);
+            child
+                .get::<TextColor>()
+                .map(|text| text.0)
+                .or_else(|| child.get::<ImageNode>().map(|image| image.color))
+        })
+        .collect();
+    (background(app, button), inks)
+}
+
+#[test]
+fn another_button_leaves_the_pressed_look_of_a_held_button_alone() {
+    let mut app = headless_app();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let mut spawn = |button: &dyn Fn(&mut World) -> Entity| {
+        let entity = button(app.world_mut());
+        app.world_mut().entity_mut(entity).insert(ChildOf(root));
+        entity
+    };
+    let targets = [
+        spawn(&|world| world.spawn(PushButton::from_label("Go")).id()),
+        spawn(&|world| {
+            let icon = IconButton::new(Handle::default(), "Go", IconButtonSize::Regular);
+            world.spawn(icon).id()
+        }),
+        spawn(&|world| world.spawn(Link::new("Go")).id()),
+        spawn(&|world| world.spawn(ColorPushButton::new(Color::BLACK)).id()),
+    ];
+    app.update();
+    app.update();
+
+    for target in targets {
+        pointer_over_or_out(&mut app, target, true);
+        let hovered = look(&app, target);
+        press_with(&mut app, target, PointerButton::Primary, PointerId::Mouse);
+        app.update();
+        let pressed = look(&app, target);
+        assert_ne!(pressed, hovered, "{target}");
+
+        for button in OTHERS {
+            press_with(&mut app, target, button, PointerId::Mouse);
+            app.update();
+            assert_eq!(look(&app, target), pressed, "{target}, press {button:?}");
+            release_with(&mut app, target, button, PointerId::Mouse);
+            app.update();
+            assert_eq!(look(&app, target), pressed, "{target}, release {button:?}");
+        }
+
+        release_with(&mut app, target, PointerButton::Primary, PointerId::Mouse);
+        app.update();
+        assert_eq!(look(&app, target), hovered, "{target}, let go");
+    }
 }
 
 #[test]
