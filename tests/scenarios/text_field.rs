@@ -1,6 +1,6 @@
 //! Scenario tests of `TextField`.
 
-use bevy::text::EditableText;
+use bevy::text::{EditableText, TextEdit};
 
 use bevy::a11y::AccessibilityNode;
 use bevy::camera::NormalizedRenderTarget;
@@ -143,6 +143,34 @@ fn a_text_field_from_a_scene_takes_limits() {
             .get::<bevy::text::EditableTextFilter>(input)
             .is_some()
     );
+}
+
+#[test]
+fn a_text_field_value_over_its_maximum_takes_deletions_and_replacements_that_fit() {
+    let mut app = widgets_app();
+    app.world_mut().spawn(Camera2d);
+    let field = app
+        .world_mut()
+        .spawn(TextField::new("12345").with_max_characters(3))
+        .id();
+    settle(&mut app);
+    let input = app.world().get::<TextFieldRefs>(field).unwrap().input();
+    let edit = |app: &mut App, edits: &[TextEdit]| {
+        let mut editable = app.world_mut().get_mut::<EditableText>(input).unwrap();
+        for edit in edits {
+            editable.queue_edit(edit.clone());
+        }
+        app.update();
+        let editable = app.world().get::<EditableText>(input).unwrap();
+        editable.value().to_string()
+    };
+    let nine = || TextEdit::Insert("9".into());
+
+    let deleted = edit(&mut app, &[TextEdit::TextEnd(false), TextEdit::Backspace]);
+    assert_eq!(deleted, "1234");
+    assert_eq!(edit(&mut app, &[nine()]), "1234");
+    assert_eq!(edit(&mut app, &[TextEdit::Left(true), nine()]), "1234");
+    assert_eq!(edit(&mut app, &[TextEdit::Left(true), nine()]), "129");
 }
 
 #[test]
