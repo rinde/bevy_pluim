@@ -281,10 +281,7 @@ type Visuals = (
 
 fn fade_controls(
     time: Res<Time>,
-    mut controls: Query<
-        (Entity, &mut ControlState, &mut ControlTints),
-        (With<RevealControl>, Changed<ControlState>),
-    >,
+    mut controls: Query<(Entity, &mut ControlState, &mut ControlTints), With<RevealControl>>,
     children: Query<&Children>,
     mut visuals: Query<Visuals>,
     mut commands: Commands,
@@ -292,6 +289,10 @@ fn fade_controls(
 ) {
     for (control, mut state, mut tints) in &mut controls {
         let target = f32::from(u8::from(state.shown));
+        // Not `Changed` alone: a zero-delta frame writes nothing to wake the fade by.
+        if !state.is_changed() && (state.opacity - target).abs() <= f32::EPSILON {
+            continue;
+        }
         let step = time.delta_secs() / REVEAL_FADE_SECS;
         let opacity = if state.opacity < target {
             (state.opacity + step).min(target)
@@ -300,9 +301,6 @@ fn fade_controls(
         };
         if (opacity - state.opacity).abs() > f32::EPSILON {
             state.opacity = opacity;
-        }
-        if (state.opacity - target).abs() > f32::EPSILON {
-            state.set_changed();
         }
 
         stack.clear();

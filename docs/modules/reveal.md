@@ -16,6 +16,7 @@ Read this before changing `src/reveal.rs`. When the module's behavior changes, u
 
 - Bevy UI has no group opacity, so the fade scales the alpha of every `BackgroundColor`, `BorderColor`, `TextColor`, `ImageNode` and `BoxShadow` color in the subtree. A color written meanwhile (a theme change) becomes the new base.
 - While hidden, the subtree has `Pickable::IGNORE` (the original comes back). It is not `Visibility::Hidden`, so it stays in the tab order, and focus reveals it.
+- A fade holds through frames with no time delta (a paused `Time<Virtual>`, an app's first `update`) and carries on when time runs.
 - A control added or moved takes its group's state at once, without a fade.
 
 ## Tests

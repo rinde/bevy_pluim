@@ -77,6 +77,32 @@ fn a_reveal_control_is_hidden_until_the_pointer_is_over_its_group() {
 }
 
 #[test]
+fn a_reveal_control_fade_resumes_after_frames_with_no_time_delta() {
+    let mut app = headless_app();
+    let (group, control, child) = spawn_reveal(&mut app);
+    reveal_frame(&mut app, 200);
+
+    app.world_mut().entity_mut(group).insert(Hovered(true));
+    for _ in 0..3 {
+        reveal_frame(&mut app, 0);
+    }
+    assert!(alpha(&app, child) < 1e-3, "waits while no time passes");
+    reveal_frame(&mut app, 200);
+    assert_eq!(background(&app, control), REVEAL_BASE);
+    assert_eq!(background(&app, child), REVEAL_BASE);
+
+    app.world_mut().entity_mut(group).insert(Hovered(false));
+    reveal_frame(&mut app, 60);
+    let half = alpha(&app, child);
+    for _ in 0..3 {
+        reveal_frame(&mut app, 0);
+    }
+    assert!((alpha(&app, child) - half).abs() < 1e-3, "holds mid-fade");
+    reveal_frame(&mut app, 200);
+    assert!(alpha(&app, control) < 1e-3 && alpha(&app, child) < 1e-3);
+}
+
+#[test]
 fn a_hidden_reveal_control_takes_no_hits_and_keeps_its_layout() {
     let mut app = headless_app();
     let (group, control, child) = spawn_reveal(&mut app);
@@ -163,8 +189,6 @@ fn a_theme_change_while_a_reveal_control_is_hidden_keeps_it_hidden() {
 #[test]
 fn a_tap_in_a_nested_reveal_group_shows_the_controls_of_the_outer_groups() {
     let mut app = headless_app();
-    // A fade stalls on a first `update`, whose time delta is zero.
-    app.update();
     let (outer, outer_control, _) = spawn_reveal(&mut app);
     let (inner, inner_control, inner_child) = spawn_reveal(&mut app);
     app.world_mut().entity_mut(inner).insert(ChildOf(outer));
