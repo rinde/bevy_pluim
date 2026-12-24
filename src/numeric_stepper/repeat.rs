@@ -8,6 +8,7 @@ use bevy::ui::{InteractionDisabled, Pressed};
 
 use super::scrub::Scrub;
 use super::{Decrease, DisabledSteppers, Increase, StepperPart, Value, ValueChange, ValueRef};
+use crate::primary_press::Holder;
 use crate::{MouseEvent, MouseKind};
 
 const DELAY: Duration = Duration::from_millis(400);
@@ -23,6 +24,12 @@ pub(super) struct HoldRepeat {
     /// The release of a press that repeated steps no more.
     pub(super) repeated: bool,
     stopped: bool,
+}
+
+impl Holder for HoldRepeat {
+    fn pointer(&self) -> PointerId {
+        self.pointer
+    }
 }
 
 type Buttons<'w, 's> = Query<

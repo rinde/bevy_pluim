@@ -51,6 +51,7 @@ Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.m
 - `ScrubTrack` spans the gap between the buttons (inset 30 px) and holds `ScrubFill` (`slider_fill` at 25 % alpha), `Value::fraction()` of the track wide. The value label has `flex_grow: 1`, so the app can set the stepper's width.
 - While scrubbing, a drag that ends on a button does not step it. `end_scrub` (`Last`) clears the scrub once no button or finger is down, and releases the cursor and `HoverLock`; then [`restore_hover`](lib.md) shows hover again under the mouse.
 - Only the primary button or a touch presses, drags and clicks. `Scrub.pointer` is the pointer that went down; a second finger is ignored.
+- A second finger that pans an area over a stepper another finger holds steps nothing: the pan's `Cancel` ends its own press.
 - A finger that pans a scroll area in front of the stepper takes the scrub: the value goes back to what it was before it, with a `ValueChange`. Steps from holding - or + stay, and a stepper another finger holds is left alone.
 
 ## Holding a button
@@ -59,7 +60,7 @@ Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.m
 - It stops for good at a bound, when the pointer leaves the button, on a cancel, when the stepper or button is disabled, when the value is retargeted and when the press turns into a scrub. The scrub goes on from the repeated value.
 - At a bound or disabled, the button's `Pressed` is removed ([disabled](disabled.md)).
 - The buttons show no tooltip on a long press (`NoLongPress`, see [`tooltip.md`](tooltip.md)); the hover tooltip stays.
-- A `HoldRepeat` on the held button lasts until the release or cancel of its pointer, or `Last` with nothing down; a second pointer on it is ignored.
+- A `HoldRepeat` on the held button lasts until the release or cancel of its pointer, or `Last` with nothing down; a second pointer's presses and lifts do not reach the held button ([primary press](primary_press.md)), so it steps nothing and the hold goes on.
 
 ## Typing
 

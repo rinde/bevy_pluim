@@ -9,11 +9,8 @@ use bevy::ecs::world::DeferredWorld;
 use bevy::input::keyboard::KeyboardInput;
 use bevy::input_focus::{FocusedInput, InputFocus};
 use bevy::picking::PickingSystems;
-use bevy::picking::backend::HitData;
 use bevy::picking::events::pointer_events;
-use bevy::picking::hover::{
-    HoverMap, Hovered, PointerCaptureMap, PreviousHoverMap, update_interactions,
-};
+use bevy::picking::hover::{HoverMap, Hovered, PointerCaptureMap, update_interactions};
 use bevy::picking::pointer::{PointerAction, PointerId, PointerInput};
 use bevy::prelude::*;
 use bevy::ui::{InteractionDisabled, Pressed};
@@ -25,6 +22,7 @@ use bevy::ui_widgets::{
 use crate::focus::{
     AccessibilitySync, TabStop, clear_label, clear_value, sync_label, sync_role, sync_value,
 };
+use crate::primary_press::{Holder, set_aside_other_pointers};
 use crate::scroll_area::{DragTaken, OwnsTouchDrag};
 use crate::step_range::{RangeError, StepRange};
 use crate::theme::{Theme, ThemeColors, one_or_all};
@@ -37,7 +35,6 @@ pub struct SliderPlugin;
 impl Plugin for SliderPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Reinserting>()
-            .init_resource::<SetAside>()
             .add_observer(on_value_change)
             .add_observer(on_insert_value)
             .add_observer(keep_navigation_keys)
@@ -45,14 +42,14 @@ impl Plugin for SliderPlugin {
             .add_systems(
                 PreUpdate,
                 (
-                    (remember_presses, set_aside_other_pointers)
-                        .chain()
-                        .after(update_interactions)
-                        .before(pointer_events)
-                        .run_if(resource_exists::<Messages<PointerInput>>),
-                    put_hits_back.after(pointer_events),
+                    remember_presses,
+                    set_aside_other_pointers::<BeforePress, ()>,
                 )
-                    .in_set(PickingSystems::Hover),
+                    .chain()
+                    .after(update_interactions)
+                    .before(pointer_events)
+                    .in_set(PickingSystems::Hover)
+                    .run_if(resource_exists::<Messages<PointerInput>>),
             )
             .add_systems(
                 Last,
@@ -745,6 +742,12 @@ struct BeforePress {
     value: f32,
 }
 
+impl Holder for BeforePress {
+    fn pointer(&self) -> PointerId {
+        self.pointer
+    }
+}
+
 type PressedSliders<'w, 's> = Query<
     'w,
     's,
@@ -795,76 +798,6 @@ fn remember_presses(
                 });
             }
         }
-    }
-}
-
-/// The hits kept from picking while it sends its events: the pointer, whether from the previous
-/// hover map, and the hit.
-#[derive(Resource, Default)]
-struct SetAside(Vec<(PointerId, bool, Entity, HitData)>);
-
-// A button event of any other pointer reaches Bevy's slider, which takes it, so hide the held
-// slider from that pointer.
-fn set_aside_other_pointers(
-    mut inputs: MessageReader<PointerInput>,
-    hover_map: Option<ResMut<HoverMap>>,
-    previous: Option<ResMut<PreviousHoverMap>>,
-    held: Query<(Entity, &BeforePress)>,
-    parents: Query<&ChildOf>,
-    mut aside: ResMut<SetAside>,
-) {
-    let (Some(mut hover_map), Some(mut previous)) = (hover_map, previous) else {
-        return;
-    };
-    for input in inputs.read() {
-        if !matches!(
-            input.action,
-            PointerAction::Press(_) | PointerAction::Release(_) | PointerAction::Cancel
-        ) {
-            continue;
-        }
-        let pointer = input.pointer_id;
-        let on_held = |hit: Entity| {
-            held.iter().any(|(slider, before)| {
-                before.pointer != pointer
-                    && (hit == slider || parents.iter_ancestors(hit).any(|a| a == slider))
-            })
-        };
-        // A release is sent to what the pointer was over the frame before.
-        for (from_previous, map) in [(false, &mut **hover_map), (true, &mut **previous)] {
-            let Some(hits) = map.get_mut(&pointer) else {
-                continue;
-            };
-            hits.retain(|&hit, data| {
-                let keep = !on_held(hit);
-                if !keep {
-                    aside.0.push((pointer, from_previous, hit, data.clone()));
-                }
-                keep
-            });
-        }
-    }
-}
-
-// Everything else still needs to know where the pointer is: a popup closes on a lift outside it.
-fn put_hits_back(
-    mut aside: ResMut<SetAside>,
-    hover_map: Option<ResMut<HoverMap>>,
-    previous: Option<ResMut<PreviousHoverMap>>,
-) {
-    if aside.0.is_empty() {
-        return;
-    }
-    let (Some(mut hover_map), Some(mut previous)) = (hover_map, previous) else {
-        return;
-    };
-    for (pointer, from_previous, hit, data) in aside.0.drain(..) {
-        let map = if from_previous {
-            &mut **previous
-        } else {
-            &mut **hover_map
-        };
-        map.entry(pointer).or_default().insert(hit, data);
     }
 }
 
