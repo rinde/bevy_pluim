@@ -94,7 +94,7 @@ impl Tooltip {
 
 /// The description [`sync_accessibility`] wrote; any other one is not ours to change.
 #[derive(Component, Debug)]
-struct TooltipDescription(String);
+pub(crate) struct TooltipDescription(pub String);
 
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct TooltipClock {
