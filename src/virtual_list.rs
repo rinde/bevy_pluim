@@ -646,7 +646,7 @@ fn show_rows(
         Without<VirtualList>,
     >,
     mut labels: Query<&mut Text>,
-    texts: Query<Ref<Item<String>>>,
+    texts: Query<&Item<String>>,
     views: Views,
     selections: SelectionParam,
     theme: Res<Theme>,
@@ -737,12 +737,15 @@ fn show_rows(
                 node.height = row_height;
             }
 
-            if let (Some(RowLabel(label)), Some(text)) =
-                (label, item.and_then(|item| texts.get(item).ok()))
-                && (handed_on || text.is_changed())
+            if let Some(RowLabel(label)) = label
                 && let Ok(mut label_text) = labels.get_mut(*label)
             {
-                label_text.0.clone_from(&text.data);
+                let text = item
+                    .and_then(|item| texts.get(item).ok())
+                    .map_or("", |text| text.data.as_str());
+                if label_text.0 != text {
+                    text.clone_into(&mut label_text.0);
+                }
             }
 
             let is_selected = item
