@@ -23,7 +23,7 @@ Read this before changing `src/toast.rs`. When the module's behavior changes, up
 
 ## Action and close button
 
-- `with_action("Undo")` adds a compact `PushButton` after the text. Activating it triggers `ToastAction` on the toast, then despawns it; observe it on the spawned entity.
+- `with_action("Undo")` adds a compact `PushButton` after the text. Activating it triggers `ToastAction` on the toast, applies what its observers queued, then despawns it; observe it on the spawned entity.
 - `dismissible()` adds a small `IconButton` with a cross, named and tooltipped by `close_name` (`"Close"`, or `with_close_name`). It despawns the toast without an event.
 - With either, the toast is hoverable but blocks nothing: the pointer also reaches what lies beneath its message and padding. The toast itself does not take or clear the focus on a press there; what lies beneath handles the press as usual, so one that nothing focusable takes clears the focus.
 - The time stops while a mouse or finger is on the toast or a button, or the focus is in it, and goes on with what was left.

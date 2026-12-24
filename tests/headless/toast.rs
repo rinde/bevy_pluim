@@ -1604,3 +1604,47 @@ fn a_toast_inside_a_modal_is_listed_once() {
     let action = refs_of(&d.app, inside).action().unwrap();
     assert_eq!(tabs(&mut d.app, 2), [action, action]);
 }
+
+#[test]
+fn closing_a_modal_returns_to_the_opener_also_when_the_stop_behind_the_toast_is_gone() {
+    for despawn in [false, true] {
+        let mut d = dialog(2);
+        let (toast, action, _) = answerable(&mut d);
+        focus_on(&mut d.app, d.stops[1]);
+        focus_on(&mut d.app, action);
+        d.app.world_mut().entity_mut(d.stops[1]).despawn();
+        settle(&mut d.app);
+        if despawn {
+            d.app.world_mut().entity_mut(d.modal).despawn();
+        } else {
+            d.app
+                .world_mut()
+                .entity_mut(d.modal)
+                .insert(ModalState::Closed);
+        }
+        settle(&mut d.app);
+        activate(&mut d.app, action);
+        settle(&mut d.app);
+        assert!(!alive(&d.app, toast));
+        assert_eq!(focused(&d.app), Some(d.behind), "despawn: {despawn}");
+    }
+}
+
+#[test]
+fn a_toast_action_that_drops_its_stop_and_closes_the_modal_returns_to_the_opener() {
+    let mut d = dialog(2);
+    let (toast, action, _) = answerable(&mut d);
+    let (modal, stop) = (d.modal, d.stops[1]);
+    d.app.world_mut().entity_mut(toast).observe(
+        move |_: On<ToastAction>, mut commands: Commands| {
+            commands.entity(stop).despawn();
+            commands.entity(modal).insert(ModalState::Closed);
+        },
+    );
+    focus_on(&mut d.app, stop);
+    assert_eq!(tabs(&mut d.app, 1), [action]);
+    press_key_on(&mut d.app, KeyCode::Enter);
+    settle(&mut d.app);
+    assert!(!alive(&d.app, toast));
+    assert_eq!(focused(&d.app), Some(d.behind));
+}

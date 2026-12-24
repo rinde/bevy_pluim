@@ -261,7 +261,28 @@ struct Answerable;
 
 /// Where the focus last was outside every answerable toast.
 #[derive(Resource, Default, Debug)]
-struct FocusOrigin(Option<Entity>);
+struct FocusOrigin {
+    to: Option<Entity>,
+    way: WayInto,
+}
+
+/// The modals a way back leads into, noted while its target is alive: a dead one has no ancestors.
+#[derive(Component, Clone, Default, Debug)]
+struct WayInto(Vec<Entity>);
+
+impl WayInto {
+    fn of(
+        to: Option<Entity>,
+        parent: impl Fn(Entity) -> Option<Entity>,
+        is_modal: impl Fn(Entity) -> bool,
+    ) -> Self {
+        Self(
+            std::iter::successors(to, |&entity| parent(entity))
+                .filter(|&entity| is_modal(entity))
+                .collect(),
+        )
+    }
+}
 
 impl Toast {
     /// A neutral toast showing `text` for three seconds.
@@ -529,6 +550,8 @@ fn close(world: &mut World, toast: Entity, action: bool) {
     keep_way_back(world, toast);
     if action {
         world.trigger(ToastAction { entity: toast });
+        // Apply what the observers queued first: closing a modal redirects the way back.
+        world.flush();
     }
     if let Ok(toast) = world.get_entity_mut(toast) {
         toast.despawn();
@@ -545,9 +568,10 @@ fn keep_way_back(world: &mut World, toast: Entity) {
     }
     if current.is_some()
         && !world.entity(toast).contains::<FocusReturn>()
-        && let Some(&FocusOrigin(origin)) = world.get_resource::<FocusOrigin>()
+        && let Some(origin) = world.get_resource::<FocusOrigin>()
     {
-        world.entity_mut(toast).insert(FocusReturn(origin));
+        let back = (FocusReturn(origin.to), origin.way.clone());
+        world.entity_mut(toast).insert(back);
     }
 }
 
@@ -571,6 +595,7 @@ fn track_focus(
     focus: Res<InputFocus>,
     toast_of: ToastOf,
     returning: Query<(Entity, &FocusReturn), With<Answerable>>,
+    modals: Query<(), With<Modal>>,
     mut origin: ResMut<FocusOrigin>,
     mut within: Local<Option<Entity>>,
     mut commands: Commands,
@@ -579,15 +604,24 @@ fn track_focus(
     let toast = focused.and_then(|entity| toast_of.of(entity));
     if let Some(toast) = toast {
         if *within != Some(toast) {
-            commands.entity(toast).try_insert(FocusReturn(origin.0));
+            commands
+                .entity(toast)
+                .try_insert((FocusReturn(origin.to), origin.way.clone()));
         }
     } else {
-        origin.0 = focused;
+        origin.to = focused;
+        origin.way = WayInto::of(
+            focused,
+            |entity| toast_of.parents.get(entity).ok().map(ChildOf::parent),
+            |entity| modals.contains(entity),
+        );
         // Focus cleared after it left a toast stays cleared when that toast goes.
         if focused.is_none() {
             for (toast, back) in &returning {
                 if back.0.is_some() {
-                    commands.entity(toast).try_insert(FocusReturn(None));
+                    commands
+                        .entity(toast)
+                        .try_insert((FocusReturn(None), WayInto::default()));
                 }
             }
         }
@@ -598,28 +632,34 @@ fn track_focus(
 /// Sends a way back that leads into a closing modal to where the modal returns the focus.
 fn keep_way_back_past_modal(
     remove: On<Remove<FocusReturn>>,
-    modals: Query<&FocusReturn, With<Modal>>,
-    returning: Query<(Entity, &FocusReturn), With<Answerable>>,
+    modals: Query<(), With<Modal>>,
+    returns: Query<&FocusReturn>,
+    returning: Query<(Entity, &WayInto), (With<Answerable>, With<FocusReturn>)>,
     parents: Query<&ChildOf>,
     mut origin: ResMut<FocusOrigin>,
     mut commands: Commands,
 ) {
     let modal = remove.entity;
-    let Ok(&FocusReturn(to)) = modals.get(modal) else {
+    let Ok(&FocusReturn(to)) = returns.get(modal) else {
         return;
     };
-    let in_modal = |entity: Option<Entity>| {
-        entity.is_some_and(|entity| {
-            entity == modal || parents.iter_ancestors(entity).any(|a| a == modal)
-        })
-    };
-    for (toast, back) in &returning {
-        if in_modal(back.0) {
-            commands.entity(toast).try_insert(FocusReturn(to));
+    if !modals.contains(modal) {
+        return;
+    }
+    let way = WayInto::of(
+        to,
+        |entity| parents.get(entity).ok().map(ChildOf::parent),
+        |entity| modals.contains(entity),
+    );
+    for (toast, into) in &returning {
+        if into.0.contains(&modal) {
+            commands
+                .entity(toast)
+                .try_insert((FocusReturn(to), way.clone()));
         }
     }
-    if in_modal(origin.0) {
-        origin.0 = to;
+    if origin.way.0.contains(&modal) {
+        *origin = FocusOrigin { to, way };
     }
 }
 
