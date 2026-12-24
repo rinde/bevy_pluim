@@ -22,7 +22,7 @@ use bevy::ui_widgets::{
 };
 use bevy::window::PrimaryWindow;
 
-use crate::button::{changes_look, restyle_on};
+use crate::button::restyle_on;
 use crate::disabled::restyle_entry_on;
 use crate::float::UiViewport;
 use crate::focus::{AccessibilitySync, TabStop, sync_label, sync_role};
@@ -884,7 +884,9 @@ fn handle_mouse_events(
     styles: Query<&CornerStyle>,
     theme: Res<Theme>,
 ) {
-    if !changes_look(t.event().kind) {
+    // A drag can arrive after the pointer left the view, so it must not recolor it.
+    let kind = t.event().kind;
+    if matches!(kind, MouseKind::Click(_) | MouseKind::Drag { .. }) || kind.of_another_button() {
         return;
     }
     let Ok((
@@ -967,12 +969,11 @@ fn handle_custom_view_mouse_events(
     hover_lock: Res<HoverLock>,
 ) {
     let pressed = t.event().pressed();
-    if !changes_look(t.event().kind)
-        || !(pressed
-            || matches!(
-                t.event().kind,
-                MouseKind::Released(_) | MouseKind::Cancel(_)
-            ))
+    if !(pressed
+        || matches!(
+            t.event().kind,
+            MouseKind::Released(PointerButton::Primary) | MouseKind::Cancel(_)
+        ))
     {
         return;
     }

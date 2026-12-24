@@ -371,6 +371,15 @@ impl MouseKind {
     const fn pressed(self) -> bool {
         matches!(self, Self::Pressed(PointerButton::Primary))
     }
+
+    /// A secondary or middle press or release, which leaves a held row or scroll thumb held.
+    const fn of_another_button(self) -> bool {
+        matches!(
+            self,
+            Self::Pressed(PointerButton::Secondary | PointerButton::Middle)
+                | Self::Released(PointerButton::Secondary | PointerButton::Middle)
+        )
+    }
 }
 
 /// Who ended a press with [`MouseKind::Cancel`].

@@ -80,7 +80,6 @@ fn only_a_primary_click_or_a_tap_activates_a_button() {
 fn a_secondary_press_does_not_show_a_push_button_pressed() {
     let (mut app, [push, _]) = buttons(true);
     let colors = DEFAULT_LIGHT_THEME_COLORS;
-    pointer_over_or_out(&mut app, push, true);
     press_with(&mut app, push, PointerButton::Secondary, PointerId::Mouse);
     assert_ne!(background(&app, push), colors.pressed_background);
     assert_eq!(background(&app, push), colors.hovered_item);
@@ -105,46 +104,53 @@ fn look(app: &App, button: Entity) -> (Color, Vec<Color>) {
 }
 
 #[test]
-fn another_button_leaves_the_pressed_look_of_a_held_button_alone() {
+fn a_button_whose_press_another_button_ends_looks_released_and_does_not_activate() {
     let mut app = headless_app();
+    app.init_resource::<Activations>();
     let root = app.world_mut().spawn(Node::default()).id();
-    let mut spawn = |button: &dyn Fn(&mut World) -> Entity| {
-        let entity = button(app.world_mut());
-        app.world_mut().entity_mut(entity).insert(ChildOf(root));
-        entity
-    };
+    let world = app.world_mut();
     let targets = [
-        spawn(&|world| world.spawn(PushButton::from_label("Go")).id()),
-        spawn(&|world| {
-            let icon = IconButton::new(Handle::default(), "Go", IconButtonSize::Regular);
-            world.spawn(icon).id()
-        }),
-        spawn(&|world| world.spawn(Link::new("Go")).id()),
-        spawn(&|world| world.spawn(ColorPushButton::new(Color::BLACK)).id()),
+        world.spawn(PushButton::from_label("Go")).id(),
+        world
+            .spawn(IconButton::new(
+                Handle::default(),
+                "Go",
+                IconButtonSize::Regular,
+            ))
+            .id(),
+        world.spawn(Link::new("Go")).id(),
+        world.spawn(ColorPushButton::new(Color::BLACK)).id(),
     ];
+    for target in targets {
+        world
+            .entity_mut(target)
+            .insert(ChildOf(root))
+            .observe(|_: On<Activate>, mut activations: ResMut<Activations>| activations.0 += 1);
+    }
     app.update();
     app.update();
 
     for target in targets {
-        pointer_over_or_out(&mut app, target, true);
-        let hovered = look(&app, target);
-        press_with(&mut app, target, PointerButton::Primary, PointerId::Mouse);
-        app.update();
-        let pressed = look(&app, target);
-        assert_ne!(pressed, hovered, "{target}");
-
         for button in OTHERS {
-            press_with(&mut app, target, button, PointerId::Mouse);
+            pointer_over_or_out(&mut app, target, true);
             app.update();
-            assert_eq!(look(&app, target), pressed, "{target}, press {button:?}");
+            let hovered = look(&app, target);
+            press_with(&mut app, target, PointerButton::Primary, PointerId::Mouse);
+            app.update();
+            assert_ne!(look(&app, target), hovered, "{target}");
+
+            press_with(&mut app, target, button, PointerId::Mouse);
+            assert!(!app.world().entity(target).contains::<Pressed>());
+            app.update();
+            assert_eq!(look(&app, target), hovered, "{target}, {button:?}");
             release_with(&mut app, target, button, PointerId::Mouse);
             app.update();
-            assert_eq!(look(&app, target), pressed, "{target}, release {button:?}");
-        }
+            assert_eq!(look(&app, target), hovered, "{target}, {button:?}");
 
-        release_with(&mut app, target, PointerButton::Primary, PointerId::Mouse);
-        app.update();
-        assert_eq!(look(&app, target), hovered, "{target}, let go");
+            click_with(&mut app, target, PointerButton::Primary, PointerId::Mouse);
+            release_with(&mut app, target, PointerButton::Primary, PointerId::Mouse);
+            assert_eq!(activations(&app), 0, "{target}, {button:?}");
+        }
     }
 }
 

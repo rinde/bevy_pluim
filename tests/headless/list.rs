@@ -1757,7 +1757,7 @@ fn a_secondary_or_middle_click_picks_no_custom_row_or_swatch() {
 fn a_secondary_or_middle_press_shows_no_custom_row_or_swatch_pressed() {
     let mut app = headless_app();
     let (list, _) = spawn_custom_list(&mut app, Selection::builder().zero_or_more());
-    let (_, swatches, _) = spawn_palette(&mut app, Selection::builder().zero_or_more());
+    let (palette, swatches, _) = spawn_palette(&mut app, Selection::builder().zero_or_more());
     let row = item_views(&app, list)[1];
     let (text, _) = nested(&app, row);
     let colors = *app.world().get_resource::<Theme>().unwrap().colors();
@@ -1793,8 +1793,15 @@ fn a_secondary_or_middle_press_shows_no_custom_row_or_swatch_pressed() {
             assert_eq!(border(&app), pressed, "{button:?}");
         }
     }
-    release_with(&mut app, text, PointerButton::Primary, PointerId::Mouse);
-    assert_ne!(background(&app, row), colors.selected_item, "let go");
+    for target in [text, swatches[0]] {
+        click_with(&mut app, target, PointerButton::Primary, PointerId::Mouse);
+        release_with(&mut app, target, PointerButton::Primary, PointerId::Mouse);
+    }
+    assert!(
+        app.world().entity(row).contains::<Selected>(),
+        "still picks"
+    );
+    assert!(!selected_colors(&app, palette).is_empty(), "still picks");
 }
 
 #[test]
@@ -1813,8 +1820,12 @@ fn another_button_leaves_the_pressed_look_of_a_held_default_row_alone() {
         release_with(&mut app, row, button, PointerId::Mouse);
         assert_eq!(background(&app, row), pressed, "release {button:?}");
     }
+    click_with(&mut app, row, PointerButton::Primary, PointerId::Mouse);
     release_with(&mut app, row, PointerButton::Primary, PointerId::Mouse);
-    assert_ne!(background(&app, row), pressed, "let go");
+    assert!(
+        app.world().entity(row).contains::<Selected>(),
+        "still picks"
+    );
 }
 
 #[test]
