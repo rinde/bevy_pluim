@@ -84,8 +84,8 @@ Inputs: `Checkbox`, `Switch`, `Slider`, `NumericStepper`, `TextField`, `LightDar
 `ThemeEditor`.
 Layout: `Card`, `CollapsibleCard`, `Panel`, `Modal`, `ConfirmDialog`, `Popover`, `ScrollArea`,
 `SettingRow`, `Divider`, `RevealGroup` with `RevealControl`.
-Display: `Label`, `Icon`, `Kbd`, `Badge`, `LineBadge`, `Pill`, `ProgressBar`, `Spinner`, `Tooltip`, `Toast`,
-`Callout`.
+Display: `Label`, `EllipsisLabel`, `Icon`, `Kbd`, `Badge`, `LineBadge`, `Pill`, `ProgressBar`, `Spinner`,
+`Tooltip`, `Toast`, `Callout`.
 
 Colors, fonts and radii come from the `Theme` resource; switch modes with
 `Theme::set_mode` or a `LightDarkToggle`. The theme also sets Bevy's

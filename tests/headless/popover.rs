@@ -7,14 +7,20 @@ use bevy::a11y::AccessibilityNode;
 use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::picking::pointer::{PointerAction, PointerButton, PointerId, PointerInput};
 use bevy::prelude::*;
+use bevy::ui::InteractionDisabled;
 use bevy::window::PrimaryWindow;
+use bevy_pluim::combo::{Combo, ComboRefs};
 use bevy_pluim::numeric_stepper::{NumericStepper, Value};
 use bevy_pluim::popover::{Popover, PopoverClosed, PopoverState};
 use bevy_pluim::push_button::PushButton;
+use bevy_pluim::select::{Item, Selection};
 use bevy_pluim::text_field::{TextField, TextFieldRefs};
 
 #[derive(Resource, Default)]
 struct Closes(u32);
+
+#[derive(Resource, Default)]
+struct Enables(u32);
 
 struct Screen {
     app: App,
@@ -333,6 +339,81 @@ fn inserting_a_popover_again_moves_it_to_the_new_anchor_and_renames_it() {
     assert_eq!(expanded(&app, other), Some(true));
     assert_eq!(label(&app, popover), None);
     assert_eq!(app.world().get::<Children>(popover).unwrap().len(), parts);
+}
+
+fn is_disabled_node(app: &App, entity: Entity) -> bool {
+    app.world()
+        .get::<AccessibilityNode>(entity)
+        .unwrap()
+        .is_disabled()
+}
+
+#[test]
+fn a_popover_leaves_the_accessibility_disabled_flag_of_its_anchor_alone() {
+    let Screen {
+        mut app,
+        anchor,
+        popover,
+        ..
+    } = screen();
+    app.world_mut()
+        .get_mut::<AccessibilityNode>(anchor)
+        .unwrap()
+        .set_disabled();
+
+    app.world_mut()
+        .entity_mut(popover)
+        .insert(Popover::new(anchor).with_name("Renamed"));
+    settle(&mut app);
+
+    assert!(is_disabled_node(&app, anchor));
+}
+
+#[test]
+fn a_popover_on_the_button_of_a_disabled_combo_leaves_it_disabled() {
+    let Screen { mut app, root, .. } = screen();
+    let combo = app
+        .world_mut()
+        .spawn((
+            Combo,
+            Selection::builder()
+                .zero_or_one()
+                .build_with_items([Item::new("a".to_string())]),
+            InteractionDisabled,
+            ChildOf(root),
+        ))
+        .id();
+    settle(&mut app);
+    let button = app.world().get::<ComboRefs>(combo).unwrap().button();
+    // The combo disables its button again at once, so watch for the removal itself.
+    app.init_resource::<Enables>();
+    app.world_mut()
+        .entity_mut(button)
+        .observe(|_: On<Remove<InteractionDisabled>>, mut enables: ResMut<Enables>| enables.0 += 1);
+
+    spawn_popover(&mut app, root, Popover::new(button));
+
+    assert_eq!(app.world().get_resource::<Enables>().unwrap().0, 0);
+    assert!(app.world().get::<InteractionDisabled>(button).is_some());
+    assert!(is_disabled_node(&app, button));
+}
+
+#[test]
+fn disabling_a_popover_does_not_disable_its_anchor() {
+    let Screen {
+        mut app,
+        anchor,
+        popover,
+        ..
+    } = screen();
+
+    app.world_mut()
+        .entity_mut(popover)
+        .insert(InteractionDisabled);
+    settle(&mut app);
+
+    assert!(app.world().get::<InteractionDisabled>(anchor).is_none());
+    assert!(!is_disabled_node(&app, anchor));
 }
 
 #[test]

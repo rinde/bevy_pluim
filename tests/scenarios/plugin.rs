@@ -67,6 +67,7 @@ fn every_widgets_setup_screen_builds_and_shows_its_theme_button() {
         WidgetsSetup::SettingRows,
         WidgetsSetup::Badge,
         WidgetsSetup::LineBadges,
+        WidgetsSetup::EllipsisLabels,
         WidgetsSetup::Spinners,
         WidgetsSetup::IconButtons,
         WidgetsSetup::Gallery,

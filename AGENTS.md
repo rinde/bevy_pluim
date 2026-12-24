@@ -139,6 +139,7 @@ which doc to open, and each doc links on to the design notes it relies on.
 - [`confirm_dialog.rs`](docs/modules/confirm_dialog.md): `ConfirmDialog`: a `Modal` with a title, a text and two buttons that sends one yes or no answer.
 - [`setting_row.rs`](docs/modules/setting_row.md): `SettingRow` and `SettingRows`: a title, description and control slot, divided rows.
 - [`label.rs`](docs/modules/label.md): `Label`: themed text in the styles of the type scale.
+- [`ellipsis_label.rs`](docs/modules/ellipsis_label.md): `EllipsisLabel`: a `Label` on one line that ends in an ellipsis where it does not fit.
 - [`kbd.rs`](docs/modules/kbd.md): `Kbd`: a display-only key cap.
 - [`pill.rs`](docs/modules/pill.md): `Pill`: a small uppercase status tag.
 - [`progress_bar.rs`](docs/modules/progress_bar.md): `ProgressBar`: a track with a fill for how far a task is, also of unknown length.
@@ -159,8 +160,8 @@ which doc to open, and each doc links on to the design notes it relies on.
   variant goes on its page), `hud`, `bench` (headless CPU and memory benchmark) and `gallery`
   (plays the scenario files). See [`docs/examples.md`](docs/examples.md).
 - Tests: `tests/headless/` (one module per widget), `tests/readme.rs` (the README's widget
-  list), scripted scenarios (`tests/scenarios/`, `tests/ron/*.ron`) and GPU-only recordings.
-  See [`docs/testing.md`](docs/testing.md).
+  list), scripted scenarios (`tests/scenarios/`, `tests/ron/*.ron`), GPU-only recordings and
+  GPU-only pictures of the overview pages (`tests/pictures/`). See [`docs/testing.md`](docs/testing.md).
 
 ## Conventions
 
@@ -269,6 +270,7 @@ scenario tester dependency and cloud setup: [`docs/development.md`](docs/develop
 | Check dependencies for security advisories and crate sources | `just deny` | `cargo deny --locked check advisories sources`; not in `just ci`, CI runs it when `Cargo.lock` changes and weekly, see `deny.toml` |
 | Run an example | `just example NAME` | `cargo run --example NAME` |
 | Play every scenario in a real window | `just gallery-test` | `cargo run --example gallery -- --run-all` |
+| Check the pictures of the overview pages | `just pictures` (`just pictures-update` to renew them) | Needs lavapipe, see [Pictures of the overview](docs/testing.md#pictures-of-the-overview) |
 | Benchmark CPU and memory | `just bench -- --workload tooltips --size 5000` | `cargo run --release --example bench -- ...`, see `docs/benchmarks.md` |
 | Check that every benchmark workload runs | `just bench-smoke` | `cargo run --example bench -- --size 20 --frames 12` |
 | Check rendered scenarios | `just record` (`just record --save` to save recordings) | Needs a GPU, see [Recording the scenarios](docs/testing.md#recording-the-scenarios) |
@@ -293,7 +295,8 @@ Writing, replaying and recording headless tests and scenarios: [`docs/testing.md
 1. `just fmt`
 2. `just lint`
 3. `just test`
-4. New behavior has a test, where the harness allows it
+4. New behavior has a test, where the harness allows it; a change of the look includes the
+   new [pictures of the overview](docs/testing.md#pictures-of-the-overview)
 5. The `docs/` file of each module or design area you changed is updated;
    this file only if a module, doc, example, convention or command was added,
    removed or renamed

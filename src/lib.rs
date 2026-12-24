@@ -32,6 +32,7 @@ pub mod confirm_dialog;
 pub mod context_menu;
 pub(crate) mod disabled;
 pub mod divider;
+pub mod ellipsis_label;
 pub mod filter_chips;
 pub mod filter_combo;
 pub mod float;
@@ -106,6 +107,7 @@ use crate::confirm_dialog::ConfirmDialogPlugin;
 use crate::context_menu::ContextMenuPlugin;
 use crate::disabled::DisabledPlugin;
 use crate::divider::DividerPlugin;
+use crate::ellipsis_label::EllipsisLabelPlugin;
 use crate::filter_chips::FilterChipsPlugin;
 use crate::filter_combo::FilterComboPlugin;
 use crate::float::FloatPlugin;
@@ -184,6 +186,7 @@ impl Plugin for WidgetsPlugin {
             .add_plugins(ColorPushButtonPlugin)
             .add_plugins(ItemsPlugin)
             .add_plugins(LabelPlugin)
+            .add_plugins(EllipsisLabelPlugin)
             .add_plugins(CardPlugin)
             .add_plugins(CheckboxPlugin)
             .add_plugins(SwitchPlugin)

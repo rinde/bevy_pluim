@@ -95,17 +95,79 @@ impl Label {
         Self::Regular(text.into())
     }
 
-    fn on_insert(mut world: DeferredWorld, context: HookContext) {
-        let Some(this) = world.entity(context.entity).get::<Self>() else {
-            return;
-        };
-        let text = match this {
+    /// The text as shown: an overline is in upper case.
+    pub(crate) fn shown_text(&self) -> String {
+        match self {
             Self::Title(text)
             | Self::Regular(text)
             | Self::Secondary(text)
             | Self::Caption(text) => text.clone(),
             Self::Overline(text) => text.to_uppercase(),
+        }
+    }
+
+    pub(crate) fn style(
+        &self,
+        theme: &Theme,
+        disabled: bool,
+    ) -> (TextColor, TextFont, LetterSpacing) {
+        let (font, font_size, color) = match self {
+            Self::Title(_) => (
+                &theme.display_font,
+                theme.font_size_title,
+                theme.colors().text_primary,
+            ),
+            Self::Regular(_) => (
+                &theme.body_font,
+                theme.font_size_secondary,
+                theme.colors().text_primary,
+            ),
+            Self::Secondary(_) => (
+                &theme.body_font,
+                theme.font_size_secondary,
+                theme.colors().text_secondary,
+            ),
+            Self::Caption(_) => (
+                &theme.body_font,
+                theme.font_size_small,
+                theme.colors().text_tertiary,
+            ),
+            Self::Overline(_) => (
+                &theme.body_font,
+                theme.font_size_overline,
+                theme.colors().text_secondary,
+            ),
         };
+        let overline = matches!(self, Self::Overline(_));
+        (
+            TextColor(if disabled {
+                theme.colors().text_disabled
+            } else {
+                color
+            }),
+            TextFont {
+                font: font.clone().into(),
+                font_size: Theme::font_size(font_size),
+                weight: if overline {
+                    FontWeight::SEMIBOLD
+                } else {
+                    FontWeight::default()
+                },
+                ..default()
+            },
+            if overline {
+                LetterSpacing::Px(OVERLINE_LETTER_SPACING)
+            } else {
+                LetterSpacing::default()
+            },
+        )
+    }
+
+    fn on_insert(mut world: DeferredWorld, context: HookContext) {
+        let Some(this) = world.entity(context.entity).get::<Self>() else {
+            return;
+        };
+        let text = this.shown_text();
         world
             .commands()
             .entity(context.entity)
@@ -134,53 +196,9 @@ fn theme_labels(
     for (mut text_color, mut text_font, mut letter_spacing, label, disabled) in
         one_or_all(&mut labels, label_id.0)
     {
-        let (font, font_size, color) = match label {
-            Label::Title(_) => (
-                &theme.display_font,
-                theme.font_size_title,
-                theme.colors().text_primary,
-            ),
-            Label::Regular(_) => (
-                &theme.body_font,
-                theme.font_size_secondary,
-                theme.colors().text_primary,
-            ),
-            Label::Secondary(_) => (
-                &theme.body_font,
-                theme.font_size_secondary,
-                theme.colors().text_secondary,
-            ),
-            Label::Caption(_) => (
-                &theme.body_font,
-                theme.font_size_small,
-                theme.colors().text_tertiary,
-            ),
-            Label::Overline(_) => (
-                &theme.body_font,
-                theme.font_size_overline,
-                theme.colors().text_secondary,
-            ),
-        };
-        let overline = matches!(label, Label::Overline(_));
-        text_color.set_if_neq(TextColor(if disabled {
-            theme.colors().text_disabled
-        } else {
-            color
-        }));
-        text_font.set_if_neq(TextFont {
-            font: font.clone().into(),
-            font_size: Theme::font_size(font_size),
-            weight: if overline {
-                FontWeight::SEMIBOLD
-            } else {
-                FontWeight::default()
-            },
-            ..default()
-        });
-        letter_spacing.set_if_neq(if overline {
-            LetterSpacing::Px(OVERLINE_LETTER_SPACING)
-        } else {
-            LetterSpacing::default()
-        });
+        let (color, font, spacing) = label.style(&theme, disabled);
+        text_color.set_if_neq(color);
+        text_font.set_if_neq(font);
+        letter_spacing.set_if_neq(spacing);
     }
 }

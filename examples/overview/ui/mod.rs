@@ -42,6 +42,7 @@ use bevy_pluim::combo::{Combo, ComboPlaceholder};
 use bevy_pluim::confirm_dialog::{ConfirmAnswered, ConfirmDialog};
 use bevy_pluim::context_menu::{ContextMenu, ContextTarget};
 use bevy_pluim::divider::Divider;
+use bevy_pluim::ellipsis_label::EllipsisLabel;
 use bevy_pluim::filter_chips::{Chip, FilterChips};
 use bevy_pluim::filter_combo::FilterCombo;
 use bevy_pluim::gallery::{

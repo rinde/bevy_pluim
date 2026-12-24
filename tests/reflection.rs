@@ -29,6 +29,7 @@ use bevy_pluim::combo::{Combo, ComboButton, ComboList, ComboPlaceholder, ComboRe
 use bevy_pluim::confirm_dialog::{ConfirmDialog, ConfirmDialogRefs};
 use bevy_pluim::context_menu::{ContextMenu, ContextTarget};
 use bevy_pluim::divider::Divider;
+use bevy_pluim::ellipsis_label::EllipsisLabel;
 use bevy_pluim::filter_chips::{ChipCount, ChipLabel, ChipRefs, ChipView, FilterChips};
 use bevy_pluim::filter_combo::{FilterCombo, FilterComboRefs};
 use bevy_pluim::float::Float;
@@ -231,6 +232,7 @@ fn the_widget_components_are_in_the_type_registry() {
         assert_component::<TextFieldRefs>(registry);
         assert_component::<TextFieldError>(registry);
         assert_component::<Label>(registry);
+        assert_component::<EllipsisLabel>(registry);
         assert_component::<Float>(registry);
     });
 }
