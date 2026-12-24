@@ -1749,6 +1749,135 @@ fn a_finger_on_a_flinging_area_stops_it_unless_a_slider_is_in_front() {
 }
 
 #[test]
+fn a_finger_on_a_slider_in_a_flinging_area_stops_it_and_leaves_the_value() {
+    for drag in [false, true] {
+        let case = format!("drag: {drag}");
+        let (mut app, area, row) = fling_app();
+        let (slider, thumb) = slider_behind(&mut app);
+        app.world_mut().entity_mut(slider).insert(ChildOf(area));
+        app.update();
+        fling_gesture(
+            &mut app,
+            row,
+            &steady_moves(5, Vec2::new(0.0, -5.0)),
+            1,
+            0.2,
+        );
+        let before = scroll_of(&app, area).y;
+        let at = Vec2::new(50.0, 0.0);
+        let under = [thumb];
+        finger_down(&mut app, &under, at);
+        let caught = scroll_of(&app, area).y;
+        let mut to = at;
+        if drag {
+            to = at + Vec2::new(30.0, -40.0);
+            finger_moves(&mut app, &under, at, to);
+        }
+        finger_up(&mut app, &under, to);
+        let after = scroll_of(&app, area).y;
+        fling_gesture_settle(&mut app, 0.5);
+        assert!(caught >= before, "{case}");
+        if drag {
+            assert!(after > caught, "{case}: the drag pans the area");
+        } else {
+            assert_eq!(scroll_of(&app, area).y, caught, "{case}");
+        }
+        assert_eq!(slider_value(&app, slider).to_bits(), 0, "{case}");
+        assert_at_rest(&app, slider, &case);
+    }
+}
+
+#[test]
+fn a_finger_on_a_stepper_in_a_flinging_area_stops_it_and_steps_nothing() {
+    let (mut app, area, row) = fling_app();
+    let stepper = app
+        .world_mut()
+        .spawn((
+            NumericStepper::default(),
+            Value::new_u8(3, 0, 9, 1).unwrap(),
+            ChildOf(area),
+        ))
+        .id();
+    app.update();
+    app.update();
+    give_width(&mut app, stepper);
+    fling_gesture(
+        &mut app,
+        row,
+        &steady_moves(5, Vec2::new(0.0, -5.0)),
+        1,
+        0.2,
+    );
+    let plus = *app
+        .world()
+        .get::<Children>(stepper)
+        .unwrap()
+        .last()
+        .unwrap();
+    finger_down(&mut app, &[plus], Vec2::ZERO);
+    let caught = scroll_of(&app, area).y;
+    finger_up(&mut app, &[plus], Vec2::ZERO);
+    fling_gesture_settle(&mut app, 0.5);
+    assert_eq!(scroll_of(&app, area).y, caught);
+    let value = app.world().get::<Value>(stepper).unwrap();
+    assert_eq!(value.to_string(), "3");
+    assert!(!app.world().entity(plus).contains::<Pressed>());
+}
+
+#[test]
+fn a_finger_on_a_scroll_bar_stops_the_fling_of_its_area_and_keeps_the_drag() {
+    for nested in [false, true] {
+        let case = format!("nested: {nested}");
+        let (mut app, outer, row) = fling_app();
+        let (_, thumb, contents) = bar_behind(&mut app);
+        // Its own contents fling, or those of an area around the whole scroll area.
+        let (flinging, row) = if nested {
+            let owner = app.world().get::<ChildOf>(contents).unwrap().parent();
+            app.world_mut().entity_mut(owner).insert(ChildOf(outer));
+            (outer, row)
+        } else {
+            (
+                contents,
+                target_at(&mut app, Some(contents), Vec2::ZERO, 1.0),
+            )
+        };
+        app.update();
+        fling_gesture(
+            &mut app,
+            row,
+            &steady_moves(5, Vec2::new(0.0, -5.0)),
+            1,
+            0.2,
+        );
+        let under = [thumb];
+        finger_down(&mut app, &under, Vec2::new(0.0, 40.0));
+        let caught = scroll_of(&app, flinging).y;
+        fling_gesture_settle(&mut app, 0.5);
+        assert_eq!(scroll_of(&app, flinging).y, caught, "{case}");
+        assert!(app.world().entity(thumb).contains::<Pressed>(), "{case}");
+        finger_up(&mut app, &under, Vec2::new(0.0, 40.0));
+    }
+}
+
+#[test]
+fn a_finger_on_a_scroll_bar_outside_a_flinging_area_leaves_it_running() {
+    let (mut app, area, row) = fling_app();
+    let (_, thumb, _) = bar_behind(&mut app);
+    fling_gesture(
+        &mut app,
+        row,
+        &steady_moves(5, Vec2::new(0.0, -5.0)),
+        1,
+        0.2,
+    );
+    finger_down(&mut app, &[thumb], Vec2::new(0.0, 40.0));
+    let before = scroll_of(&app, area).y;
+    fling_gesture_settle(&mut app, 0.5);
+    assert!(scroll_of(&app, area).y > before);
+    finger_up(&mut app, &[thumb], Vec2::new(0.0, 40.0));
+}
+
+#[test]
 fn a_finger_on_an_area_nested_in_a_flinging_one_stops_it_and_taps_nothing() {
     for popup in [false, true] {
         let case = format!("popup: {popup}");

@@ -74,7 +74,8 @@ does not start on a `Slider`, `NumericStepper` or `ScrollBar` (they require the 
 finger, each with its own event and in no fixed order, so the events of a frame are merged: a
 node that scrolls nothing (a popup card) names no area, the area of the front-most hit (camera
 order, then depth) wins, or the innermost one nested in it. One of those controls among them
-vetoes the pan only when it is inside that area or in front of it: a slider seen through a
+vetoes the pan only when it is inside that area or in front of it (a slider or stepper in a
+flinging area does not, see below): a slider seen through a
 non-blocking list or overlay (`should_block_lower: false`) does not keep the list from scrolling.
 Picking still sends that control the finger, so once the drag becomes a pan, or the touch stops a
 fling, the pan takes the press from it (`DragTaken`): a slider and a stepper drop their drag and go
@@ -97,7 +98,9 @@ by 0.998 per millisecond of elapsed time (exact integration, so the distance doe
 the frame rate) until it is under 30 px a second, clamping per axis through `scroll_by`. A new
 touch, a wheel turn, a scroll-bar drag or any other change of the `ScrollPosition` stops it; a
 touch stops only the flings of the area its press resolves to and of the areas around that one,
-and is then not a tap. A step that moves the position closes an open combo in the
+and is then not a tap. A slider or
+stepper in such an area is caught the same way, as on iOS, and gets a `DragTaken`; a scroll bar
+keeps its drag and stops the flings around what it scrolls. A step that moves the position closes an open combo in the
 area, like the wheel; one that does not writes nothing. Non-goal: no rubber band or bounce past
 the limits, the fling stops at `[0, max]`.
 
