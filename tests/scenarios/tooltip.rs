@@ -10,41 +10,54 @@ use bevy_stagecraft::{Registry, load_ron_file};
 
 use crate::common::{spawn_camera_and_root, widgets_app};
 
+/// An app `window` big with the keyboard focus on a node at `node_at` that has a tooltip.
+fn focused_tooltip(window: Vec2, node_at: Vec2, text: &str) -> (App, Entity) {
+    let mut app = widgets_app();
+    let world = app.world_mut();
+    let (entity, mut primary) = world
+        .query_filtered::<(Entity, &mut Window), With<PrimaryWindow>>()
+        .single_mut(world)
+        .unwrap();
+    primary.resolution.set(window.x, window.y);
+    world.write_message(WindowResized {
+        window: entity,
+        width: window.x,
+        height: window.y,
+    });
+    world.spawn(Camera2d);
+    let node = world
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                left: px(node_at.x),
+                top: px(node_at.y),
+                width: px(20),
+                height: px(20),
+                ..default()
+            },
+            Tooltip::new(text),
+        ))
+        .id();
+    app.update();
+    app.world_mut()
+        .insert_resource(InputFocus::from_entity(node));
+    app.world_mut().insert_resource(InputFocusVisible(true));
+    (app, node)
+}
+
+fn rect(world: &World, entity: Entity) -> Rect {
+    let computed = world.get::<ComputedNode>(entity).unwrap();
+    let transform = world.get::<UiGlobalTransform>(entity).unwrap();
+    let scale = computed.inverse_scale_factor();
+    Rect::from_center_size(transform.translation * scale, computed.size() * scale)
+}
+
 #[test]
 fn a_long_tooltip_wraps_and_stays_inside_the_window() {
     /// The popup's and its text's rectangles in an app `window` big, for a node at `node_at`.
     fn show(window: Vec2, node_at: Vec2, text: &str) -> (Rect, Rect) {
-        let mut app = widgets_app();
-        let world = app.world_mut();
-        let (entity, mut primary) = world
-            .query_filtered::<(Entity, &mut Window), With<PrimaryWindow>>()
-            .single_mut(world)
-            .unwrap();
-        primary.resolution.set(window.x, window.y);
-        world.write_message(WindowResized {
-            window: entity,
-            width: window.x,
-            height: window.y,
-        });
-        world.spawn(Camera2d);
         // A short text first, so the long one replaces it in a showing popup.
-        let node = world
-            .spawn((
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: px(node_at.x),
-                    top: px(node_at.y),
-                    width: px(20),
-                    height: px(20),
-                    ..default()
-                },
-                Tooltip::new("Tip"),
-            ))
-            .id();
-        app.update();
-        app.world_mut()
-            .insert_resource(InputFocus::from_entity(node));
-        app.world_mut().insert_resource(InputFocusVisible(true));
+        let (mut app, node) = focused_tooltip(window, node_at, "Tip");
         for _ in 0..60 {
             app.update();
         }
@@ -58,13 +71,7 @@ fn a_long_tooltip_wraps_and_stays_inside_the_window() {
             .single(world)
             .unwrap();
         let text = children[0];
-        let rect = |entity| {
-            let computed = world.get::<ComputedNode>(entity).unwrap();
-            let transform = world.get::<UiGlobalTransform>(entity).unwrap();
-            let scale = computed.inverse_scale_factor();
-            Rect::from_center_size(transform.translation * scale, computed.size() * scale)
-        };
-        (rect(popup), rect(text))
+        (rect(world, popup), rect(world, text))
     }
 
     let words = "word ".repeat(42);
@@ -98,6 +105,40 @@ fn a_long_tooltip_wraps_and_stays_inside_the_window() {
                 assert!(popup.max.y <= node_at.y, "not above the node, {case}");
             }
         }
+    }
+}
+
+#[test]
+fn a_tooltip_in_a_narrow_window_is_first_shown_laid_out_at_its_narrower_limit() {
+    let window = Vec2::new(200.0, 600.0);
+    // Near the bottom, a popup placed by its height at the wider limit would cover the node.
+    for node_at in [Vec2::new(90.0, 100.0), Vec2::new(90.0, 560.0)] {
+        let (mut app, node) = focused_tooltip(window, node_at, &"word ".repeat(42));
+        let mut shown = false;
+        for frame in 0..60 {
+            app.update();
+            let world = app.world_mut();
+            let Some((popup, visibility)) = world
+                .query_filtered::<(Entity, &Visibility), With<TooltipPopup>>()
+                .iter(world)
+                .next()
+            else {
+                continue;
+            };
+            if *visibility == Visibility::Hidden {
+                continue;
+            }
+            shown = true;
+            let (popup, node) = (rect(world, popup), rect(world, node));
+            let case = format!("frame {frame}, {node_at}: {popup:?}");
+            assert!(popup.width() <= 188.5, "{case}");
+            assert!(
+                popup.min.cmpge(Vec2::splat(5.5)).all() && popup.max.cmple(window - 5.5).all(),
+                "{case}"
+            );
+            assert!(popup.intersect(node).is_empty(), "covers the node, {case}");
+        }
+        assert!(shown, "never shown at {node_at}");
     }
 }
 
