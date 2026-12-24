@@ -27,7 +27,7 @@ jobs:
       - name: Rerun the failed jobs if none of them started
         run: |
           started=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?per_page=100" --jq '
-            [.jobs[] | select(.conclusion != "success" and .conclusion != "skipped")
+            [.jobs[] | select(.status == "completed" and .conclusion != "success" and .conclusion != "skipped")
                      | select((.steps | length) > 0) | .name] | join(", ")')
           if [ -n "$started" ]; then
             echo "Not rerunning, these jobs ran and failed: $started"
