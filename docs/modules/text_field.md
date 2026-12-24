@@ -63,7 +63,7 @@ A line break is a character like any other to the [limits](#limits): it counts t
 
 - `max_characters: Option<usize>` counts `char`s. `filter: Option<fn(char) -> bool>` accepts the characters it returns `true` for. Both are `None` by default.
 - They are passed to the input's `EditableText::max_characters` and `EditableTextFilter`. A typed, pasted or IME-committed text that would go past the maximum, or holds a refused character, is ignored as a whole, with no `TextFieldChange`.
-- Neither applies to text set from code: a `value` that breaks one is shown as it is and logged with `error!`, and Escape restores the text from focus even if it breaks one. While the text is too long, deleting works and inserting does not.
+- Neither applies to text set from code: a `value` that breaks one is shown as it is and logged with `error!`, and Escape restores the text from focus even if it breaks one. While the text is too long, deleting works, and typing or pasting works only where the result, without the selection it replaces, fits the maximum.
 - A new `TextField` without a limit takes it off.
 - In `bsn!`: `max_characters: {Some(6)}`, `filter: {Some::<fn(char) -> bool>(|c| c.is_ascii_digit())}`.
 - `filter` is not reflected.
@@ -102,5 +102,5 @@ A line break is a character like any other to the [limits](#limits): it counts t
 - Several lines: `*_of_several_lines*`, `control_or_command_enter_*`, `pasted_line_breaks_*` and `the_lines_of_a_text_field_*` in `tests/headless/text_field.rs`; with a laid-out text, `a_text_field_of_three_lines_*`, `the_wheel_over_a_text_field_*`, `a_finger_*`, `the_caret_keys_*`, `a_long_line_wraps_*` and `a_long_placeholder_*` in `tests/scenarios/text_field.rs`.
 - `text_field_accessible_text_input.ron`, `text_field_border_click_focuses.ron`, `text_field_touch_border_tap_focuses.ron`, `text_field_touch_tap_elsewhere_commits.ron`.
 - `an_ime_*` in `tests/scenarios/text_field.rs` (compositions over a selection against the limits).
-- `typing_respects_the_limits_of_a_text_field`, `pasting_respects_the_limits_of_a_text_field`, `a_value_that_breaks_a_limit_is_shown_as_it_is_and_escape_restores_it`, `a_new_text_field_changes_and_takes_off_the_limits` in `tests/headless/text_field.rs`; `a_text_field_value_that_breaks_a_limit_is_logged` in `tests/logs.rs`; `a_text_field_from_a_scene_takes_limits` in `tests/scenarios/text_field.rs`.
+- `typing_respects_the_limits_of_a_text_field`, `pasting_respects_the_limits_of_a_text_field`, `a_value_that_breaks_a_limit_is_shown_as_it_is_and_escape_restores_it`, `a_new_text_field_changes_and_takes_off_the_limits` in `tests/headless/text_field.rs`; `a_text_field_value_that_breaks_a_limit_is_logged` in `tests/logs.rs`; `a_text_field_from_a_scene_takes_limits`, `a_text_field_value_over_its_maximum_takes_deletions_and_replacements_that_fit` in `tests/scenarios/text_field.rs`.
 - `a_disabled_text_field_*`, `a_text_field_disabled_*` and `enabling_a_text_field_*` in `tests/headless/text_field.rs`; `text_field_disabled_ignores_the_pointer.ron`, `text_field_disabled_is_skipped_by_tab.ron`.
