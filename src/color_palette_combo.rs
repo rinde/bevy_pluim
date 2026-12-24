@@ -8,7 +8,6 @@ use bevy::input_focus::{FocusCause, FocusedInput, InputFocus};
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
-use itertools::Either;
 
 use crate::button::OwnsAccessibility;
 use crate::color_palette::{ColorName, ColorPalette, PaletteDormant, item_color_name};
@@ -27,7 +26,7 @@ use crate::scroll_area::ScrollArea;
 use crate::select::{
     ChangedItems, ChangedRows, Item, PickedFor, Selection, SelectionParam, SelectionValue,
 };
-use crate::theme::Theme;
+use crate::theme::{Theme, one_or_all};
 use crate::{MouseEvent, MouseKind};
 
 /// Registers the systems and observers of [`ColorPaletteCombo`].
@@ -612,13 +611,7 @@ fn theme_floats(
     theme: Res<Theme>,
     mut floats: Query<(&mut BorderColor, &mut BackgroundColor), With<ColorPaletteComboFloat>>,
 ) {
-    let it = if let Some(float_id) = float_id.as_ref() {
-        Either::Left(floats.get_mut(*float_id).into_iter())
-    } else {
-        Either::Right(floats.iter_mut())
-    };
-
-    for (mut border_color, mut background_color) in it {
+    for (mut border_color, mut background_color) in one_or_all(&mut floats, float_id.0) {
         *border_color = BorderColor::all(theme.colors().border_highlight);
         background_color.0 = theme.colors().background_primary;
     }

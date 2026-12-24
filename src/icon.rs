@@ -3,9 +3,8 @@
 use bevy::ecs::lifecycle::HookContext;
 use bevy::ecs::world::DeferredWorld;
 use bevy::prelude::*;
-use itertools::Either;
 
-use crate::theme::{Theme, ThemeColors};
+use crate::theme::{Theme, ThemeColors, one_or_all};
 
 /// Registers the systems and observers of [`Icon`].
 #[derive(Copy, Clone, Debug)]
@@ -127,13 +126,7 @@ fn theme_icons(
     theme: Res<Theme>,
     mut icons: Query<(&Icon, &mut ImageNode)>,
 ) {
-    let iter = if let Some(icon) = icon.0 {
-        Either::Left(icons.get_mut(icon).into_iter())
-    } else {
-        Either::Right(icons.iter_mut())
-    };
-
-    for (icon, mut image) in iter {
+    for (icon, mut image) in one_or_all(&mut icons, icon.0) {
         image.color = icon.color.color(theme.colors());
     }
 }

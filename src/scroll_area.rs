@@ -22,11 +22,10 @@ use bevy::ui::{FixedNode, Pressed, UiSystems};
 use bevy::ui_widgets::{
     ControlOrientation, ScrollIntoView, Scrollbar, ScrollbarDragState, ScrollbarThumb,
 };
-use itertools::Either;
 
 use crate::focus::FOCUS_RING_REACH;
 use crate::text_field::TextScroller;
-use crate::theme::{Theme, ThemeColors};
+use crate::theme::{Theme, ThemeColors, one_or_all};
 use crate::{HoverLock, MouseEvent, MouseKind};
 
 pub(crate) use pan::{Fling, OwnsTouchDrag, TouchPans, step_flings};
@@ -145,12 +144,7 @@ fn clear_of_corners(
     theme: Res<Theme>,
     mut areas: Query<&mut Node, With<ClearOfCorners>>,
 ) {
-    let iter = if let Some(area) = area.0 {
-        Either::Left(areas.get_mut(area).into_iter())
-    } else {
-        Either::Right(areas.iter_mut())
-    };
-    for mut node in iter {
+    for mut node in one_or_all(&mut areas, area.0) {
         if node.margin.bottom != theme.panel_radius {
             node.margin.bottom = theme.panel_radius;
         }
@@ -684,13 +678,7 @@ fn theme_scroll_area(
     mut scroll_thumbs: Query<ThumbData, ThumbFilter>,
     hover_lock: Res<HoverLock>,
 ) {
-    let it = if let Some(scroll_area_ref) = scroll_area_ref.as_ref() {
-        Either::Left(scroll_contents.get_mut(*scroll_area_ref).into_iter())
-    } else {
-        Either::Right(scroll_contents.iter_mut())
-    };
-
-    for (mut background_color, refs) in it {
+    for (mut background_color, refs) in one_or_all(&mut scroll_contents, scroll_area_ref.0) {
         background_color.0 = theme.colors().background_primary;
         for entity in [refs.v_scrollbar, refs.h_scrollbar].into_iter().flatten() {
             let Ok((scrollbar, mut sb_node, mut sb_background_color, children)) =

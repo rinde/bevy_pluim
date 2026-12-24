@@ -6,10 +6,9 @@ use bevy::ecs::lifecycle::HookContext;
 use bevy::ecs::world::DeferredWorld;
 use bevy::prelude::*;
 use bevy::ui::{UiSystems, UiTransform, Val2};
-use itertools::Either;
 
 use crate::focus::{AccessibilitySync, sync_label};
-use crate::theme::Theme;
+use crate::theme::{Theme, one_or_all};
 
 /// The width of a bar whose `Node` leaves it `Auto`, in logical pixels.
 pub const DEFAULT_WIDTH_PX: f32 = 200.0;
@@ -238,16 +237,11 @@ fn slide_pieces(time: Res<Time>, mut pieces: Query<&mut UiTransform, With<Slidin
 fn theme_progress_bars(
     bar: In<Option<Entity>>,
     theme: Res<Theme>,
-    bars: Query<(Entity, &ProgressBarRefs), With<ProgressBar>>,
+    mut bars: Query<(Entity, &ProgressBarRefs), With<ProgressBar>>,
     mut backgrounds: Query<&mut BackgroundColor>,
 ) {
-    let iter = bar.as_ref().map_or_else(
-        || Either::Right(bars.iter()),
-        |bar| Either::Left(bars.get(*bar).into_iter()),
-    );
-
     let colors = theme.colors();
-    for (bar, refs) in iter {
+    for (bar, refs) in one_or_all(&mut bars, bar.0) {
         for (part, color) in [(bar, colors.slider_track), (refs.fill, colors.accent)] {
             if let Ok(mut background) = backgrounds.get_mut(part) {
                 background.set_if_neq(BackgroundColor(color));

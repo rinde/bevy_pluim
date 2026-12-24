@@ -12,7 +12,6 @@ use bevy::image::ImageSampler;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::ui::UiTransform;
-use itertools::Either;
 
 use crate::focus::{
     AccessibilitySync, HiddenDirty, clear_value, collect_hidden_changes, is_hidden, sync_label,
@@ -20,7 +19,7 @@ use crate::focus::{
 };
 use crate::glyph_images::{GlyphKey, shared};
 use crate::icon::IconColor;
-use crate::theme::Theme;
+use crate::theme::{Theme, one_or_all};
 
 /// The size of a [`Spinner`] unless it is given one, in logical pixels.
 const DEFAULT_SIZE: f32 = 16.0;
@@ -202,13 +201,7 @@ fn theme_spinners(
     theme: Res<Theme>,
     mut spinners: Query<(&Spinner, &mut ImageNode)>,
 ) {
-    let iter = if let Some(spinner) = spinner.0 {
-        Either::Left(spinners.get_mut(spinner).into_iter())
-    } else {
-        Either::Right(spinners.iter_mut())
-    };
-
-    for (spinner, mut image) in iter {
+    for (spinner, mut image) in one_or_all(&mut spinners, spinner.0) {
         let color = spinner.color.color(theme.colors());
         if image.color != color {
             image.color = color;

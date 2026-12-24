@@ -6,13 +6,12 @@ use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::ui::{InteractionDisabled, Pressed};
 use bevy::ui_widgets::{Activate, Button};
-use itertools::Either;
 
 use crate::button::{ButtonName, ButtonState, changes_look, restyle_on, sync_toggle_buttons};
 use crate::focus::{AccessibilitySync, TabStop};
 use crate::icon::{Icon, IconColor};
 use crate::push_button::background_for;
-use crate::theme::{Theme, ThemeColors};
+use crate::theme::{Theme, ThemeColors, one_or_all};
 use crate::tooltip::Tooltip;
 use crate::{HoverLock, MouseEvent};
 
@@ -358,11 +357,6 @@ fn theme_icon_buttons(
     mut commands: Commands,
     hover_lock: Res<HoverLock>,
 ) {
-    let it = if let Some(button_id) = button_id.as_ref() {
-        Either::Left(buttons.get_mut(*button_id).into_iter())
-    } else {
-        Either::Right(buttons.iter_mut())
-    };
     for (
         entity,
         button,
@@ -376,7 +370,7 @@ fn theme_icon_buttons(
         hovered,
         toggle,
         bar,
-    ) in it
+    ) in one_or_all(&mut buttons, button_id.0)
     {
         let state = ButtonState::new(disabled, pressed, hover_lock.hovered(*hovered), toggle);
         let Look {

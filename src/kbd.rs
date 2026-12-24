@@ -5,9 +5,8 @@ use bevy::a11y::AccessibilityNode;
 use bevy::ecs::lifecycle::HookContext;
 use bevy::ecs::world::DeferredWorld;
 use bevy::prelude::*;
-use itertools::Either;
 
-use crate::theme::Theme;
+use crate::theme::{Theme, one_or_all};
 
 /// Registers the systems and observers of [`Kbd`].
 #[derive(Copy, Clone, Debug)]
@@ -107,13 +106,7 @@ fn theme_kbds(
     theme: Res<Theme>,
     mut kbds: Query<(&mut BorderColor, &mut TextColor, &mut TextFont), With<Kbd>>,
 ) {
-    let iter = if let Some(kbd) = kbd.0 {
-        Either::Left(kbds.get_mut(kbd).into_iter())
-    } else {
-        Either::Right(kbds.iter_mut())
-    };
-
-    for (mut border, mut text_color, mut text_font) in iter {
+    for (mut border, mut text_color, mut text_font) in one_or_all(&mut kbds, kbd.0) {
         *border = BorderColor::all(theme.colors().border);
         text_color.set_if_neq(TextColor(theme.colors().text_secondary));
         text_font.set_if_neq(TextFont {

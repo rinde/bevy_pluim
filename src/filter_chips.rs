@@ -9,7 +9,6 @@ use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::ui::InteractionDisabled;
 use bevy::ui_widgets::{Activate, Button};
-use itertools::Either;
 
 use crate::HoverLock;
 use crate::button::restyle_on;
@@ -19,7 +18,7 @@ use crate::focus::{
 use crate::select::{
     ChangedItems, Item, Selection, SelectionParam, StructureChanges, order_views, plan_views,
 };
-use crate::theme::{Theme, ThemeColors};
+use crate::theme::{Theme, ThemeColors, one_or_all};
 
 const CHIP_HEIGHT: f32 = 30.0;
 const CHIP_PADDING: f32 = 11.0;
@@ -388,11 +387,9 @@ fn theme_chips(
     mut texts: Query<(&mut Text, &mut TextColor, &mut TextFont, &mut Node)>,
     hover_lock: Res<HoverLock>,
 ) {
-    let chips = match chip.0 {
-        Some(id) => Either::Left(views.get_mut(id).into_iter()),
-        None => Either::Right(views.iter_mut()),
-    };
-    for (view, refs, hovered, disabled, mut background, mut border) in chips {
+    for (view, refs, hovered, disabled, mut background, mut border) in
+        one_or_all(&mut views, chip.0)
+    {
         let Ok(item) = items.get(view.item) else {
             continue;
         };

@@ -5,12 +5,11 @@ use bevy::a11y::AccessibilityNode;
 use bevy::ecs::lifecycle::HookContext;
 use bevy::ecs::world::DeferredWorld;
 use bevy::prelude::*;
-use itertools::Either;
 
 use crate::divider::Divider;
 use crate::label::Label;
 use crate::stack_in_column;
-use crate::theme::Theme;
+use crate::theme::{Theme, one_or_all};
 
 /// Registers the systems and observers of [`SettingRow`].
 #[derive(Copy, Clone, Debug)]
@@ -254,14 +253,10 @@ fn build_or_update_parts(
 fn theme_setting_rows(
     row: In<Option<Entity>>,
     theme: Res<Theme>,
-    rows: Query<&SettingRowRefs>,
+    mut rows: Query<&SettingRowRefs>,
     mut titles: Query<(&mut TextColor, &mut TextFont), With<SettingRowTitle>>,
 ) {
-    let iter = row.0.map_or_else(
-        || Either::Right(rows.iter().map(|refs| refs.title_id)),
-        |row| Either::Left(rows.get(row).into_iter().map(|refs| refs.title_id)),
-    );
-    for title_id in iter {
+    for title_id in one_or_all(&mut rows, row.0).map(|refs| refs.title_id) {
         let Ok((mut color, mut font)) = titles.get_mut(title_id) else {
             continue;
         };
