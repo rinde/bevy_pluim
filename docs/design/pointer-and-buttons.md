@@ -12,20 +12,24 @@ another camera (a second window's UI, an overlay) are not the app's and are
 left alone. The camera is read when the `Node` is added, so a
 `UiTargetCamera` inserted later is not seen: spawn it in the same bundle. An
 observer of `Insert, ChildOf` removes `UiRoot` again from a node parented
-after its `Node` was added (a scene writes `ChildOf` last), so the marker
-follows the hierarchy. The `Name` "UiRoot" and the `TabGroup` that came with the
+after its `Node` was added (a scene writes `ChildOf` last). An observer of
+`Remove, ChildOf` marks a node that is detached later, since Bevy draws it as
+a root, so the marker follows the hierarchy both ways. It queues the check
+until the `ChildOf` is gone, which also skips a node that is being despawned;
+a detached node's camera is read then. The `Name` "UiRoot" and the `TabGroup` that came with the
 marker go with it: a tab group directly inside the root's would make Bevy list
 its controls twice and leave others out of Tab navigation. A `Name` or
 `TabGroup` the app put on the node stays (so `remove_with_requires` is not
 used), with one limit: exactly `Name::new("UiRoot")` or `TabGroup::new(0)`,
-inserted after the node was spawned as a root, cannot be told apart from what
+inserted after the node became a root, cannot be told apart from what
 `UiRoot` brought and is removed too. A non-modal group of the app directly
 under the root is
 [not supported](keyboard-focus.md#tab-groups-of-the-app). An app should spawn
 one root, at startup or later; none is not an error.
 In `Last` of a frame in which a `UiRoot` was added, a system logs an `error!`
 (it does not panic) if there is more than one, so a node attached in the frame
-it was spawned does not count. Two
+it became a root (spawned or detached) does not count. An app that detaches a
+node to hide it gets that error; hide it in place instead (`Display::None`). Two
 roots both get `UiRoot`, so a widget must not take `Single<.., With<UiRoot>>`;
 a popup is a `Float` child of its widget instead, which needs no root at all.
 The tester's cursor overlay spawns its roots with a `UiTargetCamera`, so they

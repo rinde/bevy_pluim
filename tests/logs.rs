@@ -424,6 +424,37 @@ fn a_node_attached_in_the_frame_it_was_spawned_is_not_reported_as_a_root() {
 }
 
 #[test]
+fn a_detached_node_is_reported_as_a_second_ui_root_once() {
+    let _alone = alone();
+    let mut app = widgets_app();
+    let root = spawn_camera_and_root(app.world_mut());
+    let node = app.world_mut().spawn((Node::default(), ChildOf(root))).id();
+    let errors = ui_root_errors(&mut app, update_many);
+    assert!(errors.is_empty(), "{errors:#?}");
+
+    let errors = ui_root_errors(&mut app, |app| {
+        app.world_mut().entity_mut(node).remove::<ChildOf>();
+        update_many(app);
+    });
+    assert_eq!(errors.len(), 1, "{errors:#?}");
+}
+
+#[test]
+fn a_node_reattached_in_the_frame_it_was_detached_is_not_reported() {
+    let _alone = alone();
+    let mut app = widgets_app();
+    let root = spawn_camera_and_root(app.world_mut());
+    let node = app.world_mut().spawn((Node::default(), ChildOf(root))).id();
+    app.update();
+    let errors = ui_root_errors(&mut app, |app| {
+        app.world_mut().entity_mut(node).remove::<ChildOf>();
+        app.world_mut().entity_mut(node).insert(ChildOf(root));
+        update_many(app);
+    });
+    assert!(errors.is_empty(), "{errors:#?}");
+}
+
+#[test]
 fn a_root_node_aimed_at_another_camera_is_not_reported() {
     let _alone = alone();
     let mut app = widgets_app();
