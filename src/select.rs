@@ -1,7 +1,6 @@
 //! The selection model: [`Selection`], its items and the helpers that reconcile views with them.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use bevy::ecs::change_detection::ContiguousRef;
 use bevy::ecs::entity::{EntityHashMap, EntityHashSet};
@@ -781,17 +780,22 @@ pub struct SelectionParam<'w, 's, F: QueryFilter + 'static = ()> {
 
 /// The values a [`SelectionParam`] has queued, by the entity holding them.
 #[derive(Default)]
-struct QueuedSelections(EntityHashMap<QueuedSelection>);
+struct QueuedSelections {
+    values: EntityHashMap<QueuedSelection>,
+    /// Cloned into every command; unshared once none is left.
+    commands: Arc<()>,
+}
 
 // Not a `SystemBuffer`: an observer's is queued after every run, before its commands are applied.
 struct QueuedSelection {
     value: SelectionValue,
-    applied: Arc<AtomicBool>,
+    /// Shared with the command until it is applied or dropped.
+    command: Arc<()>,
 }
 
 impl QueuedSelection {
-    fn is_applied(&self) -> bool {
-        self.applied.load(Ordering::Relaxed)
+    fn is_pending(&self) -> bool {
+        Arc::strong_count(&self.command) > 1
     }
 }
 
@@ -867,7 +871,7 @@ where
             }
             Selection::Value(value) => (entity, value),
         };
-        let queued = self.queued.0.get(&holder).filter(|q| !q.is_applied());
+        let queued = self.queued.values.get(&holder).filter(|q| q.is_pending());
         Some((holder, queued.map_or(value, |q| &q.value)))
     }
 
@@ -985,20 +989,24 @@ where
     }
 
     fn do_update_selection(&mut self, selection_ref: Entity, new_selection: SelectionValue) {
-        let applied = Arc::new(AtomicBool::new(false));
-        self.queued.0.retain(|_, queued| !queued.is_applied());
-        self.queued.0.insert(
+        // Forget all at once: looking for the applied ones would walk every value on each update.
+        if Arc::strong_count(&self.queued.commands) == 1 {
+            self.queued.values = EntityHashMap::default();
+        }
+        let command = Arc::new(());
+        self.queued.values.insert(
             selection_ref,
             QueuedSelection {
                 value: new_selection.clone(),
-                applied: applied.clone(),
+                command: command.clone(),
             },
         );
+        let commands = self.queued.commands.clone();
         self.commands
             .entity(selection_ref)
             .queue(move |mut entity: EntityWorldMut| {
                 // Before the insert, so its observers read the component.
-                applied.store(true, Ordering::Relaxed);
+                drop((command, commands));
                 entity.insert(new_selection.into_component());
             });
     }
@@ -1373,8 +1381,9 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::ecs::error::{FallbackErrorHandler, ignore};
     use bevy::ecs::relationship::RelationshipTarget;
-    use bevy::ecs::system::RunSystemOnce;
+    use bevy::ecs::system::{RunSystemOnce, SystemState};
 
     #[derive(Component)]
     struct Widget;
@@ -1424,6 +1433,33 @@ mod tests {
         );
         // No views yet.
         assert_eq!(order_views(&[e(1)], is_view, &[e(5)], &[]), None);
+    }
+
+    #[test]
+    #[expect(clippy::unwrap_used, reason = "tests may abort loudly")]
+    fn a_selection_param_forgets_applied_and_dropped_values_at_the_next_update() {
+        let mut world = World::new();
+        // The command for the despawned `b` fails.
+        world.insert_resource(FallbackErrorHandler(ignore));
+        let [a, b, c] = [(); 3].map(|()| {
+            world
+                .spawn(Selection::Value(SelectionValue::ZeroOrOne(None)))
+                .id()
+        });
+        let item = world.spawn_empty().id();
+        let pick = |_: &SelectionValue| Some(SelectionValue::ZeroOrOne(Some(item)));
+        let mut state = SystemState::<SelectionParam>::new(&mut world);
+
+        let mut selections = state.get_mut(&mut world).unwrap();
+        selections.update_selection(a, pick);
+        selections.update_selection(b, pick);
+        assert_eq!(selections.queued.values.len(), 2);
+        world.despawn(b);
+        state.apply(&mut world);
+
+        let mut selections = state.get_mut(&mut world).unwrap();
+        selections.update_selection(c, pick);
+        assert_eq!(selections.queued.values.keys().collect::<Vec<_>>(), [&c]);
     }
 
     #[derive(Resource, Default)]
