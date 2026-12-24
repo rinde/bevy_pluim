@@ -23,7 +23,7 @@ use crate::list::{
     SEPARATED_LIST_PADDING, SEPARATED_RING_WIDTH, SEPARATED_ROW_GAP, item_border, row_background,
     sync_selected,
 };
-use crate::scroll_area::{ScrollRectIntoView, max_scroll};
+use crate::scroll_area::{ScrollRectIntoView, max_scroll, scroll_to_show};
 use crate::select::{Item, SelectionParam, SelectionValue};
 use crate::theme::{Theme, one_or_all};
 use crate::{HoverLock, MouseEvent, MouseKind};
@@ -1057,25 +1057,18 @@ fn scroll_to_row(
     let row_top = view.offset + layout.row_top(index) - FOCUS_RING_REACH;
     let row_bottom = 2.0f32.mul_add(FOCUS_RING_REACH, row_top + layout.row_height(index));
     let mut scrolled = view.scroll;
-    if let Some(area) = view.area {
-        let wanted = if row_top < view.scroll {
-            Some(row_top)
-        } else if row_bottom > view.scroll + view.height {
-            Some(row_bottom - view.height)
-        } else {
-            None
-        };
-        if let Some(wanted) = wanted {
-            let max_scroll = view
-                .max_scroll
-                .max(view.offset + layout.content_height(count) + FOCUS_RING_REACH - view.height);
-            scrolled = wanted.clamp(0.0, max_scroll.max(0.0));
-            let mut position = ScrollPosition(Vec2::new(0.0, scrolled));
-            if let Ok((_, _, _, current_position)) = views.areas.get(area) {
-                position.x = current_position.x;
-            }
-            commands.entity(area).insert(position);
+    if let Some(area) = view.area
+        && let Some(wanted) = scroll_to_show(row_top, row_bottom, view.scroll, view.height)
+    {
+        let max_scroll = view
+            .max_scroll
+            .max(view.offset + layout.content_height(count) + FOCUS_RING_REACH - view.height);
+        scrolled = wanted.clamp(0.0, max_scroll.max(0.0));
+        let mut position = ScrollPosition(Vec2::new(0.0, scrolled));
+        if let Ok((_, _, _, current_position)) = views.areas.get(area) {
+            position.x = current_position.x;
         }
+        commands.entity(area).insert(position);
     }
     let shift = view.top - scrolled;
     commands.trigger(ScrollRectIntoView {

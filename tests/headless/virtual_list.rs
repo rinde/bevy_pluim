@@ -753,3 +753,19 @@ fn a_virtual_list_leaves_the_text_of_a_header_an_app_creator_drew() {
     settle_frames(&mut app);
     assert_eq!(drawn(&app), before);
 }
+
+#[test]
+fn a_key_leaves_the_scroll_position_of_a_virtual_list_row_that_spans_the_view() {
+    let tall = VirtualList::new(RowHeight::new(200.0).unwrap());
+    let (mut app, area, list, _) = headed_list(tall, &[], 3);
+    focus(&mut app, list);
+    app.world_mut()
+        .entity_mut(area)
+        .insert(ScrollPosition(Vec2::new(0.0, 50.0)));
+    settle_frames(&mut app);
+    press_key_on(&mut app, KeyCode::Home);
+    settle_frames(&mut app);
+    assert_eq!(active_index(&app, list), Some(0));
+    let scroll = app.world().get::<ScrollPosition>(area).unwrap().0;
+    assert_eq!(scroll, Vec2::new(0.0, 50.0));
+}

@@ -515,6 +515,38 @@ fn a_target_already_in_view_does_not_move_the_area() {
 }
 
 #[test]
+fn an_axis_on_which_a_target_spans_the_view_keeps_its_scroll_position() {
+    // The view is 100 px square at scroll 100: a 300 px side spans it, a 20 px side does not.
+    for (size, visible, expected) in [
+        (Vec2::splat(300.0), Vec2::splat(-50.0), Vec2::splat(100.0)),
+        (
+            Vec2::new(300.0, 20.0),
+            Vec2::new(-50.0, 150.0),
+            Vec2::new(100.0, 173.0),
+        ),
+        (
+            Vec2::new(20.0, 300.0),
+            Vec2::new(150.0, -50.0),
+            Vec2::new(173.0, 100.0),
+        ),
+    ] {
+        let mut app = headless_app();
+        let area = scrolling_contents(&mut app, None, SCROLL_BOTH, Vec2::splat(100.0), 1.0);
+        let target = target_at(&mut app, Some(area), Vec2::ZERO, 1.0);
+        app.world_mut().entity_mut(target).insert((
+            ComputedNode {
+                size,
+                inverse_scale_factor: 1.0,
+                ..default()
+            },
+            UiGlobalTransform::from_translation(visible + size / 2.0),
+        ));
+        scroll_to(&mut app, target);
+        assert_eq!(scroll_of(&app, area), expected, "size {size}");
+    }
+}
+
+#[test]
 fn a_horizontal_area_scrolls_the_same_logical_distance_at_scale_factor_two() {
     let mut app = headless_app();
     let area = scrolling_contents(&mut app, None, SCROLL_X, Vec2::ZERO, 2.0);
