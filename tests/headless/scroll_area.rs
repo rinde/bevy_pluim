@@ -2,8 +2,8 @@
 
 use crate::helpers::{
     background, give_width, headless_app, hover, item_views, lay_out, pointer_location, press,
-    press_with, real_input, release_with, selected_items, settle_frames, tabs_of, tick,
-    views_of_list, wheel_app,
+    press_key_on, press_with, real_input, release_with, selected_items, settle_frames, tabs_of,
+    tick, views_of_list, wheel_app,
 };
 use bevy::MinimalPlugins;
 use bevy::asset::AssetPlugin;
@@ -12,6 +12,7 @@ use bevy::ecs::event::PropagateEntityTrigger;
 use bevy::input::InputPlugin;
 use bevy::input::mouse::MouseScrollPixelsPerLine;
 use bevy::input::touch::{TouchInput, TouchPhase};
+use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::picking::DefaultPickingPlugins;
 use bevy::picking::backend::HitData;
 use bevy::picking::events::{Pointer, PointerClick, PointerDrag, PointerPress, PointerRelease};
@@ -1882,6 +1883,31 @@ fn a_wheel_turn_stops_a_fling() {
     let after_wheel = scroll_of(&app, area).y;
     fling_gesture_settle(&mut app, 3.0);
     assert_eq!(scroll_of(&app, area).y, after_wheel);
+}
+
+#[test]
+fn a_scrolling_key_stops_a_fling() {
+    let (mut app, area, target) = fling_app();
+    app.world_mut().spawn((Window::default(), PrimaryWindow));
+    let keyboard = app.world_mut().spawn((Node::default(), ScrollArea)).id();
+    app.world_mut().entity_mut(area).insert(ChildOf(keyboard));
+    app.update();
+    app.world_mut()
+        .get_resource_mut::<InputFocus>()
+        .unwrap()
+        .set(keyboard, FocusCause::Navigated);
+    fling_gesture(
+        &mut app,
+        target,
+        &steady_moves(5, Vec2::new(0.0, -5.0)),
+        1,
+        0.2,
+    );
+
+    press_key_on(&mut app, KeyCode::Home);
+    fling_gesture_settle(&mut app, 3.0);
+
+    assert_eq!(scroll_of(&app, area).y, 0.0);
 }
 
 #[test]

@@ -27,6 +27,8 @@
             path: "BackgroundColor.0",
             is: Eq(Srgba((red:0.7490196,green:0.85882354,blue:0.99607843,alpha:1.0))),
         )),
+        // The press left the focus on the vertical area: the horizontal one comes before the button.
+        Tap(key: Tab),
         Tap(key: Tab),
         Tap(key: Enter),
         Wait(2),

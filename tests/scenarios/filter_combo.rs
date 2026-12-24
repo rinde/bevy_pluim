@@ -28,7 +28,7 @@ fn a_filter_combo_popup_opens_above_after_being_capped_while_open_before() {
     a_capped_popup_moves_above_once_it_fits_there(ComboKind::Filter, true);
 }
 
-/// [`long_combo_app`] with a `FilterCombo`, one option of which was renamed while closed too.
+/// A `FilterCombo` of 200 options; while closed, option 150 was renamed and selected.
 fn long_filter_combo_app() -> (App, Entity, FilterComboRefs) {
     let mut app = widgets_app();
     let root = spawn_camera_and_root(app.world_mut());
@@ -148,6 +148,31 @@ fn a_character_typed_right_after_opening_a_long_filter_combo_filters_it() {
         assert_eq!(
             app.world().get::<ActiveDescendant>(refs.input()).unwrap().0,
             Some(rows[150])
+        );
+    }
+}
+
+#[test]
+fn arrow_up_right_after_opening_a_long_filter_combo_does_not_scroll_it() {
+    // The popup is placed in the first frame; the key arrives in one of the two after it.
+    for frames_before_key in 1..3 {
+        let (mut app, combo, refs) = long_filter_combo_app();
+        app.world_mut().entity_mut(combo).insert(ComboState::Open);
+        for _ in 0..frames_before_key {
+            app.update();
+        }
+        let rows = item_views(&app, refs.list());
+        let scrolled = app.world().get::<ScrollPosition>(refs.list()).unwrap().0.y;
+        assert!(scrolled > 0.0, "{frames_before_key}");
+        press(&mut app, KeyCode::ArrowUp, false);
+        assert_eq!(
+            app.world().get::<ActiveDescendant>(refs.input()).unwrap().0,
+            Some(rows[149])
+        );
+        assert_eq!(
+            app.world().get::<ScrollPosition>(refs.list()).unwrap().0.y,
+            scrolled,
+            "{frames_before_key}"
         );
     }
 }

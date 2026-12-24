@@ -1,4 +1,4 @@
-//! The scroll bar of a popup list that scrolls itself.
+//! The scroll bars that lie over what they scroll: a popup list's and a text field's.
 
 #![expect(
     clippy::redundant_pub_crate,
@@ -32,21 +32,34 @@ impl PopupScrollBar {
     }
 }
 
+/// A vertical scroll bar that is not in the grid of a [`ScrollArea`](super::ScrollArea), so it
+/// is themed here.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub(crate) struct OverlayScrollBar;
+
+/// What an [`OverlayScrollBar`] for `target` needs besides its `Node`.
+pub(crate) fn overlay_scroll_bar(target: Entity) -> impl Bundle {
+    (
+        ScrollBar,
+        Scrollbar::new(target, ControlOrientation::Vertical, MIN_THUMB_LENGTH),
+        OverlayScrollBar,
+        Hovered::default(),
+        Pickable::default(),
+        // Over what it lies on, or a press on the bar also reaches that.
+        ZIndex(1),
+        Visibility::Hidden,
+    )
+}
+
 /// The bundle of a [`PopupScrollBar`] for `list`, a child of it.
 pub(crate) fn popup_scroll_bar(list: Entity) -> impl Bundle {
     (
-        ScrollBar,
-        Scrollbar::new(list, ControlOrientation::Vertical, MIN_THUMB_LENGTH),
+        overlay_scroll_bar(list),
         PopupScrollBar { list },
-        Hovered::default(),
-        Pickable::default(),
         Node {
             position_type: PositionType::Absolute,
             ..default()
         },
-        // Over the rows, or a press on the bar also picks the row behind it.
-        ZIndex(1),
-        Visibility::Hidden,
         ChildOf(list),
     )
 }
@@ -90,7 +103,7 @@ pub(super) fn place_popup_scroll_bars(
     }
 }
 
-pub(super) fn theme_popup_scroll_bars(
+pub(super) fn theme_overlay_scroll_bars(
     bar: In<Option<Entity>>,
     theme: Res<Theme>,
     mut bars: Query<
@@ -101,7 +114,7 @@ pub(super) fn theme_popup_scroll_bars(
             Option<&Children>,
         ),
         (
-            With<PopupScrollBar>,
+            With<OverlayScrollBar>,
             With<ScrollBar>,
             Without<ScrollContents>,
         ),
@@ -122,18 +135,18 @@ pub(super) fn theme_popup_scroll_bars(
     }
 }
 
-/// Themes a new popup bar, and one that has just got its thumb.
-pub(super) fn theme_new_popup_scroll_bars(
+/// Themes a new overlay bar, and one that has just got its thumb.
+pub(super) fn theme_new_overlay_scroll_bars(
     new: Query<
         Entity,
         (
-            With<PopupScrollBar>,
-            Or<(Added<PopupScrollBar>, Changed<Children>)>,
+            With<OverlayScrollBar>,
+            Or<(Added<OverlayScrollBar>, Changed<Children>)>,
         ),
     >,
     mut commands: Commands,
 ) {
     for bar in &new {
-        commands.run_system_cached_with(theme_popup_scroll_bars, Some(bar));
+        commands.run_system_cached_with(theme_overlay_scroll_bars, Some(bar));
     }
 }

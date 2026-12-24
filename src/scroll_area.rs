@@ -2,6 +2,7 @@
 //!
 //! Built on the `bevy_ui_widgets` [`Scrollbar`]s.
 
+mod keys;
 mod pan;
 mod popup_bar;
 
@@ -26,15 +27,19 @@ use bevy::ui_widgets::{
     ControlOrientation, ScrollIntoView, Scrollbar, ScrollbarDragState, ScrollbarThumb,
 };
 
-use crate::focus::FOCUS_RING_REACH;
+use crate::focus::{FOCUS_RING_REACH, HiddenDirty};
 use crate::text_field::TextScroller;
 use crate::theme::{Theme, ThemeColors, one_or_all};
 use crate::{HoverLock, MouseEvent, MouseKind};
 
+use keys::{scroll_with_keys, sync_scroll_stops};
+
 pub(crate) use pan::{DragTaken, Fling, OwnsTouchDrag, TouchPans, step_flings};
 use pan::{catch_flings, close_presses, forget_pointer, pan_with_finger, send_taken_drags};
-pub(crate) use popup_bar::{PopupScrollBar, popup_scroll_bar};
-use popup_bar::{place_popup_scroll_bars, theme_new_popup_scroll_bars, theme_popup_scroll_bars};
+pub(crate) use popup_bar::{PopupScrollBar, overlay_scroll_bar, popup_scroll_bar};
+use popup_bar::{
+    place_popup_scroll_bars, theme_new_overlay_scroll_bars, theme_overlay_scroll_bars,
+};
 
 /// The shortest a scroll thumb gets on a track at least this long, so it can still be grabbed.
 const MIN_THUMB_LENGTH: f32 = 24.0;
@@ -49,6 +54,7 @@ impl Plugin for ScrollAreaPlugin {
             .add_observer(scroll_into_view)
             .add_observer(scroll_rect_into_view)
             .add_observer(pan_with_finger)
+            .add_observer(scroll_with_keys)
             .add_observer(forget_pointer)
             .add_systems(First, close_presses)
             .add_systems(
@@ -74,13 +80,20 @@ impl Plugin for ScrollAreaPlugin {
                     place_popup_scroll_bars.before(UiSystems::Layout),
                 ),
             )
+            .init_resource::<HiddenDirty>()
+            .add_systems(
+                PostUpdate,
+                sync_scroll_stops
+                    .after(UiSystems::PostLayout)
+                    .after(crate::focus::SyncTabStops),
+            )
             .add_systems(
                 Update,
                 (
                     (|| None::<Entity>)
-                        .pipe(theme_popup_scroll_bars)
+                        .pipe(theme_overlay_scroll_bars)
                         .run_if(resource_changed::<Theme>),
-                    theme_new_popup_scroll_bars,
+                    theme_new_overlay_scroll_bars,
                 ),
             )
             .add_systems(
@@ -164,6 +177,7 @@ fn clear_of_corners(
 /// Marks the node holding the scrolled contents of a [`ScrollArea`].
 #[derive(Component, Clone, Copy, Debug, Reflect)]
 #[reflect(Component)]
+#[require(keys::Overflowed)]
 pub struct ScrollContents;
 
 #[derive(Component, Clone, Copy, Debug, Reflect)]
@@ -646,6 +660,9 @@ pub(crate) fn update_scroll_position(
 
         for entity in resolved.iter() {
             if texts.overflows(*entity) {
+                if flinging.contains(*entity) {
+                    commands.entity(*entity).try_remove::<Fling>();
+                }
                 texts.scroll(*entity, -dy);
                 continue;
             }

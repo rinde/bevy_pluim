@@ -1719,7 +1719,7 @@ dependencies = [
 [[package]]
 name = "bevy_stagecraft"
 version = "0.1.0"
-source = "git+https://github.com/rinde/bevy_stagecraft?rev=54d21fe7ef3f60f8d41c1e2f1c4ffb1f0590ac40#54d21fe7ef3f60f8d41c1e2f1c4ffb1f0590ac40"
+source = "git+https://github.com/rinde/bevy_stagecraft?rev=e2331b88a44dfcaeb4b624e828d3ea7ac8e59d85#e2331b88a44dfcaeb4b624e828d3ea7ac8e59d85"
 dependencies = [
  "bevy",
  "image",

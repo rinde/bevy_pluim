@@ -1,8 +1,13 @@
 //! Scenario tests of `ScrollArea`.
 
+use bevy::input_focus::InputFocus;
+use bevy::input_focus::tab_navigation::TabIndex;
 use bevy::prelude::*;
-use bevy::ui::{ComputedNode, UiGlobalTransform};
+use bevy::ui::{ComputedNode, InteractionDisabled, UiGlobalTransform};
+use bevy_pluim::label::Label;
 use bevy_pluim::list::List;
+use bevy_pluim::modal::{Modal, ModalRefs};
+use bevy_pluim::panel::{Panel, PanelRefs};
 use bevy_pluim::push_button::PushButton;
 use bevy_pluim::scroll_area::{ScrollArea, ScrollContents};
 use bevy_pluim::select::{Item, Selection};
@@ -198,4 +203,175 @@ fn keys_in_a_virtual_list_in_a_nested_scroll_area_scroll_both_areas() {
             thirty_items(),
         ));
     });
+}
+
+fn focused(app: &App) -> Option<Entity> {
+    app.world().get_resource::<InputFocus>().unwrap().get()
+}
+
+/// A panel whose body, `rows` rows of 50 px, is at most 200 px high.
+fn keyboard_panel(rows: usize) -> (App, PanelRefs) {
+    let mut app = widgets_app();
+    let root = spawn_camera_and_root(app.world_mut());
+    let panel = app
+        .world_mut()
+        .spawn((
+            Panel::new("Terms").with_max_body_height(200.0).unwrap(),
+            ChildOf(root),
+        ))
+        .id();
+    let refs = *app.world().get::<PanelRefs>(panel).unwrap();
+    for _ in 0..rows {
+        app.world_mut().spawn((
+            Node {
+                height: px(50),
+                width: px(100),
+                flex_shrink: 0.0,
+                ..default()
+            },
+            ChildOf(refs.body()),
+        ));
+    }
+    settle(&mut app);
+    (app, refs)
+}
+
+fn settle(app: &mut App) {
+    for _ in 0..6 {
+        app.update();
+    }
+}
+
+fn scroll_of(app: &App, area: Entity) -> Vec2 {
+    let contents = app.world().get::<Children>(area).unwrap()[0];
+    app.world().get::<ScrollPosition>(contents).unwrap().0
+}
+
+#[test]
+fn tab_reaches_a_panel_body_with_nothing_focusable_and_the_keys_scroll_it() {
+    let (mut app, refs) = keyboard_panel(10);
+    let area = refs.scroll_area();
+
+    press(&mut app, KeyCode::Tab);
+
+    assert_eq!(focused(&app), Some(area));
+    assert!(app.world().get::<Outline>(area).is_some(), "no focus ring");
+
+    press(&mut app, KeyCode::ArrowDown);
+    assert!((scroll_of(&app, area).y - 100.0).abs() < 0.5);
+    press(&mut app, KeyCode::ArrowUp);
+    assert!(scroll_of(&app, area).y.abs() < 0.5);
+    press(&mut app, KeyCode::PageDown);
+    assert!((scroll_of(&app, area).y - 200.0).abs() < 1.5);
+    press(&mut app, KeyCode::PageUp);
+    assert!(scroll_of(&app, area).y.abs() < 0.5);
+    press(&mut app, KeyCode::End);
+    assert!((scroll_of(&app, area).y - 306.0).abs() < 1.5);
+    press(&mut app, KeyCode::Home);
+    assert!(scroll_of(&app, area).y.abs() < 0.5);
+}
+
+#[test]
+fn a_panel_body_that_fits_or_holds_something_focusable_is_no_tab_stop() {
+    let (app, refs) = keyboard_panel(2);
+    assert!(app.world().get::<TabIndex>(refs.scroll_area()).is_none());
+
+    let (mut app, refs) = keyboard_panel(10);
+    assert!(app.world().get::<TabIndex>(refs.scroll_area()).is_some());
+    let button = app
+        .world_mut()
+        .spawn((PushButton::from_label("Accept"), ChildOf(refs.body())))
+        .id();
+    settle(&mut app);
+    assert!(app.world().get::<TabIndex>(refs.scroll_area()).is_none());
+
+    app.world_mut()
+        .entity_mut(button)
+        .insert(InteractionDisabled);
+    settle(&mut app);
+    assert!(app.world().get::<TabIndex>(refs.scroll_area()).is_some());
+
+    app.world_mut()
+        .entity_mut(button)
+        .remove::<InteractionDisabled>();
+    settle(&mut app);
+    assert!(app.world().get::<TabIndex>(refs.scroll_area()).is_none());
+
+    app.world_mut().entity_mut(button).despawn();
+    settle(&mut app);
+    assert!(app.world().get::<TabIndex>(refs.scroll_area()).is_some());
+}
+
+#[test]
+fn a_focused_area_that_stops_overflowing_is_a_stop_until_the_focus_leaves() {
+    let (mut app, refs) = keyboard_panel(10);
+    let area = refs.scroll_area();
+    press(&mut app, KeyCode::Tab);
+    let rows: Vec<Entity> = app.world().get::<Children>(refs.body()).unwrap().to_vec();
+    for row in rows.into_iter().skip(1) {
+        app.world_mut().entity_mut(row).despawn();
+    }
+    settle(&mut app);
+    assert!(app.world().get::<TabIndex>(area).is_some());
+
+    app.world_mut()
+        .get_resource_mut::<InputFocus>()
+        .unwrap()
+        .clear();
+    settle(&mut app);
+
+    assert!(app.world().get::<TabIndex>(area).is_none());
+    assert!(app.world().get::<Outline>(area).is_none());
+}
+
+#[test]
+fn the_keys_scroll_the_body_of_a_modal_that_holds_only_text() {
+    let mut app = widgets_app();
+    let root = spawn_camera_and_root(app.world_mut());
+    let panel = Panel::new("Terms").with_max_body_height(100.0).unwrap();
+    let modal = app
+        .world_mut()
+        .spawn((Modal::new(panel), ChildOf(root)))
+        .id();
+    settle(&mut app);
+    let panel = app.world().get::<ModalRefs>(modal).unwrap().panel();
+    let refs = *app.world().get::<PanelRefs>(panel).unwrap();
+    app.world_mut().spawn((
+        Label::regular("A line of text.\n".repeat(20)),
+        ChildOf(refs.body()),
+    ));
+    settle(&mut app);
+
+    press(&mut app, KeyCode::Tab);
+    assert_eq!(focused(&app), Some(refs.scroll_area()));
+    press(&mut app, KeyCode::End);
+
+    assert!(scroll_of(&app, refs.scroll_area()).y > 100.0);
+}
+
+#[test]
+fn scrolling_alone_does_not_look_inside_an_area_again() {
+    let (mut app, refs) = keyboard_panel(10);
+    let button = app
+        .world_mut()
+        .spawn((PushButton::from_label("Accept"), ChildOf(refs.body())))
+        .id();
+    settle(&mut app);
+    assert!(app.world().get::<TabIndex>(refs.scroll_area()).is_none());
+    // Unseen by change detection, so only another look inside would find it.
+    app.world_mut()
+        .get_mut::<TabIndex>(button)
+        .unwrap()
+        .bypass_change_detection()
+        .0 = -1;
+
+    let contents = app.world().get::<Children>(refs.scroll_area()).unwrap()[0];
+    app.world_mut()
+        .get_mut::<ScrollPosition>(contents)
+        .unwrap()
+        .0
+        .y = 50.0;
+    settle(&mut app);
+
+    assert!(app.world().get::<TabIndex>(refs.scroll_area()).is_none());
 }

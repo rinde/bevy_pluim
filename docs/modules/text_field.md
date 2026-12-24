@@ -10,7 +10,7 @@ Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.m
 
 - `TextField::new(value)`, `with_placeholder`, `with_name`, `with_min_width`, `with_max_width`, `with_icon`, `with_max_characters`, `with_filter`, `with_lines`: an input over Bevy's `TextInput` / `EditableText`, of one line by default (see [Several lines](#several-lines)).
 - A bordered box (1 px `border`, `card_surface`, control radius, 10 / 7 px padding) holding the input (`TextFieldRefs::input()`, a tab stop, body text, scrolls inside; one line does not wrap) and a placeholder (`placeholder()`, `text_tertiary`, shown while empty).
-- A click or tap on the box or its border focuses the input; a press elsewhere takes focus off. Enter (also numpad) gives it up in a field of one line; Escape restores the text from focus and gives it up. Both are matched by key code and do not propagate.
+- A click or tap on the box or its border focuses the input (see [Several lines](#several-lines) for when a finger does); a press elsewhere takes focus off. Enter (also numpad) gives it up in a field of one line; Escape restores the text from focus and gives it up. Both are matched by key code and do not propagate.
 - Events on the field: `TextFieldChange { value }` on every edit (and an Escape restore); `TextFieldCommit { value }` when focus leaves other than by Escape, changed or not.
 - Insert a new `TextField` to set text (no change event), placeholder, name, widths, lines or [limits](#limits).
 - The focus ring is on the box, after a click too (`RingOn` / `RingTarget`).
@@ -46,11 +46,17 @@ With `lines` above 1 (0 counts as 1) the input is `lines` lines high (`EditableT
 - Enter, with or without Shift, starts a line. Ctrl+Enter or Command+Enter (either modifier on every platform) gives up the focus, so it commits; so does leaving the field. Escape restores the text as with one line.
 - Up and Down move the caret (Bevy's), Page Up and Page Down move it `lines` lines; Shift selects. The view follows the caret. These keys do not propagate. A field of one line lets Page Up and Page Down go on.
 - A text longer than the field scrolls by the wheel over any part of the box: the text takes the wheel, also at either end, and no scroll area around it moves. A text that fits leaves the wheel to the area.
-- A finger that drags over such a field scrolls the text, past `DRAG_THRESHOLD`, and neither selects in it nor pans the area around it. There is no fling. The tap still focuses the field and places the caret when the finger goes down, also if it then drags; a double tap still selects a word. A text that fits is panned over as with one line.
-- A disabled field still scrolls by wheel and finger.
-- A mouse drag selects and scrolls at the edges (Bevy's). There is no scroll bar.
+- Such a text has a vertical [scroll bar](#scroll-bar) at the right edge of the box.
+- A finger that drags over such a field scrolls the text, past `DRAG_THRESHOLD`, and neither selects in it nor pans the area around it. A finger lifted while moving flings the text as a scroll area flings ([scrolling](../design/scrolling.md)); the wheel, the bar, a caret that moves the view and a new finger stop it. A text that fits is panned over as with one line.
+- A finger on such a text takes the focus and places the caret only when it lifts as a tap: a pan, or a touch that stops a fling, leaves focus, caret and selection as they were. A double tap still selects a word. A mouse press acts at once. A field of one line, or one whose text fits, acts on a finger's press, as Bevy's input does, also when the finger then pans an area around it.
+- A disabled field still scrolls by wheel, finger and bar.
+- A mouse drag selects and scrolls at the edges (Bevy's).
 
-`TextScroller` in `text_field.rs` is what `scroll_area.rs`'s wheel handler and `pan.rs` ask; it writes `EditableText::viewport.offset`. `keep_finger_drags_from_selecting` drops the selection edits Bevy queues for a finger's drag. It reads the frame's `PointerDrag` messages besides the live drags, as a lift or cancel in the same frame as the last move ends the drag before the filter runs.
+### Scroll bar
+
+A field of several lines has a bar (`TextFieldRefs::scroll_bar()`), themed as a `ScrollArea`'s and hidden while the text fits. It lies over the input's right padding, so a `scroll_bar_width` above 10 px covers some text. Its thumb drags and a press on the track pages, as in a scroll area; neither moves the focus. It is Bevy's `Scrollbar`, which scrolls a `ScrollPosition`: a child of the bar without a `Node` stands in for the text, and `sync_scroll_bars` carries the position between it and `EditableText::viewport.offset` after layout, so the thumb is one frame behind the text.
+
+`src/text_field/scrolling.rs` holds the bar, `TextScroller` (what `scroll_area.rs`'s wheel handler and `pan.rs` ask to scroll and fling a text), `keep_finger_drags_from_selecting`, which drops the selection edits Bevy queues for a finger's drag (it reads the frame's `PointerDrag` messages besides the live drags, as a lift or cancel in the same frame as the last move ends the drag before the filter runs), and the held press: while a finger's press is delivered the input has no `TabIndex`, so nothing focuses it, and the caret edits Bevy queued are set aside until the tap.
 
 A line break is a character like any other to the [limits](#limits): it counts towards `max_characters`, and a `filter` that refuses `'\n'` keeps the field to one line.
 
@@ -79,7 +85,7 @@ A line break is a character like any other to the [limits](#limits): it counts t
 ## Disabled
 
 - The app inserts `InteractionDisabled` on the field (not on its input, which the field owns), at spawn or later; removing it undoes all of this.
-- Typing, paste, IME, pointer selection and focus by click or Tab are blocked. A press on the field takes focus off whatever had it.
+- Typing, paste, IME, pointer selection and focus by click or Tab are blocked, also for a tap whose finger was down when the field was disabled. A press on the field takes focus off whatever had it.
 - The field forwards the component to the input with `TextReadWriteMode::Static` (Bevy still edits a disabled `Editable` input) and removes its `TabIndex` (Bevy focuses on press anything that has one).
 - Text, placeholder and icon are `text_disabled` (box and border stay), and the input's accessibility node is disabled.
 - A field disabled while focused gives up focus and sends no `TextFieldCommit`, as the person did not confirm the text, and no `TextFieldChange`: the text stays.
@@ -88,7 +94,7 @@ A line break is a character like any other to the [limits](#limits): it counts t
 
 ## Edge cases
 
-- It needs `TextInputPlugin` and `PointerFocusPlugin` from `UiWidgetsPlugins`; `WidgetsPlugin` does not add them.
+- It needs `TextInputPlugin` and `PointerFocusPlugin` from `UiWidgetsPlugins`; `WidgetsPlugin` does not add them. It adds `ScrollbarPlugin`, which the scroll bar needs.
 - No on-screen keyboard: Bevy has no API for it.
 - Caret placement by tap is untested; it is left to Bevy's `EditableText`.
 
@@ -99,7 +105,7 @@ A line break is a character like any other to the [limits](#limits): it counts t
 - `a_text_field_with_a_minimum_above_its_maximum_is_as_wide_as_the_minimum`, `a_text_field_icon_sits_at_the_left_edge_and_the_text_and_placeholder_start_after_it`, `clicking_the_icon_of_a_text_field_focuses_its_input` in `tests/scenarios/text_field.rs`.
 - `a_text_field_from_a_scene_keeps_its_default_widths` in `tests/scenarios/text_field.rs`.
 - Pasted line breaks in one line: `a_paste_into_a_field_of_one_line_*` in `tests/headless/text_field.rs`, and in `tests/scenarios/text_field.rs` for one after a copy.
-- Several lines: `*_of_several_lines*`, `control_or_command_enter_*`, `pasted_line_breaks_*` and `the_lines_of_a_text_field_*` in `tests/headless/text_field.rs`; with a laid-out text, `a_text_field_of_three_lines_*`, `the_wheel_over_a_text_field_*`, `a_finger_*`, `the_caret_keys_*`, `a_long_line_wraps_*` and `a_long_placeholder_*` in `tests/scenarios/text_field.rs`.
+- Several lines: `*_of_several_lines*`, `control_or_command_enter_*`, `pasted_line_breaks_*` and `the_lines_of_a_text_field_*` in `tests/headless/text_field.rs`; with a laid-out text, `a_text_field_of_three_lines_*`, `the_wheel_over_a_text_field_*`, `a_finger_*`, `a_swipe_over_a_text_field_*`, `a_touch_stops_the_fling_*`, `the_wheel_stops_the_fling_*`, `the_scroll_bar_of_a_text_field_*`, `a_mouse_press_still_focuses_*`, `the_caret_keys_*`, `a_long_line_wraps_*` and `a_long_placeholder_*` in `tests/scenarios/text_field.rs`.
 - `text_field_accessible_text_input.ron`, `text_field_border_click_focuses.ron`, `text_field_touch_border_tap_focuses.ron`, `text_field_touch_tap_elsewhere_commits.ron`.
 - `an_ime_*` in `tests/scenarios/text_field.rs` (compositions over a selection against the limits).
 - `typing_respects_the_limits_of_a_text_field`, `pasting_respects_the_limits_of_a_text_field`, `a_value_that_breaks_a_limit_is_shown_as_it_is_and_escape_restores_it`, `a_new_text_field_changes_and_takes_off_the_limits` in `tests/headless/text_field.rs`; `a_text_field_value_that_breaks_a_limit_is_logged` in `tests/logs.rs`; `a_text_field_from_a_scene_takes_limits`, `a_text_field_value_over_its_maximum_takes_deletions_and_replacements_that_fit` in `tests/scenarios/text_field.rs`.

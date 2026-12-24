@@ -352,15 +352,19 @@ pub(super) fn pan_with_finger(
             let (PanTarget::Area(area), true) = (pan.target, pan.panning) else {
                 return;
             };
-            let Ok((scroll_position, _, node)) = scrolled.get(area) else {
-                return;
+            let finger = release_velocity(&samples, now);
+            let (velocity, expected) = if let Some(offset) = texts.offset(area) {
+                (Vec2::new(0.0, -finger.y), Vec2::new(0.0, offset))
+            } else {
+                let Ok((scroll_position, _, node)) = scrolled.get(area) else {
+                    return;
+                };
+                (fling_velocity(finger, node), scroll_position.0)
             };
-            let velocity = fling_velocity(release_velocity(&samples, now), node);
             if velocity.length() >= MIN_FLING_SPEED {
-                commands.entity(area).try_insert(Fling {
-                    velocity,
-                    expected: scroll_position.0,
-                });
+                commands
+                    .entity(area)
+                    .try_insert(Fling { velocity, expected });
             }
         }
         _ => {}
@@ -482,10 +486,17 @@ pub(crate) fn step_flings(
         &ComputedNode,
         &Node,
     )>,
+    mut texts: TextScroller,
     mut commands: Commands,
 ) {
     let dt = time.delta_secs();
     for (entity, mut fling, mut position, computed, node) in &mut flinging {
+        if let Some(offset) = texts.offset(entity) {
+            if !step_text_fling(&mut fling, offset, dt, entity, &mut texts) {
+                commands.entity(entity).try_remove::<Fling>();
+            }
+            continue;
+        }
         if position.0 != fling.expected {
             commands.entity(entity).try_remove::<Fling>();
             continue;
@@ -522,6 +533,29 @@ pub(crate) fn step_flings(
             fling.expected = moved;
         }
     }
+}
+
+/// Moves the flinging text of the field `entity` on, from `offset`; false when the fling is over.
+fn step_text_fling(
+    fling: &mut Fling,
+    offset: f32,
+    dt: f32,
+    entity: Entity,
+    texts: &mut TextScroller,
+) -> bool {
+    if offset.to_bits() != fling.expected.y.to_bits() {
+        return false;
+    }
+    let (distance, velocity) = decelerate(fling.velocity, dt);
+    texts.scroll(entity, distance.y);
+    let Some(moved) = texts.offset(entity) else {
+        return false;
+    };
+    // Short of the distance, the text is at its end.
+    let stopped = (moved - offset - distance.y).abs() > 0.01;
+    fling.velocity = velocity;
+    fling.expected = Vec2::new(0.0, moved);
+    !stopped && velocity.length() >= STOP_FLING_SPEED
 }
 
 /// Stops the flings of the area a finger's press resolves to and of the areas around it, and

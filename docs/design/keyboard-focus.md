@@ -11,7 +11,8 @@ When the behavior described here changes, update this file in the same PR.
 `Plugin::finish` unless the app has them by then (the tester's `HeadlessPlugins` has the first two, not the third), and
 `UiRoot` requires `TabGroup::new(0)`, so the widget tree is one non-modal tab group.
 `PushButton`, `ColorPushButton`, `Link`, `Slider` and `List` (so a `ColorPalette` as well)
-require the crate-private `TabStop`, which requires `TabIndex`. `sync_tab_index`
+require the crate-private `TabStop`, which requires `TabIndex`. A `ScrollArea` that overflows with
+nothing focusable inside gets one too ([scroll area](../modules/scroll_area.md#keyboard)). `sync_tab_index`
 owns the value: 0 for a stop that is not `InteractionDisabled` (a disabled
 `Link` has it), -1 otherwise or while it has the crate-private `Unreachable` marker (the
 list of a closed combo, put on and taken off with `ComboState`) or while it is
@@ -134,7 +135,9 @@ in a creator's row, go on past it), a focused `Slider` keeps left, right, Home a
 `NumericStepper`
 keeps the arrows, Home, End, Page Up and Page Down that reach it from its buttons, also at a
 limit (arrows move one step, the page keys ten, Home and End go to the bounds), but not while
-its number editor is open. The focus ring follows
+its number editor is open. A focused
+[scroll area](../modules/scroll_area.md#keyboard) keeps the arrows of the axes it scrolls, Page Up,
+Page Down, Home and End. The focus ring follows
 `InputFocus` whatever moved it, while `InputFocusVisible` is true. A `SegmentedControl`, `FilterChips` and
 `Gallery` and `LightDarkToggle` keep the arrows, Home and End while one of their own items has the focus, a `Toolbar`
 left, right, Home and End (up and down go through), a `Menu` up, down, Home and End, all through `navigate_roving_group` (see

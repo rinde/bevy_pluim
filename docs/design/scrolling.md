@@ -1,6 +1,7 @@
 # Scrolling
 
 Scroll areas: focus-ring room, natural content size, the wheel, a finger's pan and scroll-into-view.
+The keys are in [`scroll_area.md`](../modules/scroll_area.md#keyboard).
 
 When the behavior described here changes, update this file in the same PR.
 
@@ -100,8 +101,8 @@ area, like the wheel; one that does not writes nothing. Non-goal: no rubber band
 the limits, the fling stops at `[0, max]`.
 
 The text of a `TextField` of several lines that has more than it shows scrolls like a nested
-area, by the wheel and a finger, though it has no `ScrollPosition`
-([`text_field.md`](../modules/text_field.md#several-lines)).
+area, by the wheel, a finger and its fling, and has a scroll bar of its own, though the text
+has no `ScrollPosition` ([`text_field.md`](../modules/text_field.md#several-lines)).
 
 ## A scroll area scrolls what the keys focus into view
 

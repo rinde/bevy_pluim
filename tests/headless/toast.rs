@@ -71,10 +71,9 @@ fn a_text_layout_on_a_toast_reaches_its_message() {
 
     app.world_mut().entity_mut(toast).remove::<TextLayout>();
     app.update();
-    let default = TextLayout::default();
     assert_eq!(
         message_layout(&app, toast),
-        (default.justify, default.linebreak)
+        (TextLayout::default().justify, LineBreak::WordOrCharacter)
     );
 }
 
