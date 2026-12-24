@@ -13,7 +13,7 @@ Cross-cutting design: [popups](../design/popups.md). The controller it shares wi
 - It never despawns itself, also when its anchor is despawned. An app that builds one per use despawns it on `PopoverClosed`.
 - `Popover` is immutable: a new one moves it to another anchor or renames it and keeps the contents.
 - It opens 4 px below the anchor, centered on it, or above it (`fit_vertically`), 10 px inside the window, at most as wide as the window less those margins. Placing it writes `Node::max_width` and `max_height`, so limit the width on the contents, not on the popover. It is placed after layout, so it shows one frame after opening, and follows the anchor and its own size.
-- Contents higher than the room scroll, by the wheel, a finger's pan and Tab (`ScrollIntoView`), with a popup scroll bar. Each opening starts at the top.
+- Contents higher than the room scroll, by the wheel, a finger's pan, Tab (`ScrollIntoView`) and, while the popover itself has the focus, the [scrolling keys](scroll_area.md#keyboard), with a popup scroll bar. Each opening starts at the top.
 - It owns these fields of its `Node`, also when the app brings the `Node`: `flex_direction`, `padding`, `row_gap` and `overflow`. A value the app gave one at spawn is kept; every other field is the app's.
 
 ## Closing
@@ -44,6 +44,6 @@ Cross-cutting design: [popups](../design/popups.md). The controller it shares wi
 
 ## Tests
 
-- `tests/headless/popover.rs`: the ways it closes, focus, accessibility, reinsertion and nesting.
+- `tests/headless/popover.rs`: the ways it closes, focus, accessibility, reinsertion, nesting and the scrolling keys.
 - `WidgetsSetup::Popover` and `tests/ron/popover_*.ron`: pointer, finger, keyboard, a combo inside, a modal around, scrolling.
 - `tests/scenarios/popover.rs`: `a_popover_stays_inside_the_window_beside_an_anchor_at_each_edge`, `an_open_popover_follows_its_anchor`.

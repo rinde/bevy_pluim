@@ -2235,6 +2235,12 @@ fn popover(world: &mut World) {
         })
         .with_children(spawn_theme_button);
     });
+    let (_, text) = popover_anchor(world, "text", spot(100, 250), (root, root));
+    world.entity_mut(text).with_children(|popover| {
+        for line in 1..=40 {
+            popover.spawn(Label::regular(format!("Paragraph {line}")));
+        }
+    });
 }
 
 fn collapsible_card(world: &mut World) {

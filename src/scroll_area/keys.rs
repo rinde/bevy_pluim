@@ -1,5 +1,6 @@
-//! The keyboard: the scrolling keys move a focused area, and an area around the focus for the
-//! keys nothing inside keeps. An area with nothing focusable inside is a tab stop.
+//! The keyboard: the scrolling keys move a focused area, an area around the focus for the keys
+//! nothing inside keeps, and a focused popover that overflows. An area with nothing focusable
+//! inside is a tab stop.
 
 use bevy::ecs::system::SystemParam;
 use bevy::input::keyboard::KeyboardInput;
@@ -14,6 +15,7 @@ use bevy::ui::auto_directional_navigation::AutoDirectionalNavigation;
 
 use super::{ScrollArea, ScrollContents, max_scroll, scroll_by};
 use crate::focus::{HiddenDirty, TabStop};
+use crate::popover::Popover;
 
 /// Marks a [`ScrollArea`] whose [`TabStop`] was put there by [`sync_scroll_stops`].
 #[derive(Component, Clone, Copy, Debug)]
@@ -141,27 +143,41 @@ impl Focused<'_, '_> {
     }
 }
 
-/// Scrolls an area by the arrows, Page Up, Page Down, Home and End.
+/// Scrolls an area or overflowing popover by the arrows, Page Up, Page Down, Home and End.
 ///
-/// A focused area keeps the keys of the axes it scrolls, also at a limit. A key that bubbles up
-/// from inside goes on unless it moves the area.
+/// A focused one keeps the keys of the axes it scrolls, also at a limit. A key that bubbles up
+/// from inside an area goes on unless it moves the area; a popover takes none.
 pub(super) fn scroll_with_keys(
     mut input: On<FocusedInput<KeyboardInput>>,
     focus: Res<InputFocus>,
     pixels_per_line: Option<Res<MouseScrollPixelsPerLine>>,
     areas: Query<&Children, With<ScrollArea>>,
-    mut contents: Query<(&mut ScrollPosition, &ComputedNode, &Node), With<ScrollContents>>,
+    popovers: Query<(&ComputedNode, &Node), With<Popover>>,
+    mut contents: Query<
+        (&mut ScrollPosition, &ComputedNode, &Node),
+        Or<(With<ScrollContents>, With<Popover>)>,
+    >,
     from_inside: Focused,
 ) {
     let area = input.event_target();
-    let Ok(parts) = areas.get(area) else {
-        return;
-    };
     // `focused_entity` follows the event up the tree, so the focus itself is read.
     let Some(focused) = focus.get() else {
         return;
     };
     let own = focused == area;
+    let parts: &[Entity] = match areas.get(area) {
+        Ok(parts) => parts,
+        // A popover scrolls itself, and keeps the keys only while there is something to scroll.
+        Err(_)
+            if own
+                && popovers
+                    .get(area)
+                    .is_ok_and(|(computed, node)| overflows(computed, node)) =>
+        {
+            std::slice::from_ref(&area)
+        }
+        Err(_) => return,
+    };
     let key = input.event().input.key_code;
     if !own && !from_inside.leaves(focused, area, key) {
         return;

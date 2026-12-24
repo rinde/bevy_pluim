@@ -160,7 +160,8 @@ keeps the arrows, Home, End, Page Up and Page Down that reach it from its button
 limit (arrows move one step, the page keys ten, Home and End go to the bounds), but not while
 its number editor is open. A focused
 [scroll area](../modules/scroll_area.md#keyboard) keeps the arrows of the axes it scrolls, Page Up,
-Page Down, Home and End. A scroll area around the focused widget also keeps those of these keys
+Page Down, Home and End, and so does a focused [popover](../modules/popover.md) that overflows. A
+scroll area around the focused widget also keeps those of these keys
 that the widget let through and that move it, but not the arrows of a widget that
 directional navigation moves from (`AutoDirectionalNavigation`, or an edge that way in the
 `DirectionalNavigationMap`), which go on to the app. The focus ring follows

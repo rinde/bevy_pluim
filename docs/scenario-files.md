@@ -158,6 +158,7 @@ the tester's click on it does nothing (`numeric_stepper_bounds.ron`).
 Each anchor is a push button named after itself, toggling a popover named `NAME popover`, closed
 at first; `Clicks` counts `PopoverClosed`. `filters` (at 300, 100) holds a `heading` label,
 `popover combo` and `apply`; `tall` (600, 100) holds `first`, 40 lines and `last`, so it scrolls;
+`text` (100, 250) holds 40 lines and nothing focusable;
 `top left`, `top right`, `bottom left` and `bottom right` sit in the window's corners; `row` is in
 the scroll area `area` (at 900, 100); `edit` opens `modal`, whose `details` popover holds
 `modal combo`. `behind` counts 100 `Clicks`.
