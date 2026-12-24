@@ -23,7 +23,7 @@ use bevy::ui_widgets::{
 use bevy::window::PrimaryWindow;
 
 use crate::button::restyle_on;
-use crate::disabled::restyle_owner_on;
+use crate::disabled::restyle_entry_on;
 use crate::float::UiViewport;
 use crate::focus::{AccessibilitySync, TabStop, sync_label, sync_role};
 use crate::scroll_area::TouchPans;
@@ -73,7 +73,7 @@ impl Plugin for ListPlugin {
         );
         restyle_on::<List, InteractionDisabled, _>(app, restyle_rows);
         restyle_on::<VirtualList, InteractionDisabled, _>(app, restyle_rows);
-        restyle_owner_on(app, ItemView::list, restyle_rows);
+        restyle_entry_on::<ItemView, _>(app, restyle_row);
         app.add_systems(PostUpdate, sync_item_labels.in_set(AccessibilitySync))
             .add_observer(on_insert_selection)
             .add_observer(on_insert_list)
@@ -541,24 +541,89 @@ fn restyle_rows(
     };
     commands.run_system_cached_with(theme_items, Some(list));
     for row in children {
-        let Ok(parts) = rows
-            .get(*row)
+        let item_row = rows.get(*row);
+        let Ok(parts) = item_row
             .map(|(_, parts, _)| parts)
             .or_else(|_| virtual_rows.get(*row))
         else {
             continue;
         };
-        for &part in parts {
-            if labels.contains(part) {
-                commands.run_system_cached_with(theme_item_labels, Some(part));
-            }
-            if let Ok((ItemNoteView(tone), mut color)) = notes.get_mut(part)
-                && let Ok((background, _, row_disabled)) = rows.get(*row)
-            {
-                let disabled = row_disabled || disabled_entities.contains(list);
-                let ink = row_note_ink(theme.colors(), *tone, background.0, disabled);
-                color.set_if_neq(TextColor(ink));
-            }
+        restyle_labels(parts, &labels, &mut commands);
+        if let Ok((background, _, row_disabled)) = item_row {
+            let disabled = row_disabled || disabled_entities.contains(list);
+            restyle_notes(parts, background.0, disabled, &mut notes, theme.colors());
+        }
+    }
+}
+
+/// [`restyle_rows`] for the one `row` whose own [`InteractionDisabled`] came or went.
+fn restyle_row(
+    row: In<Entity>,
+    mut rows: Query<(
+        &ItemView,
+        Option<&Children>,
+        &Hovered,
+        &mut BackgroundColor,
+        Has<HeaderRow>,
+        Has<InteractionDisabled>,
+    )>,
+    lists: Query<(&CornerStyle, Has<NoDefaultItems>, Has<InteractionDisabled>), With<List>>,
+    labels: Query<(), With<ItemLabel>>,
+    mut notes: Query<(&ItemNoteView, &mut TextColor)>,
+    selections: SelectionParam,
+    theme: Res<Theme>,
+    hover_lock: Res<HoverLock>,
+    mut commands: Commands,
+) {
+    let Ok((view, parts, hovered, mut background, is_header, row_disabled)) = rows.get_mut(row.0)
+    else {
+        return;
+    };
+    let Ok((style, own_items, list_disabled)) = lists.get(view.list_ref) else {
+        return;
+    };
+    let disabled = row_disabled || list_disabled;
+    // The app, or the palette, draws the backgrounds of its own rows.
+    if !own_items {
+        let selected = !is_header
+            && selections
+                .get(view.list_ref)
+                .is_some_and(|selection| selection.is_selected(view.item_ref));
+        let hovered = !is_header && hover_lock.hovered(*hovered);
+        background.set_if_neq(BackgroundColor(row_background(
+            theme.colors(),
+            *style,
+            selected,
+            hovered,
+            disabled,
+        )));
+    }
+    let Some(parts) = parts else {
+        return;
+    };
+    restyle_labels(parts, &labels, &mut commands);
+    restyle_notes(parts, background.0, disabled, &mut notes, theme.colors());
+}
+
+fn restyle_labels(parts: &[Entity], labels: &Query<(), With<ItemLabel>>, commands: &mut Commands) {
+    for &part in parts {
+        if labels.contains(part) {
+            commands.run_system_cached_with(theme_item_labels, Some(part));
+        }
+    }
+}
+
+fn restyle_notes(
+    parts: &[Entity],
+    background: Color,
+    disabled: bool,
+    notes: &mut Query<(&ItemNoteView, &mut TextColor)>,
+    colors: &ThemeColors,
+) {
+    for &part in parts {
+        if let Ok((ItemNoteView(tone), mut color)) = notes.get_mut(part) {
+            let ink = row_note_ink(colors, *tone, background, disabled);
+            color.set_if_neq(TextColor(ink));
         }
     }
 }

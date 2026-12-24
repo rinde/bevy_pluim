@@ -42,6 +42,33 @@ pub(crate) fn restyle_owner_on<E: Component, S: 'static>(
     );
 }
 
+/// Runs `theme` for an entry `E` when an [`InteractionDisabled`] comes or goes on it.
+pub(crate) fn restyle_entry_on<E: Component, S: 'static>(
+    app: &mut App,
+    theme: impl IntoSystem<In<Entity>, (), S> + Copy + Send + Sync + 'static,
+) {
+    app.add_observer(
+        move |insert: On<Insert<InteractionDisabled>>,
+              entries: Query<(), With<E>>,
+              mut commands: Commands| {
+            let entry = insert.event().event_target();
+            if entries.contains(entry) {
+                commands.run_system_cached_with(theme, entry);
+            }
+        },
+    )
+    .add_observer(
+        move |remove: On<Remove<InteractionDisabled>>,
+              entries: Query<(), With<E>>,
+              mut commands: Commands| {
+            let entry = remove.event().event_target();
+            if entries.contains(entry) {
+                commands.run_system_cached_with(theme, entry);
+            }
+        },
+    );
+}
+
 /// Registers the observers that end a disabled widget's press and keep the items of a
 /// [`RovingGroup`] disabled with it.
 #[derive(Debug, Copy, Clone)]

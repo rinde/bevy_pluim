@@ -22,7 +22,7 @@ Each widget draws its own entries, in its module; the rules they share:
 - Text and icons use `text_disabled`, fainter parts (a chip's count, a key hint) a fainter shade of it.
 - No hover or pressed look. The selected entry keeps what marks it.
 - A picture or swatch with colors of its own is drawn at 40% opacity (`DISABLED_OPACITY`).
-- `restyle_owner_on` restyles a widget when the component comes or goes on one of its entries, and `button::restyle_on` when it does on the widget.
+- `restyle_entry_on` restyles one entry when the component comes or goes on it (`List`, `ColorPalette`), `restyle_owner_on` the whole widget (segmented control, tab bar, whose entries are few), and `button::restyle_on` when it does on the widget.
 
 ## Edge cases
 
