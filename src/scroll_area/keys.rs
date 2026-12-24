@@ -1,5 +1,5 @@
 //! The keyboard: an area that overflows with nothing focusable inside is a tab stop that the
-//! scrolling keys move.
+//! scrolling keys move, and they move a focused popover that overflows.
 
 use bevy::input::keyboard::KeyboardInput;
 use bevy::input::mouse::MouseScrollPixelsPerLine;
@@ -9,6 +9,7 @@ use bevy::prelude::*;
 
 use super::{ScrollArea, ScrollContents, max_scroll, scroll_by};
 use crate::focus::{HiddenDirty, TabStop};
+use crate::popover::Popover;
 
 /// Marks a [`ScrollArea`] whose [`TabStop`] was put there by [`sync_scroll_stops`].
 #[derive(Component, Clone, Copy, Debug)]
@@ -91,22 +92,35 @@ pub(super) fn sync_scroll_stops(
     }
 }
 
-/// Scrolls the focused area by the arrows, Page Up, Page Down, Home and End, and stops those
-/// keys bubbling, also at a limit.
+/// Scrolls the focused area or overflowing popover by the arrows, Page Up, Page Down, Home and
+/// End, and stops those keys bubbling, also at a limit.
 pub(super) fn scroll_with_keys(
     mut input: On<FocusedInput<KeyboardInput>>,
     focus: Res<InputFocus>,
     pixels_per_line: Option<Res<MouseScrollPixelsPerLine>>,
     areas: Query<&Children, With<ScrollArea>>,
-    mut contents: Query<(&mut ScrollPosition, &ComputedNode, &Node), With<ScrollContents>>,
+    popovers: Query<(&ComputedNode, &Node), With<Popover>>,
+    mut contents: Query<
+        (&mut ScrollPosition, &ComputedNode, &Node),
+        Or<(With<ScrollContents>, With<Popover>)>,
+    >,
 ) {
     // `focused_entity` follows the event up the tree, so the focus itself is read.
     let area = input.event_target();
     if focus.get() != Some(area) {
         return;
     }
-    let Ok(parts) = areas.get(area) else {
-        return;
+    let parts: &[Entity] = match areas.get(area) {
+        Ok(parts) => parts,
+        // A popover scrolls itself, and keeps the keys only while there is something to scroll.
+        Err(_)
+            if popovers
+                .get(area)
+                .is_ok_and(|(computed, node)| overflows(computed, node)) =>
+        {
+            std::slice::from_ref(&area)
+        }
+        Err(_) => return,
     };
     let line = 1.0 * pixels_per_line.map_or_else(default, |pixels| *pixels);
     for &part in parts {

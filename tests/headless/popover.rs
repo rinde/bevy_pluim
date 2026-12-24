@@ -4,10 +4,11 @@ use crate::helpers::{
     controls, expanded, headless_app, label, pointer_location, press_key_on, settle,
 };
 use bevy::a11y::AccessibilityNode;
-use bevy::input_focus::{FocusCause, InputFocus, InputFocusVisible};
+use bevy::input::keyboard::KeyboardInput;
+use bevy::input_focus::{FocusCause, FocusedInput, InputFocus, InputFocusVisible};
 use bevy::picking::pointer::{PointerAction, PointerButton, PointerId, PointerInput};
 use bevy::prelude::*;
-use bevy::ui::InteractionDisabled;
+use bevy::ui::{ComputedNode, InteractionDisabled};
 use bevy::window::PrimaryWindow;
 use bevy_pluim::combo::{Combo, ComboRefs};
 use bevy_pluim::numeric_stepper::{NumericStepper, Value};
@@ -632,4 +633,105 @@ fn the_focus_leaving_a_popover_closes_the_popover_around_its_anchor() {
         // Once each.
         assert_eq!(closes(&app), 2, "{under_root}");
     }
+}
+
+/// Gives the popover a size and contents of `content` logical pixels, as layout would: the
+/// headless app has none.
+fn lay_out(screen: &mut Screen, content: f32) {
+    screen
+        .app
+        .world_mut()
+        .entity_mut(screen.popover)
+        .insert(ComputedNode {
+            size: Vec2::splat(100.0),
+            content_size: Vec2::new(100.0, content),
+            inverse_scale_factor: 1.0,
+            ..default()
+        });
+}
+
+fn scroll_of(screen: &Screen) -> f32 {
+    screen
+        .app
+        .world()
+        .get::<ScrollPosition>(screen.popover)
+        .unwrap()
+        .y
+}
+
+/// The keys that reached the node around the popover.
+#[derive(Resource, Default)]
+struct Passed(Vec<KeyCode>);
+
+fn watch_passed_keys(screen: &mut Screen) {
+    screen.app.init_resource::<Passed>();
+    screen.app.world_mut().entity_mut(screen.root).observe(
+        |input: On<FocusedInput<KeyboardInput>>, mut passed: ResMut<Passed>| {
+            if input.input.state.is_pressed() {
+                passed.0.push(input.input.key_code);
+            }
+        },
+    );
+}
+
+const SCROLLING_KEYS: [KeyCode; 6] = [
+    KeyCode::ArrowDown,
+    KeyCode::ArrowUp,
+    KeyCode::PageDown,
+    KeyCode::PageUp,
+    KeyCode::End,
+    KeyCode::Home,
+];
+
+#[test]
+fn the_keys_scroll_a_focused_popover_that_overflows_and_go_no_further() {
+    let mut screen = screen();
+    lay_out(&mut screen, 1000.0);
+    watch_passed_keys(&mut screen);
+    assert_eq!(focus_of(&screen.app), Some(screen.popover));
+
+    let mut at = Vec::new();
+    for key in SCROLLING_KEYS {
+        press_key_on(&mut screen.app, key);
+        at.push(scroll_of(&screen));
+    }
+
+    // A wheel line is 100 px, the view 100 px and the end 900 px.
+    assert_eq!(at, [100.0, 0.0, 100.0, 0.0, 900.0, 0.0]);
+    assert_eq!(screen.app.world().get_resource::<Passed>().unwrap().0, []);
+    assert_eq!(state(&screen.app, screen.popover), PopoverState::Open);
+}
+
+#[test]
+fn a_popover_that_fits_lets_the_scrolling_keys_go_on() {
+    let mut screen = screen();
+    lay_out(&mut screen, 100.0);
+    watch_passed_keys(&mut screen);
+
+    for key in SCROLLING_KEYS {
+        press_key_on(&mut screen.app, key);
+    }
+
+    assert_eq!(scroll_of(&screen), 0.0);
+    assert_eq!(
+        screen.app.world().get_resource::<Passed>().unwrap().0,
+        SCROLLING_KEYS
+    );
+}
+
+#[test]
+fn a_key_on_a_control_in_an_overflowing_popover_does_not_scroll_it() {
+    let mut screen = screen();
+    let inside = screen
+        .app
+        .world_mut()
+        .spawn((PushButton::from_label("Apply"), ChildOf(screen.popover)))
+        .id();
+    settle(&mut screen.app);
+    lay_out(&mut screen, 1000.0);
+    focus(&mut screen.app, inside);
+
+    press_key_on(&mut screen.app, KeyCode::ArrowDown);
+
+    assert_eq!(scroll_of(&screen), 0.0);
 }
