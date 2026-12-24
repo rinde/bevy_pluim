@@ -1,3 +1,7 @@
 /target
 /.claude/worktrees/
 /recordings/
+
+# What a failed picture comparison leaves, and who owns a directory of them.
+/tests/pictures/**/.diagnostics/
+/tests/pictures/**/.scenario
