@@ -2759,3 +2759,141 @@ fn a_second_finger_that_pans_an_area_leaves_the_scrub_of_a_stepper_to_the_first(
     finger_moves(&mut app, &[stepper], held, Vec2::new(60.0, 0.0));
     assert_eq!(value(&app), "8");
 }
+
+/// The vertical bar of an area outside [`fling_app`]'s, its thumb and its contents, at 100 of 300.
+fn bar_behind(app: &mut App) -> (Entity, Entity, Entity) {
+    let root = app.world_mut().spawn(Node::default()).id();
+    let owner = app
+        .world_mut()
+        .spawn((
+            Node::default(),
+            ScrollArea::bundle(|_: &mut ChildSpawner| {}, true, false),
+            ChildOf(root),
+        ))
+        .id();
+    app.update();
+    let (bar, contents) = app
+        .world_mut()
+        .query::<(Entity, &Scrollbar, &ChildOf)>()
+        .iter(app.world())
+        .find(|(_, _, parent)| parent.parent() == owner)
+        .map(|(entity, bar, _)| (entity, bar.target))
+        .unwrap();
+    let thumb = thumb_of(app, bar);
+    lay_out(app, bar, Vec2::new(10.0, 100.0), Vec2::ZERO);
+    lay_out(
+        app,
+        contents,
+        Vec2::new(100.0, 100.0),
+        Vec2::new(100.0, 400.0),
+    );
+    app.world_mut()
+        .get_mut::<ScrollPosition>(contents)
+        .unwrap()
+        .y = 100.0;
+    (bar, thumb, contents)
+}
+
+fn assert_bar_at_rest(app: &App, thumb: Entity, case: &str) {
+    let entity = app.world().entity(thumb);
+    assert!(!entity.contains::<Pressed>(), "{case}");
+    assert!(
+        !entity.get::<ScrollbarDragState>().unwrap().dragging,
+        "{case}"
+    );
+    let resting = app
+        .world()
+        .get_resource::<Theme>()
+        .unwrap()
+        .colors()
+        .scroll_thumb_background;
+    assert_eq!(background(app, thumb), resting, "{case}");
+}
+
+#[test]
+fn a_finger_that_pans_an_area_puts_back_the_target_of_a_scroll_bar_seen_through_it() {
+    let start = Vec2::new(0.0, 40.0);
+    for on_thumb in [false, true] {
+        for first in [Vec2::new(0.0, 2.0), Vec2::new(0.0, -40.0)] {
+            let case = format!("on the thumb: {on_thumb}, first move: {first}");
+            let (mut app, area, row) = fling_app();
+            let (bar, thumb, contents) = bar_behind(&mut app);
+            let under = [row, if on_thumb { thumb } else { bar }];
+            finger_down(&mut app, &under, start);
+            finger_moves(&mut app, &under, start, start + first);
+            let end = start + Vec2::new(0.0, -40.0);
+            finger_moves(&mut app, &under, start + first, end);
+            assert!(scroll_of(&app, area).y > 0.0, "{case}");
+            assert_eq!(scroll_of(&app, contents).y, 100.0, "{case}");
+            assert_bar_at_rest(&app, thumb, &case);
+
+            let further = end + Vec2::new(0.0, -20.0);
+            finger_moves(&mut app, &under, end, further);
+            finger_up(&mut app, &under, further);
+            assert_eq!(scroll_of(&app, contents).y, 100.0, "{case}");
+        }
+    }
+}
+
+#[test]
+fn a_finger_that_taps_an_area_still_pages_a_scroll_bar_seen_through_it() {
+    let (mut app, _, row) = fling_app();
+    let (bar, _, contents) = bar_behind(&mut app);
+    let at = Vec2::new(0.0, 40.0);
+    finger_down(&mut app, &[row, bar], at);
+    finger_up(&mut app, &[row, bar], at);
+    assert!(scroll_of(&app, contents).y > 100.0);
+}
+
+#[test]
+fn a_finger_that_stops_a_fling_leaves_a_scroll_bar_seen_through_it() {
+    for on_thumb in [false, true] {
+        for wobble in [Vec2::ZERO, Vec2::new(0.0, 2.0), Vec2::new(0.0, 30.0)] {
+            let case = format!("on the thumb: {on_thumb}, wobble: {wobble}");
+            let (mut app, _, row) = fling_app();
+            let (bar, thumb, contents) = bar_behind(&mut app);
+            fling_gesture(
+                &mut app,
+                row,
+                &steady_moves(5, Vec2::new(0.0, -5.0)),
+                1,
+                0.2,
+            );
+            let at = Vec2::new(0.0, 40.0);
+            let under = [row, if on_thumb { thumb } else { bar }];
+            finger_down(&mut app, &under, at);
+            if wobble != Vec2::ZERO {
+                finger_moves(&mut app, &under, at, at + wobble);
+            }
+            finger_up(&mut app, &under, at + wobble);
+            assert_eq!(scroll_of(&app, contents).y, 100.0, "{case}");
+            assert_bar_at_rest(&app, thumb, &case);
+        }
+    }
+}
+
+#[test]
+fn a_second_finger_that_pans_an_area_leaves_the_drag_of_a_scroll_thumb_to_the_first() {
+    let (mut app, area, row) = fling_app();
+    let (bar, thumb, contents) = bar_behind(&mut app);
+    let start = Vec2::ZERO;
+    let held = Vec2::new(0.0, 10.0);
+    finger_down(&mut app, &[thumb], start);
+    finger_moves(&mut app, &[thumb], start, held);
+    let before = scroll_of(&app, contents).y;
+    assert!(before > 100.0);
+
+    let under = [row, bar];
+    let press = PointerAction::Press(PointerButton::Primary);
+    numbered_finger(&mut app, 8, &under, held, TouchPhase::Started, press);
+    let end = held + Vec2::new(0.0, -40.0);
+    let action = PointerAction::Move { delta: end - held };
+    numbered_finger(&mut app, 8, &under, end, TouchPhase::Moved, action);
+    assert!(scroll_of(&app, area).y > 0.0);
+    let drag = app.world().get::<ScrollbarDragState>(thumb).unwrap();
+    assert!(drag.dragging);
+    assert!(app.world().get::<Pressed>(thumb).is_some());
+
+    finger_moves(&mut app, &[thumb], held, Vec2::new(0.0, 20.0));
+    assert!(scroll_of(&app, contents).y > before);
+}

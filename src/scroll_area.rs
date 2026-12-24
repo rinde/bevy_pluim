@@ -2,6 +2,7 @@
 //!
 //! Built on the `bevy_ui_widgets` [`Scrollbar`]s.
 
+mod bar_drag;
 mod keys;
 mod pan;
 mod popup_bar;
@@ -19,7 +20,8 @@ use bevy::ecs::world::DeferredWorld;
 use bevy::input::mouse::{MouseScrollPixelsPerLine, MouseScrollUnit, MouseWheel};
 use bevy::picking::PickingSystems;
 use bevy::picking::events::pointer_events;
-use bevy::picking::hover::{HoverMap, Hovered};
+use bevy::picking::hover::{HoverMap, Hovered, update_interactions};
+use bevy::picking::pointer::PointerInput;
 use bevy::prelude::*;
 use bevy::scene::EmptySceneEffect;
 use bevy::ui::{FixedNode, Pressed, UiSystems};
@@ -32,6 +34,7 @@ use crate::text_field::TextScroller;
 use crate::theme::{Theme, ThemeColors, one_or_all};
 use crate::{HoverLock, MouseEvent, MouseKind};
 
+use bar_drag::{drop_taken_bar_drag, forget_bar_presses, remember_bar_presses};
 use keys::{scroll_with_keys, sync_scroll_stops};
 
 pub(crate) use pan::{DragTaken, Fling, OwnsTouchDrag, TouchPans, step_flings};
@@ -56,7 +59,20 @@ impl Plugin for ScrollAreaPlugin {
             .add_observer(pan_with_finger)
             .add_observer(scroll_with_keys)
             .add_observer(forget_pointer)
+            .add_observer(drop_taken_bar_drag)
             .add_systems(First, close_presses)
+            .add_systems(
+                PreUpdate,
+                remember_bar_presses
+                    .after(update_interactions)
+                    .before(pointer_events)
+                    .in_set(PickingSystems::Hover)
+                    .run_if(resource_exists::<Messages<PointerInput>>),
+            )
+            .add_systems(
+                Last,
+                forget_bar_presses.run_if(resource_exists::<Messages<PointerInput>>),
+            )
             .add_systems(
                 PreUpdate,
                 send_taken_drags
