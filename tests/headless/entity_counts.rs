@@ -130,7 +130,7 @@ const TABLE: &[Row] = &[
         "filter_combo",
         "FilterCombo, closed",
         200,
-        29,
+        30,
         0,
         filter_combo,
     ),

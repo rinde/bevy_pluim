@@ -7,8 +7,7 @@
         MoveTo(Within(Name("filter combo"), Component("ComboButton"))),
         Click(Left),
         Wait(2),
-        // Tab reaches the rows' buttons while the pointer rests on the popup.
-        MoveTo(Within(Name("filter combo"), Component("TextInput"))),
+        // The pointer stays on the combo's button, outside the popup.
         Tap(key: Tab),
         Wait(2),
         Check(App(Focused(of: Within(Name("filter combo"), Name("edit a"))))),

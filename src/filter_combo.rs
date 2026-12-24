@@ -451,7 +451,9 @@ fn finish_setup(parts: In<Parts>, fields: Query<&TextFieldRefs>, mut commands: C
         .observe(on_key);
     commands
         .entity(popup)
-        .observe(popup::close_on_focus_lost(root));
+        .observe(popup::close_on_focus_lost(root))
+        // For the app's controls in the rows: the search box has `on_key`.
+        .observe(popup::close_on_escape(root));
     commands.entity(list).observe(on_list_focus);
     close_on_picks(&mut commands, root, list);
     commands

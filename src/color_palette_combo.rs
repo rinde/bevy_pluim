@@ -5,8 +5,7 @@ use bevy::a11y::AccessibilityNode;
 use bevy::ecs::entity::EntityHashSet;
 use bevy::ecs::lifecycle::HookContext;
 use bevy::ecs::world::DeferredWorld;
-use bevy::input::keyboard::KeyboardInput;
-use bevy::input_focus::{FocusCause, FocusedInput, InputFocus};
+use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
@@ -292,7 +291,7 @@ fn sync_default_entry(
             ChildOf(parts.popup),
         ))
         .observe(pick_default(combo))
-        .observe(close_entry_on_key(combo))
+        .observe(popup::close_on_escape(combo))
         .id();
     commands.entity(combo).insert(PopupParts {
         footer: Some(entry),
@@ -310,22 +309,6 @@ fn pick_default(
         };
         selections.pick(combo, None, SelectionValue::clear);
         if !multiple && states.get(combo) == Ok(&ComboState::Open) {
-            commands.entity(combo).insert(ComboState::Closed);
-        }
-    }
-}
-
-/// Closes the popup on Escape; Enter and Space activate the entry.
-fn close_entry_on_key(
-    combo: Entity,
-) -> impl Fn(On<FocusedInput<KeyboardInput>>, Query<&ComboState>, Commands) {
-    move |mut input, states, mut commands| {
-        let key = &input.event().input;
-        if key.state.is_pressed()
-            && key.key_code == KeyCode::Escape
-            && states.get(combo) == Ok(&ComboState::Open)
-        {
-            input.propagate(false);
             commands.entity(combo).insert(ComboState::Closed);
         }
     }
