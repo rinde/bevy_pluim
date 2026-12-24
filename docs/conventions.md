@@ -56,8 +56,8 @@ Each widget has a `theme_*` system
 taking `In<Option<Entity>>`: its hook runs it for the one new entity with
 `run_system_cached_with(theme_x, Some(entity))`, and its plugin runs it for
 all of them with `(|| None::<Entity>).pipe(theme_x).run_if(resource_changed::<Theme>)`.
-`itertools::Either` unifies the two iterators. See `card.rs` for the
-smallest example.
+`theme::one_or_all(&mut query, entity)` gives it the one entity or all of them. See
+`card.rs` for the smallest example.
 A restyle writes `TextFont` and `TextColor` only when the value differs
 (`set_if_neq`, or a compare before assigning a field): every write marks
 the text changed and Bevy lays the whole tree out again, so a color-only

@@ -4,9 +4,8 @@ use bevy::ecs::lifecycle::HookContext;
 use bevy::ecs::world::DeferredWorld;
 use bevy::prelude::*;
 use bevy::scene::{Scene, bsn};
-use itertools::Either;
 
-use crate::theme::Theme;
+use crate::theme::{Theme, one_or_all};
 
 /// Registers the systems and observers of [`Divider`].
 #[derive(Copy, Clone, Debug)]
@@ -97,13 +96,7 @@ fn theme_dividers(
     theme: Res<Theme>,
     mut dividers: Query<&mut BackgroundColor, With<Divider>>,
 ) {
-    let iter = if let Some(divider) = divider.0 {
-        Either::Left(dividers.get_mut(divider).into_iter())
-    } else {
-        Either::Right(dividers.iter_mut())
-    };
-
-    for mut background_color in iter {
+    for mut background_color in one_or_all(&mut dividers, divider.0) {
         background_color.0 = theme.colors().divider;
     }
 }

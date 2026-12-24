@@ -9,14 +9,13 @@ use bevy::input_focus::tab_navigation::TabGroup;
 use bevy::input_focus::{AcquireFocus, FocusCause, FocusedInput, InputFocus, InputFocusSystems};
 use bevy::prelude::*;
 use bevy::ui::FixedNode;
-use itertools::Either;
 
 use crate::combo::ComboState;
 use crate::float::{Float, WINDOW_MARGIN};
 use crate::focus::is_hidden;
 use crate::panel::{PANEL_WIDTH_PX, Panel, PanelClosed};
 use crate::popup::FocusReturn;
-use crate::theme::Theme;
+use crate::theme::{Theme, one_or_all};
 
 /// Above the app's UI, below the popups (1000) a modal may hold.
 const MODAL_Z: i32 = 900;
@@ -364,12 +363,7 @@ fn theme_modals(
     theme: Res<Theme>,
     mut modals: Query<&mut BackgroundColor, With<Modal>>,
 ) {
-    let iter = if let Some(modal) = modal.0 {
-        Either::Left(modals.get_mut(modal).into_iter())
-    } else {
-        Either::Right(modals.iter_mut())
-    };
-    for mut background in iter {
+    for mut background in one_or_all(&mut modals, modal.0) {
         background.set_if_neq(BackgroundColor(theme.colors().backdrop));
     }
 }

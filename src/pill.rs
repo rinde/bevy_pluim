@@ -6,9 +6,8 @@ use bevy::ecs::lifecycle::HookContext;
 use bevy::ecs::world::DeferredWorld;
 use bevy::prelude::*;
 use bevy::text::{LineBreak, TextLayout};
-use itertools::Either;
 
-use crate::theme::Theme;
+use crate::theme::{Theme, one_or_all};
 
 /// The text size of a pill, in pixels.
 const PILL_FONT_SIZE: f32 = 11.0;
@@ -140,13 +139,7 @@ fn theme_pills(
     theme: Res<Theme>,
     mut pills: Query<(&Pill, &mut BackgroundColor, &mut TextColor, &mut TextFont)>,
 ) {
-    let iter = if let Some(pill) = pill.0 {
-        Either::Left(pills.get_mut(pill).into_iter())
-    } else {
-        Either::Right(pills.iter_mut())
-    };
-
-    for (pill, mut background, mut text_color, mut text_font) in iter {
+    for (pill, mut background, mut text_color, mut text_font) in one_or_all(&mut pills, pill.0) {
         let colors = theme.colors();
         let (bg, text) = match pill.tone {
             PillTone::Neutral => (colors.pill_background, colors.pill_text),

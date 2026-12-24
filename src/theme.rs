@@ -4,9 +4,11 @@ use bevy::color::palettes::tailwind::{
     BLUE_200, BLUE_400, BLUE_500, BLUE_600, BLUE_700, BLUE_800, BLUE_900, GRAY_50, GRAY_100,
     GRAY_200, GRAY_400, GRAY_600, GRAY_700, GRAY_800, GRAY_900, GRAY_950,
 };
+use bevy::ecs::query::{IterQueryData, QueryFilter};
 use bevy::prelude::*;
 use bevy::text::DEFAULT_REM_SIZE_PX;
 use educe::Educe;
+use itertools::Either;
 
 /// Registers the systems of the [`Theme`].
 #[derive(Debug, Copy, Clone)]
@@ -478,6 +480,17 @@ fn relative_luminance(color: Color) -> f32 {
         linear(c.blue),
         0.7152_f32.mul_add(linear(c.green), 0.2126 * linear(c.red)),
     )
+}
+
+/// The entity a `theme_*` system was given, or every entity of `query` when given none.
+pub(crate) fn one_or_all<'a, 's, D: IterQueryData, F: QueryFilter>(
+    query: &'a mut Query<'_, 's, D, F>,
+    one: Option<Entity>,
+) -> impl Iterator<Item = D::Item<'a, 's>> {
+    match one {
+        Some(one) => Either::Left(query.get_mut(one).into_iter()),
+        None => Either::Right(query.iter_mut()),
+    }
 }
 
 /// The WCAG 2.x contrast ratio of two colors, from 1 to 21.

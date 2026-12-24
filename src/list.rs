@@ -21,7 +21,6 @@ use bevy::ui_widgets::{
     ReselectListRow, ScrollIntoView, ValueChange,
 };
 use bevy::window::PrimaryWindow;
-use itertools::Either;
 
 use crate::button::restyle_on;
 use crate::disabled::restyle_owner_on;
@@ -32,7 +31,7 @@ use crate::select::{
     ChangedItems, ChangedRows, Item, NoData, Selection, SelectionParam, SelectionValue,
     StructureChanges, items_change, items_in_order, order_views,
 };
-use crate::theme::{Theme, ThemeColors, contrast_ratio};
+use crate::theme::{Theme, ThemeColors, contrast_ratio, one_or_all};
 use crate::virtual_list::{VirtualList, VirtualListRow};
 use crate::{HoverLock, MouseEvent, MouseKind};
 
@@ -1690,7 +1689,7 @@ fn on_insert_list(t: On<Insert<List>>, mut commands: Commands) {
 
 fn theme_items(
     list_id: In<Option<Entity>>,
-    lists: Query<
+    mut lists: Query<
         (Entity, Option<&Children>, &ListLayout, &CornerStyle),
         (With<List>, Without<NoDefaultItems>),
     >,
@@ -1708,13 +1707,9 @@ fn theme_items(
     selections: SelectionParam,
     hover_lock: Res<HoverLock>,
 ) {
-    let iter = list_id.0.map_or_else(
-        || Either::Right(lists.into_iter()),
-        |list_id| Either::Left(lists.get(list_id).into_iter()),
-    );
     let no_selection = SelectionValue::default();
 
-    for (list_ref, children, layout, corner_style) in iter {
+    for (list_ref, children, layout, corner_style) in one_or_all(&mut lists, list_id.0) {
         let Some(children) = children else {
             continue;
         };
@@ -1777,13 +1772,9 @@ fn theme_item_labels(
     disabled: Query<(), With<InteractionDisabled>>,
     theme: Res<Theme>,
 ) {
-    let it = if let Some(item_label_ref) = item_label.as_ref() {
-        Either::Left(item_labels.get_mut(*item_label_ref).into_iter())
-    } else {
-        Either::Right(item_labels.iter_mut())
-    };
-
-    for (mut text_color, mut text_font, is_header, child_of) in it {
+    for (mut text_color, mut text_font, is_header, child_of) in
+        one_or_all(&mut item_labels, item_label.0)
+    {
         let row = child_of.map(ChildOf::parent);
         let list = row
             .and_then(|row| rows.get(row).ok())
@@ -1836,29 +1827,26 @@ fn theme_lists(
         With<List>,
     >,
 ) {
-    let theme_list = |current: &mut Mut<Node>,
-                      bg: &mut BackgroundColor,
-                      bc: &mut BorderColor,
-                      spacing: &mut AppSpacing,
-                      layout: ListLayout,
-                      corner_style: CornerStyle| {
-        let mut node = current.clone();
-        node.border = match corner_style {
+    for (mut node, mut background, mut border, mut spacing, layout, corner_style) in
+        one_or_all(&mut lists, list.0)
+    {
+        let mut wanted = node.clone();
+        wanted.border = match *corner_style {
             CornerStyle::FollowLayout | CornerStyle::None => UiRect::all(theme.border_thickness),
             CornerStyle::Tabs | CornerStyle::Separated => UiRect::ZERO,
         };
-        if matches!(corner_style, CornerStyle::Separated) {
-            bg.0 = Color::NONE;
-            separate(&mut node, spacing);
+        if matches!(*corner_style, CornerStyle::Separated) {
+            background.0 = Color::NONE;
+            separate(&mut wanted, &mut spacing);
         } else {
-            bg.0 = theme.colors().background_primary;
-            join(&mut node, spacing);
+            background.0 = theme.colors().background_primary;
+            join(&mut wanted, &mut spacing);
         }
-        bc.set_all(theme.colors().border);
+        border.set_all(theme.colors().border);
 
-        let radius = match corner_style {
+        let radius = match *corner_style {
             CornerStyle::FollowLayout => BorderRadius::all(theme.control_radius),
-            CornerStyle::Tabs => match layout {
+            CornerStyle::Tabs => match *layout {
                 ListLayout::Vertical | ListLayout::VerticalGrid { .. } => {
                     BorderRadius::left(theme.control_radius)
                 }
@@ -1866,34 +1854,8 @@ fn theme_lists(
             },
             CornerStyle::None | CornerStyle::Separated => BorderRadius::all(Val::Px(0.0)),
         };
-        node.border_radius = radius;
-        current.set_if_neq(node);
-    };
-
-    if let Some(list_id) = *list {
-        if let Ok((mut node, mut bg, mut bc, mut spacing, layout, corner_style)) =
-            lists.get_mut(list_id)
-        {
-            theme_list(
-                &mut node,
-                &mut bg,
-                &mut bc,
-                &mut spacing,
-                *layout,
-                *corner_style,
-            );
-        }
-    } else {
-        for (mut node, mut bg, mut bc, mut spacing, layout, corner_style) in &mut lists {
-            theme_list(
-                &mut node,
-                &mut bg,
-                &mut bc,
-                &mut spacing,
-                *layout,
-                *corner_style,
-            );
-        }
+        wanted.border_radius = radius;
+        node.set_if_neq(wanted);
     }
 }
 

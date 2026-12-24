@@ -20,12 +20,11 @@ use bevy::prelude::*;
 use bevy::ui::InteractionDisabled;
 use bevy::ui_widgets::Activate;
 use bevy::window::SystemCursorIcon;
-use itertools::Either;
 
 use crate::glyph_images::{GLYPH_SIZE, GlyphKey, box_distance, from_distance, shared};
 use crate::icon_button::{IconButton, IconButtonSize};
 use crate::scroll_area::OwnsTouchDrag;
-use crate::theme::Theme;
+use crate::theme::{Theme, one_or_all};
 use crate::tooltip::NoLongPress;
 
 use crate::HoverLock;
@@ -693,13 +692,7 @@ fn theme_numeric_stepper(
         });
     }
 
-    let it = if let Some(numeric_stepper_ref) = numeric_stepper_ref.as_ref() {
-        Either::Left(numeric_steppers.get_mut(*numeric_stepper_ref).into_iter())
-    } else {
-        Either::Right(numeric_steppers.iter_mut())
-    };
-
-    for (mut node, mut border_color) in it {
+    for (mut node, mut border_color) in one_or_all(&mut numeric_steppers, numeric_stepper_ref.0) {
         let mut wanted = node.clone();
         wanted.column_gap = Val::Px(10.0);
         wanted.border = UiRect::all(theme.border_thickness);

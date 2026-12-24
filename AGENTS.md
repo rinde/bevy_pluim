@@ -179,9 +179,9 @@ here, the rest there or in the `docs/design/` file on its subject.
 - **Widgets observe `MouseEvent`, not raw pointer events.** The exceptions are the producer in
   `lib.rs` and guards that hold back a Bevy headless observer (`list.rs`, `tab_bar.rs`,
   `primary_press.rs`); add no others ([more](docs/design/pointer-and-buttons.md#mouse-events)).
-- **Styling comes from `Res<Theme>`** through a `theme_*` system; a restyle writes only what
-  differs, and a theme change keeps the hover and press look
-  ([how](docs/conventions.md#styling-comes-from-restheme)).
+- **Styling comes from `Res<Theme>`** through a `theme_*` system, which takes its entities from
+  `theme::one_or_all`; a restyle writes only what differs, and a theme change keeps the hover and
+  press look ([how](docs/conventions.md#styling-comes-from-restheme)).
 - **Every widget works with touch**, without testing for it: `MouseEvent::hovered()` alone tells
   a finger from the mouse ([touch](docs/design/pointer-and-buttons.md#touch-793-795)). Each
   interactive gallery group has a `*_touch*.ron` scenario ([testing](docs/testing.md#writing-a-scenario)).
