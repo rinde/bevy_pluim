@@ -9,6 +9,7 @@ use bevy::a11y::AccessibilityNode;
 use bevy::input_focus::{FocusCause, InputFocus, InputFocusVisible};
 use bevy::picking::pointer::PointerId;
 use bevy::prelude::*;
+use bevy::text::{LineBreak, TextLayout};
 use bevy::time::TimeUpdateStrategy;
 use bevy::ui_widgets::Activate;
 use bevy::window::PrimaryWindow;
@@ -34,6 +35,67 @@ fn message(app: &App, toast: Entity) -> String {
         .unwrap()
         .0
         .clone()
+}
+
+fn message_layout(app: &App, toast: Entity) -> (Justify, LineBreak) {
+    let layout = app
+        .world()
+        .get::<TextLayout>(refs_of(app, toast).text())
+        .unwrap();
+    (layout.justify, layout.linebreak)
+}
+
+#[test]
+fn a_text_layout_on_a_toast_reaches_its_message() {
+    let (mut app, root) = toast_app();
+    let layout = TextLayout::new(Justify::Center, LineBreak::AnyCharacter);
+    let toast = app
+        .world_mut()
+        .spawn((Toast::new("Saved"), layout, ChildOf(root)))
+        .id();
+    app.update();
+    assert_eq!(
+        message_layout(&app, toast),
+        (Justify::Center, LineBreak::AnyCharacter)
+    );
+
+    app.world_mut()
+        .entity_mut(toast)
+        .insert(TextLayout::justify(Justify::Right));
+    app.update();
+    assert_eq!(message_layout(&app, toast).0, Justify::Right);
+
+    app.world_mut()
+        .entity_mut(toast)
+        .insert(Toast::new("Saved again"));
+    app.update();
+    assert_eq!(message_layout(&app, toast).0, Justify::Right);
+
+    app.world_mut().entity_mut(toast).remove::<TextLayout>();
+    app.update();
+    assert_eq!(
+        message_layout(&app, toast),
+        (TextLayout::default().justify, LineBreak::WordOrCharacter)
+    );
+}
+
+#[test]
+fn a_toast_without_a_text_layout_leaves_the_one_on_its_message() {
+    let (mut app, root) = toast_app();
+    let toast = app
+        .world_mut()
+        .spawn((Toast::new("Saved"), ChildOf(root)))
+        .id();
+    app.update();
+    let text = refs_of(&app, toast).text();
+    app.world_mut()
+        .entity_mut(text)
+        .insert(TextLayout::justify(Justify::Center));
+    app.world_mut()
+        .entity_mut(toast)
+        .insert(Toast::new("Saved again"));
+    app.update();
+    assert_eq!(message_layout(&app, toast).0, Justify::Center);
 }
 
 #[test]

@@ -278,6 +278,27 @@ pub(crate) enum PopupPhase {
 #[derive(Component, Debug, Copy, Clone)]
 pub(crate) struct AtPoint(pub(crate) Vec2);
 
+/// Gives a newly built combo its `refs` and `parts`, in the [`ComboState`] the app spawned it with,
+/// else closed. A disabled combo is closed.
+pub(crate) fn insert_parts(
+    commands: &mut Commands,
+    combo: Entity,
+    refs: impl Bundle,
+    parts: PopupParts,
+) {
+    commands
+        .entity(combo)
+        .queue(move |mut combo: EntityWorldMut| {
+            let state = combo
+                .get::<ComboState>()
+                .copied()
+                .filter(|_| !combo.contains::<InteractionDisabled>())
+                .unwrap_or(ComboState::Closed);
+            // Inserted together: `ComboState`'s hook needs the parts to open the popup.
+            combo.insert((state, refs, parts));
+        });
+}
+
 /// Toggles `combo` when its button activates.
 pub(crate) fn toggle_on_activate(
     combo: Entity,

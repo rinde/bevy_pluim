@@ -59,6 +59,8 @@ pub(crate) struct InitialFocus(pub(crate) Entity);
 /// trigger [`ModalClosed`]; a click on the backdrop does not. The app spawns contents into the
 /// panel named by [`ModalRefs`], and opens or closes it with [`ModalState`].
 ///
+/// A [`TabGroup`] of the app inside a modal is not supported: Tab does not reach its controls.
+///
 /// Immutable: insert a new value to change the panel.
 ///
 /// ```compile_fail

@@ -2,6 +2,7 @@
 
 use crate::helpers::{headless_app, press_key_on, settle};
 use bevy::a11y::AccessibilityNode;
+use bevy::input_focus::tab_navigation::TabGroup;
 use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
@@ -261,4 +262,73 @@ fn an_escape_on_the_dialog_closes_a_popup_the_focus_has_left_before_the_modal() 
         app.world().get::<ModalState>(modal),
         Some(&ModalState::Open)
     );
+}
+
+/// A modal with two buttons in a node of its body, and one button behind it under the root.
+fn modal_with_wrapped_buttons(group: Option<TabGroup>) -> (App, Entity, [Entity; 2]) {
+    let mut app = headless_app();
+    app.world_mut().spawn((Window::default(), PrimaryWindow));
+    let root = app.world_mut().spawn(Node::default()).id();
+    let modal = app
+        .world_mut()
+        .spawn((Modal::new(Panel::new("T")), ChildOf(root)))
+        .id();
+    app.world_mut()
+        .spawn((PushButton::from_label("Behind"), ChildOf(root)));
+    settle(&mut app);
+    let panel = app.world().get::<ModalRefs>(modal).unwrap().panel();
+    let body = app.world().get::<PanelRefs>(panel).unwrap().body();
+    let wrapper = app.world_mut().spawn((Node::default(), ChildOf(body))).id();
+    if let Some(group) = group {
+        app.world_mut().entity_mut(wrapper).insert(group);
+    }
+    let buttons = ["B1", "B2"].map(|label| {
+        app.world_mut()
+            .spawn((PushButton::from_label(label), ChildOf(wrapper)))
+            .id()
+    });
+    settle(&mut app);
+    (app, panel, buttons)
+}
+
+fn tab(app: &mut App) -> Option<Entity> {
+    press_key_on(app, KeyCode::Tab);
+    settle(app);
+    focus_of(app)
+}
+
+#[test]
+fn tab_and_shift_tab_cycle_through_the_controls_in_a_plain_node_of_a_modal() {
+    let (mut app, panel, [b1, b2]) = modal_with_wrapped_buttons(None);
+    assert_eq!(focus_of(&app), Some(panel));
+
+    for expected in [b1, b2, b1] {
+        assert_eq!(tab(&mut app), Some(expected));
+    }
+    press_key_on(&mut app, KeyCode::ShiftLeft);
+    for expected in [b2, b1] {
+        assert_eq!(tab(&mut app), Some(expected));
+    }
+}
+
+// Fails once Bevy lists a group nested in a modal one: then drop the limit from the docs.
+#[test]
+fn a_tab_group_of_the_app_inside_a_modal_is_not_reached_by_tab() {
+    let (mut app, panel, [b1, _]) = modal_with_wrapped_buttons(Some(TabGroup::new(0)));
+    for shift in [false, true] {
+        if shift {
+            press_key_on(&mut app, KeyCode::ShiftLeft);
+        }
+        assert_eq!(tab(&mut app), Some(panel));
+
+        app.world_mut()
+            .get_resource_mut::<InputFocus>()
+            .unwrap()
+            .set(b1, FocusCause::Navigated);
+        settle(&mut app);
+        assert_eq!(focus_of(&app), Some(b1));
+        // Past the group Tab leaves the modal, which takes the focus back and keeps it.
+        let visited: Vec<_> = (0..3).map(|_| tab(&mut app)).collect();
+        assert_eq!(visited.last(), Some(&Some(panel)), "{visited:?}");
+    }
 }

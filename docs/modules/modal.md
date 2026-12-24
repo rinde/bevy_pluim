@@ -29,6 +29,7 @@ Read this before changing `src/modal.rs`. When the module's behavior changes, up
 
 - A modal `TabGroup`: Tab and Shift+Tab cycle inside, and the UI root's group skips it.
 - The one exception is the [buttons of the showing toasts](toast.md#action-and-close-button), which join the cycle of the top modal after its own stops. `tab_through_toasts` takes Tab at the modal or the toast, only where it would pass from one to the other, so a widget that keeps Tab for itself still gets it first.
+- A `TabGroup` of the app inside is [not supported](../design/keyboard-focus.md#tab-groups-of-the-app): Tab does not reach its controls.
 - Opening remembers `InputFocus` and moves it to the panel. Closing or despawning restores it, unless the app moved it elsewhere, and clears it if that entity is gone.
 - While a modal shows, focus cleared or set outside the top one is moved back to its panel before keys are dispatched; a button of a toast beside it keeps it.
 - A press on something that takes no focus focuses the panel, except in a popup (`Float`).
