@@ -1,6 +1,7 @@
 //! `Tooltip`: a small popup with a short text on a node that is hovered or held, or has the
 //! keyboard focus in it.
 
+use accesskit::Role;
 use bevy::a11y::{AccessibilityNode, AccessibilitySystems};
 use bevy::ecs::entity::EntityHashSet;
 use bevy::ecs::system::SystemParam;
@@ -78,8 +79,9 @@ impl Plugin for TooltipPlugin {
 /// popup. Insert a `Tooltip` again to change the text.
 ///
 /// The text is also the description of the node's accessibility node, unless it repeats the label
-/// or something else has described the node. On a widget that takes the focus on a part of its own,
-/// such as a `Combo` or a `TextField`, it describes that part.
+/// (or the value of a `Role::Label` node) or something else has described the node. On a widget
+/// that takes the focus on a part of its own, such as a `Combo` or a `TextField`, it describes that
+/// part.
 #[derive(Component, Clone, Debug, PartialEq, Eq, Reflect)]
 #[reflect(Component)]
 #[require(Hovered, TooltipClock)]
@@ -645,7 +647,15 @@ fn sync_accessibility(
         let ours = written.is_some_and(|written| current == Some(written.0.as_str()));
         let wanted = tooltip
             .map(|tooltip| tooltip.text.as_str())
-            .filter(|text| !text.is_empty() && node.label() != Some(*text));
+            .filter(|&text| {
+                // A text node carries its text as the value, in upper case for an overline.
+                let repeats = node.label() == Some(text)
+                    || node.role() == Role::Label
+                        && node
+                            .value()
+                            .is_some_and(|value| value == text || value == text.to_uppercase());
+                !text.is_empty() && !repeats
+            });
         match wanted {
             Some(text) if current.is_none() || ours => {
                 if current != Some(text) {

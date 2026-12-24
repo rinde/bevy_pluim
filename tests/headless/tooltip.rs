@@ -21,9 +21,12 @@ use bevy_pluim::UiRoot;
 use bevy_pluim::badge::Badge;
 use bevy_pluim::color_palette_combo::{ColorPaletteCombo, ColorPaletteComboRefs};
 use bevy_pluim::combo::{Combo, ComboRefs};
+use bevy_pluim::ellipsis_label::EllipsisLabel;
 use bevy_pluim::filter_combo::{FilterCombo, FilterComboRefs};
 use bevy_pluim::float::Float;
 use bevy_pluim::icon_button::{IconButton, IconButtonSize};
+use bevy_pluim::kbd::Kbd;
+use bevy_pluim::label::Label;
 use bevy_pluim::list::{ItemView, List};
 use bevy_pluim::modal::{Modal, ModalRefs, ModalState};
 use bevy_pluim::numeric_stepper::{NumericStepper, Value};
@@ -484,6 +487,64 @@ fn a_tooltip_that_repeats_the_label_describes_nothing() {
     app.update();
     assert_eq!(access_of(&app, button).1.as_deref(), Some("Resume"));
     assert_eq!(description(&app, button), None);
+}
+
+#[test]
+fn a_tooltip_that_repeats_a_text_nodes_value_describes_nothing() {
+    let mut app = headless_app();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let key = app
+        .world_mut()
+        .spawn((Kbd::new("Trains"), Tooltip::new("Trains"), ChildOf(root)))
+        .id();
+    let ellipsis = app
+        .world_mut()
+        .spawn((
+            EllipsisLabel::new(Label::regular("Trains")),
+            Tooltip::new("Trains"),
+            ChildOf(root),
+        ))
+        .id();
+    app.update();
+    app.update();
+    for node in [key, ellipsis] {
+        assert_eq!(access_of(&app, node).2.as_deref(), Some("Trains"));
+        assert_eq!(description(&app, node), None);
+    }
+
+    app.world_mut().entity_mut(key).insert(Kbd::new("Buses"));
+    app.world_mut()
+        .entity_mut(ellipsis)
+        .insert(EllipsisLabel::new(Label::regular("Buses")));
+    app.update();
+    app.update();
+    for node in [key, ellipsis] {
+        assert_eq!(description(&app, node).as_deref(), Some("Trains"));
+        app.world_mut()
+            .entity_mut(node)
+            .insert(Tooltip::new("Buses"));
+    }
+    app.update();
+    for node in [key, ellipsis] {
+        assert_eq!(description(&app, node), None);
+    }
+}
+
+#[test]
+fn a_tooltip_that_repeats_a_value_of_another_role_still_describes_it() {
+    let mut app = headless_app();
+    let mut node = accesskit::Node::new(accesskit::Role::TextInput);
+    node.set_value("Trains");
+    let node = app
+        .world_mut()
+        .spawn((
+            Node::default(),
+            AccessibilityNode::from(node),
+            Tooltip::new("Trains"),
+        ))
+        .id();
+    app.update();
+    assert_eq!(description(&app, node).as_deref(), Some("Trains"));
 }
 
 #[test]
