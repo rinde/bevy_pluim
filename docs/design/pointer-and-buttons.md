@@ -178,5 +178,6 @@ every one of the app: a secondary or middle press leaves no `Pressed`, fires no 
 or without `ActivateOnPress`), moves no slider and pages or drags no scroll bar. The same goes
 for a primary press on a widget while another button is held on it, and another button that
 starts to drag during a primary drag ends that drag. A button whose press another button ends looks
-released. A list row and a scroll thumb stay held: another button's press or release leaves their
+released, and a primary press while another button is held does not look pressed, on a scroll
+thumb too. A list row and a scroll thumb stay held: another button's press or release leaves their
 pressed look.

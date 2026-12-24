@@ -1,12 +1,11 @@
 //! Which pointer buttons activate a headless button.
 
 use crate::helpers::{
-    Activations, background, click_with, headless_app, headless_app_with, pointer_location,
+    Activations, background, click_with, headless_app, headless_app_with, hold,
     pointer_over_or_out, press_with, real_input, release_with, spawn_push_button, wheel_app,
 };
-use bevy::picking::backend::HitData;
 use bevy::picking::events::PointerState;
-use bevy::picking::pointer::{Location, PointerAction, PointerButton, PointerId};
+use bevy::picking::pointer::{PointerAction, PointerButton, PointerId};
 use bevy::prelude::*;
 use bevy::ui::{InteractionDisabled, Pressed};
 use bevy::ui_widgets::{Activate, ActivateOnPress, Button, UiWidgetsPlugins};
@@ -17,10 +16,6 @@ use bevy_pluim::push_button::PushButton;
 use bevy_pluim::theme::DEFAULT_LIGHT_THEME_COLORS;
 
 const OTHERS: [PointerButton; 2] = [PointerButton::Secondary, PointerButton::Middle];
-
-fn hit() -> HitData {
-    HitData::new(Entity::PLACEHOLDER, 0.0, None, None)
-}
 
 /// Bevy's picking emits `Click` before `Release`.
 fn tap_with(app: &mut App, target: Entity, button: PointerButton, pointer: PointerId) {
@@ -155,6 +150,54 @@ fn a_button_whose_press_another_button_ends_looks_released_and_does_not_activate
 }
 
 #[test]
+fn a_primary_press_while_another_button_is_held_does_not_look_pressed() {
+    let mut app = headless_app();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let world = app.world_mut();
+    let targets = [
+        world.spawn(PushButton::from_label("Go")).id(),
+        world
+            .spawn(IconButton::new(
+                Handle::default(),
+                "Go",
+                IconButtonSize::Regular,
+            ))
+            .id(),
+        world.spawn(Link::new("Go")).id(),
+        world.spawn(ColorPushButton::new(Color::BLACK)).id(),
+    ];
+    for target in targets {
+        world.entity_mut(target).insert(ChildOf(root));
+    }
+    app.update();
+    app.update();
+
+    for target in targets {
+        for button in OTHERS {
+            pointer_over_or_out(&mut app, target, true);
+            app.update();
+            let hovered = look(&app, target);
+            hold(&mut app, button, target);
+            press_with(&mut app, target, button, PointerId::Mouse);
+            press_with(&mut app, target, PointerButton::Primary, PointerId::Mouse);
+            app.update();
+            assert_eq!(look(&app, target), hovered, "{target}, {button:?}");
+
+            app.world_mut()
+                .get_resource_mut::<PointerState>()
+                .unwrap()
+                .clear(PointerId::Mouse);
+            release_with(&mut app, target, button, PointerId::Mouse);
+            release_with(&mut app, target, PointerButton::Primary, PointerId::Mouse);
+            press_with(&mut app, target, PointerButton::Primary, PointerId::Mouse);
+            app.update();
+            assert_ne!(look(&app, target), hovered, "the next press shows");
+            release_with(&mut app, target, PointerButton::Primary, PointerId::Mouse);
+        }
+    }
+}
+
+#[test]
 fn a_second_button_clicked_while_the_primary_one_holds_a_button_activates_nothing() {
     let (mut app, [push, _]) = buttons(true);
     press_with(&mut app, push, PointerButton::Primary, PointerId::Mouse);
@@ -176,17 +219,7 @@ fn a_primary_click_while_another_button_holds_a_button_or_its_child_activates_no
         .id();
     app.update();
     for held in [own, child, grandchild] {
-        let location: Location = pointer_location();
-        // What picking records for a press, which the events triggered here do not.
-        app.world_mut()
-            .get_resource_mut::<PointerState>()
-            .unwrap()
-            .get_mut(PointerId::Mouse, PointerButton::Secondary)
-            .pressing
-            .insert(
-                held,
-                (location, bevy::platform::time::Instant::now(), hit()),
-            );
+        hold(&mut app, PointerButton::Secondary, held);
         press_with(&mut app, own, PointerButton::Primary, PointerId::Mouse);
         click_with(&mut app, held, PointerButton::Secondary, PointerId::Mouse);
         release_with(&mut app, held, PointerButton::Secondary, PointerId::Mouse);
