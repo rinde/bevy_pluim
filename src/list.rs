@@ -1175,7 +1175,7 @@ fn keep_navigation_keys(
 }
 
 /// Moves the active row of a focused [`List`] for what the `ListBox` leaves out: held arrow
-/// keys (but for up and down a grid), Page Up and Page Down.
+/// keys (but for up and down a grid of cells), Page Up and Page Down.
 fn move_by_repeat_or_page(
     input: On<FocusedInput<KeyboardInput>>,
     focus: Res<InputFocus>,
@@ -1183,6 +1183,7 @@ fn move_by_repeat_or_page(
     lists: Query<(&ActiveDescendant, &ListLayout), With<List>>,
     children: Query<&Children>,
     items: Query<Has<Selected>, With<ListItem>>,
+    views: Query<(), With<ItemView>>,
     pages: Pages,
     mut commands: Commands,
 ) {
@@ -1194,9 +1195,15 @@ fn move_by_repeat_or_page(
         return;
     };
     let key = &input.event().input;
-    // `move_by_grid_row` moves up and down a grid.
+    // `move_by_grid_row` moves up and down a grid of cells.
     if matches!(layout, ListLayout::VerticalGrid { .. })
         && matches!(key.key_code, KeyCode::ArrowUp | KeyCode::ArrowDown)
+        && rows_are_cells(
+            list,
+            &children,
+            |e| views.contains(e),
+            |e| items.contains(e),
+        )
     {
         return;
     }
@@ -1249,6 +1256,7 @@ fn move_by_grid_row(
     lists: Query<(&ActiveDescendant, &ListLayout), With<List>>,
     children: Query<&Children>,
     views: Query<(Has<ListItem>, Has<Selected>), With<ItemView>>,
+    items: Query<(), With<ListItem>>,
     parents: Query<&ChildOf>,
     scrolled: Query<&ScrollPosition>,
     mut commands: Commands,
@@ -1266,6 +1274,14 @@ fn move_by_grid_row(
     let Ok((active, &ListLayout::VerticalGrid { columns })) = lists.get(list) else {
         return;
     };
+    if !rows_are_cells(
+        list,
+        &children,
+        |e| views.contains(e),
+        |e| items.contains(e),
+    ) {
+        return;
+    }
     // Every view takes a cell, but only a `ListItem` can be the active row.
     let cells: Vec<(Entity, bool, bool)> = children
         .get(list)
@@ -1310,6 +1326,22 @@ fn move_by_grid_row(
     }
     commands.entity(list).insert(ActiveDescendant(Some(row)));
     commands.trigger(ScrollIntoView { entity: row });
+}
+
+/// Whether every `ListItem` of a grid `list` is a direct [`ItemView`] child or inside one. If not,
+/// the rows have no known columns, and up and down step through them as left and right do.
+fn rows_are_cells(
+    list: Entity,
+    children: &Query<&Children>,
+    is_view: impl Fn(Entity) -> bool,
+    is_row: impl Fn(Entity) -> bool,
+) -> bool {
+    children
+        .get(list)
+        .into_iter()
+        .flatten()
+        .filter(|&&child| !is_view(child))
+        .all(|&child| !is_row(child) && !children.iter_descendants(child).any(&is_row))
 }
 
 /// The cell of a grid of `columns` in the nearest row past the one of `from` that has a pickable
