@@ -824,6 +824,7 @@ fn apply_text_field(
     mut placeholders: Query<(&mut Text, &mut Node, &ChildOf), Without<TextField>>,
     mut frames: Query<&mut Node, (Without<TextField>, Without<Text>)>,
     mut icons: Query<&mut ImageNode>,
+    focus: Res<InputFocus>,
     mut commands: Commands,
 ) {
     let Ok((text_field, refs, mut node)) = fields.get_mut(field.0) else {
@@ -890,6 +891,10 @@ fn apply_text_field(
             editable.pending_edits.clear();
             editable.editor.set_text(&text_field.value);
             editable.queue_edit(TextEdit::TextEnd(false));
+            // Show the start; Bevy scrolls back to the caret when the input takes the focus.
+            if focus.get() != Some(refs.input) {
+                editable.queue_edit(TextEdit::ScrollTo(Vec2::ZERO));
+            }
             input.composed_over = None;
         }
         input.value.clone_from(&text_field.value);
