@@ -8,14 +8,13 @@ use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::ui::{Checked, ComputedNode, InteractionDisabled, Pressed, UiTransform, Val2};
 use bevy::ui_widgets::Checkbox as HeadlessCheckbox;
-use itertools::Either;
 
 use crate::HoverLock;
 use crate::button::{ButtonState, restyle_on};
 use crate::checkbox::{StaleToggles, on_value_change};
 use crate::focus::{AccessibilitySync, TabStop, sync_label};
 use crate::indicator::{INDICATOR_RATE, INDICATOR_SNAP};
-use crate::theme::{Theme, ThemeColors};
+use crate::theme::{Theme, ThemeColors, one_or_all};
 
 /// Registers the systems and observers of [`Switch`].
 #[derive(Copy, Clone, Debug)]
@@ -270,12 +269,9 @@ fn theme_switches(
     >,
     mut commands: Commands,
 ) {
-    let it = if let Some(switch) = switch.as_ref() {
-        Either::Left(switches.get_mut(*switch).into_iter())
-    } else {
-        Either::Right(switches.iter_mut())
-    };
-    for (refs, hovered, mut background, checked, pressed, disabled) in it {
+    for (refs, hovered, mut background, checked, pressed, disabled) in
+        one_or_all(&mut switches, switch.0)
+    {
         let state = ButtonState {
             disabled,
             pressed,

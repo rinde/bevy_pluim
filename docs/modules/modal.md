@@ -21,7 +21,7 @@ Read this before changing `src/modal.rs`. When the module's behavior changes, up
 ## Pointer and touch
 
 - A `FixedNode` the size of the window that blocks picking, so nothing behind is hovered, pressed, panned or wheeled.
-- `GlobalZIndex` 900, one more per stacked modal: above the app's UI, below popups and tooltips (1000) and toasts (1100).
+- `GlobalZIndex` 900, one more per stacked modal: above the app's UI, below popups (1000), toasts (1100) and tooltips (1150).
 - Opening closes every combo popup open outside it; a popover outside closes as the focus leaves it.
 
 ## Focus

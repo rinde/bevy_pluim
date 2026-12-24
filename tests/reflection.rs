@@ -40,7 +40,7 @@ use bevy_pluim::icon_button::{IconButton, ToggleState};
 use bevy_pluim::kbd::Kbd;
 use bevy_pluim::label::Label;
 use bevy_pluim::light_dark_toggle::{
-    LightDarkOption, LightDarkToggle, SystemTheme, ThemePreference,
+    LightDarkLabels, LightDarkOption, LightDarkToggle, SystemTheme, ThemePreference,
 };
 use bevy_pluim::line_badge::{LineBadge, LineBadgeSize};
 use bevy_pluim::link::Link;
@@ -165,6 +165,7 @@ fn the_widget_components_are_in_the_type_registry() {
         assert_component::<SegmentedControl>(registry);
         assert_component::<LightDarkToggle>(registry);
         assert_component::<LightDarkOption>(registry);
+        assert_component::<LightDarkLabels>(registry);
         assert_component::<SettingRow>(registry);
         assert_component::<SettingRows>(registry);
         assert_component::<Segment>(registry);

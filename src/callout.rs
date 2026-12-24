@@ -5,10 +5,9 @@ use bevy::ecs::world::DeferredWorld;
 use bevy::prelude::*;
 use bevy::text::TextLayoutInfo;
 use bevy::ui::ComputedNode;
-use itertools::Either;
 
 use crate::float::{Float, UiViewport, WINDOW_MARGIN, fit_at_point};
-use crate::theme::{Theme, ThemeColors};
+use crate::theme::{Theme, ThemeColors, one_or_all};
 
 /// The widest a callout grows before its text wraps, in logical pixels.
 const MAX_WIDTH: f32 = 320.0;
@@ -229,16 +228,11 @@ fn theme_callouts(
     >,
     mut spans: Query<(&CalloutSpanTone, &mut TextFont, &mut TextColor), Without<Callout>>,
 ) {
-    let iter = if let Some(callout_id) = callout_id.as_ref() {
-        Either::Left(callouts.get_mut(*callout_id).into_iter())
-    } else {
-        Either::Right(callouts.iter_mut())
-    };
     let colors = theme.colors();
     let font = text_font(&theme);
     let border = UiRect::all(theme.border_thickness);
     for (mut node, mut background, mut border_color, mut text_font, mut text_color, children) in
-        iter
+        one_or_all(&mut callouts, callout_id.0)
     {
         if node.border != border {
             node.border = border;

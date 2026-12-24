@@ -20,12 +20,13 @@ use crate::combo::{
 use crate::float::Float;
 use crate::focus::{
     AccessibilitySync, FOCUS_RING_OFFSET, FOCUS_RING_REACH, FOCUS_RING_WIDTH, Unreachable, node_id,
-    sync_controls, sync_role, sync_value,
+    sync_controls, sync_label, sync_role, sync_value,
 };
 use crate::glyph_images::{GlyphKey, shared};
 use crate::icon::Icon;
 use crate::list::{
-    CornerStyle, HeaderRow, ItemView, ItemViewCreator, ItemViewSpawner, List, OwnsPointer,
+    CornerStyle, HeaderRow, ItemView, ItemViewCreator, ItemViewSpawner, List, ListDormant,
+    OwnsPointer,
 };
 use crate::popup::{self, ComboNames, PopupKind, PopupParts, ValueChanges};
 use crate::push_button::{NoDefaultHover, PushButton, PushButtonLabel, PushButtonRefs};
@@ -33,7 +34,7 @@ use crate::scroll_area::popup_scroll_bar;
 use crate::select::{ChangedItems, Item, PickedFor, Selection, SelectionParam, SelectionValue};
 use crate::stack_in_column;
 use crate::text_field::{OwnKeys, TextField, TextFieldChange, TextFieldRefs};
-use crate::theme::Theme;
+use crate::theme::{Theme, one_or_all};
 
 /// Registers the systems and observers of [`FilterCombo`].
 #[derive(Debug, Copy, Clone)]
@@ -56,7 +57,10 @@ impl Plugin for FilterComboPlugin {
             PostUpdate,
             (
                 sync_accessibility.in_set(AccessibilitySync),
-                keep_active_in_view.after(UiSystems::PostLayout),
+                keep_active_in_view
+                    .after(UiSystems::PostLayout)
+                    // While placing, the list is not yet capped and would be scrolled to its top.
+                    .before(popup::place_opened_popups),
             ),
         )
         .add_observer(on_state)
@@ -76,22 +80,30 @@ const SEARCH_NAME: &str = "Search";
 /// Also the padding of the separated list, which scroll-into-view includes.
 const POPUP_PADDING: f32 = 6.0;
 
+/// The room scroll-into-view leaves around a row: the list's padding counts as part of it.
+pub(crate) const fn reveal_room() -> f32 {
+    POPUP_PADDING.max(FOCUS_RING_REACH)
+}
+
 /// Frames the active option is kept in view after a change: layout moves it a frame later.
 const SETTLE_FRAMES: u8 = 3;
 
 /// A button that opens a popup with a search box and a [`List`] of the options it filters.
 ///
 /// Used like a [`Combo`](crate::combo::Combo). Filtering hides rows only: the [`Selection`] and
-/// its items are never changed.
+/// its items are never changed. Insert a new value to change its texts.
+///
+/// The popup's rows exist only while it is open, and it shows one frame after opening, once laid
+/// out.
 ///
 /// # Custom views
 ///
-/// An [`ItemViewCreator`] put with the combo fills each option of the popup, and the button while
-/// an item is selected, through the creator system: the button shows the creator's view of the
-/// selected item in place of its text, and the placeholder text while nothing is selected. The
-/// filter and the accessible value still read the [`Item<String>`] text of each item, so give an
-/// item the words a person would type to find it. Put the creator with the combo: a later one is
-/// not picked up.
+/// An [`ItemViewCreator`] put with the combo fills each option of the popup at each opening, and
+/// the button while an item is selected, through the creator system: the button shows the
+/// creator's view of the selected item in place of its text, and the placeholder text while
+/// nothing is selected. The filter and the accessible value still read the [`Item<String>`] text
+/// of each item, so give an item the words a person would type to find it. Put the creator with
+/// the combo: a later one is not picked up.
 ///
 /// # Keyboard
 ///
@@ -112,10 +124,16 @@ const SETTLE_FRAMES: u8 = 3;
     OwnsPointer,
 )]
 pub struct FilterCombo {
-    /// The accessible name of the combo; the search box is named "Search" without one.
+    /// The accessible name of the combo and of its search box.
     ///
     /// An [`AccessibleLabel`] on the combo takes precedence.
     pub name: Option<String>,
+    /// The text of the empty search box, "Search.." by default.
+    pub search_placeholder: Option<String>,
+    /// The accessible name of the search box of a combo without a name, "Search" by default.
+    pub search_name: Option<String>,
+    /// The text shown when no option matches, "No matching items" by default.
+    pub no_matches_text: Option<String>,
 }
 
 impl FilterCombo {
@@ -126,10 +144,35 @@ impl FilterCombo {
         self
     }
 
+    /// The same combo with `placeholder` in its empty search box.
+    #[must_use]
+    pub fn with_search_placeholder(mut self, placeholder: impl Into<String>) -> Self {
+        self.search_placeholder = Some(placeholder.into());
+        self
+    }
+
+    /// The same combo with `name` as the accessible name of its search box while it has no name.
+    #[must_use]
+    pub fn with_search_name(mut self, name: impl Into<String>) -> Self {
+        self.search_name = Some(name.into());
+        self
+    }
+
+    /// The same combo with `text` shown when no option matches.
+    #[must_use]
+    pub fn with_no_matches_text(mut self, text: impl Into<String>) -> Self {
+        self.no_matches_text = Some(text.into());
+        self
+    }
+
+    fn no_matches(&self) -> &str {
+        self.no_matches_text.as_deref().unwrap_or(NO_MATCHES_TEXT)
+    }
+
     fn on_add(mut world: DeferredWorld, context: HookContext) {
         let root = context.entity;
         stack_in_column(&mut world, root);
-        let combo_name = world.get::<Self>(root).and_then(|combo| combo.name.clone());
+        let config = world.get::<Self>(root).cloned().unwrap_or_default();
         let placeholder = world
             .get::<ComboPlaceholder>(root)
             .map_or_else(|| PLACEHOLDER_TEXT.to_string(), |p| p.0.clone());
@@ -193,7 +236,7 @@ impl FilterCombo {
             .id();
         let field = commands
             .spawn((
-                search_field(combo_name.as_deref()),
+                search_field(&config, None),
                 FilterPart(root),
                 ChildOf(popup),
             ))
@@ -207,6 +250,7 @@ impl FilterCombo {
                 FilterPart(root),
                 PickedFor(root),
                 Unreachable,
+                ListDormant,
                 Node {
                     overflow: Overflow::scroll_y(),
                     min_height: Val::Px(0.0),
@@ -222,7 +266,7 @@ impl FilterCombo {
         let empty = commands
             .spawn((
                 Name::new("FilterComboEmpty"),
-                Text::new(NO_MATCHES_TEXT),
+                Text::new(config.no_matches()),
                 FilterEmpty,
                 FilterPart(root),
                 Node {
@@ -230,7 +274,7 @@ impl FilterCombo {
                     padding: UiRect::axes(Val::Px(12.0), Val::Px(10.0)),
                     ..default()
                 },
-                empty_accessibility(),
+                empty_accessibility(config.no_matches()),
                 ChildOf(popup),
             ))
             .id();
@@ -251,7 +295,7 @@ impl FilterCombo {
     fn on_insert(mut world: DeferredWorld, context: HookContext) {
         world
             .commands()
-            .run_system_cached_with(apply_name, context.entity);
+            .run_system_cached_with(apply_texts, context.entity);
     }
 }
 
@@ -347,17 +391,26 @@ struct Parts {
     value: Option<Entity>,
 }
 
-fn search_field(name: Option<&str>) -> TextField {
+fn search_field(combo: &FilterCombo, label: Option<&AccessibleLabel>) -> TextField {
+    let name = label
+        .map(|label| label.0.as_str())
+        .or(combo.name.as_deref())
+        .or(combo.search_name.as_deref());
     TextField::new("")
-        .with_placeholder(SEARCH_PLACEHOLDER)
+        .with_placeholder(
+            combo
+                .search_placeholder
+                .as_deref()
+                .unwrap_or(SEARCH_PLACEHOLDER),
+        )
         .with_name(name.unwrap_or(SEARCH_NAME))
         .with_min_width(Val::Px(0.0))
         .with_max_width(Val::Auto)
 }
 
-fn empty_accessibility() -> AccessibilityNode {
+fn empty_accessibility(text: &str) -> AccessibilityNode {
     let mut node = AccessNode::new(Role::Status);
-    node.set_label(NO_MATCHES_TEXT);
+    node.set_label(text);
     node.set_live(Live::Polite);
     AccessibilityNode::from(node)
 }
@@ -412,7 +465,7 @@ fn finish_setup(parts: In<Parts>, fields: Query<&TextFieldRefs>, mut commands: C
     commands.run_system_cached_with(theme_filter_combos, Some(root));
 }
 
-fn apply_name(
+fn apply_texts(
     root: In<Entity>,
     combos: Query<(
         &FilterCombo,
@@ -420,24 +473,22 @@ fn apply_name(
         &FilterState,
         Option<&AccessibleLabel>,
     )>,
+    mut empties: Query<(&mut Text, &mut AccessibilityNode), With<FilterEmpty>>,
     mut commands: Commands,
 ) {
     let Ok((combo, refs, filter, label)) = combos.get(root.0) else {
         return;
     };
-    let mut field = search_field(effective_name(combo, label));
+    let mut field = search_field(combo, label);
     // A new field sets its text, so hand it the query to keep it.
     field.value.clone_from(&filter.query);
     commands.entity(refs.field).insert(field);
-}
-
-fn effective_name<'a>(
-    combo: &'a FilterCombo,
-    label: Option<&'a AccessibleLabel>,
-) -> Option<&'a str> {
-    label
-        .map(|label| label.0.as_str())
-        .or(combo.name.as_deref())
+    if let Ok((mut text, mut node)) = empties.get_mut(refs.empty) {
+        if text.0 != combo.no_matches() {
+            combo.no_matches().clone_into(&mut text.0);
+        }
+        sync_label(&mut node, combo.no_matches());
+    }
 }
 
 fn on_insert_label(
@@ -447,7 +498,7 @@ fn on_insert_label(
 ) {
     let root = t.event().event_target();
     if combos.contains(root) {
-        commands.run_system_cached_with(apply_name, root);
+        commands.run_system_cached_with(apply_texts, root);
     }
 }
 
@@ -458,7 +509,7 @@ fn on_remove_label(
 ) {
     let root = t.event().event_target();
     if combos.contains(root) {
-        commands.run_system_cached_with(apply_name, root);
+        commands.run_system_cached_with(apply_texts, root);
     }
 }
 
@@ -495,7 +546,7 @@ fn on_state(
         };
         commands
             .entity(refs.field)
-            .insert(search_field(effective_name(combo, label)));
+            .insert(search_field(combo, label));
         commands.entity(root).insert(FilterDirty);
     } else {
         set_active(&mut commands, &mut filter, refs.input, None);
@@ -824,8 +875,7 @@ fn keep_active_in_view(
             let list_top = list_size
                 .y
                 .mul_add(-0.5, list_transform.translation.y * scale);
-            // The padding beside the first and last row counts as part of the row.
-            let room = POPUP_PADDING.max(FOCUS_RING_REACH);
+            let room = reveal_room();
             let top = row_top - list_top + position - room;
             let bottom = room.mul_add(2.0, top + row_size.y);
             if top < position {
@@ -1032,11 +1082,11 @@ fn style_active_options(
 fn theme_filter_combos(
     combo: In<Option<Entity>>,
     theme: Res<Theme>,
-    combos: Query<&FilterComboRefs>,
+    mut combos: Query<&FilterComboRefs>,
     mut popups: Query<(&mut Node, &mut BackgroundColor, &mut BorderColor), Without<FilterEmpty>>,
     mut empties: Query<(&mut TextColor, &mut TextFont), With<FilterEmpty>>,
 ) {
-    let mut theme_one = |refs: &FilterComboRefs| {
+    let theme_one = |refs: &FilterComboRefs| {
         if let Ok((mut node, mut background, mut border)) = popups.get_mut(refs.popup) {
             let width = UiRect::all(theme.border_thickness);
             if node.border != width {
@@ -1057,12 +1107,5 @@ fn theme_filter_combos(
             }
         }
     };
-    match combo.0 {
-        Some(combo) => {
-            if let Ok(refs) = combos.get(combo) {
-                theme_one(refs);
-            }
-        }
-        None => combos.iter().for_each(theme_one),
-    }
+    one_or_all(&mut combos, combo.0).for_each(theme_one);
 }

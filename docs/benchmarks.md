@@ -3,8 +3,9 @@
 `examples/bench.rs` measures what the widgets cost per frame and in memory,
 in a headless app (the tester's `HeadlessPlugins`: a virtual 1280 x 720
 window, fixed 1/60 s frames, picking and UI layout, no GPU, no rendering). It
-is part of #652; it is not run by `just ci` and asserts nothing, because a
-timing assertion on shared hardware is brittle.
+is part of #652. It asserts no timing, because a timing assertion on shared
+hardware is brittle; CI only checks that every workload still runs
+([below](#checking-that-the-workloads-run)).
 
 ## Running it
 
@@ -31,6 +32,18 @@ Heap allocation counts are not reported: a counting global allocator needs
 `unsafe`, which the crate forbids. Use `heaptrack` or `valgrind --tool=dhat`
 on the same binary (`target/release/examples/bench --workload NAME`) for those,
 and a Bevy `trace`/Tracy build for per-system time.
+
+## Checking that the workloads run
+
+```sh
+just bench-smoke
+```
+
+Runs the whole suite in the debug build with `--size 20 --frames 12`, after
+the usual warm-up, so it says nothing about speed. The `test` job of CI and
+`just ci` run it. A workload fails when its process crashes, or when it finds
+its own setup wrong (`tooltips-scrubbing` with a popup showing). The suite
+still runs the others, then names the failed ones and exits with an error.
 
 ## Workloads
 
@@ -84,6 +97,7 @@ and a Bevy `trace`/Tracy build for per-system time.
 | `palette-combos-idle` | 50 | closed `ColorPaletteCombo`s over the 242 Tailwind colors, nothing changing (#680) |
 | `combos-idle`, `filter-combos-idle` | 500 closed combos of 3 items | idle `Combo`s or `FilterCombo`s (#909) |
 | `long-combos-idle` | 50 | closed `Combo`s of 200 options each, nothing changing (#1110) |
+| `long-filter-combos-idle` | 50 | closed `FilterCombo`s of 200 options each, nothing changing (#1111) |
 | `palettes-idle` | 10 | `ColorPalette`s over the 242 Tailwind colors, nothing changing (#909) |
 | `theme-editors-idle` | 1 | `ThemeEditor`s with every popup closed, nothing changing (#680) |
 | `galleries-idle` | 500 `Gallery`s of 3 cards | idle frames of independent galleries (#661) |
@@ -188,7 +202,7 @@ spread (about 2.0 to 2.7 ms a frame, of which an empty frame is about 1.95 ms),
 so the system costs well under 50 us for 20 lists and the gate was not kept: it
 needed extra per-list state and change-detection queries for no measurable gain.
 The invalidation paths a gate would have to keep (idle frames, theme, selection,
-item text, added items) are covered by tests in `tests/scenarios.rs` so a later
+item text, added items) are covered by tests in `tests/scenarios/virtual_list.rs` so a later
 gate has a guard. Re-measure with the workloads above before adding one.
 
 ## NumericStepper value sync (#663)
@@ -792,7 +806,7 @@ The amended acceptance of #768 is: `indicators-animating` grows with the control
 moves writes no `Node` (`a_sliding_indicator_moves_by_transform_and_leaves_its_node_alone`). It is not
 a flat line in the control count, and the factor above the baseline is accepted, not
 within noise. The hide-time `UiTransform` reset is covered by
-`an_indicator_hidden_mid_slide_has_its_transform_back_at_rest` in `tests/scenarios.rs`, which slides an
+`an_indicator_hidden_mid_slide_has_its_transform_back_at_rest` in `tests/scenarios/indicator.rs`, which slides an
 indicator, clears the selection, and asserts `Display::None`, translation `Val2::ZERO` and scale
 `Vec2::ONE`.
 
@@ -940,3 +954,15 @@ Release build, 4 threads, the middle of three runs, before / after:
 | --- | --- | --- | --- | --- | --- |
 | `long-combos-idle` 50 | 402.1 / 33.8 | 14891 / 2104 | 21914 / 2803 | 31188 / 11186 | 175.7 / 8.1 |
 | `combos-idle` 500 | 197.5 / 125.1 | 8184 / 5610 | 11729 / 9724 | 12888 / 9886 | 59.6 / 35.6 |
+
+## Closed filter combo popups (#1111)
+
+A `FilterCombo` now does the same as a `Combo` (#1110): its list is dormant while
+the popup is closed.
+
+Release build, 4 threads, the middle of three runs, before / after:
+
+| Workload | Startup (ms) | Mean frame (us) | p95 (us) | Entities | Memory added (MiB) |
+| --- | --- | --- | --- | --- | --- |
+| `long-filter-combos-idle` 50 | 607.6 / 42.2 | 14866 / 2194 | 18250 / 2802 | 31864 / 11862 | 228.2 / 14.6 |
+| `filter-combos-idle` 500 | 292.4 / 205.0 | 8303 / 6029 | 10317 / 7443 | 18964 / 15962 | 109.8 / 77.8 |

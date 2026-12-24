@@ -5,9 +5,8 @@ use bevy::a11y::AccessibilityNode;
 use bevy::ecs::lifecycle::HookContext;
 use bevy::ecs::world::DeferredWorld;
 use bevy::prelude::*;
-use itertools::Either;
 
-use crate::theme::Theme;
+use crate::theme::{Theme, one_or_all};
 use crate::toast::Toast;
 
 /// Registers the systems and observers of [`Card`].
@@ -58,13 +57,9 @@ fn theme_cards(
         With<Card>,
     >,
 ) {
-    let iter = if let Some(card) = card.0 {
-        Either::Left(cards.get_mut(card).into_iter())
-    } else {
-        Either::Right(cards.into_iter())
-    };
-
-    for (mut node, mut background_color, mut border_color, mut box_shadow, is_toast) in iter {
+    for (mut node, mut background_color, mut border_color, mut box_shadow, is_toast) in
+        one_or_all(&mut cards, card.0)
+    {
         let mut wanted = node.clone();
         wanted.border = UiRect::all(theme.border_thickness);
         wanted.border_radius = BorderRadius::all(theme.panel_radius);

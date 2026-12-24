@@ -26,6 +26,10 @@ Read this before changing `src/theme.rs`. When the module's behavior changes, up
 
 - `font_size(px)` returns `FALLBACK_FONT_SIZE_PX` (15, in rem) for a non-finite, zero or negative size.
 
+## Restyling
+
+A `theme_*` system takes the one entity it was given, or all of them, through the crate-private `one_or_all`.
+
 ## Restyling text
 
 A `TextFont` write makes Bevy lay the whole tree out again. So every `theme_*` system of a widget with text uses `set_if_neq` on the whole `TextFont`, or compares the fields it owns, and a color-only change writes none. `TextColor` writes are not covered. A new widget follows the same rule.

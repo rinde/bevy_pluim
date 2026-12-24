@@ -22,14 +22,13 @@ use bevy::text::{
 };
 use bevy::ui::{InteractionDisabled, UiSystems};
 use bevy::ui_widgets::TextInput;
-use itertools::Either;
 
 use crate::focus::{
     AccessibilitySync, RingOn, RingTarget, TabStop, clear_label, sync_invalid, sync_label,
     sync_value,
 };
 use crate::icon::{Icon, IconColor};
-use crate::theme::Theme;
+use crate::theme::{Theme, one_or_all};
 
 /// Registers the systems of [`TextField`] and [`TextFieldError`].
 /// Needs Bevy's `TextInputPlugin` and `PointerFocusPlugin`, which `UiWidgetsPlugins` adds.
@@ -1146,12 +1145,6 @@ fn theme_text_fields(
     mut texts: Query<(&mut TextColor, &mut TextFont, Option<&mut TextCursorStyle>)>,
     mut commands: Commands,
 ) {
-    let iter = if let Some(field) = field.0 {
-        Either::Left(fields.get_mut(field).into_iter())
-    } else {
-        Either::Right(fields.iter_mut())
-    };
-
     let colors = theme.colors();
     let font = TextFont {
         font: theme.body_font.clone().into(),
@@ -1169,7 +1162,9 @@ fn theme_text_fields(
         font_size: Theme::font_size(theme.font_size_secondary),
         ..font.clone()
     };
-    for (refs, mut node, mut border, mut background, disabled, invalid) in iter {
+    for (refs, mut node, mut border, mut background, disabled, invalid) in
+        one_or_all(&mut fields, field.0)
+    {
         let radius = BorderRadius::all(theme.control_radius);
         if node.border_radius != radius {
             node.border_radius = radius;

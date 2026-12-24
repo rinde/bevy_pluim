@@ -66,7 +66,7 @@ use bevy_pluim::tailwind::COLORS;
 use bevy_pluim::text_field::{TextField, TextFieldChange, TextFieldCommit};
 use bevy_pluim::theme::Theme;
 use bevy_pluim::theme_editor::ThemeEditor;
-use bevy_pluim::toast::Toast;
+use bevy_pluim::toast::{Toast, ToastAction};
 use bevy_pluim::toolbar::{Tool, Toolbar, ToolbarLabels, ToolbarStyle};
 use bevy_pluim::tooltip::Tooltip;
 use bevy_pluim::virtual_list::{RowHeight, VirtualList, VirtualListHeaders};
@@ -2534,6 +2534,8 @@ fn tooltip(world: &mut World) {
 }
 
 fn toast(world: &mut World) {
+    world.init_resource::<Clicks>();
+    world.init_resource::<Undos>();
     let root = row_root(world);
     let raise = |text: &'static str| {
         move |_: On<Activate>, mut commands: Commands, roots: Query<Entity, With<UiRoot>>| {
@@ -2549,8 +2551,40 @@ fn toast(world: &mut World) {
             .observe(raise("Saved"));
         root.spawn(PushButton::from_label("Delete"))
             .observe(raise("Deleted 3 pieces"));
+        root.spawn(PushButton::from_label("Delete train"))
+            .observe(raise_answerable);
         spawn_theme_button(root);
+        // Under the toasts, to show that a press on one of them reaches it.
+        root.spawn((
+            PushButton::from_label("Under"),
+            Node {
+                position_type: PositionType::Absolute,
+                bottom: px(30),
+                left: px(0),
+                right: px(0),
+                ..default()
+            },
+        ))
+        .observe(|_: On<Activate>, mut clicks: ResMut<Clicks>| clicks.0 += 1);
     });
+}
+
+/// How often the action of a toast was taken.
+#[derive(Resource, Default, Reflect)]
+#[reflect(Resource)]
+pub struct Undos(pub u32);
+
+fn raise_answerable(_: On<Activate>, mut commands: Commands, roots: Query<Entity, With<UiRoot>>) {
+    for root in &roots {
+        let toast = Toast::new("Train deleted")
+            .with_action("Undo")
+            .dismissible()
+            .with_close_name("Dismiss")
+            .with_duration(1.0);
+        commands
+            .spawn((toast, ChildOf(root)))
+            .observe(|_: On<ToastAction>, mut undos: ResMut<Undos>| undos.0 += 1);
+    }
 }
 
 fn progress_bar(world: &mut World) {

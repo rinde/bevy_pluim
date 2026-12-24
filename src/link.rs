@@ -8,11 +8,10 @@ use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::ui::{InteractionDisabled, Pressed};
 use bevy::ui_widgets::Button;
-use itertools::Either;
 
 use crate::button::{ButtonState, changes_look, restyle_on, sync_button};
 use crate::focus::{AccessibilitySync, TabStop, sync_role};
-use crate::theme::{Theme, ThemeColors};
+use crate::theme::{Theme, ThemeColors, one_or_all};
 use crate::{HoverLock, MouseEvent};
 
 /// Registers the systems and observers of [`Link`].
@@ -197,12 +196,9 @@ fn theme_link(
     mut link_texts: Query<(&mut TextColor, &mut TextFont), With<LinkText>>,
     hover_lock: Res<HoverLock>,
 ) {
-    let it = if let Some(link_id) = link_id.as_ref() {
-        Either::Left(links.get_mut(*link_id).into_iter())
-    } else {
-        Either::Right(links.iter_mut())
-    };
-    for (mut link_bg, children, interaction_disabled, pressed, hovered) in it {
+    for (mut link_bg, children, interaction_disabled, pressed, hovered) in
+        one_or_all(&mut links, link_id.0)
+    {
         let (bg_color, link_color) = colors_for(
             theme.colors(),
             ButtonState::new(

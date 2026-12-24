@@ -8,11 +8,10 @@
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::ui_widgets::{ControlOrientation, Scrollbar};
-use itertools::Either;
 
 use super::{MIN_THUMB_LENGTH, ScrollBar, ScrollContents, ThumbData, ThumbFilter, theme_bar};
 use crate::HoverLock;
-use crate::theme::Theme;
+use crate::theme::{Theme, one_or_all};
 
 /// The vertical scroll bar of a popup that scrolls itself: a [`Combo`](crate::combo::Combo)'s
 /// or [`FilterCombo`](crate::filter_combo::FilterCombo)'s list capped to the window, or a
@@ -108,12 +107,7 @@ pub(super) fn theme_popup_scroll_bars(
     mut thumbs: Query<ThumbData, ThumbFilter>,
     hover_lock: Res<HoverLock>,
 ) {
-    let it = if let Some(bar) = bar.0 {
-        Either::Left(bars.get_mut(bar).into_iter())
-    } else {
-        Either::Right(bars.iter_mut())
-    };
-    for (scrollbar, mut node, mut background, children) in it {
+    for (scrollbar, mut node, mut background, children) in one_or_all(&mut bars, bar.0) {
         theme_bar(
             &theme,
             scrollbar,

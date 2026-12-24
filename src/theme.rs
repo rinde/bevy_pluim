@@ -4,9 +4,10 @@ use bevy::color::palettes::tailwind::{
     BLUE_200, BLUE_400, BLUE_600, BLUE_700, BLUE_800, BLUE_900, GRAY_50, GRAY_100, GRAY_200,
     GRAY_400, GRAY_600, GRAY_700, GRAY_800, GRAY_900, GRAY_950,
 };
+use bevy::ecs::query::{IterQueryData, QueryFilter};
 use bevy::prelude::*;
 use bevy::text::DEFAULT_REM_SIZE_PX;
-use educe::Educe;
+use itertools::Either;
 
 /// Registers the systems of the [`Theme`].
 #[derive(Debug, Copy, Clone)]
@@ -28,36 +29,28 @@ fn update_theme(mut clear_color: ResMut<ClearColor>, theme: Res<Theme>) {
 /// [`drives_clear_color`](Self::drives_clear_color) is on, sets [`ClearColor`].
 ///
 /// The `font_size_*` fields are logical pixels at Bevy's default rem size; see [`Theme::font_size`].
-#[derive(Resource, Clone, Debug, Educe, Reflect)]
+#[derive(Resource, Clone, Debug, Reflect)]
 #[reflect(Resource)]
-#[educe(Default)]
 pub struct Theme {
     /// The radius of the corners of controls: buttons, segments, list items, steppers and scroll bars.
-    #[educe(Default = Val::Px(8.0))]
     pub control_radius: Val,
     /// The radius of the corners of panels: cards and popups.
-    #[educe(Default = Val::Px(12.0))]
     pub panel_radius: Val,
     /// The thickness of borders.
-    #[educe(Default = Val::Px(1.0))]
     pub border_thickness: Val,
 
     /// The colors in use, per [`mode`](Self::mode). Private to stay in step with it: use [`colors`](Self::colors).
     colors: ThemeColors,
     /// The colors of the light mode.
-    #[educe(Default = DEFAULT_LIGHT_THEME_COLORS)]
     light_colors: ThemeColors,
     /// The colors of the dark mode.
-    #[educe(Default = DEFAULT_DARK_THEME_COLORS)]
     dark_colors: ThemeColors,
     mode: ThemeMode,
 
     /// Whether the theme writes its background color to [`ClearColor`]; turn it off to keep the app's own.
-    #[educe(Default = true)]
     pub drives_clear_color: bool,
 
     /// The width of a scroll bar.
-    #[educe(Default = Val::Px(8.0))]
     pub scroll_bar_width: Val,
 
     /// The font of body text: buttons, labels, links and list items.
@@ -66,53 +59,71 @@ pub struct Theme {
     pub display_font: Handle<Font>,
 
     /// The size of a title, in the display font.
-    #[educe(Default = 22.0)]
     pub font_size_title: f32,
     /// The size of body text, also of a [`Link`](crate::link::Link).
-    #[educe(Default = 15.0)]
     pub font_size_body: f32,
     /// The size of secondary text: buttons, labels and list items.
-    #[educe(Default = 14.0)]
     pub font_size_secondary: f32,
     /// The size of the text of small controls.
-    #[educe(Default = 12.0)]
     pub font_size_small: f32,
     /// The size of key caps ([`Kbd`](crate::kbd::Kbd)).
-    #[educe(Default = 10.0)]
     pub font_size_caption: f32,
     /// The size of an [`Overline`](crate::label::Label::Overline) label, in semibold.
-    #[educe(Default = 11.0)]
     pub font_size_overline: f32,
     /// The size of the text of a filter chip.
-    #[educe(Default = 13.0)]
     pub font_size_chip: f32,
 
-    #[educe(Default = ShadowStyle {
-        color: Color::BLACK,
-        x_offset: Val::Px(2.0),
-        y_offset: Val::Px(4.0),
-        spread_radius: Val::Px(0.0),
-        blur_radius:Val::Px(8.0),}
-    ,)]
     shadow_style: ShadowStyle,
 
     /// The padding inside an item of a list.
-    #[educe(Default = UiRect::axes(Val::Px(12.0), Val::Px(8.0)))]
     pub item_padding: UiRect,
 
     /// The height of a compact [`PushButton`](crate::push_button::PushButton).
-    #[educe(Default = Val::Px(28.0))]
     pub compact_button_height: Val,
     /// The padding inside a compact [`PushButton`](crate::push_button::PushButton).
-    #[educe(Default = UiRect::axes(Val::Px(10.0), Val::Px(0.0)))]
     pub compact_button_padding: UiRect,
     /// The radius of the corners of a compact [`PushButton`](crate::push_button::PushButton).
-    #[educe(Default = Val::Px(6.0))]
     pub compact_button_radius: Val,
 
     /// The padding inside a color push button.
-    #[educe(Default = UiRect::axes(Val::Px(6.0), Val::Px(4.0)))]
     pub color_button_padding: UiRect,
+}
+
+impl Default for Theme {
+    fn default() -> Self {
+        Self {
+            control_radius: Val::Px(8.0),
+            panel_radius: Val::Px(12.0),
+            border_thickness: Val::Px(1.0),
+            colors: DEFAULT_LIGHT_THEME_COLORS,
+            light_colors: DEFAULT_LIGHT_THEME_COLORS,
+            dark_colors: DEFAULT_DARK_THEME_COLORS,
+            mode: ThemeMode::Light,
+            drives_clear_color: true,
+            scroll_bar_width: Val::Px(8.0),
+            body_font: Handle::default(),
+            display_font: Handle::default(),
+            font_size_title: 22.0,
+            font_size_body: 15.0,
+            font_size_secondary: 14.0,
+            font_size_small: 12.0,
+            font_size_caption: 10.0,
+            font_size_overline: 11.0,
+            font_size_chip: 13.0,
+            shadow_style: ShadowStyle {
+                color: Color::BLACK,
+                x_offset: Val::Px(2.0),
+                y_offset: Val::Px(4.0),
+                spread_radius: Val::Px(0.0),
+                blur_radius: Val::Px(8.0),
+            },
+            item_padding: UiRect::axes(Val::Px(12.0), Val::Px(8.0)),
+            compact_button_height: Val::Px(28.0),
+            compact_button_padding: UiRect::axes(Val::Px(10.0), Val::Px(0.0)),
+            compact_button_radius: Val::Px(6.0),
+            color_button_padding: UiRect::axes(Val::Px(6.0), Val::Px(4.0)),
+        }
+    }
 }
 
 impl Theme {
@@ -484,6 +495,17 @@ fn relative_luminance(color: Color) -> f32 {
     )
 }
 
+/// The entity a `theme_*` system was given, or every entity of `query` when given none.
+pub(crate) fn one_or_all<'a, 's, D: IterQueryData, F: QueryFilter>(
+    query: &'a mut Query<'_, 's, D, F>,
+    one: Option<Entity>,
+) -> impl Iterator<Item = D::Item<'a, 's>> {
+    match one {
+        Some(one) => Either::Left(query.get_mut(one).into_iter()),
+        None => Either::Right(query.iter_mut()),
+    }
+}
+
 /// The WCAG 2.x contrast ratio of two colors, from 1 to 21.
 pub(crate) fn contrast_ratio(a: Color, b: Color) -> f32 {
     let (la, lb) = (relative_luminance(a), relative_luminance(b));
@@ -510,6 +532,35 @@ mod tests {
     use crate::push_button;
     use crate::toast::ToastTone;
     use itertools::iproduct;
+
+    #[test]
+    fn a_default_theme_is_light_drives_the_clear_color_and_keeps_its_sizes() {
+        let theme = Theme::default();
+        assert_eq!(theme.mode(), ThemeMode::Light);
+        assert!(theme.drives_clear_color);
+        assert_eq!(*theme.colors(), DEFAULT_LIGHT_THEME_COLORS);
+        assert_eq!(
+            theme.colors_of(ThemeMode::Light),
+            DEFAULT_LIGHT_THEME_COLORS
+        );
+        assert_eq!(theme.colors_of(ThemeMode::Dark), DEFAULT_DARK_THEME_COLORS);
+        assert_eq!(
+            (theme.shadow_style.x_offset, theme.shadow_style.y_offset),
+            (Val::Px(2.0), Val::Px(4.0))
+        );
+        assert_eq!(
+            theme.item_padding,
+            UiRect::axes(Val::Px(12.0), Val::Px(8.0))
+        );
+        assert_eq!(
+            theme.compact_button_padding,
+            UiRect::axes(Val::Px(10.0), Val::Px(0.0))
+        );
+        assert_eq!(
+            (theme.font_size_caption, theme.font_size_overline),
+            (10.0, 11.0)
+        );
+    }
 
     #[test]
     fn the_default_themes_differ_in_every_new_slot() {

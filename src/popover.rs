@@ -8,13 +8,12 @@ use bevy::ecs::world::DeferredWorld;
 use bevy::input_focus::tab_navigation::TabIndex;
 use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::prelude::*;
-use itertools::Either;
 
 use crate::float::Float;
 use crate::focus::{AccessibilitySync, clear_label, sync_controls, sync_expanded, sync_label};
 use crate::popup::{self, AtPoint, FocusReturn, PopupKind, PopupParts, PopupPhase};
 use crate::scroll_area::popup_scroll_bar;
-use crate::theme::Theme;
+use crate::theme::{Theme, one_or_all};
 
 /// Above a modal (900), below the popups (1000) a popover may hold: a popup nested in one of its
 /// own depth would draw under it.
@@ -320,12 +319,7 @@ fn theme_popovers(
     theme: Res<Theme>,
     mut popovers: Query<(&mut Node, &mut BackgroundColor, &mut BorderColor), With<Popover>>,
 ) {
-    let iter = if let Some(popover) = popover.0 {
-        Either::Left(popovers.get_mut(popover).into_iter())
-    } else {
-        Either::Right(popovers.iter_mut())
-    };
-    for (mut node, mut background, mut border) in iter {
+    for (mut node, mut background, mut border) in one_or_all(&mut popovers, popover.0) {
         let thickness = UiRect::all(theme.border_thickness);
         if node.border != thickness {
             node.border = thickness;

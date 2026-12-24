@@ -42,7 +42,7 @@ with a "Change theme" button.
   of each widget that restyles with the theme on one screen.
 - **A variant** is found by Bevy's automatic registration, so adding one
   needs no registration call; add it to the smoke test in
-  `tests/scenarios.rs` as well.
+  `tests/scenarios/plugin.rs` as well.
 - **`Buttons`** also keeps the `Clicks` resource, the `Activate`s of "Add",
   and has a "Disabled" button (`InteractionDisabled`), which Tab skips. "Toggle" is a `ToggleState` push button, off at first.
 - **`AppSetup::capture`** (recording a session from the app as it is) is not
@@ -294,7 +294,7 @@ A `loading bar` ("Loading map") at 0, "Half" (sets it to 0.5), "Unknown" (makes 
 
 ### The `Toast` screen
 
-"Save" and "Save again" raise a toast "Saved", "Delete" one "Deleted 3 pieces", each shown for 1 s (the file waits for time with `Within`, not a number of frames, and `the_toast_scenario_passes_when_frames_are_shorter_than_a_sixtieth_of_a_second` plays it at 1/240 s), and "Change theme". `Count(with: ["Toast"], ..)` counts the toasts showing (`toast_shows_stacks_and_goes.ron`).
+"Save" and "Save again" raise a toast "Saved", "Delete" one "Deleted 3 pieces", and "Delete train" one "Train deleted" with an "Undo" action (counted in `Undos`) and a close button named "Dismiss", each shown for 1 s (the file waits for time with `Within`, not a number of frames, and `the_toast_scenario_passes_when_frames_are_shorter_than_a_sixtieth_of_a_second` plays it at 1/240 s), and "Change theme". A button "Under" as wide as the window lies 30 px above its bottom, beneath the toasts, and counts in `Clicks`. `Count(with: ["Toast"], ..)` counts the toasts showing (`toast_shows_stacks_and_goes.ron`, `toast_answers.ron`, `toast_touch.ron`).
 
 ### The `Callout` screen
 
@@ -393,7 +393,7 @@ list"), Role(role: ListItem, label: "Row 9999"))`, and an item out of view has n
 (`virtual_list_scrolls_to_the_bottom`, `virtual_list_keyboard_moves_and_selects`,
 `virtual_list_keyboard_pages`, where Page Down moves seven rows, the 200 px view of 28 px
 rows); `a_virtual_list_of_ten_thousand_rows_keeps_its_entities_bounded_at_any_scroll_position`
-in `tests/scenarios.rs` checks that rows and entities stay the same at any scroll
+in `tests/scenarios/virtual_list.rs` checks that rows and entities stay the same at any scroll
 position and when an item is added, and
 `a_virtual_list_tells_a_screen_reader_where_each_row_is_among_all_its_items` the rows'
 `position_in_set` and `size_of_set`, which

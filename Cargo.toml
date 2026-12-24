@@ -28,10 +28,8 @@ accesskit = "0.24"
 # No default features: the application picks the platform and renderer.
 bevy = { version = "0.20.1", default-features = false, features = ["ui_api", "scene", "picking", "bevy_ui_widgets", "bevy_render"] }
 derive_more = { version = "2.0.1", features = ["deref"] }
-educe = { version = "0.6.0", default-features = false, features = ["Default"] }
 itertools = "0.14.0"
 smallvec = "1.15.1"
-strum = { version = "0.27.2", features = ["derive"] }
 
 [dev-dependencies]
 # `bevy_ui_debug` for `UiDebugOptions`; `debug` for `ScheduleBuildSettings::shuffle_seed`.

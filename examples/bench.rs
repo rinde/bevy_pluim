@@ -265,6 +265,8 @@ enum Workload {
     /// `CombosIdle` with `LONG_COMBO_ITEMS` options each.
     LongCombosIdle,
     FilterCombosIdle,
+    /// `FilterCombosIdle` with `LONG_COMBO_ITEMS` options each.
+    LongFilterCombosIdle,
     PalettesIdle,
     ThemeEditorsIdle,
     /// One item added every frame to a source shared by `SHARED_LISTS` hidden lists.
@@ -340,7 +342,7 @@ enum Workload {
 }
 
 impl Workload {
-    const ALL: [Self; 76] = [
+    const ALL: [Self; 77] = [
         Self::BevyTexts,
         Self::BevyTextChildren,
         Self::PushButtons,
@@ -369,6 +371,7 @@ impl Workload {
         Self::CombosIdle,
         Self::LongCombosIdle,
         Self::FilterCombosIdle,
+        Self::LongFilterCombosIdle,
         Self::PalettesIdle,
         Self::ThemeEditorsIdle,
         Self::ListItemsInitial,
@@ -457,6 +460,7 @@ impl Workload {
             Self::CombosIdle => "combos-idle",
             Self::LongCombosIdle => "long-combos-idle",
             Self::FilterCombosIdle => "filter-combos-idle",
+            Self::LongFilterCombosIdle => "long-filter-combos-idle",
             Self::PalettesIdle => "palettes-idle",
             Self::ThemeEditorsIdle => "theme-editors-idle",
             Self::SteppersChanging => "steppers-changing",
@@ -561,7 +565,7 @@ impl Workload {
             | Self::SteppersSharedChanging
             | Self::SlidersIdle
             | Self::SlidersPressing => 2_000,
-            Self::PaletteCombosIdle | Self::LongCombosIdle => 50,
+            Self::PaletteCombosIdle | Self::LongCombosIdle | Self::LongFilterCombosIdle => 50,
             Self::PalettesIdle => 10,
             Self::ThemeEditorsIdle => 1,
             Self::VirtualList
@@ -617,8 +621,12 @@ fn main() -> ExitCode {
                 size: size.unwrap_or_else(|| workload.default_size()),
                 frames,
             };
-            let _ = writeln!(std::io::stdout().lock(), "{}", measure(run));
-            ExitCode::SUCCESS
+            let (row, code) = match measure(run) {
+                Ok(row) => (row, ExitCode::SUCCESS),
+                Err(row) => (row, ExitCode::FAILURE),
+            };
+            let _ = writeln!(std::io::stdout().lock(), "{row}");
+            code
         },
     )
 }
@@ -658,7 +666,7 @@ fn suite(size: Option<usize>, frames: usize) -> ExitCode {
     let Ok(exe) = std::env::current_exe() else {
         return usage();
     };
-    for workload in Workload::ALL {
+    let failed = run_each(&mut out, |workload| {
         let mut command = Command::new(&exe);
         command
             .args(["--workload", workload.name()])
@@ -666,16 +674,42 @@ fn suite(size: Option<usize>, frames: usize) -> ExitCode {
         if let Some(size) = size {
             command.args(["--size", &size.to_string()]);
         }
-        match command.output() {
-            Ok(output) if output.status.success() => {
-                let _ = out.write_all(&output.stdout);
-            }
-            _ => {
-                let _ = writeln!(out, "| {} | failed | | | | | | | |", workload.name());
-            }
+        let output = command.output().ok()?;
+        let mut err = std::io::stderr().lock();
+        let _ = err.write_all(&output.stderr);
+        if output.status.success() {
+            return Some(output.stdout);
+        }
+        // A workload that finds its own setup wrong says why on stdout.
+        let _ = err.write_all(&output.stdout);
+        None
+    });
+    if failed.is_empty() {
+        return ExitCode::SUCCESS;
+    }
+    let _ = writeln!(
+        std::io::stderr().lock(),
+        "failed workloads: {}",
+        failed.join(", ")
+    );
+    ExitCode::FAILURE
+}
+
+/// Writes the row of every workload and returns the names of those without one.
+fn run_each(
+    out: &mut impl std::io::Write,
+    mut run: impl FnMut(Workload) -> Option<Vec<u8>>,
+) -> Vec<&'static str> {
+    let mut failed = Vec::new();
+    for workload in Workload::ALL {
+        if let Some(row) = run(workload) {
+            let _ = out.write_all(&row);
+        } else {
+            let _ = writeln!(out, "| {} | failed | | | | | | | |", workload.name());
+            failed.push(workload.name());
         }
     }
-    ExitCode::SUCCESS
+    failed
 }
 
 fn environment() -> String {
@@ -770,7 +804,7 @@ fn mutate_summarised<const ALL: bool>(mut query: Query<&mut Summarised>) {
     }
 }
 
-fn measure(run: Run) -> String {
+fn measure(run: Run) -> Result<String, String> {
     let mut app = App::new();
     app.add_plugins(HeadlessPlugins::default());
     app.init_resource::<ClearColor>();
@@ -848,11 +882,11 @@ fn measure(run: Run) -> String {
         }
     }
     if popups_seen > 0 {
-        return format!(
+        return Err(format!(
             "| {} | {} | error: {popups_seen} tooltip popups showed during the scrub drag, so the HoverLock was not on |",
             run.workload.name(),
             run.size
-        );
+        ));
     }
     let after = resident_bytes();
     let entities = app.world().entities().count_spawned();
@@ -864,7 +898,7 @@ fn measure(run: Run) -> String {
         let index = (times.len() * percent / 100).min(times.len().saturating_sub(1));
         times.get(index).map_or(0.0, |time| micros(*time))
     };
-    format!(
+    Ok(format!(
         "| {} | {} | {:.1} | {:.0} | {:.0} | {:.0} | {:.0} | {} | {:.1} |",
         run.workload.name(),
         run.size,
@@ -875,7 +909,7 @@ fn measure(run: Run) -> String {
         at(100),
         entities,
         after.saturating_sub(before) as f64 / (1024.0 * 1024.0),
-    )
+    ))
 }
 
 fn frame(app: &mut App, workload: Workload, size: usize, index: usize) {
@@ -1214,7 +1248,9 @@ fn frame(app: &mut App, workload: Workload, size: usize, index: usize) {
         let mut query = world.query_filtered::<Entity, With<Slider>>();
         let sliders: Vec<Entity> = query.iter(world).collect();
         if !sliders.is_empty() {
-            if let Some(&last) = sliders.get(index.wrapping_sub(1) * 7 % sliders.len()) {
+            if let Some(previous) = index.checked_sub(1)
+                && let Some(&last) = sliders.get(previous * 7 % sliders.len())
+            {
                 world.entity_mut(last).remove::<Pressed>();
             }
             if let Some(&next) = sliders.get(index * 7 % sliders.len()) {
@@ -1589,6 +1625,11 @@ fn spawn(world: &mut World, run: Run) {
                     root.spawn((Combo, list_of(row, LONG_COMBO_ITEMS)));
                 }
             }
+            Workload::LongFilterCombosIdle => {
+                for row in 0..run.size {
+                    root.spawn((FilterCombo::default(), list_of(row, LONG_COMBO_ITEMS)));
+                }
+            }
             Workload::FilterCombosIdle => {
                 for row in 0..run.size {
                     root.spawn((FilterCombo::default(), list_of_three(row)));
@@ -1911,4 +1952,22 @@ fn virtual_list(parent: &mut ChildSpawner, items: usize) {
             false,
         ),
     ));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_suite_names_each_failed_workload_and_runs_the_rest() {
+        let mut out = Vec::new();
+        let mut runs = 0;
+        let failed = run_each(&mut out, |workload| {
+            runs += 1;
+            (!matches!(workload, Workload::Tooltips)).then(Vec::new)
+        });
+        assert_eq!(failed, ["tooltips"]);
+        assert_eq!(runs, Workload::ALL.len());
+        assert_eq!(out, b"| tooltips | failed | | | | | | | |\n");
+    }
 }

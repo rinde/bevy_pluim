@@ -5,10 +5,9 @@ use bevy::ecs::world::DeferredWorld;
 use bevy::prelude::*;
 use bevy::text::LetterSpacing;
 use bevy::ui::widget::Label as UiLabel;
-use itertools::Either;
 
 use crate::button::restyle_on;
-use crate::theme::Theme;
+use crate::theme::{Theme, one_or_all};
 
 /// Letter spacing of an overline, in logical pixels.
 const OVERLINE_LETTER_SPACING: f32 = 0.5;
@@ -45,10 +44,7 @@ impl Plugin for LabelPlugin {
 #[require(
     Name::new("Label"),
     UiLabel,
-    Node {
-        align_self: AlignSelf::Center,
-        ..default()
-    },
+    Node,
     Pickable {
         should_block_lower: false,
         ..default()
@@ -135,13 +131,9 @@ fn theme_labels(
     )>,
     theme: Res<Theme>,
 ) {
-    let it = if let Some(button_id) = label_id.as_ref() {
-        Either::Left(labels.get_mut(*button_id).into_iter())
-    } else {
-        Either::Right(labels.iter_mut())
-    };
-
-    for (mut text_color, mut text_font, mut letter_spacing, label, disabled) in it {
+    for (mut text_color, mut text_font, mut letter_spacing, label, disabled) in
+        one_or_all(&mut labels, label_id.0)
+    {
         let (font, font_size, color) = match label {
             Label::Title(_) => (
                 &theme.display_font,

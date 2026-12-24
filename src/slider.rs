@@ -14,7 +14,6 @@ use bevy::ui_widgets::{
     Slider as HeadlessSlider, SliderDragState, SliderOrientation, SliderRange, SliderStep,
     SliderThumb, SliderValue, TrackClick, ValueChange,
 };
-use itertools::Either;
 
 use crate::HoverLock;
 use crate::focus::{
@@ -22,7 +21,7 @@ use crate::focus::{
 };
 use crate::scroll_area::OwnsTouchDrag;
 use crate::step_range::{RangeError, StepRange};
-use crate::theme::{Theme, ThemeColors};
+use crate::theme::{Theme, ThemeColors, one_or_all};
 
 /// Registers the systems and observers of [`Slider`].
 #[derive(Copy, Clone, Debug)]
@@ -611,12 +610,7 @@ fn theme_sliders(
     mut sliders: Query<(SliderState, &mut Node)>,
     mut styler: SliderStyler,
 ) {
-    let it = if let Some(slider_ref) = slider_ref.as_ref() {
-        Either::Left(sliders.get_mut(*slider_ref).into_iter())
-    } else {
-        Either::Right(sliders.iter_mut())
-    };
-    for (state, mut node) in it {
+    for (state, mut node) in one_or_all(&mut sliders, slider_ref.0) {
         if node.width == Val::Auto {
             node.width = Val::Px(DEFAULT_WIDTH_PX);
         }

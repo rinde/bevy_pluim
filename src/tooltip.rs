@@ -21,6 +21,8 @@ pub const TOOLTIP_DELAY_SECS: f32 = 0.5;
 const MAX_WIDTH: f32 = 320.0;
 const MARGIN: f32 = 6.0;
 const GAP: f32 = 6.0;
+/// Above the toasts (1100), which hold buttons with tooltips.
+const TOOLTIP_Z: i32 = 1150;
 
 /// Marks a [`Tooltip`] a widget added, holding its text; a tooltip with other text is the app's.
 #[derive(Component, Debug, Clone)]
@@ -411,6 +413,7 @@ fn spawn_popup(commands: &mut Commands, theme: &Theme, owner: Entity, text: &str
             Name::new("Tooltip popup"),
             TooltipPopup { owner },
             Float,
+            GlobalZIndex(TOOLTIP_Z),
             popup_node(theme),
             BackgroundColor(theme.colors().card_surface),
             BorderColor::all(theme.colors().border),

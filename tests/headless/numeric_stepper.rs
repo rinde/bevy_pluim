@@ -2,8 +2,8 @@
 
 use crate::helpers::{
     FakeHover, accessibility_node_of, activate, click_and_release, focus_text_input, give_width,
-    headless_app, headless_app_with, pointer_location, press, press_and_drag, press_text_key,
-    scrub_stepper_app, single_entity_with, tick, tools, write_fake_hover,
+    headless_app, headless_app_with, label_of, pointer_location, press, press_and_drag,
+    press_text_key, scrub_stepper_app, single_entity_with, tick, tools, write_fake_hover,
 };
 use bevy::a11y::AccessibilityNode;
 use bevy::input::ButtonState;
@@ -2076,4 +2076,31 @@ fn home_end_and_the_page_keys_do_not_leave_the_stepper() {
         app.world().get_resource::<KeysPastStepper>().unwrap().0,
         [KeyCode::KeyA]
     );
+}
+
+#[test]
+fn the_number_editor_of_a_stepper_takes_its_name_and_follows_a_change() {
+    let mut app = headless_app();
+    let (stepper, _, _) = spawn_stepper(&mut app, 1);
+    for (name, wanted) in [
+        (None, "Value"),
+        (Some("Snelheid"), "Snelheid"),
+        (Some("Vitesse"), "Vitesse"),
+        (None, "Value"),
+    ] {
+        app.world_mut().entity_mut(stepper).insert(NumericStepper {
+            name: name.map(Into::into),
+            ..default()
+        });
+        for _ in 0..3 {
+            app.update();
+        }
+        assert!(
+            scrub_editor_input(&app, stepper).is_none(),
+            "a new stepper drops the open editor"
+        );
+        let label = app.world().get::<Children>(stepper).unwrap()[2];
+        let input = open_scrub_editor_and_type(&mut app, stepper, label, "");
+        assert_eq!(label_of(&app, input), Some(wanted));
+    }
 }

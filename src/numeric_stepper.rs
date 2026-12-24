@@ -20,12 +20,11 @@ use bevy::prelude::*;
 use bevy::ui::InteractionDisabled;
 use bevy::ui_widgets::Activate;
 use bevy::window::SystemCursorIcon;
-use itertools::Either;
 
 use crate::glyph_images::{GLYPH_SIZE, GlyphKey, box_distance, from_distance, shared};
 use crate::icon_button::{IconButton, IconButtonSize};
 use crate::scroll_area::OwnsTouchDrag;
-use crate::theme::Theme;
+use crate::theme::{Theme, one_or_all};
 use crate::tooltip::NoLongPress;
 
 use crate::HoverLock;
@@ -122,7 +121,8 @@ pub struct NumericStepper {
     pub increase_name: String,
     /// The minimum width of the value label, in logical pixels.
     pub label_min_width: f32,
-    /// The accessible name of the stepper itself; a stepper without one has no label.
+    /// The accessible name of the stepper itself; a stepper without one has no label, and its
+    /// number editor is named "Value".
     pub name: Option<String>,
 }
 
@@ -692,13 +692,7 @@ fn theme_numeric_stepper(
         });
     }
 
-    let it = if let Some(numeric_stepper_ref) = numeric_stepper_ref.as_ref() {
-        Either::Left(numeric_steppers.get_mut(*numeric_stepper_ref).into_iter())
-    } else {
-        Either::Right(numeric_steppers.iter_mut())
-    };
-
-    for (mut node, mut border_color) in it {
+    for (mut node, mut border_color) in one_or_all(&mut numeric_steppers, numeric_stepper_ref.0) {
         let mut wanted = node.clone();
         wanted.column_gap = Val::Px(10.0);
         wanted.border = UiRect::all(theme.border_thickness);
@@ -757,7 +751,7 @@ fn on_activate(
 /// never sees them.
 fn on_key_input(
     mut trigger: On<FocusedInput<KeyboardInput>>,
-    steppers: Query<(), With<NumericStepper>>,
+    steppers: Query<&NumericStepper>,
     editors: Query<&ScrubEditor>,
     value_refs: Query<&ValueRef>,
     mut values: Query<&mut Value>,
@@ -795,6 +789,7 @@ fn on_key_input(
                     value_entity,
                     &children,
                     &values,
+                    &steppers,
                     &mut nodes,
                     &mut commands,
                 );

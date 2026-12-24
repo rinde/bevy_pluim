@@ -44,4 +44,4 @@ Cross-cutting design: [popups](../design/popups.md). The controller it shares wi
 
 - `tests/headless/popover.rs`: the ways it closes, focus, accessibility, reinsertion and nesting.
 - `WidgetsSetup::Popover` and `tests/ron/popover_*.ron`: pointer, finger, keyboard, a combo inside, a modal around, scrolling.
-- `tests/scenarios.rs`: `a_popover_stays_inside_the_window_beside_an_anchor_at_each_edge`, `an_open_popover_follows_its_anchor`.
+- `tests/scenarios/popover.rs`: `a_popover_stays_inside_the_window_beside_an_anchor_at_each_edge`, `an_open_popover_follows_its_anchor`.

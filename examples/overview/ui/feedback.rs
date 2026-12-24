@@ -49,6 +49,21 @@ pub(super) fn feedback(spawner: In<StackChildSpawner>, icon: Res<Icon>, mut comm
                         })
                     })
                     --
+                    @variant("Toast: with an action and a close button", bsn! {
+                        ~{PushButton::from_label("Delete train")}
+                        on(|_: On<Activate>, mut commands: Commands, root: Single<Entity, With<UiRoot>>| {
+                            let toast = Toast::new("Train deleted")
+                                .with_action("Undo")
+                                .dismissible()
+                                .with_duration(8.0);
+                            commands
+                                .spawn((toast, ChildOf(*root)))
+                                .observe(|_: On<ToastAction>, mut commands: Commands, root: Single<Entity, With<UiRoot>>| {
+                                    commands.spawn((Toast::new("Train restored"), ChildOf(*root)));
+                                });
+                        })
+                    })
+                    --
                     @variant("Toast: refused", bsn! {
                         ~{PushButton::from_label("Refuse")}
                         on(|_: On<Activate>, mut commands: Commands, root: Single<Entity, With<UiRoot>>| {
@@ -281,6 +296,10 @@ pub(super) fn fill_modals(
         commands.entity(modal).remove::<DemoModal>();
         commands.spawn((
             Label::regular("Trains on it stop at the next station."),
+            Node {
+                align_self: AlignSelf::Center,
+                ..default()
+            },
             ChildOf(panel.body()),
         ));
         commands.spawn((

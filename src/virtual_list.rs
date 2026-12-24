@@ -12,7 +12,6 @@ use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::ui::{InteractionDisabled, Selected, UiSystems};
 use bevy::ui_widgets::{ActiveDescendant, Button, ListItem};
-use itertools::Either;
 
 use crate::float::UiViewport;
 use crate::focus::{
@@ -25,7 +24,7 @@ use crate::list::{
     sync_selected,
 };
 use crate::select::{Item, SelectionParam};
-use crate::theme::Theme;
+use crate::theme::{Theme, one_or_all};
 use crate::{HoverLock, MouseEvent, MouseKind};
 
 /// The logical pixels of a [`Val::Px`], else 0.
@@ -1063,11 +1062,7 @@ fn theme_virtual_lists(
     mut lists: Query<(&mut BackgroundColor, &VirtualList, &VirtualListState)>,
     mut rows: Query<&mut Node, With<VirtualListRow>>,
 ) {
-    let it = match list.0 {
-        Some(list) => Either::Left(lists.get_mut(list).into_iter()),
-        None => Either::Right(lists.iter_mut()),
-    };
-    for (mut background, virtual_list, state) in it {
+    for (mut background, virtual_list, state) in one_or_all(&mut lists, list.0) {
         background.0 = theme.colors().background_primary;
         for &row in &state.rows {
             if let Ok(mut node) = rows.get_mut(row) {

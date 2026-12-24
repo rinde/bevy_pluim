@@ -10,7 +10,6 @@ use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::ui::{InteractionDisabled, Pressed};
 use bevy::ui_widgets::{Activate, Button};
-use itertools::Either;
 
 use crate::button::{ButtonState, changes_look};
 use crate::divider::Divider;
@@ -22,7 +21,7 @@ use crate::icon::{Icon, IconColor};
 use crate::icon_button::Tone;
 use crate::popover::{JustOpened, Popover, PopoverClosed, PopoverState};
 use crate::select::{Item, SelectionParam, StructureChanges, order_views, plan_views};
-use crate::theme::{Theme, ThemeColors};
+use crate::theme::{Theme, ThemeColors, one_or_all};
 use crate::{HoverLock, MouseEvent, stack_in_column};
 
 const MIN_WIDTH: f32 = 180.0;
@@ -497,12 +496,9 @@ fn theme_menu_entries(
     icons: Query<&Icon>,
     mut commands: Commands,
 ) {
-    let iter = if let Some(entry) = entry.0 {
-        Either::Left(entries.get_mut(entry).into_iter())
-    } else {
-        Either::Right(entries.iter_mut())
-    };
-    for (view, refs, hovered, pressed, disabled, mut background, mut node) in iter {
+    for (view, refs, hovered, pressed, disabled, mut background, mut node) in
+        one_or_all(&mut entries, entry.0)
+    {
         let Ok(item) = items.get(view.item()) else {
             continue;
         };

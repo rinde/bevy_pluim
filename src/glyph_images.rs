@@ -39,6 +39,8 @@ pub(crate) enum GlyphKey {
     ToastWarning,
     /// The octagon of a problem `Toast`.
     ToastProblem,
+    /// The close button of a `Toast`.
+    Cross,
 }
 
 /// The handles of the generated images, kept alive so they outlive the widgets.

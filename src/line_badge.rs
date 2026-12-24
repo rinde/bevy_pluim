@@ -7,9 +7,8 @@ use bevy::ecs::lifecycle::HookContext;
 use bevy::ecs::world::DeferredWorld;
 use bevy::prelude::*;
 use bevy::text::{DEFAULT_REM_SIZE_PX, LineBreak, TextLayout, TextLayoutInfo};
-use itertools::Either;
 
-use crate::theme::{Theme, readable_ink};
+use crate::theme::{Theme, one_or_all, readable_ink};
 
 /// The longest text that still makes a circle, in characters. Longer text makes a pill, which
 /// grows with the text, so the ink always fits.
@@ -191,13 +190,9 @@ fn theme_line_badges(
         &mut TextFont,
     )>,
 ) {
-    let iter = if let Some(badge) = badge.0 {
-        Either::Left(badges.get_mut(badge).into_iter())
-    } else {
-        Either::Right(badges.iter_mut())
-    };
-
-    for (badge, mut node, mut background, mut text_color, mut text_font) in iter {
+    for (badge, mut node, mut background, mut text_color, mut text_font) in
+        one_or_all(&mut badges, badge.0)
+    {
         let height = Val::Rem(badge.size.height_px() / DEFAULT_REM_SIZE_PX);
         let (width, min_width, padding) = if badge.is_circle() {
             (height, height, node.padding.left)
