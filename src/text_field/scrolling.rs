@@ -1,4 +1,5 @@
-//! Scrolling a [`TextField`] of several lines: its scroll bar, the wheel and a finger.
+//! Scrolling a [`TextField`] of several lines (its scroll bar, the wheel and a finger), and a
+//! finger's drag over a field that scrolls something.
 
 #![expect(
     clippy::redundant_pub_crate,
@@ -17,7 +18,7 @@ use bevy::text::{EditableText, EditableTextSystems, TextEdit, TextLayoutInfo, ap
 use bevy::ui::{InteractionDisabled, UiSystems};
 
 use super::{TextField, TextFieldInput, TextFieldRefs};
-use crate::scroll_area::{overlay_scroll_bar, scroll_stand_in};
+use crate::scroll_area::{PansAround, overlay_scroll_bar, scroll_stand_in};
 use crate::{MouseEvent, MouseKind};
 
 pub(super) fn build(app: &mut App) {
@@ -134,8 +135,8 @@ fn sync_scroll_bars(
     }
 }
 
-/// A finger's press on a text it can scroll, kept from focusing the field and placing the caret
-/// until it lifts as a tap.
+/// A finger's press on a field whose drag scrolls its text or an area around it, kept from
+/// focusing the field and placing the caret until it lifts as a tap.
 #[derive(Component, Debug)]
 pub(super) struct HeldPress {
     pointer: PointerId,
@@ -161,6 +162,7 @@ fn hold_finger_presses(
     fields: Query<&TextFieldRefs, Without<InteractionDisabled>>,
     tab_indices: Query<&TabIndex>,
     texts: TextScroller,
+    around: PansAround,
     held: Query<(Entity, &HeldPress)>,
     mut commands: Commands,
 ) {
@@ -190,7 +192,7 @@ fn hold_finger_presses(
                 let through_bar = std::iter::once(hit)
                     .chain(parents.iter_ancestors(hit))
                     .any(|part| Some(part) == refs.scroll_bar);
-                if through_bar || !texts.overflows(entity) {
+                if through_bar || !(texts.overflows(entity) || around.scrolls(entity)) {
                     break;
                 }
                 let Ok(&TabIndex(tab_index)) = tab_indices.get(refs.input) else {
@@ -353,12 +355,13 @@ fn max_offset(editable: &EditableText, layout: &TextLayoutInfo) -> f32 {
     if overflow < 1.0 { 0.0 } else { overflow }
 }
 
-/// A finger that drags over a text to scroll must not select in it, as Bevy's drag would.
+/// A finger that drags to scroll a text or an area must not select, as Bevy's drag would.
 pub(super) fn keep_finger_drags_from_selecting(
     pointers: Res<PointerState>,
     mut drags: MessageReader<PointerDrag>,
     mut inputs: Query<(&TextFieldInput, &mut EditableText, &TextLayoutInfo)>,
     fields: Query<&TextField>,
+    around: PansAround,
 ) {
     let finger = |pointer, button| {
         matches!(pointer, PointerId::Touch(_)) && button == PointerButton::Primary
@@ -378,9 +381,9 @@ pub(super) fn keep_finger_drags_from_selecting(
         let Ok((input, mut editable, layout)) = inputs.get_mut(dragged) else {
             continue;
         };
-        if !fields.get(input.field).is_ok_and(TextField::multiline)
-            || max_offset(&editable, layout) <= 0.0
-        {
+        let overflows = fields.get(input.field).is_ok_and(TextField::multiline)
+            && max_offset(&editable, layout) > 0.0;
+        if !overflows && !around.scrolls(input.field) {
             continue;
         }
         let selects = |edit: &TextEdit| {

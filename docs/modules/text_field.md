@@ -49,7 +49,7 @@ With `lines` above 1 (0 counts as 1) the input is `lines` lines high (`EditableT
 - A text longer than the field scrolls by the wheel over any part of the box: the text takes the wheel, also at either end, and no scroll area around it moves. A text that fits leaves the wheel to the area.
 - Such a text has a vertical [scroll bar](#scroll-bar) at the right edge of the box.
 - A finger that drags over such a field scrolls the text, past `DRAG_THRESHOLD`, and neither selects in it nor pans the area around it. A finger lifted while moving flings the text as a scroll area flings ([scrolling](../design/scrolling.md)); the wheel, the bar, a caret that moves the view and a new finger stop it. A text that fits is panned over as with one line.
-- A finger on such a text takes the focus and places the caret only when it lifts as a tap: a pan, or a touch that stops a fling, leaves focus, caret and selection as they were. A double tap still selects a word. A mouse press acts at once. A field of one line, or one whose text fits, acts on a finger's press, as Bevy's input does, also when the finger then pans an area around it.
+- A finger on such a text acts as on [a field a pan scrolls an area from](#a-finger-on-a-field-in-a-scroll-area).
 - A disabled field still scrolls by wheel, finger and bar.
 - A mouse drag selects and scrolls at the edges (Bevy's).
 
@@ -57,9 +57,18 @@ With `lines` above 1 (0 counts as 1) the input is `lines` lines high (`EditableT
 
 A field of several lines has a bar (`TextFieldRefs::scroll_bar()`), themed as a `ScrollArea`'s and hidden while the text fits. It lies over the input's right padding, so a `scroll_bar_width` above 10 px covers some text. Its thumb drags and a press on the track pages, as in a scroll area; neither moves the focus. It is Bevy's `Scrollbar`, which scrolls a `ScrollPosition`: a child of the bar without a `Node` stands in for the text, and `sync_scroll_bars` carries the position between it and `EditableText::viewport.offset` after layout, so the thumb is one frame behind the text.
 
-`src/text_field/scrolling.rs` holds the bar, `TextScroller` (what `scroll_area.rs`'s wheel handler and `pan.rs` ask to scroll and fling a text), `keep_finger_drags_from_selecting`, which drops the selection edits Bevy queues for a finger's drag (it reads the frame's `PointerDrag` messages besides the live drags, as a lift or cancel in the same frame as the last move ends the drag before the filter runs), and the held press: while a finger's press is delivered the input has no `TabIndex`, so nothing focuses it, and the caret edits Bevy queued are set aside until the tap.
+`src/text_field/scrolling.rs` holds the bar, `TextScroller` (what `scroll_area.rs`'s wheel handler and `pan.rs` ask to scroll and fling a text), `keep_finger_drags_from_selecting`, which drops the selection edits Bevy queues for a finger's drag that scrolls (it reads the frame's `PointerDrag` messages besides the live drags, as a lift or cancel in the same frame as the last move ends the drag before the filter runs), and the held press: while a finger's press is delivered the input has no `TabIndex`, so nothing focuses it, and the caret edits Bevy queued are set aside until the tap.
 
 A line break is a character like any other to the [limits](#limits): it counts towards `max_characters`, and a `filter` that refuses `'\n'` keeps the field to one line.
+
+## A finger on a field in a scroll area
+
+This holds for a field of one line or of several. When the [scroll area](scroll_area.md) a pan from the field goes to (for a sideways row, also the vertical area around it) has something to scroll, or the field's own text does ([several lines](#several-lines)):
+
+- the field takes the focus and places the caret only when the finger lifts as a tap. A pan, a long press on a `Tooltip` or a touch that stops a fling leaves focus, caret and selection as they were, so no other field commits;
+- a finger's drag selects nothing, also in a focused field, and does not scroll a text of one line sideways. A double tap still selects a word.
+
+A mouse press acts at once. A field with no area around it, or whose area has nothing to scroll, acts on a finger's press and drag-selects by finger, as Bevy's input does.
 
 ## Widths
 
@@ -107,6 +116,7 @@ A line break is a character like any other to the [limits](#limits): it counts t
 - `a_text_field_from_a_scene_keeps_its_default_widths` in `tests/scenarios/text_field.rs`.
 - Where a long value shows: `a_long_text_field_value_*` in `tests/scenarios/text_field.rs`.
 - Pasted line breaks in one line: `a_paste_into_a_field_of_one_line_*` in `tests/headless/text_field.rs`, and in `tests/scenarios/text_field.rs` for one after a copy.
+- A finger on a field in a scroll area: `a_finger_that_pans_the_area_from_a_field_*`, `a_finger_that_drags_a_focused_field_*`, `a_finger_that_taps_a_field_of_one_line_*` and `a_finger_drag_selects_in_a_field_with_nothing_to_pan` in `tests/scenarios/text_field.rs`.
 - Several lines: `*_of_several_lines*`, `control_or_command_enter_*`, `pasted_line_breaks_*` and `the_lines_of_a_text_field_*` in `tests/headless/text_field.rs`; with a laid-out text, `a_text_field_of_three_lines_*`, `the_wheel_over_a_text_field_*`, `a_finger_*`, `a_swipe_over_a_text_field_*`, `a_touch_stops_the_fling_*`, `the_wheel_stops_the_fling_*`, `the_scroll_bar_of_a_text_field_*`, `a_mouse_press_still_focuses_*`, `the_caret_keys_*`, `a_long_line_wraps_*` and `a_long_placeholder_*` in `tests/scenarios/text_field.rs`.
 - `text_field_accessible_text_input.ron`, `text_field_border_click_focuses.ron`, `text_field_touch_border_tap_focuses.ron`, `text_field_touch_tap_elsewhere_commits.ron`.
 - `an_ime_*` in `tests/scenarios/text_field.rs` (compositions over a selection against the limits), `a_canceled_ime_composition_leaves_the_selection_removed_until_escape` there.

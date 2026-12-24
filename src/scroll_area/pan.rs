@@ -9,6 +9,7 @@ use std::cmp::Reverse;
 use std::collections::{HashMap, VecDeque};
 
 use bevy::camera::Camera;
+use bevy::ecs::system::SystemParam;
 use bevy::math::FloatOrd;
 use bevy::picking::pointer::{PointerButton, PointerId};
 use bevy::prelude::*;
@@ -786,6 +787,58 @@ fn find_pan_target(
         current = parent.map(ChildOf::parent);
     }
     found.map_or(PanTarget::Nothing, PanTarget::Area)
+}
+
+/// Whether a finger's pan from a node would scroll an area around it.
+#[derive(SystemParam)]
+pub(crate) struct PansAround<'w, 's> {
+    nodes: Query<
+        'w,
+        's,
+        (
+            Option<&'static ChildOf>,
+            Option<(&'static Node, &'static ComputedNode)>,
+            Has<FixedNode>,
+            Has<OwnsTouchDrag>,
+        ),
+    >,
+}
+
+impl PansAround<'_, '_> {
+    /// Whether the area a pan from `entity` goes to, as [`find_pan_target`] finds it, or the one
+    /// [`axis_lock`] gives it to, has somewhere to scroll.
+    pub(crate) fn scrolls(&self, entity: Entity) -> bool {
+        let mut current = Some(entity);
+        let mut sideways_row = false;
+        while let Some(entity) = current {
+            let Ok((parent, node, fixed, own_drag)) = self.nodes.get(entity) else {
+                break;
+            };
+            if own_drag && !sideways_row {
+                break;
+            }
+            if let Some((node, computed)) = node {
+                let x = node.overflow.x == OverflowAxis::Scroll;
+                let y = node.overflow.y == OverflowAxis::Scroll;
+                let max = max_scroll(computed);
+                if sideways_row {
+                    if y && max.y > 0.0 {
+                        return true;
+                    }
+                } else if x || y {
+                    if x && max.x > 0.0 || y && max.y > 0.0 {
+                        return true;
+                    }
+                    if y {
+                        break;
+                    }
+                    sideways_row = true;
+                }
+            }
+            current = parent.filter(|_| !fixed).map(ChildOf::parent);
+        }
+        false
+    }
 }
 
 fn parent_in(
