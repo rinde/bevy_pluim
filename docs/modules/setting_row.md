@@ -11,7 +11,7 @@ Read this before changing `src/setting_row.rs`. When the module's behavior chang
 - Immutable: insert a new `SettingRow` to change title and description; children and the app's control stay.
 - Put rows in a `SettingRows` column, which hides the last row's divider.
 - Both own their `Node`'s `flex_direction` (column), also when the app brings the `Node`; every other field is the app's.
-- Accessibility: a `Role::Group` labeled with the title, with the description as `description`.
+- Accessibility: a `Role::Group` labeled with the title, with the description as `description`; an empty one sets none, so a `Tooltip` can describe the row.
 
 ## Edge cases
 
@@ -20,5 +20,5 @@ Read this before changing `src/setting_row.rs`. When the module's behavior chang
 
 ## Tests and benchmarks
 
-- `inserting_a_setting_row_again_changes_its_text_and_keeps_its_control`, `two_inserts_of_*_in_one_command_batch_*`, `setting_row_accessible_group.ron`.
+- `inserting_a_setting_row_again_changes_its_text_and_keeps_its_control`, `two_inserts_of_*_in_one_command_batch_*`, `a_setting_row_without_a_description_leaves_it_to_a_tooltip`, `setting_row_accessible_group.ron`.
 - Workloads `setting-rows-idle`, `setting-rows-changing`.

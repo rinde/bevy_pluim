@@ -152,7 +152,12 @@ impl SettingRow {
         let description = row.description.clone();
         if let Some(mut node) = world.get_mut::<AccessibilityNode>(context.entity) {
             node.set_label(title.as_str());
-            node.set_description(description.as_str());
+            // An empty description still counts as set and would keep a `Tooltip`'s out.
+            if description.is_empty() {
+                node.clear_description();
+            } else {
+                node.set_description(description.as_str());
+            }
         }
 
         // Test for existing parts inside the command: two inserts before a flush build them once.
