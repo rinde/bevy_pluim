@@ -7,7 +7,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::ecs::world::DeferredWorld;
 use bevy::input::keyboard::KeyboardInput;
 use bevy::input_focus::{FocusedInput, InputFocus};
-use bevy::picking::hover::Hovered;
+use bevy::picking::hover::{Hovered, PointerCaptureMap};
 use bevy::prelude::*;
 use bevy::ui::{InteractionDisabled, Pressed};
 use bevy::ui_widgets::{
@@ -15,13 +15,13 @@ use bevy::ui_widgets::{
     SliderThumb, SliderValue, TrackClick, ValueChange,
 };
 
-use crate::HoverLock;
 use crate::focus::{
     AccessibilitySync, TabStop, clear_label, clear_value, sync_label, sync_role, sync_value,
 };
-use crate::scroll_area::OwnsTouchDrag;
+use crate::scroll_area::{DragTaken, OwnsTouchDrag};
 use crate::step_range::{RangeError, StepRange};
 use crate::theme::{Theme, ThemeColors, one_or_all};
+use crate::{HoverLock, MouseEvent, MouseKind};
 
 /// Registers the systems and observers of [`Slider`].
 #[derive(Copy, Clone, Debug)]
@@ -33,6 +33,9 @@ impl Plugin for SliderPlugin {
             .add_observer(on_value_change)
             .add_observer(on_insert_value)
             .add_observer(keep_navigation_keys)
+            .add_observer(remember_track_press)
+            .add_observer(remember_thumb_press)
+            .add_observer(drop_taken_drag)
             .add_systems(
                 Update,
                 (
@@ -711,6 +714,79 @@ fn snap_value(world: &mut World, entity: Entity) {
     };
     reinserting.0 = Some(entity);
     world.entity_mut(entity).insert(SliderValue(value));
+}
+
+/// The value a slider had when it was last pressed, before the press moved it.
+#[derive(Component, Debug, Copy, Clone)]
+struct BeforePress(f32);
+
+// Bevy queues its `Pressed` ahead of the value change of a track press.
+fn remember_track_press(
+    add: On<Add<Pressed>>,
+    sliders: Query<&SliderValue, With<Slider>>,
+    mut commands: Commands,
+) {
+    let entity = add.event().event_target();
+    if let Ok(value) = sliders.get(entity) {
+        commands.entity(entity).try_insert(BeforePress(value.0));
+    }
+}
+
+// Bevy inserts no `Pressed` for a press on the thumb.
+fn remember_thumb_press(
+    event: On<MouseEvent>,
+    thumbs: Query<(), With<SliderThumb>>,
+    parents: Query<&ChildOf>,
+    sliders: Query<&SliderValue, (With<Slider>, Without<InteractionDisabled>)>,
+    mut commands: Commands,
+) {
+    if !matches!(event.kind, MouseKind::Pressed(PointerButton::Primary))
+        || !thumbs.contains(event.entity)
+    {
+        return;
+    }
+    let slider = parents
+        .iter_ancestors(event.entity)
+        .find_map(|entity| Some((entity, sliders.get(entity).ok()?)));
+    if let Some((entity, value)) = slider {
+        commands.entity(entity).try_insert(BeforePress(value.0));
+    }
+}
+
+fn drop_taken_drag(
+    taken: On<DragTaken>,
+    mut sliders: Query<(
+        &mut SliderDragState,
+        &SliderValue,
+        &BeforePress,
+        Has<Pressed>,
+    )>,
+    captures: Option<ResMut<PointerCaptureMap>>,
+    mut commands: Commands,
+) {
+    let entity = taken.entity;
+    let Ok((mut drag, value, &BeforePress(before), pressed)) = sliders.get_mut(entity) else {
+        return;
+    };
+    let dragging = drag.dragging;
+    if dragging {
+        drag.dragging = false;
+    }
+    // Or the release reaches the slider only, and the area in front does not fling.
+    if let Some(mut captures) = captures
+        && captures
+            .get(&taken.pointer)
+            .is_some_and(|(held, _)| held == entity)
+    {
+        captures.release(taken.pointer);
+    }
+    if pressed || dragging || value.0.to_bits() != before.to_bits() {
+        commands.trigger(ValueChange {
+            source: entity,
+            value: before,
+            is_final: true,
+        });
+    }
 }
 
 fn a_touch_was_canceled(touches: Option<Res<Touches>>) -> bool {

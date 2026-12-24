@@ -10,6 +10,7 @@ use super::{
     DisabledSteppers, NumericStepper, NumericStepperLabel, Value, ValueChange, ValueRef,
     value_entity,
 };
+use crate::scroll_area::DragTaken;
 use crate::{HoverLock, MouseEvent, MouseKind};
 
 #[derive(Component, Clone, Copy, Debug)]
@@ -19,13 +20,16 @@ pub(super) struct Scrub {
     pub(super) start: Option<f64>,
     pub(super) dragged: bool,
     pointer: Option<PointerId>,
+    /// The value a scrub that is taken away goes back to.
+    origin: Option<Value>,
 }
 
 impl Scrub {
     /// Moves the start of the scrub that `pointer` may begin.
-    pub(super) fn rebase(&mut self, pointer: PointerId, fraction: f64) {
+    pub(super) fn rebase(&mut self, pointer: PointerId, value: Value) {
         if self.start.is_some() && self.pointer == Some(pointer) {
-            self.start = Some(fraction);
+            self.start = Some(value.fraction());
+            self.origin = Some(value);
         }
     }
 }
@@ -94,7 +98,8 @@ pub(super) fn on_mouse(
             }
             scrub.dragged = false;
             scrub.pointer = Some(event.pointer);
-            scrub.start = values.get(value_entity).ok().map(Value::fraction);
+            scrub.origin = values.get(value_entity).ok().copied();
+            scrub.start = scrub.origin.as_ref().map(Value::fraction);
         }
         MouseKind::Drag { distance, .. } => {
             let Some(start) = scrub.start else {
@@ -156,6 +161,50 @@ pub(super) fn on_mouse(
     }
 }
 
+/// Drops a scrub that a scroll area in front took, undoing what it changed.
+pub(super) fn drop_taken_scrub(
+    taken: On<DragTaken>,
+    mut scrubs: Query<(&mut Scrub, Option<&ValueRef>)>,
+    mut values: Query<&mut Value>,
+    mut commands: Commands,
+    mut cursor_override: Option<ResMut<OverrideCursor>>,
+    mut hover_lock: Option<ResMut<HoverLock>>,
+) {
+    let stepper = taken.entity;
+    let Ok((mut scrub, value_ref)) = scrubs.get_mut(stepper) else {
+        return;
+    };
+    if scrub.pointer != Some(taken.pointer) || scrub.start.take().is_none() || !scrub.dragged {
+        return;
+    }
+    release_drag(cursor_override.as_deref_mut(), hover_lock.as_deref_mut());
+    let value_entity = value_entity(stepper, values.contains(stepper), value_ref);
+    if let Some(origin) = scrub.origin
+        && let Ok(mut value) = values.get_mut(value_entity)
+        && value.fraction().to_bits() != origin.fraction().to_bits()
+    {
+        *value = origin;
+        commands.trigger(ValueChange {
+            entity: value_entity,
+            value: origin,
+        });
+    }
+}
+
+/// Gives back the cursor and the hover of the other controls, which a scrub owns.
+fn release_drag(cursor_override: Option<&mut OverrideCursor>, hover_lock: Option<&mut HoverLock>) {
+    if let Some(cursor) = cursor_override
+        && cursor.0 == Some(SCRUB_CURSOR)
+    {
+        cursor.0 = None;
+    }
+    if let Some(lock) = hover_lock
+        && lock.0
+    {
+        lock.0 = false;
+    }
+}
+
 /// A stale press must not swallow a later keyboard `Activate`.
 pub(super) fn end_scrub(
     buttons: Res<ButtonInput<MouseButton>>,
@@ -174,14 +223,5 @@ pub(super) fn end_scrub(
             *scrub = Scrub::default();
         }
     }
-    if let Some(cursor) = cursor_override.as_deref_mut()
-        && cursor.0 == Some(SCRUB_CURSOR)
-    {
-        cursor.0 = None;
-    }
-    if let Some(lock) = hover_lock.as_deref_mut()
-        && lock.0
-    {
-        lock.0 = false;
-    }
+    release_drag(cursor_override.as_deref_mut(), hover_lock.as_deref_mut());
 }

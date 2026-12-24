@@ -1,8 +1,8 @@
 //! `scroll_area` tests.
 
 use crate::helpers::{
-    headless_app, hover, item_views, lay_out, pointer_location, real_input, selected_items,
-    settle_frames, tabs_of, tick, views_of_list, wheel_app,
+    give_width, headless_app, hover, item_views, lay_out, pointer_location, real_input,
+    selected_items, settle_frames, tabs_of, tick, views_of_list, wheel_app,
 };
 use bevy::MinimalPlugins;
 use bevy::asset::AssetPlugin;
@@ -10,15 +10,18 @@ use bevy::camera::ClearColor;
 use bevy::ecs::event::PropagateEntityTrigger;
 use bevy::input::InputPlugin;
 use bevy::input::mouse::MouseScrollPixelsPerLine;
+use bevy::input::touch::{TouchInput, TouchPhase};
 use bevy::picking::DefaultPickingPlugins;
 use bevy::picking::backend::HitData;
 use bevy::picking::events::{Pointer, PointerClick, PointerDrag, PointerPress, PointerRelease};
+use bevy::picking::hover::PointerCaptureMap;
 use bevy::picking::pointer::{PointerAction, PointerButton, PointerId};
 use bevy::prelude::*;
 use bevy::sprite::BorderRect;
 use bevy::ui::{ComputedNode, FixedNode, InteractionDisabled, Pressed, UiGlobalTransform};
 use bevy::ui_widgets::{
     Activate, ControlOrientation, ScrollIntoView, Scrollbar, ScrollbarDragState, ScrollbarThumb,
+    SliderDragState, SliderValue, ValueChange,
 };
 use bevy::window::{PrimaryWindow, Window, WindowPlugin};
 use bevy_pluim::UiRoot;
@@ -26,11 +29,11 @@ use bevy_pluim::WidgetsPlugin;
 use bevy_pluim::combo::{Combo, ComboRefs, ComboState};
 use bevy_pluim::icon_button::{IconButton, IconButtonSize};
 use bevy_pluim::list::List;
-use bevy_pluim::numeric_stepper::{NumericStepper, Value};
+use bevy_pluim::numeric_stepper::{NumericStepper, Value, ValueChange as NumberChange};
 use bevy_pluim::push_button::PushButton;
 use bevy_pluim::scroll_area::{ClearOfCorners, ScrollArea, ScrollBar, ScrollContents};
 use bevy_pluim::select::{Item, Selection};
-use bevy_pluim::slider::Slider;
+use bevy_pluim::slider::{Slider, SliderRefs};
 use bevy_pluim::tab_bar::TabBar;
 use bevy_pluim::theme::{Theme, ThemeMode};
 use bevy_pluim::virtual_list::{RowHeight, VirtualList, VirtualListRow};
@@ -746,7 +749,7 @@ fn wheel(app: &mut App, unit: bevy::input::mouse::MouseScrollUnit, x: f32, y: f3
             x,
             y,
             window: Entity::PLACEHOLDER,
-            phase: bevy::input::touch::TouchPhase::Moved,
+            phase: TouchPhase::Moved,
         });
 }
 
@@ -2113,3 +2116,182 @@ fn a_wheel_line_is_bevys_default_in_an_app_without_pixels_per_line() {
     app.update();
     assert_eq!(scroll_of(&app, area), Vec2::new(0.0, 100.0));
 }
+
+const FINGER: PointerId = PointerId::Touch(1);
+
+/// One frame of a real finger over the nodes in `under`, front to back.
+fn finger(app: &mut App, under: &[Entity], at: Vec2, phase: TouchPhase, action: PointerAction) {
+    app.world_mut().write_message(TouchInput {
+        phase,
+        position: at,
+        window: Entity::PLACEHOLDER,
+        force: None,
+        id: 1,
+    });
+    let under: Vec<_> = under.iter().map(|&entity| (FINGER, entity)).collect();
+    hover(app, &under);
+    let mut location = pointer_location();
+    location.position = at;
+    app.world_mut()
+        .write_message(bevy::picking::pointer::PointerInput::new(
+            FINGER, location, action,
+        ));
+    app.update();
+}
+
+fn finger_down(app: &mut App, under: &[Entity], at: Vec2) {
+    let press = PointerAction::Press(PointerButton::Primary);
+    finger(app, under, at, TouchPhase::Started, press);
+}
+
+fn finger_moves(app: &mut App, under: &[Entity], from: Vec2, to: Vec2) {
+    let action = PointerAction::Move { delta: to - from };
+    finger(app, under, to, TouchPhase::Moved, action);
+}
+
+fn finger_up(app: &mut App, under: &[Entity], at: Vec2) {
+    let release = PointerAction::Release(PointerButton::Primary);
+    finger(app, under, at, TouchPhase::Ended, release);
+}
+
+#[derive(Resource, Default)]
+struct SliderChanges(Vec<(f32, bool)>);
+
+/// A laid out slider at 0 of 10, outside every scroll area, with its thumb.
+fn slider_behind(app: &mut App) -> (Entity, Entity) {
+    app.init_resource::<SliderChanges>();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let slider = app
+        .world_mut()
+        .spawn((Slider::new(0.0, 0.0, 10.0).unwrap(), ChildOf(root)))
+        .observe(
+            |change: On<ValueChange<f32>>, mut changes: ResMut<SliderChanges>| {
+                changes.0.push((change.value, change.is_final));
+            },
+        )
+        .id();
+    app.update();
+    let thumb = app.world().get::<SliderRefs>(slider).unwrap().thumb();
+    lay_out(app, slider, Vec2::new(200.0, 20.0), Vec2::ZERO);
+    (slider, thumb)
+}
+
+fn slider_value(app: &App, slider: Entity) -> f32 {
+    app.world().get::<SliderValue>(slider).unwrap().0
+}
+
+fn assert_at_rest(app: &App, slider: Entity, case: &str) {
+    let entity = app.world().entity(slider);
+    assert!(!entity.contains::<Pressed>(), "{case}");
+    assert!(!entity.get::<SliderDragState>().unwrap().dragging, "{case}");
+}
+
+#[test]
+fn a_finger_that_pans_an_area_leaves_the_value_of_a_slider_seen_through_it() {
+    let start = Vec2::new(50.0, 0.0);
+    for on_thumb in [false, true] {
+        for first in [Vec2::new(2.0, 0.0), Vec2::new(30.0, -40.0)] {
+            let case = format!("on the thumb: {on_thumb}, first move: {first}");
+            let (mut app, area, row) = fling_app();
+            let (slider, thumb) = slider_behind(&mut app);
+            let under = [row, if on_thumb { thumb } else { slider }];
+            finger_down(&mut app, &under, start);
+            finger_moves(&mut app, &under, start, start + first);
+            let end = start + Vec2::new(60.0, -40.0);
+            finger_moves(&mut app, &under, start + first, end);
+            assert!(scroll_of(&app, area).y > 0.0, "{case}");
+            assert_eq!(slider_value(&app, slider).to_bits(), 0, "{case}");
+            assert_at_rest(&app, slider, &case);
+            let captures = app.world().get_resource::<PointerCaptureMap>().unwrap();
+            assert!(!captures.0.contains_key(&FINGER), "{case}");
+
+            finger_up(&mut app, &under, end);
+            assert_eq!(slider_value(&app, slider).to_bits(), 0, "{case}");
+            let changes = &app.world().get_resource::<SliderChanges>().unwrap().0;
+            if let Some(&last) = changes.last() {
+                assert_eq!(last, (0.0, true), "{case}: {changes:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_finger_that_taps_an_area_still_reaches_a_slider_seen_through_it() {
+    let (mut app, _, row) = fling_app();
+    let (slider, _) = slider_behind(&mut app);
+    let at = Vec2::new(50.0, 0.0);
+    finger_down(&mut app, &[row, slider], at);
+    finger_up(&mut app, &[row, slider], at);
+    assert!(slider_value(&app, slider) > 0.0);
+}
+
+#[test]
+fn a_finger_that_stops_a_fling_leaves_the_value_of_a_slider_seen_through_it() {
+    for wobble in [Vec2::ZERO, Vec2::new(2.0, 0.0), Vec2::new(30.0, 0.0)] {
+        let case = format!("wobble: {wobble}");
+        let (mut app, _, row) = fling_app();
+        let (slider, _) = slider_behind(&mut app);
+        fling_gesture(
+            &mut app,
+            row,
+            &steady_moves(5, Vec2::new(0.0, -5.0)),
+            1,
+            0.2,
+        );
+        let at = Vec2::new(50.0, 0.0);
+        let under = [row, slider];
+        finger_down(&mut app, &under, at);
+        if wobble != Vec2::ZERO {
+            finger_moves(&mut app, &under, at, at + wobble);
+        }
+        finger_up(&mut app, &under, at + wobble);
+        assert_eq!(slider_value(&app, slider).to_bits(), 0, "{case}");
+        assert_at_rest(&app, slider, &case);
+    }
+}
+
+#[test]
+fn a_finger_that_pans_an_area_leaves_the_value_of_a_stepper_seen_through_it() {
+    let start = Vec2::ZERO;
+    for first in [Vec2::new(20.0, 0.0), Vec2::new(40.0, -40.0)] {
+        let case = format!("first move: {first}");
+        let (mut app, area, row) = fling_app();
+        app.init_resource::<NumberChanges>();
+        let stepper = app
+            .world_mut()
+            .spawn((
+                NumericStepper::default(),
+                Value::new_u8(3, 0, 9, 1).unwrap(),
+            ))
+            .observe(
+                |change: On<NumberChange>, mut changes: ResMut<NumberChanges>| {
+                    changes.0.push(change.value.fraction());
+                },
+            )
+            .id();
+        app.update();
+        app.update();
+        give_width(&mut app, stepper);
+        let under = [row, stepper];
+        finger_down(&mut app, &under, start);
+        finger_moves(&mut app, &under, start, first);
+        finger_moves(&mut app, &under, first, Vec2::new(50.0, -40.0));
+        finger_moves(
+            &mut app,
+            &under,
+            Vec2::new(50.0, -40.0),
+            Vec2::new(70.0, -60.0),
+        );
+        assert!(scroll_of(&app, area).y > 0.0, "{case}");
+        finger_up(&mut app, &under, Vec2::new(70.0, -60.0));
+        let value = app.world().get::<Value>(stepper).unwrap();
+        assert_eq!(value.to_string(), "3", "{case}");
+        let changes = &app.world().get_resource::<NumberChanges>().unwrap().0;
+        if let Some(&last) = changes.last() {
+            assert_eq!(last.to_bits(), value.fraction().to_bits(), "{case}");
+        }
+    }
+}
+
+#[derive(Resource, Default)]
+struct NumberChanges(Vec<f64>);

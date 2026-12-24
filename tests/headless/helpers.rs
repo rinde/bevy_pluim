@@ -1031,11 +1031,12 @@ pub fn write_fake_hover(
     fake: Res<FakeHover>,
     mut hover_map: ResMut<bevy::picking::hover::HoverMap>,
 ) {
-    for (pointer, entity) in &fake.0 {
-        hover_map
-            .entry(*pointer)
-            .or_default()
-            .insert(*entity, HitData::new(Entity::PLACEHOLDER, 0.0, None, None));
+    // Listed front to back.
+    for (depth, (pointer, entity)) in (0u8..).zip(&fake.0) {
+        hover_map.entry(*pointer).or_default().insert(
+            *entity,
+            HitData::new(Entity::PLACEHOLDER, f32::from(depth), None, None),
+        );
     }
 }
 

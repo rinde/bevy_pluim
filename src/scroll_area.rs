@@ -28,7 +28,7 @@ use crate::text_field::TextScroller;
 use crate::theme::{Theme, ThemeColors, one_or_all};
 use crate::{HoverLock, MouseEvent, MouseKind};
 
-pub(crate) use pan::{Fling, OwnsTouchDrag, TouchPans, step_flings};
+pub(crate) use pan::{DragTaken, Fling, OwnsTouchDrag, TouchPans, step_flings};
 use pan::{catch_flings, close_presses, forget_pointer, pan_with_finger};
 pub(crate) use popup_bar::{PopupScrollBar, popup_scroll_bar};
 use popup_bar::{place_popup_scroll_bars, theme_new_popup_scroll_bars, theme_popup_scroll_bars};
