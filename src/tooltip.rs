@@ -13,7 +13,7 @@ use bevy::ui_widgets::Activate;
 
 use crate::context_menu::ContextNodes;
 use crate::float::{Float, UiViewport, below_or_above, keep_in_window_x, z_above};
-use crate::focus::AccessibilitySync;
+use crate::focus::{AccessibilitySync, FocusNode, FocusNodeOf};
 use crate::theme::Theme;
 use crate::{CancelCause, DRAG_THRESHOLD, HoverLock, MouseEvent, MouseKind, end_press};
 
@@ -76,7 +76,8 @@ impl Plugin for TooltipPlugin {
 /// popup. Insert a `Tooltip` again to change the text.
 ///
 /// The text is also the description of the node's accessibility node, unless it repeats the label
-/// or something else has described the node.
+/// or something else has described the node. On a widget that takes the focus on a part of its own,
+/// such as a `Combo` or a `TextField`, it describes that part.
 #[derive(Component, Clone, Debug, PartialEq, Eq, Reflect)]
 #[reflect(Component)]
 #[require(Hovered, TooltipClock)]
@@ -599,29 +600,43 @@ fn restyle_popups(
 
 fn sync_accessibility(
     mut removed: RemovedComponents<Tooltip>,
+    tooltips: Query<&Tooltip>,
+    parts: Query<&FocusNode>,
     mut nodes: ParamSet<(
         Query<
-            Entity,
+            (Entity, Option<&FocusNode>),
             (
-                With<Tooltip>,
+                Or<(With<Tooltip>, With<FocusNodeOf>)>,
                 Or<(Changed<Tooltip>, Changed<AccessibilityNode>)>,
             ),
         >,
         Query<(
-            Option<&Tooltip>,
+            Option<&FocusNodeOf>,
             Option<&TooltipDescription>,
             &mut AccessibilityNode,
         )>,
     )>,
     mut commands: Commands,
 ) {
-    let mut affected: EntityHashSet = removed.read().collect();
-    affected.extend(nodes.p0().iter());
+    let mut affected = EntityHashSet::default();
+    for entity in removed.read() {
+        affected.insert(entity);
+        affected.extend(parts.get(entity).map(FocusNode::get));
+    }
+    for (entity, part) in &nodes.p0() {
+        affected.insert(entity);
+        affected.extend(part.map(FocusNode::get));
+    }
     let mut nodes = nodes.p1();
     for entity in affected {
-        let Ok((tooltip, written, mut node)) = nodes.get_mut(entity) else {
+        let Ok((owner, written, mut node)) = nodes.get_mut(entity) else {
             continue;
         };
+        // A part's own tooltip wins over its widget's.
+        let tooltip = tooltips
+            .get(entity)
+            .ok()
+            .or_else(|| owner.and_then(|owner| tooltips.get(owner.0).ok()));
         let current = node.description();
         let ours = written.is_some_and(|written| current == Some(written.0.as_str()));
         let wanted = tooltip

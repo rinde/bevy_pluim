@@ -3,6 +3,7 @@
 use accesskit::Role;
 use bevy::a11y::AccessibilityNode;
 use bevy::asset::HandleTemplate;
+use bevy::clipboard::{Clipboard, ClipboardRead};
 use bevy::ecs::entity::EntityHashSet;
 use bevy::ecs::lifecycle::HookContext;
 use bevy::ecs::system::SystemParam;
@@ -24,8 +25,8 @@ use bevy::ui::{InteractionDisabled, UiSystems};
 use bevy::ui_widgets::TextInput;
 
 use crate::focus::{
-    AccessibilitySync, RingOn, RingTarget, TabStop, clear_label, sync_invalid, sync_label,
-    sync_value,
+    AccessibilitySync, FocusNodeOf, RingOn, RingTarget, TabStop, clear_label, sync_invalid,
+    sync_label, sync_value,
 };
 use crate::icon::{Icon, IconColor};
 use crate::theme::{Theme, one_or_all};
@@ -62,8 +63,20 @@ impl Plugin for TextFieldPlugin {
         )
         .add_systems(
             PostUpdate,
+            join_pasted_lines
+                .in_set(EditableTextSystems)
+                .after(keep_finger_drags_from_selecting)
+                .before(apply_text_edits)
+                .run_if(resource_exists::<Clipboard>)
+                .run_if(resource_exists::<FontCx>)
+                .run_if(resource_exists::<LayoutCx>),
+        )
+        .add_systems(
+            PostUpdate,
+            // `join_pasted_lines` applies queued edits, so the IME ones must be rewritten first.
             keep_selection_from_refused_commits
                 .in_set(EditableTextSystems)
+                .before(join_pasted_lines)
                 .before(apply_text_edits)
                 .run_if(resource_exists::<FontCx>)
                 .run_if(resource_exists::<LayoutCx>),
@@ -133,7 +146,8 @@ fn own_node() -> Node {
 /// [`TextFieldChange`] fires whenever its text changes and [`TextFieldCommit`] when it gives up
 /// the focus other than by `Escape`. `min_width` and `max_width` are passed to the `Node` as is.
 ///
-/// A field of one line gives up the focus on `Enter`. With more, `Enter` starts a new line and
+/// A field of one line gives up the focus on `Enter`, and a paste into it turns line breaks into
+/// spaces, dropping those at its ends. With more, `Enter` starts a new line and
 /// `Ctrl+Enter` or `Command+Enter` gives up the focus; long lines wrap, and a text longer than
 /// the field scrolls inside it.
 ///
@@ -396,6 +410,7 @@ impl TextField {
                     ..default()
                 },
                 RingOn(field),
+                FocusNodeOf(field),
                 ChildOf(field),
             ))
             .observe(on_focus_gained)
@@ -1018,6 +1033,62 @@ fn keep_finger_drags_from_selecting(
         if editable.pending_edits.iter().any(selects) {
             editable.pending_edits.retain(|edit| !selects(edit));
         }
+    }
+}
+
+/// Makes a paste into a field of one line one line, before Bevy inserts it and checks the limits.
+fn join_pasted_lines(
+    mut inputs: Query<(&TextFieldInput, &mut EditableText)>,
+    fields: Query<&TextField>,
+    mut fonts: ResMut<FontCx>,
+    mut layouts: ResMut<LayoutCx>,
+    mut clipboard: ResMut<Clipboard>,
+) {
+    for (input, mut editable) in &mut inputs {
+        if editable.pending_paste.is_none() && !editable.pending_edits.contains(&TextEdit::Paste) {
+            continue;
+        }
+        let Ok(field) = fields.get(input.field) else {
+            continue;
+        };
+        if field.multiline() {
+            continue;
+        }
+        // The web answers a read in a later frame.
+        if let Some(read) = &mut editable.pending_paste {
+            join_lines(read);
+        }
+        while let Some(at) = editable
+            .pending_edits
+            .iter()
+            .position(|edit| *edit == TextEdit::Paste)
+        {
+            let mut later = editable.pending_edits.split_off(at);
+            // Apply the earlier edits first: a copy or cut among them changes the clipboard.
+            editable.apply_pending_edits(&mut fonts, &mut layouts.0, &mut clipboard, |c| {
+                field.filter.is_none_or(|filter| filter(c))
+            });
+            if editable.pending_paste.is_some() {
+                editable.pending_edits.append(&mut later);
+                break;
+            }
+            editable.pending_edits.extend(later.into_iter().skip(1));
+            let mut read = clipboard.fetch_text();
+            join_lines(&mut read);
+            editable.pending_paste = Some(read);
+        }
+    }
+}
+
+/// Turns each line break of a read that has arrived into a space, and drops those at its ends.
+fn join_lines(read: &mut ClipboardRead) {
+    let line_break = |c| matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}');
+    if let Some(result) = read.poll_result() {
+        *read = ClipboardRead::Ready(result.map(|text| {
+            text.replace("\r\n", "\n")
+                .trim_matches(line_break)
+                .replace(line_break, " ")
+        }));
     }
 }
 

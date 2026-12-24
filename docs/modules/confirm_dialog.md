@@ -10,7 +10,7 @@ Read this before changing `src/confirm_dialog.rs`. When the module's behavior ch
 - The entity is also the `Modal`: it has `ModalState`, `ModalRefs` and the stacking, backdrop and focus of any modal. A new one is open; `ModalState::Closed` in the spawn builds it hidden, and inserting `ModalState::Open` asks again.
 - The panel has no close button. The text is a `Label` in its body; the footer holds cancel, then confirm, right-aligned, wrapping if the labels are long.
 - `ConfirmDialogRefs` names `text()`, `cancel()` and `confirm()`.
-- Immutable: a new value updates title, text and labels in place. A changed `dangerous` moves the starting focus the next time the focus is placed, not at once.
+- Immutable: a new value updates title, text, labels and the confirm button's tone in place. A changed `dangerous` moves the starting focus the next time the focus is placed, not at once.
 
 ## Answers
 
@@ -27,7 +27,8 @@ Read this before changing `src/confirm_dialog.rs`. When the module's behavior ch
 ## Look and accessibility
 
 - The panel is a `Role::AlertDialog` marked modal, named by its title and described by its text.
-- A long text wraps and, in a low window, scrolls while the buttons stay in view. A dangerous action looks like any other; only the focus differs.
+- A long text wraps and, in a low window, scrolls while the buttons stay in view.
+- The confirm button of a dangerous action has [`Tone::Danger`](push_button.md#tone).
 
 ## Tests
 

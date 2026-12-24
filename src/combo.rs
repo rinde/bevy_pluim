@@ -12,7 +12,7 @@ use itertools::Itertools;
 
 use crate::button::OwnsAccessibility;
 use crate::float::Float;
-use crate::focus::AccessibilitySync;
+use crate::focus::{AccessibilitySync, FocusNodeOf};
 use crate::glyph_images::{GLYPH_SIZE, GlyphKey, from_distance, shared};
 use crate::icon::Icon;
 use crate::list::{ItemView, List, ListDormant, NoDefaultItems, OwnsPointer};
@@ -134,6 +134,7 @@ impl Combo {
                     PushButton::from_label(placeholder),
                     ComboButton,
                     ComboPartOf(context.entity),
+                    FocusNodeOf(context.entity),
                     NoDefaultHover,
                     Pickable {
                         should_block_lower: false,

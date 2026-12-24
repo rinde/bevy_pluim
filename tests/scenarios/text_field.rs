@@ -4,6 +4,7 @@ use bevy::text::{EditableText, TextEdit};
 
 use bevy::a11y::AccessibilityNode;
 use bevy::camera::NormalizedRenderTarget;
+use bevy::clipboard::Clipboard;
 use bevy::input::ButtonState;
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::input_focus::{FocusCause, InputFocus};
@@ -493,6 +494,33 @@ fn clicking_the_icon_of_a_text_field_focuses_its_input() {
         app.world().get_resource::<InputFocus>().unwrap().get(),
         Some(refs.input())
     );
+}
+
+// The headless tests have no fonts, so nothing can be selected there.
+#[test]
+fn a_paste_into_a_field_of_one_line_reads_what_the_edits_before_it_copied() {
+    let mut app = widgets_app();
+    let field = spawn_icon_field(&mut app, TextField::new("ab"));
+    let input = app.world().get::<TextFieldRefs>(field).unwrap().input();
+    app.world_mut()
+        .get_resource_mut::<Clipboard>()
+        .unwrap()
+        .set_text("old")
+        .unwrap();
+    let mut editable = app.world_mut().get_mut::<EditableText>(input).unwrap();
+    for edit in [
+        TextEdit::SelectAll,
+        TextEdit::Copy,
+        TextEdit::TextEnd(false),
+        TextEdit::Paste,
+        TextEdit::Paste,
+        TextEdit::Insert("!".into()),
+    ] {
+        editable.queue_edit(edit);
+    }
+    app.update();
+    let editable = app.world().get::<EditableText>(input).unwrap();
+    assert_eq!(editable.value().to_string(), "ababab!");
 }
 
 #[derive(Resource, Default)]
