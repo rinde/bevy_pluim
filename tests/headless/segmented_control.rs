@@ -8,6 +8,7 @@ use crate::helpers::{
     settle_frames, spawn_segmented_control, swap_items, toggle_theme,
     widgets_added_after_their_selection,
 };
+use bevy::a11y::AccessibilityNode;
 use bevy::ecs::system::RunSystemOnce;
 use bevy::input_focus::InputFocus;
 use bevy::picking::hover::Hovered;
@@ -384,6 +385,17 @@ fn label_display(app: &App, segment: Entity) -> Display {
         .find(|c| app.world().entity(*c).contains::<Text>())
         .unwrap();
     app.world().entity(label).get::<Node>().unwrap().display
+}
+
+fn text_of(app: &App, segment: Entity) -> String {
+    app.world()
+        .get::<Children>(segment)
+        .unwrap()
+        .iter()
+        .find_map(|c| app.world().get::<Text>(c))
+        .unwrap()
+        .0
+        .clone()
 }
 
 fn item_with_text(app: &mut App, text: &'static str) -> Entity {
@@ -1006,4 +1018,84 @@ fn a_segmented_control_over_items_that_are_gone_shows_nothing_and_recovers() {
         ["p", "q", "r", "s"].map(String::from),
         |app, control| segments_of(app, control).len(),
     );
+}
+
+#[test]
+fn renaming_a_shared_item_updates_the_segment_of_every_control_that_shows_it() {
+    let mut app = headless_app();
+    let source = app
+        .world_mut()
+        .spawn(
+            Selection::builder()
+                .one()
+                .build_with_items(["Grid", "List"].map(Item::new)),
+        )
+        .id();
+    let spawn = |app: &mut App, labels| {
+        let control = app
+            .world_mut()
+            .spawn((SegmentedControl, labels, Selection::reference(source)))
+            .id();
+        settle(app);
+        control
+    };
+    let first = spawn(&mut app, SegmentLabels::Shown);
+    let second = spawn(&mut app, SegmentLabels::Hidden);
+    let item = item_with_text(&mut app, "List");
+
+    // A control that goes away must not stop the others from following.
+    app.world_mut().entity_mut(first).despawn();
+    let third = spawn(&mut app, SegmentLabels::Shown);
+    app.world_mut()
+        .entity_mut(item)
+        .insert(ItemIcon(Handle::default()));
+    settle(&mut app);
+    app.world_mut().get_mut::<Item<String>>(item).unwrap().data = "Rows".into();
+    settle(&mut app);
+
+    for control in [second, third] {
+        let segment = segments_of(&app, control)[1];
+        assert_eq!(text_of(&app, segment), "Rows");
+        assert!(icon_of(&app, segment).is_some());
+        let node = app.world().get::<AccessibilityNode>(segment).unwrap();
+        assert_eq!(node.label(), Some("Rows"));
+    }
+    let tooltip = |control| {
+        let segment = segments_of(&app, control)[1];
+        app.world().get::<Tooltip>(segment).map(|t| t.text.clone())
+    };
+    assert_eq!(tooltip(second), Some("Rows".to_owned()));
+    assert_eq!(tooltip(third), None);
+}
+
+#[test]
+fn a_change_of_one_item_leaves_the_segments_of_other_items_alone() {
+    let mut app = headless_app();
+    let control = spawn_mixed_icon_control(&mut app);
+    app.world_mut()
+        .entity_mut(control)
+        .insert(SegmentLabels::Hidden);
+    settle(&mut app);
+    let grid = segments_of(&app, control)[0];
+    let label = app
+        .world()
+        .get::<Children>(grid)
+        .unwrap()
+        .iter()
+        .find(|c| app.world().get::<Text>(*c).is_some())
+        .unwrap();
+    // Hand edits stand until something makes the widget look at this segment.
+    app.world_mut().get_mut::<Text>(label).unwrap().0 = "untouched".into();
+    app.world_mut().get_mut::<Node>(label).unwrap().display = Display::Flex;
+
+    let list = item_with_text(&mut app, "List");
+    app.world_mut().get_mut::<Item<String>>(list).unwrap().data = "Rows".into();
+    app.world_mut()
+        .entity_mut(list)
+        .insert(ItemIcon(Handle::default()));
+    settle(&mut app);
+
+    assert_eq!(app.world().get::<Text>(label).unwrap().0, "untouched");
+    assert_eq!(label_display(&app, grid), Display::Flex);
+    assert_eq!(text_of(&app, segments_of(&app, control)[1]), "Rows");
 }
