@@ -180,7 +180,8 @@ here, the rest there or in the `docs/design/` file on its subject.
 - **One `Plugin` per widget**, added in `WidgetsPlugin::build`; apps add only `WidgetsPlugin`.
 - **Widgets observe `MouseEvent`, not raw pointer events.** The exceptions are the producer in
   `lib.rs` and guards that hold back a Bevy headless observer (`list.rs`, `tab_bar.rs`,
-  `primary_press.rs`); add no others ([more](docs/design/pointer-and-buttons.md#mouse-events)).
+  `primary_press.rs`, `focus.rs`); add no others
+  ([more](docs/design/pointer-and-buttons.md#mouse-events)).
 - **Styling comes from `Res<Theme>`** through a `theme_*` system, which takes its entities from
   `theme::one_or_all`; a restyle writes only what differs, and a theme change keeps the hover and
   press look ([how](docs/conventions.md#styling-comes-from-restheme)).

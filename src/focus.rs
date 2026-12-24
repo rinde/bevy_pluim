@@ -12,7 +12,9 @@ use bevy::input_focus::tab_navigation::TabIndex;
 use bevy::input_focus::{
     AcquireFocus, FocusCause, FocusedInput, InputFocus, InputFocusSystems, InputFocusVisible,
 };
+use bevy::picking::events::PointerPress;
 use bevy::picking::hover::HoverMap;
+use bevy::picking::pointer::PointerId;
 use bevy::prelude::*;
 use bevy::ui::{InteractionDisabled, Selected, UiSystems};
 use bevy::ui_widgets::{Activate, ActiveDescendant, ListItem, ScrollIntoView, Tab};
@@ -44,6 +46,8 @@ impl Plugin for FocusPlugin {
             .add_observer(drop_disabled_tab_index::<TabIndex>)
             .add_observer(restore_tab_index)
             .add_observer(keep_focus_on_disabled)
+            .init_resource::<PressToFocus>()
+            .add_observer(note_press)
             .add_observer(leave_focus_to_the_press_above)
             .add_systems(PostUpdate, draw_focus_ring.in_set(DrawFocusRing))
             // After the focus events, which give a list its active row.
@@ -526,10 +530,22 @@ fn keep_focus_on_disabled(
     }
 }
 
+/// The node and pointer of a press whose [`AcquireFocus`] is still to come.
+#[derive(Resource, Debug, Default)]
+struct PressToFocus(Option<(Entity, PointerId)>);
+
+// Bevy's `click_to_focus` only queues its `AcquireFocus`, so this runs first whatever their order.
+fn note_press(press: On<PointerPress>, mut next: ResMut<PressToFocus>) {
+    if press.entity == press.original_event_target() {
+        next.0 = Some((press.entity, press.pointer.id));
+    }
+}
+
 /// A press reaches an ancestor too when the node in front lets it through; only the descendant's
 /// request may move the focus, or whichever of the two comes last wins.
 fn leave_focus_to_the_press_above(
     mut acquire: On<AcquireFocus>,
+    mut press: ResMut<PressToFocus>,
     hover_map: Option<Res<HoverMap>>,
     parents: Query<&ChildOf>,
 ) {
@@ -537,12 +553,14 @@ fn leave_focus_to_the_press_above(
     if acquire.focused_entity != pressed {
         return;
     }
+    // A request the app triggers itself has no press, and is left alone.
+    let Some((_, pointer)) = press.0.take_if(|(entity, _)| *entity == pressed) else {
+        return;
+    };
     let covered = hover_map.is_some_and(|map| {
-        map.values().any(|hits| {
-            hits.contains_key(&pressed)
-                && hits
-                    .keys()
-                    .any(|&hit| parents.iter_ancestors(hit).any(|a| a == pressed))
+        map.get(&pointer).is_some_and(|hits| {
+            hits.keys()
+                .any(|&hit| parents.iter_ancestors(hit).any(|a| a == pressed))
         })
     });
     if covered {
