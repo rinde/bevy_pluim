@@ -96,6 +96,39 @@ fn a_detached_node_keeps_its_own_name_and_tab_group() {
 }
 
 #[test]
+fn a_root_that_loses_its_node_is_not_a_ui_root_until_it_has_one_again() {
+    let mut app = headless_app();
+    let entity = app.world_mut().spawn(Node::default()).id();
+
+    app.world_mut().entity_mut(entity).remove::<Node>();
+
+    let without = app.world().entity(entity);
+    assert!(!without.contains::<UiRoot>());
+    assert!(!without.contains::<TabGroup>());
+    assert!(!without.contains::<Name>());
+
+    app.world_mut().entity_mut(entity).insert(Node::default());
+
+    assert!(app.world().entity(entity).contains::<UiRoot>());
+}
+
+#[test]
+fn a_root_that_loses_its_node_keeps_its_own_name_and_tab_group() {
+    let mut app = headless_app();
+    let entity = app
+        .world_mut()
+        .spawn((Node::default(), Name::new("dialog"), TabGroup::new(3)))
+        .id();
+
+    app.world_mut().entity_mut(entity).remove::<Node>();
+
+    let entity = app.world().entity(entity);
+    assert!(!entity.contains::<UiRoot>());
+    assert_eq!(entity.get::<Name>().unwrap().as_str(), "dialog");
+    assert_eq!(entity.get::<TabGroup>().unwrap().order, 3);
+}
+
+#[test]
 fn a_detached_node_aimed_at_another_camera_is_not_a_ui_root() {
     let mut app = headless_app();
     let camera = app.world_mut().spawn_empty().id();

@@ -223,6 +223,7 @@ impl Plugin for WidgetsPlugin {
             .add_observer(add_ui_root)
             .add_observer(add_ui_root_when_detached)
             .add_observer(drop_ui_root_when_parented)
+            .add_observer(drop_ui_root_without_node)
             .add_observer(observer_transformer::<PointerOver>)
             .add_observer(observer_transformer::<PointerPress>)
             .add_observer(observer_transformer::<PointerRelease>)
@@ -299,24 +300,36 @@ struct AppOwned {
     tab_group: bool,
 }
 
-fn drop_ui_root_when_parented(
-    t: On<Insert<ChildOf>>,
-    roots: Query<(Option<&AppOwned>, Option<&Name>, Option<&TabGroup>), With<UiRoot>>,
-    mut commands: Commands,
-) {
-    let entity = t.event().event_target();
-    let Ok((own, name, tab_group)) = roots.get(entity) else {
+fn drop_ui_root_when_parented(t: On<Insert<ChildOf>>, mut commands: Commands) {
+    let mut node = commands.entity(t.event().event_target());
+    node.queue_silenced(unmark_ui_root);
+}
+
+fn drop_ui_root_without_node(t: On<Remove<Node>>, mut commands: Commands) {
+    // Queued: the `Node` is still there, and a despawn removes it too.
+    let mut node = commands.entity(t.event().event_target());
+    node.queue_silenced(unmark_ui_root);
+}
+
+fn unmark_ui_root(mut node: EntityWorldMut) {
+    if !node.contains::<UiRoot>() {
         return;
-    };
-    let mut node = commands.entity(entity);
-    node.remove::<(UiRoot, AppOwned)>();
+    }
+    let own = node.take::<AppOwned>();
     // The values are checked too: the app may have replaced either one since.
-    if !own.is_some_and(|own| own.name) && name.is_some_and(|name| name.as_str() == "UiRoot") {
+    let brought_name = !own.as_ref().is_some_and(|own| own.name)
+        && node
+            .get::<Name>()
+            .is_some_and(|name| name.as_str() == "UiRoot");
+    let brought_tab_group = !own.is_some_and(|own| own.tab_group)
+        && node
+            .get::<TabGroup>()
+            .is_some_and(|group| group.order == 0 && !group.modal);
+    node.remove::<UiRoot>();
+    if brought_name {
         node.remove::<Name>();
     }
-    if !own.is_some_and(|own| own.tab_group)
-        && tab_group.is_some_and(|group| group.order == 0 && !group.modal)
-    {
+    if brought_tab_group {
         // A tab group nested in the root's would make Tab skip controls.
         node.remove::<TabGroup>();
     }
@@ -337,7 +350,7 @@ fn report_extra_ui_roots(roots: Query<(), With<UiRoot>>) {
 ///
 /// Added to a [`Node`] without a [`UiTargetCamera`] that is spawned without a parent, or loses
 /// its [`ChildOf`]; a spawned node takes the camera in the same bundle. Removed when the node
-/// gets a [`ChildOf`], with the [`Name`] and [`TabGroup`] it brought; the app's own stay, unless
+/// gets a [`ChildOf`] or loses its [`Node`], with the [`Name`] and [`TabGroup`] it brought; the app's own stay, unless
 /// equal to those and inserted after the marker. An error is logged when a root appears and it
 /// is not the only one.
 ///

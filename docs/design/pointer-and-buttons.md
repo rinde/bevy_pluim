@@ -16,7 +16,9 @@ after its `Node` was added (a scene writes `ChildOf` last). An observer of
 `Remove, ChildOf` marks a node that is detached later, since Bevy draws it as
 a root, so the marker follows the hierarchy both ways. It queues the check
 until the `ChildOf` is gone, which also skips a node that is being despawned;
-a detached node's camera is read then. The `Name` "UiRoot" and the `TabGroup` that came with the
+a detached node's camera is read then. An observer of `Remove, Node` drops
+`UiRoot` from an entity that lives on without its `Node`, the same way; one that
+gets a `Node` again is marked again. The `Name` "UiRoot" and the `TabGroup` that came with the
 marker go with it: a tab group directly inside the root's would make Bevy list
 its controls twice and leave others out of Tab navigation. A `Name` or
 `TabGroup` the app put on the node stays (so `remove_with_requires` is not
