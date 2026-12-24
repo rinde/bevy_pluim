@@ -97,6 +97,7 @@ still runs the others, then names the failed ones and exits with an error.
 | `palette-combos-idle` | 50 | closed `ColorPaletteCombo`s over the 242 Tailwind colors, nothing changing (#680) |
 | `combos-idle`, `filter-combos-idle` | 500 closed combos of 3 items | idle `Combo`s or `FilterCombo`s (#909) |
 | `long-combos-idle` | 50 | closed `Combo`s of 200 options each, nothing changing (#1110) |
+| `long-filter-combos-idle` | 50 | closed `FilterCombo`s of 200 options each, nothing changing (#1111) |
 | `palettes-idle` | 10 | `ColorPalette`s over the 242 Tailwind colors, nothing changing (#909) |
 | `theme-editors-idle` | 1 | `ThemeEditor`s with every popup closed, nothing changing (#680) |
 | `galleries-idle` | 500 `Gallery`s of 3 cards | idle frames of independent galleries (#661) |
@@ -953,3 +954,15 @@ Release build, 4 threads, the middle of three runs, before / after:
 | --- | --- | --- | --- | --- | --- |
 | `long-combos-idle` 50 | 402.1 / 33.8 | 14891 / 2104 | 21914 / 2803 | 31188 / 11186 | 175.7 / 8.1 |
 | `combos-idle` 500 | 197.5 / 125.1 | 8184 / 5610 | 11729 / 9724 | 12888 / 9886 | 59.6 / 35.6 |
+
+## Closed filter combo popups (#1111)
+
+A `FilterCombo` now does the same as a `Combo` (#1110): its list is dormant while
+the popup is closed.
+
+Release build, 4 threads, the middle of three runs, before / after:
+
+| Workload | Startup (ms) | Mean frame (us) | p95 (us) | Entities | Memory added (MiB) |
+| --- | --- | --- | --- | --- | --- |
+| `long-filter-combos-idle` 50 | 607.6 / 42.2 | 14866 / 2194 | 18250 / 2802 | 31864 / 11862 | 228.2 / 14.6 |
+| `filter-combos-idle` 500 | 292.4 / 205.0 | 8303 / 6029 | 10317 / 7443 | 18964 / 15962 | 109.8 / 77.8 |

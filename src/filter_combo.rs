@@ -25,7 +25,8 @@ use crate::focus::{
 use crate::glyph_images::{GlyphKey, shared};
 use crate::icon::Icon;
 use crate::list::{
-    CornerStyle, HeaderRow, ItemView, ItemViewCreator, ItemViewSpawner, List, OwnsPointer,
+    CornerStyle, HeaderRow, ItemView, ItemViewCreator, ItemViewSpawner, List, ListDormant,
+    OwnsPointer,
 };
 use crate::popup::{self, ComboNames, PopupKind, PopupParts, ValueChanges};
 use crate::push_button::{NoDefaultHover, PushButton, PushButtonLabel, PushButtonRefs};
@@ -56,7 +57,10 @@ impl Plugin for FilterComboPlugin {
             PostUpdate,
             (
                 sync_accessibility.in_set(AccessibilitySync),
-                keep_active_in_view.after(UiSystems::PostLayout),
+                keep_active_in_view
+                    .after(UiSystems::PostLayout)
+                    // While placing, the list is not yet capped and would be scrolled to its top.
+                    .before(popup::place_opened_popups),
             ),
         )
         .add_observer(on_state)
@@ -76,6 +80,11 @@ const SEARCH_NAME: &str = "Search";
 /// Also the padding of the separated list, which scroll-into-view includes.
 const POPUP_PADDING: f32 = 6.0;
 
+/// The room scroll-into-view leaves around a row: the list's padding counts as part of it.
+pub(crate) const fn reveal_room() -> f32 {
+    POPUP_PADDING.max(FOCUS_RING_REACH)
+}
+
 /// Frames the active option is kept in view after a change: layout moves it a frame later.
 const SETTLE_FRAMES: u8 = 3;
 
@@ -84,14 +93,17 @@ const SETTLE_FRAMES: u8 = 3;
 /// Used like a [`Combo`](crate::combo::Combo). Filtering hides rows only: the [`Selection`] and
 /// its items are never changed. Insert a new value to change its texts.
 ///
+/// The popup's rows exist only while it is open, and it shows one frame after opening, once laid
+/// out.
+///
 /// # Custom views
 ///
-/// An [`ItemViewCreator`] put with the combo fills each option of the popup, and the button while
-/// an item is selected, through the creator system: the button shows the creator's view of the
-/// selected item in place of its text, and the placeholder text while nothing is selected. The
-/// filter and the accessible value still read the [`Item<String>`] text of each item, so give an
-/// item the words a person would type to find it. Put the creator with the combo: a later one is
-/// not picked up.
+/// An [`ItemViewCreator`] put with the combo fills each option of the popup at each opening, and
+/// the button while an item is selected, through the creator system: the button shows the
+/// creator's view of the selected item in place of its text, and the placeholder text while
+/// nothing is selected. The filter and the accessible value still read the [`Item<String>`] text
+/// of each item, so give an item the words a person would type to find it. Put the creator with
+/// the combo: a later one is not picked up.
 ///
 /// # Keyboard
 ///
@@ -238,6 +250,7 @@ impl FilterCombo {
                 FilterPart(root),
                 PickedFor(root),
                 Unreachable,
+                ListDormant,
                 Node {
                     overflow: Overflow::scroll_y(),
                     min_height: Val::Px(0.0),
@@ -862,8 +875,7 @@ fn keep_active_in_view(
             let list_top = list_size
                 .y
                 .mul_add(-0.5, list_transform.translation.y * scale);
-            // The padding beside the first and last row counts as part of the row.
-            let room = POPUP_PADDING.max(FOCUS_RING_REACH);
+            let room = reveal_room();
             let top = row_top - list_top + position - room;
             let bottom = room.mul_add(2.0, top + row_size.y);
             if top < position {

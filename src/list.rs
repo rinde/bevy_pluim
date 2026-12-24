@@ -234,10 +234,9 @@ type NestedWidget = Or<(
 /// Makes a [`List`] build the contents of its item views with a system of the app's own.
 ///
 /// The creator runs once per view and adds children to [`ItemViewSpawner::view`]; a
-/// [`Combo`](crate::combo::Combo) builds its views, and so runs it, at each opening. A nested
-/// [`Button`], [`List`], [`Combo`](crate::combo::Combo) or
-/// [`FilterCombo`](crate::filter_combo::FilterCombo) handles its own pointer. Add it with the
-/// [`List`], before the first update.
+/// [`Combo`](crate::combo::Combo) or [`FilterCombo`](crate::filter_combo::FilterCombo) builds its
+/// views, and so runs it, at each opening. A nested [`Button`], [`List`], `Combo` or
+/// `FilterCombo` handles its own pointer. Add it with the [`List`], before the first update.
 #[derive(Component, Debug, Copy, Clone)]
 pub struct ItemViewCreator {
     /// The system that spawns the contents of a view, through the [`ItemViewSpawner`] it is given.
