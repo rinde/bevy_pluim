@@ -42,4 +42,12 @@ jobs:
               exit 0
             fi
           fi
-          gh run rerun "$RUN_ID" --failed
+          if output=$(gh run rerun "$RUN_ID" --failed 2>&1); then
+            echo "$output"
+            exit 0
+          fi
+          echo "$output"
+          if [[ "$output" != *"This workflow is already running"* ]]; then
+            exit 1
+          fi
+          echo "Not rerunning, run $RUN_ID is already running again"
