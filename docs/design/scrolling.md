@@ -76,7 +76,7 @@ order, then depth) wins, or the innermost one nested in it. One of those control
 vetoes the pan only when it is inside that area or in front of it: a slider seen through a
 non-blocking list or overlay (`should_block_lower: false`) does not keep the list from scrolling,
 though picking still sends it the drag. A press that moves more than
-`DRAG_THRESHOLD` becomes a pan and ends there: the buttons it went down on lose `Pressed`, a
+`DRAG_THRESHOLD` becomes a pan and ends there: the buttons under the finger, inside the area or not, lose `Pressed`, a
 `Cancel` restores their look, and `TouchPans` makes the producer in `lib.rs` drop the
 `MouseKind::Click` that would follow and the combos ignore its lift, so nothing it started on
 is activated, picked or closed. A `ListBox` picks on Bevy's `PointerClick`, which still follows
