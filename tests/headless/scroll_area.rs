@@ -1631,6 +1631,120 @@ fn a_sideways_only_area_flings_on_a_vertical_pan() {
     assert!(scrolled.x > 100.0 && scrolled.y == 0.0, "{scrolled}");
 }
 
+/// A [`fling_app`] with a sideways-only row, 300 px to scroll, around a button in its area.
+/// Returns the area, the row and the button, which counts its activations in
+/// [`PanActivations`].
+fn row_in_list() -> (App, Entity, Entity, Entity) {
+    let (mut app, list, _) = fling_app();
+    app.init_resource::<PanActivations>();
+    let row = scrolling_contents(&mut app, Some(list), SCROLL_X, Vec2::ZERO, 1.0);
+    let button = app
+        .world_mut()
+        .spawn((PushButton::from_label("tap me"), ChildOf(row)))
+        .observe(|_: On<Activate>, mut count: ResMut<PanActivations>| count.0 += 1)
+        .id();
+    app.update();
+    app.update();
+    (app, list, row, button)
+}
+
+/// A pan that rests before the lift, so nothing flings.
+fn rested_pan(app: &mut App, target: Entity, distance: Vec2) {
+    fling_gesture(app, target, &[distance; 9], 1, 0.0);
+}
+
+#[test]
+fn a_vertical_drag_on_a_row_in_a_list_pans_and_flings_the_list_not_the_row() {
+    let (mut app, list, row, button) = row_in_list();
+    fling_gesture(
+        &mut app,
+        button,
+        &steady_moves(5, Vec2::new(-3.0, -5.0)),
+        1,
+        0.0,
+    );
+    let lifted = scroll_of(&app, list).y;
+    fling_gesture_settle(&mut app, 4.0);
+    assert!(scroll_of(&app, list).y > lifted + 100.0, "{lifted}");
+    assert_eq!(scroll_of(&app, row), Vec2::ZERO);
+    assert_eq!(app.world().get_resource::<PanActivations>().unwrap().0, 0);
+}
+
+#[test]
+fn a_row_locked_drag_that_turns_vertical_moves_and_flings_nothing_more() {
+    let (mut app, list, row, button) = row_in_list();
+    let mut moves = steady_moves(4, Vec2::new(-10.0, 0.0));
+    moves.extend((1..=5_u8).map(|n| Vec2::new(-40.0, -30.0 * f32::from(n))));
+    fling_gesture(&mut app, button, &moves, 1, 0.0);
+    fling_gesture_settle(&mut app, 4.0);
+    // The horizontal travel is over 100 ms old by the lift, but for the samples at its edge.
+    let rested = scroll_of(&app, row);
+    assert!(rested.x >= 40.0 && rested.x < 60.0, "{rested}");
+    assert_eq!(rested.y, 0.0);
+    assert_eq!(scroll_of(&app, list), Vec2::ZERO);
+    assert_eq!(app.world().get_resource::<PanActivations>().unwrap().0, 0);
+}
+
+#[test]
+fn a_diagonal_drag_on_a_row_in_a_list_is_the_rows() {
+    let (mut app, list, row, button) = row_in_list();
+    rested_pan(&mut app, button, Vec2::new(-20.0, -20.0));
+    assert_eq!(scroll_of(&app, row), Vec2::new(20.0, 0.0));
+    assert_eq!(scroll_of(&app, list), Vec2::ZERO);
+}
+
+#[test]
+fn a_row_takes_a_vertical_drag_sideways_when_no_area_around_it_can_scroll() {
+    for case in ["the list fits", "the row is a popup"] {
+        let (mut app, list, row, button) = row_in_list();
+        if case == "the list fits" {
+            app.world_mut().entity_mut(list).insert(ComputedNode {
+                size: Vec2::splat(100.0),
+                content_size: Vec2::splat(100.0),
+                inverse_scale_factor: 1.0,
+                ..default()
+            });
+        } else {
+            app.world_mut().entity_mut(row).insert(FixedNode);
+        }
+        rested_pan(&mut app, button, Vec2::new(0.0, -20.0));
+        assert_eq!(scroll_of(&app, row), Vec2::new(20.0, 0.0), "{case}");
+        assert_eq!(scroll_of(&app, list), Vec2::ZERO, "{case}");
+    }
+}
+
+#[test]
+fn a_vertical_drag_on_a_row_pans_the_nearest_area_around_it_that_can_scroll() {
+    let (mut app, list, _, _) = row_in_list();
+    let fitting = scrolling_contents(&mut app, Some(list), Overflow::scroll_y(), Vec2::ZERO, 1.0);
+    let popup = scrolling_contents(&mut app, Some(fitting), Overflow::scroll(), Vec2::ZERO, 1.0);
+    let row = scrolling_contents(&mut app, Some(popup), SCROLL_X, Vec2::ZERO, 1.0);
+    app.world_mut().entity_mut(popup).insert(FixedNode);
+    let target = target_at(&mut app, Some(row), Vec2::ZERO, 1.0);
+    app.update();
+    rested_pan(&mut app, target, Vec2::new(-5.0, -20.0));
+    assert_eq!(scroll_of(&app, popup), Vec2::new(5.0, 20.0));
+    for still in [row, fitting, list] {
+        assert_eq!(scroll_of(&app, still), Vec2::ZERO);
+    }
+}
+
+#[test]
+fn a_finger_that_stops_a_fling_on_a_row_still_pans_the_list_vertically() {
+    let (mut app, list, row, button) = row_in_list();
+    fling_gesture(
+        &mut app,
+        button,
+        &steady_moves(5, Vec2::new(0.0, -5.0)),
+        1,
+        0.2,
+    );
+    let running = scroll_of(&app, list).y;
+    touch_gesture(&mut app, button, &[Vec2::new(0.0, -20.0)]);
+    assert!(scroll_of(&app, list).y >= running + 20.0, "{running}");
+    assert_eq!(scroll_of(&app, row), Vec2::ZERO);
+}
+
 #[test]
 fn a_new_touch_stops_a_fling_and_taps_nothing() {
     let (mut app, area, _) = fling_app();

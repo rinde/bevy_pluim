@@ -1,0 +1,25 @@
+(
+    format_version: 3,
+    name: "a vertical finger drag on a sideways row in a list scrolls the list, a horizontal one the row",
+    setup: App(ScrollAreas),
+    steps: [
+        Wait(2),
+        TouchDown(at: Screen((100.0, 450.0)), finger: 0),
+        TouchMove(to: Screen((80.0, 390.0)), finger: 0),
+        Wait(8), // Rest before lifting: a moving finger flings.
+        TouchUp(finger: 0),
+        Wait(1),
+        Check(Component(target: Nth(0, Within(Name("outer scroll area"), Component("ScrollContents"))), path: "ScrollPosition.0", is: Eq((0.0, 60.0)))),
+        Check(Component(target: Within(Name("nested horizontal scroll area"), Component("ScrollContents")), path: "ScrollPosition.0", is: Eq((0.0, 0.0)))),
+        // Once it is the row's, turning vertical moves nothing more.
+        TouchDown(at: Screen((150.0, 400.0)), finger: 0),
+        TouchMove(to: Screen((90.0, 400.0)), finger: 0),
+        TouchMove(to: Screen((90.0, 340.0)), finger: 0),
+        Wait(8),
+        TouchUp(finger: 0),
+        Wait(1),
+        Check(Component(target: Within(Name("nested horizontal scroll area"), Component("ScrollContents")), path: "ScrollPosition.0", is: Eq((60.0, 0.0)))),
+        Check(Component(target: Nth(0, Within(Name("outer scroll area"), Component("ScrollContents"))), path: "ScrollPosition.0", is: Eq((0.0, 60.0)))),
+    ],
+    expect: [],
+)

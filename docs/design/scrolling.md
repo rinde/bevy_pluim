@@ -73,7 +73,11 @@ only a position that moves. Each node under the finger names its nearest scrolla
 does not start on a `Slider`, `NumericStepper` or `ScrollBar` (they require the `OwnsTouchDrag` marker). One press reaches every node under the
 finger, each with its own event and in no fixed order, so the events of a frame are merged: a
 node that scrolls nothing (a popup card) names no area, the area of the front-most hit (camera
-order, then depth) wins, or the innermost one nested in it. One of those controls among them
+order, then depth) wins, or the innermost one nested in it. A sideways-only area takes a mostly
+vertical drag as horizontal, as for the wheel, except a row with a vertical area around it that
+has something to scroll: there, unlike the wheel, the finger's travel as the drag becomes a pan
+gives it to the row (horizontal travel only) or to that area until the lift, fling included, as
+for a carousel in a list on iOS (not checked on a device). One of those controls among them
 vetoes the pan only when it is inside that area or in front of it (a slider or stepper in a
 flinging area does not, see below): a slider seen through a
 non-blocking list or overlay (`should_block_lower: false`) does not keep the list from scrolling.

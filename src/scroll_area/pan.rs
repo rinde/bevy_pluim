@@ -81,6 +81,18 @@ enum PanTarget {
     OwnDrag(Entity),
 }
 
+/// Which area a drag moves and along which axes, decided as it becomes a pan.
+#[derive(Debug, Default, Copy, Clone)]
+enum AxisLock {
+    /// The area the press resolved to, a sideways-only one taking a vertical drag as horizontal.
+    #[default]
+    Unlocked,
+    /// A sideways row in a vertical area, following the finger's horizontal travel only.
+    Row,
+    /// The vertical area around a sideways row, which stays where it is.
+    Around(Entity),
+}
+
 #[derive(Debug, Default)]
 struct Pan {
     /// Every node the press went down on, whatever it scrolls.
@@ -95,6 +107,7 @@ struct Pan {
     /// How much of the finger's travel since the press has been scrolled.
     applied: Vec2,
     panning: bool,
+    lock: AxisLock,
     /// A long press took the press over.
     claimed: bool,
     /// The finger's travel since the press at the times it was seen (seconds of [`Time`]),
@@ -293,7 +306,8 @@ pub(super) fn forget_pointer(
 
 /// Scrolls the front-most scroll area under a finger, or the innermost one nested in it, as the
 /// finger drags, once it has moved past [`DRAG_THRESHOLD`], and ends the press under the finger
-/// so the lift neither activates nor picks anything.
+/// so the lift neither activates nor picks anything. A mostly vertical drag on a sideways row
+/// moves the vertical area around it instead ([`AxisLock`]).
 ///
 /// A finger that goes down on an [`OwnsTouchDrag`] node inside that area, or in front of it,
 /// keeps its own drag and does not pan. One seen through the area gets a [`DragTaken`], as does
@@ -390,9 +404,14 @@ pub(super) fn pan_with_finger(
                 pan.end_presses(&mut commands, event.pointer, |child| {
                     parent_in(&hierarchy, child)
                 });
+                pan.lock = axis_lock(target, distance, &hierarchy, &scrolled, &texts);
             }
             let delta = distance - pan.applied;
             pan.applied = distance;
+            let target = match pan.lock {
+                AxisLock::Around(around) => around,
+                AxisLock::Unlocked | AxisLock::Row => target,
+            };
             if texts.overflows(target) {
                 texts.scroll(target, -delta.y);
                 return;
@@ -401,7 +420,8 @@ pub(super) fn pan_with_finger(
                 return;
             };
             let sideways_only = node.overflow.y != OverflowAxis::Scroll;
-            let dx = if sideways_only && delta.y.abs() > delta.x.abs() {
+            let redirect = sideways_only && matches!(pan.lock, AxisLock::Unlocked);
+            let dx = if redirect && delta.y.abs() > delta.x.abs() {
                 delta.y
             } else {
                 delta.x
@@ -413,10 +433,18 @@ pub(super) fn pan_with_finger(
                 return;
             };
             let samples = std::mem::take(&mut pan.samples);
-            let (PanTarget::Area(area), true) = (pan.target, pan.panning) else {
+            let (PanTarget::Area(target), true) = (pan.target, pan.panning) else {
                 return;
             };
-            let finger = release_velocity(&samples, now);
+            let mut finger = release_velocity(&samples, now);
+            let area = match pan.lock {
+                AxisLock::Unlocked => target,
+                AxisLock::Row => {
+                    finger.y = 0.0;
+                    target
+                }
+                AxisLock::Around(around) => around,
+            };
             let (velocity, expected) = if let Some(offset) = texts.offset(area) {
                 (Vec2::new(0.0, -finger.y), Vec2::new(0.0, offset))
             } else {
@@ -691,6 +719,39 @@ fn area_around(
         PanTarget::Area(area) => Some(area),
         PanTarget::Nothing | PanTarget::OwnDrag(_) => None,
     }
+}
+
+/// The lock of a pan on `target` that begins with the finger `travel` from its press. Only a
+/// sideways-only area with a vertical area around it that has something to scroll locks; the
+/// nearest such one is taken, a fixed node ending the search.
+fn axis_lock(
+    target: Entity,
+    travel: Vec2,
+    hierarchy: &Query<(Option<&ChildOf>, Has<FixedNode>)>,
+    scrolled: &Query<(&mut ScrollPosition, &ComputedNode, &Node)>,
+    texts: &TextScroller,
+) -> AxisLock {
+    let sideways_only = scrolled.get(target).is_ok_and(|(_, _, node)| {
+        node.overflow.x == OverflowAxis::Scroll && node.overflow.y != OverflowAxis::Scroll
+    });
+    if !sideways_only || texts.overflows(target) {
+        return AxisLock::Unlocked;
+    }
+    let mut current = target;
+    while let Ok((Some(parent), false)) = hierarchy.get(current) {
+        current = parent.parent();
+        let vertical = scrolled.get(current).is_ok_and(|(_, computed, node)| {
+            node.overflow.y == OverflowAxis::Scroll && max_scroll(computed).y > 0.0
+        });
+        if vertical {
+            return if travel.y.abs() > travel.x.abs() {
+                AxisLock::Around(current)
+            } else {
+                AxisLock::Row
+            };
+        }
+    }
+    AxisLock::Unlocked
 }
 
 /// What a finger that went down on `entity` pans.
