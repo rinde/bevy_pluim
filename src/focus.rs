@@ -12,6 +12,7 @@ use bevy::input_focus::tab_navigation::TabIndex;
 use bevy::input_focus::{
     AcquireFocus, FocusCause, FocusedInput, InputFocus, InputFocusSystems, InputFocusVisible,
 };
+use bevy::picking::hover::HoverMap;
 use bevy::prelude::*;
 use bevy::ui::{InteractionDisabled, Selected, UiSystems};
 use bevy::ui_widgets::{Activate, ActiveDescendant, ListItem, ScrollIntoView, Tab};
@@ -41,6 +42,7 @@ impl Plugin for FocusPlugin {
             .add_observer(drop_disabled_tab_index::<TabIndex>)
             .add_observer(restore_tab_index)
             .add_observer(keep_focus_on_disabled_item)
+            .add_observer(leave_focus_to_the_press_above)
             .add_systems(PostUpdate, draw_focus_ring.in_set(DrawFocusRing))
             // After the focus events, which give a list its active row.
             .add_systems(
@@ -475,6 +477,30 @@ fn keep_focus_on_disabled_item(
     disabled: Query<(), (With<RovingItem>, With<InteractionDisabled>)>,
 ) {
     if disabled.contains(acquire.focused_entity) {
+        acquire.propagate(false);
+    }
+}
+
+/// A press reaches an ancestor too when the node in front lets it through; only the descendant's
+/// request may move the focus, or whichever of the two comes last wins.
+fn leave_focus_to_the_press_above(
+    mut acquire: On<AcquireFocus>,
+    hover_map: Option<Res<HoverMap>>,
+    parents: Query<&ChildOf>,
+) {
+    let pressed = acquire.original_event_target();
+    if acquire.focused_entity != pressed {
+        return;
+    }
+    let covered = hover_map.is_some_and(|map| {
+        map.values().any(|hits| {
+            hits.contains_key(&pressed)
+                && hits
+                    .keys()
+                    .any(|&hit| parents.iter_ancestors(hit).any(|a| a == pressed))
+        })
+    });
+    if covered {
         acquire.propagate(false);
     }
 }
