@@ -1,8 +1,9 @@
 //! `scroll_area` tests.
 
 use crate::helpers::{
-    headless_app, hover, item_views, lay_out, pointer_location, real_input, selected_items,
-    settle_frames, tabs_of, tick, views_of_list, wheel_app,
+    background, headless_app, hover, item_views, lay_out, pointer_location, press, press_with,
+    real_input, release_with, selected_items, settle_frames, tabs_of, tick, views_of_list,
+    wheel_app,
 };
 use bevy::MinimalPlugins;
 use bevy::asset::AssetPlugin;
@@ -2011,6 +2012,21 @@ fn only_a_primary_press_or_a_finger_drives_a_scroll_bar() {
         press_and_move(&mut app, thumb, PointerButton::Primary, pointer);
         assert!(scroll_of(&app, contents).y > paged, "thumb, {pointer:?}");
     }
+}
+
+#[test]
+fn another_button_leaves_a_held_scroll_thumb_pressed() {
+    let (mut app, _, thumb, _) = pointed_bar();
+    press(&mut app, thumb);
+    let held = background(&app, thumb);
+    for button in [PointerButton::Secondary, PointerButton::Middle] {
+        press_with(&mut app, thumb, button, PointerId::Mouse);
+        release_with(&mut app, thumb, button, PointerId::Mouse);
+        assert!(app.world().get::<Pressed>(thumb).is_some(), "{button:?}");
+        assert_eq!(background(&app, thumb), held, "{button:?}");
+    }
+    release_with(&mut app, thumb, PointerButton::Primary, PointerId::Mouse);
+    assert!(app.world().get::<Pressed>(thumb).is_none(), "let go");
 }
 
 /// Ten thousand rows of 28 px.
