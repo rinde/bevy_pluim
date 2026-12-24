@@ -104,6 +104,72 @@ fn tab_and_shift_tab_visit_every_control_of_a_group_attached_after_it_was_spawne
     }
 }
 
+/// Where the eight presses of Tab from `a`, the first control, end up, for a tab group of the
+/// app holding `b1` and `b2`, `wrapped` in a plain node or directly under the root.
+fn tab_past_an_app_group(wrapped: bool) -> (Vec<Entity>, [Entity; 4]) {
+    let mut app = headless_app();
+    app.world_mut().spawn((Window::default(), PrimaryWindow));
+    let root = app.world_mut().spawn(Node::default()).id();
+    let a = tab_stop(&mut app, root);
+    let parent = if wrapped {
+        app.world_mut().spawn((Node::default(), ChildOf(root))).id()
+    } else {
+        root
+    };
+    let group = app
+        .world_mut()
+        .spawn((Node::default(), TabGroup::new(0), ChildOf(parent)))
+        .id();
+    let b1 = tab_stop(&mut app, group);
+    let b2 = tab_stop(&mut app, group);
+    let c = tab_stop(&mut app, root);
+    app.update();
+    app.world_mut()
+        .get_resource_mut::<InputFocus>()
+        .unwrap()
+        .set(a, FocusCause::Navigated);
+    app.update();
+
+    let mut visited = Vec::new();
+    for shift in [false, true] {
+        if shift {
+            press_key_on(&mut app, KeyCode::ShiftLeft);
+        }
+        for _ in 0..8 {
+            press_key_on(&mut app, KeyCode::Tab);
+            visited.push(
+                app.world()
+                    .get_resource::<InputFocus>()
+                    .unwrap()
+                    .get()
+                    .unwrap(),
+            );
+        }
+    }
+    (visited, [a, b1, b2, c])
+}
+
+#[test]
+fn tab_and_shift_tab_visit_every_control_past_a_wrapped_tab_group_of_the_app() {
+    let (visited, controls) = tab_past_an_app_group(true);
+
+    // The two groups share an order, so only the rounds are fixed, not which comes first.
+    for eight in visited.chunks(8) {
+        assert_eq!(eight[..4], eight[4..]);
+        for control in controls {
+            assert!(eight[..4].contains(&control), "{eight:?}");
+        }
+    }
+}
+
+// Fails once Bevy lists such a group once: then drop the limit from the docs.
+#[test]
+fn a_tab_group_of_the_app_directly_under_the_root_traps_tab() {
+    let (visited, [a, ..]) = tab_past_an_app_group(false);
+
+    assert!(!visited[..8].contains(&a), "{visited:?}");
+}
+
 #[test]
 fn a_parented_node_loses_the_name_and_tab_group_that_came_with_ui_root() {
     let mut app = headless_app();
