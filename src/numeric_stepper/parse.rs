@@ -1,7 +1,16 @@
 //! Reading the number typed into the stepper's editor.
 
-/// The leading number of `text`: the longest start of it that is a finite number.
+/// The leading number of `text`, where a lone comma in a text without a point is the decimal point.
 pub(super) fn parse_number(text: &str) -> Option<f64> {
+    if text.matches(',').count() == 1 && !text.contains('.') {
+        leading_number(&text.replace(',', "."))
+    } else {
+        leading_number(text)
+    }
+}
+
+/// The longest start of `text` that is a finite number.
+fn leading_number(text: &str) -> Option<f64> {
     let text = text.trim();
     let bytes = text.as_bytes();
     let digits_from = |from: usize| {
@@ -88,6 +97,23 @@ mod tests {
         assert_eq!(parse_number(""), None);
         assert_eq!(parse_number("NaN"), None);
         assert_eq!(parse_number("inf"), None);
+    }
+
+    #[test]
+    fn a_lone_comma_is_read_as_the_decimal_point() {
+        assert_eq!(parse_number("7,5"), Some(7.5));
+        assert_eq!(parse_number("-0,25"), Some(-0.25));
+        assert_eq!(parse_number(",5"), Some(0.5));
+        assert_eq!(parse_number(" 7,5 % "), Some(7.5));
+        assert_eq!(parse_number("1,000"), Some(1.0));
+    }
+
+    #[test]
+    fn a_comma_beside_a_point_or_another_comma_ends_the_number() {
+        assert_eq!(parse_number("1,000.5"), Some(1.0));
+        assert_eq!(parse_number("1.000,5"), Some(1.0));
+        assert_eq!(parse_number("1,000,000"), Some(1.0));
+        assert_eq!(parse_number("7,5,"), Some(7.0));
     }
 
     /// The definition: try every prefix, longest first.
