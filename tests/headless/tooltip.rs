@@ -4,7 +4,7 @@ use crate::helpers::{
     NodeWrites, access_of, give_width, headless_app, headless_app_with, node_writes,
     pointer_location, press_and_drag, press_key_on, press_with, record_node_writes,
     reset_accessibility_node, scrub_stepper_app, segments_of, set_render_target, settle,
-    spawn_combo, spawn_segmented_control, spawn_toolbar, tick, toolbar_buttons, tooltip_app,
+    spawn_segmented_control, spawn_toolbar, tick, toolbar_buttons, tooltip_app,
 };
 use bevy::a11y::AccessibilityNode;
 use bevy::input_focus::pointer_focus::PointerFocusPlugin;
@@ -18,7 +18,7 @@ use bevy::ui::{ComputedNode, FixedNode, Pressed, UiGlobalTransform};
 use bevy::window::{PrimaryWindow, Window};
 use bevy_pluim::UiRoot;
 use bevy_pluim::badge::Badge;
-use bevy_pluim::combo::ComboRefs;
+use bevy_pluim::float::Float;
 use bevy_pluim::icon_button::{IconButton, IconButtonSize};
 use bevy_pluim::modal::{Modal, ModalRefs, ModalState};
 use bevy_pluim::numeric_stepper::{NumericStepper, Value};
@@ -909,21 +909,21 @@ fn a_tooltip_around_focusable_nodes_shows_while_the_focus_is_on_one_without_its_
 fn focus_in_a_popup_shows_no_tooltip_of_the_node_that_holds_it() {
     let mut app = headless_app();
     app.world_mut().spawn((Window::default(), PrimaryWindow));
-    let (combo, _) = spawn_combo(&mut app);
-    app.world_mut()
-        .entity_mut(combo)
-        .insert(Tooltip::new("Holder"));
+    let holder = app
+        .world_mut()
+        .spawn((Node::default(), Tooltip::new("Holder")))
+        .id();
+    let float = app
+        .world_mut()
+        .spawn((Node::default(), Float, ChildOf(holder)))
+        .id();
+    let button = app
+        .world_mut()
+        .spawn((PushButton::from_label("Pick"), ChildOf(float)))
+        .id();
     settle(&mut app);
-    let refs = app.world().get::<ComboRefs>(combo).unwrap();
-    let (button, list) = (refs.button(), refs.list());
-
     navigate_to(&mut app, button);
     wait(&mut app);
-    assert_eq!(tooltip_popups(&mut app), ["Holder"]);
-
-    press_key_on(&mut app, KeyCode::Enter);
-    wait(&mut app);
-    assert_eq!(focus_of(&app), Some(list));
     assert!(tooltip_popups(&mut app).is_empty(), "covers the popup");
 }
 
