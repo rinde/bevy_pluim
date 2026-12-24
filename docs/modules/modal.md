@@ -31,6 +31,7 @@ Read this before changing `src/modal.rs`. When the module's behavior changes, up
 - Opening remembers `InputFocus` and moves it to the panel. Closing or despawning restores it, unless the app moved it elsewhere, and clears it if that entity is gone.
 - While a modal shows, focus cleared or set outside the top one is moved back to its panel before keys are dispatched.
 - A press on something that takes no focus focuses the panel, except in a popup (`Float`).
+- A long body with nothing focusable is a tab stop that the keys [scroll](scroll_area.md#keyboard); a press in it focuses it.
 - A [`ConfirmDialog`](confirm_dialog.md) starts on one of its buttons instead (`InitialFocus`), returns a lost focus there and keeps it on a press.
 
 ## Look and accessibility

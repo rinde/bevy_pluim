@@ -10,7 +10,7 @@ Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.m
 
 `FocusPlugin` is added by `WidgetsPlugin`. Design: [keyboard focus](../design/keyboard-focus.md).
 
-- `TabStop` marker (requires `TabIndex`) and `sync_tab_index`.
+- `TabStop` marker (requires `TabIndex`) and `sync_tab_index`; `SyncTabStops` is the set it and `sync_roving_groups` run in.
 - `RovingItem` / `RovingGroup` (the `Vertical` keys are the menu's) and `sync_roving_groups` for [composite widgets](../design/keyboard-focus.md#composite-widgets-are-one-tab-stop-with-arrow-keys).
 - A disabled `RovingItem` has no `TabIndex` and stops `AcquireFocus`, so a press on it [leaves the focus](../design/keyboard-focus.md#disabled-widgets).
 - A press that reaches both a node and something inside it (a combo's button lets it through to the combo) moves the focus by the inner request only: the outer node's `AcquireFocus` is stopped, so it cannot clear the focus or give it to a modal's panel.
