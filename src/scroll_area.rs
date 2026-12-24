@@ -15,6 +15,8 @@ use bevy::ecs::spawn::SpawnWith;
 use bevy::ecs::template::TemplateContext;
 use bevy::ecs::world::DeferredWorld;
 use bevy::input::mouse::{MouseScrollPixelsPerLine, MouseScrollUnit, MouseWheel};
+use bevy::picking::PickingSystems;
+use bevy::picking::events::pointer_events;
 use bevy::picking::hover::{HoverMap, Hovered};
 use bevy::prelude::*;
 use bevy::scene::EmptySceneEffect;
@@ -29,7 +31,7 @@ use crate::theme::{Theme, ThemeColors, one_or_all};
 use crate::{HoverLock, MouseEvent, MouseKind};
 
 pub(crate) use pan::{DragTaken, Fling, OwnsTouchDrag, TouchPans, step_flings};
-use pan::{catch_flings, close_presses, forget_pointer, pan_with_finger};
+use pan::{catch_flings, close_presses, forget_pointer, pan_with_finger, send_taken_drags};
 pub(crate) use popup_bar::{PopupScrollBar, popup_scroll_bar};
 use popup_bar::{place_popup_scroll_bars, theme_new_popup_scroll_bars, theme_popup_scroll_bars};
 
@@ -47,6 +49,12 @@ impl Plugin for ScrollAreaPlugin {
             .add_observer(pan_with_finger)
             .add_observer(forget_pointer)
             .add_systems(First, close_presses)
+            .add_systems(
+                PreUpdate,
+                send_taken_drags
+                    .after(pointer_events)
+                    .in_set(PickingSystems::Hover),
+            )
             .add_systems(Update, update_scroll_position)
             .add_systems(Update, step_flings.run_if(any_with_component::<Fling>))
             .add_systems(

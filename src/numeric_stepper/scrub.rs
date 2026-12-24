@@ -11,7 +11,7 @@ use super::{
     value_entity,
 };
 use crate::scroll_area::DragTaken;
-use crate::{HoverLock, MouseEvent, MouseKind};
+use crate::{HoverLock, MouseEvent, MouseKind, end_press};
 
 #[derive(Component, Clone, Copy, Debug)]
 pub(super) struct ScrubFill(pub(super) Entity);
@@ -166,6 +166,7 @@ pub(super) fn drop_taken_scrub(
     taken: On<DragTaken>,
     mut scrubs: Query<(&mut Scrub, Option<&ValueRef>)>,
     mut values: Query<&mut Value>,
+    parents: Query<&ChildOf>,
     mut commands: Commands,
     mut cursor_override: Option<ResMut<OverrideCursor>>,
     mut hover_lock: Option<ResMut<HoverLock>>,
@@ -174,7 +175,13 @@ pub(super) fn drop_taken_scrub(
     let Ok((mut scrub, value_ref)) = scrubs.get_mut(stepper) else {
         return;
     };
-    if scrub.pointer != Some(taken.pointer) || scrub.start.take().is_none() || !scrub.dragged {
+    if scrub.start.is_some() && scrub.pointer != Some(taken.pointer) {
+        return;
+    }
+    end_press(&mut commands, taken.pointer, taken.node, stepper, |child| {
+        parents.get(child).ok().map(ChildOf::parent)
+    });
+    if scrub.start.take().is_none() || !scrub.dragged {
         return;
     }
     release_drag(cursor_override.as_deref_mut(), hover_lock.as_deref_mut());

@@ -51,7 +51,7 @@ Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.m
 - `ScrubTrack` spans the gap between the buttons (inset 30 px) and holds `ScrubFill` (`slider_fill` at 25 % alpha), `Value::fraction()` of the track wide. The value label has `flex_grow: 1`, so the app can set the stepper's width.
 - While scrubbing, a drag that ends on a button does not step it. `end_scrub` (`Last`) clears the scrub once no button or finger is down, and releases the cursor and `HoverLock`; then [`restore_hover`](lib.md) shows hover again under the mouse.
 - Only the primary button or a touch presses, drags and clicks. `Scrub.pointer` is the pointer that went down; a second finger is ignored.
-- A finger that pans a scroll area in front of the stepper takes the scrub: the value goes back to what it was before it, with a `ValueChange`. Steps from holding - or + stay.
+- A finger that pans a scroll area in front of the stepper takes the scrub: the value goes back to what it was before it, with a `ValueChange`. Steps from holding - or + stay, and a stepper another finger holds is left alone.
 
 ## Holding a button
 

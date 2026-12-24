@@ -77,9 +77,10 @@ vetoes the pan only when it is inside that area or in front of it: a slider seen
 non-blocking list or overlay (`should_block_lower: false`) does not keep the list from scrolling.
 Picking still sends that control the finger, so once the drag becomes a pan, or the touch stops a
 fling, the pan takes the press from it (`DragTaken`): a slider and a stepper drop their drag and go
-back to the value they had at the press, with a `ValueChange` (the slider's final). Until then they
+back to the value they had at the press, with a `ValueChange` (the slider's final), unless another
+finger holds them or the slider is disabled. Until then they
 behave as ever, so a tap reaches them and a slider's track press jumps before a pan undoes it. A
-scroll bar seen through an area only loses its look and still drags. A press that moves more than
+scroll bar seen through an area still drags. A press that moves more than
 `DRAG_THRESHOLD` becomes a pan and ends there: the buttons it went down on lose `Pressed`, a
 `Cancel` restores their look, and `TouchPans` makes the producer in `lib.rs` drop the
 `MouseKind::Click` that would follow and the combos ignore its lift, so nothing it started on

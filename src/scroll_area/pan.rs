@@ -28,6 +28,8 @@ pub(crate) struct TouchPans {
     /// Fingers whose press reached a flinging area, for [`catch_flings`] to resolve once the
     /// whole press has been delivered.
     pub(super) on_fling: Vec<PointerId>,
+    /// Offers for [`send_taken_drags`] to send.
+    taken: Vec<DragTaken>,
 }
 
 impl TouchPans {
@@ -155,23 +157,15 @@ impl Pan {
             .map_or(PanTarget::Area(area), |own| PanTarget::OwnDrag(own.widget))
     }
 
-    /// Takes the press from the widgets seen through the area being panned.
-    fn take_own_drags(
-        &self,
-        commands: &mut Commands,
-        pointer: PointerId,
-        hierarchy: &Query<(Option<&ChildOf>, Has<FixedNode>)>,
-    ) {
-        for &OwnDragNode { node, widget, .. } in &self.own_drags {
-            // Before the press ends, so the widget still sees that it was held.
-            commands.trigger(DragTaken {
+    /// The offers to the widgets seen through the area being panned to give up the finger.
+    fn offers(&self, pointer: PointerId) -> impl Iterator<Item = DragTaken> {
+        self.own_drags
+            .iter()
+            .map(move |&OwnDragNode { node, widget, .. }| DragTaken {
                 entity: widget,
+                node,
                 pointer,
-            });
-            end_press(commands, pointer, node, widget, |child| {
-                parent_in(hierarchy, child)
-            });
-        }
+            })
     }
 }
 
@@ -281,7 +275,12 @@ pub(super) fn pan_with_finger(
             button: PointerButton::Primary,
             distance,
         } => {
-            let Some(pan) = pans.pans.get_mut(&event.pointer) else {
+            let TouchPans {
+                pans: by_pointer,
+                taken,
+                ..
+            } = &mut *pans;
+            let Some(pan) = by_pointer.get_mut(&event.pointer) else {
                 return;
             };
             let PanTarget::Area(target) = pan.target else {
@@ -295,7 +294,7 @@ pub(super) fn pan_with_finger(
                 let starts = distance.length() > DRAG_THRESHOLD;
                 // A finger that stopped a fling is no tap, so even its wobble drags nothing.
                 if starts || pan.caught().is_some() {
-                    pan.take_own_drags(&mut commands, event.pointer, &hierarchy);
+                    taken.extend(pan.offers(event.pointer));
                 }
                 if !starts {
                     return;
@@ -344,6 +343,14 @@ pub(super) fn pan_with_finger(
             }
         }
         _ => {}
+    }
+}
+
+/// Sends the offers of the frame's pans once every pointer event is handled: a widget's own drag
+/// of the same event may run after the pan, and would move what the widget had put back.
+pub(super) fn send_taken_drags(mut pans: ResMut<TouchPans>, mut commands: Commands) {
+    for offer in pans.taken.drain(..) {
+        commands.trigger(offer);
     }
 }
 
@@ -411,11 +418,13 @@ fn fling_velocity(finger: Vec2, node: &Node) -> Vec2 {
 #[derive(Component, Debug, Copy, Clone, Default)]
 pub(crate) struct OwnsTouchDrag;
 
-/// The scroll area in front of an [`OwnsTouchDrag`] widget took the finger's drag: the widget
-/// drops it and goes back to the value it had at the press.
+/// The scroll area in front of an [`OwnsTouchDrag`] widget took the finger's drag: unless another
+/// finger holds it, the widget ends the press from `node` and goes back to its value from before.
 #[derive(EntityEvent, Debug, Copy, Clone)]
 pub(crate) struct DragTaken {
     pub(crate) entity: Entity,
+    /// The node of the widget the finger went down on.
+    pub(crate) node: Entity,
     pub(crate) pointer: PointerId,
 }
 
@@ -502,7 +511,7 @@ pub(super) fn catch_flings(
     hierarchy: Query<(Option<&ChildOf>, Has<FixedNode>)>,
     mut commands: Commands,
 ) {
-    let TouchPans { pans, on_fling } = &mut *pans;
+    let TouchPans { pans, on_fling, .. } = &mut *pans;
     for pointer in on_fling.drain(..) {
         let Some(pan) = pans.get(&pointer) else {
             continue;
@@ -511,7 +520,9 @@ pub(super) fn catch_flings(
             continue;
         };
         commands.entity(area).try_remove::<Fling>();
-        pan.take_own_drags(&mut commands, pointer, &hierarchy);
+        for offer in pan.offers(pointer) {
+            commands.trigger(offer);
+        }
         for hit in pan.under.iter().filter(|hit| hit.area == area) {
             end_press(&mut commands, pointer, hit.node, area, |child| {
                 parent_in(&hierarchy, child)
