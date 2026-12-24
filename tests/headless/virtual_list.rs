@@ -269,3 +269,46 @@ fn the_active_virtual_list_row_is_named_by_its_item() {
         assert_eq!(label(&app, row.unwrap()), Some(name));
     }
 }
+
+/// The text the default row in place `index` draws.
+fn row_text(app: &mut App, index: usize) -> String {
+    let mut rows = app.world_mut().query::<(Entity, &VirtualListRow)>();
+    let row = rows
+        .iter(app.world())
+        .find(|(_, row)| row.shown.is_some_and(|shown| shown.index == index))
+        .map(|(row, _)| row)
+        .unwrap();
+    children_of(app, row)
+        .into_iter()
+        .find_map(|child| app.world().get::<Text>(child))
+        .unwrap()
+        .0
+        .clone()
+}
+
+#[test]
+fn a_default_virtual_list_row_draws_no_text_for_an_item_without_a_string() {
+    let (mut app, list, items) = focused_virtual_list(SelectionBuilder::zero_or_more);
+
+    app.world_mut()
+        .entity_mut(items[0])
+        .remove::<Item<String>>();
+    app.update();
+    assert_eq!(row_text(&mut app, 0), "", "the string is removed");
+
+    app.world_mut()
+        .entity_mut(items[0])
+        .insert(Item::new("back".to_string()));
+    app.update();
+    assert_eq!(
+        row_text(&mut app, 0),
+        "back",
+        "the string is inserted again"
+    );
+
+    let other = app.world_mut().spawn_empty().id();
+    app.world_mut().spawn(ItemOf(other));
+    app.world_mut().entity_mut(list).insert(ItemsRef(other));
+    app.update();
+    assert_eq!(row_text(&mut app, 0), "", "the row is handed on");
+}
