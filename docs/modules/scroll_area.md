@@ -36,7 +36,7 @@ Cross-cutting design: [scrolling](../design/scrolling.md).
 - It writes only a position that changes, so a wheel at a limit marks nothing changed and leaves an open `Combo` open.
 - Events go to the nearest scrollable ancestor of the hovered node, stopping at a `FixedNode`. Over nested areas only the innermost scrolls; nothing is passed on at a limit.
 - A sideways-only area takes a vertical turn as horizontal.
-- Ctrl swaps the two parts of an event. Shift does too, unless the event already has a horizontal part: macOS turns the wheel itself then. A swapped turn does nothing in an area that scrolls only up and down.
+- Ctrl swaps the two parts of an event. Shift does too, unless the event already has a horizontal part: macOS turns the wheel itself then. A swapped plain wheel step does nothing in an area that scrolls only up and down.
 - A line turn moves by Bevy's `MouseScrollPixelsPerLine` (100 px by default, also without the resource); a pixel turn by the pixels it reports.
 
 ## Rounded corners
