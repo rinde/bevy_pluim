@@ -28,7 +28,7 @@ use bevy_pluim::collapsible_card::{CollapsibleCard, CollapsibleCardRefs, FoldEdg
 use bevy_pluim::color_palette::{ColorName, ColorPalette};
 use bevy_pluim::color_palette_combo::{ColorPaletteCombo, ColorPaletteDefault};
 use bevy_pluim::color_push_button::ColorPushButton;
-use bevy_pluim::combo::Combo;
+use bevy_pluim::combo::{Combo, ComboRefs};
 use bevy_pluim::confirm_dialog::{ConfirmAnswered, ConfirmDialog, ConfirmDialogRefs};
 use bevy_pluim::context_menu::{ContextMenu, ContextTarget};
 use bevy_pluim::ellipsis_label::EllipsisLabel;
@@ -117,6 +117,7 @@ pub enum WidgetsSetup {
     ComboRows,
     FilterComboRows,
     ComboInGroup,
+    ComboControls,
     FilterCombos,
     ThemeEditor,
     Reveal,
@@ -176,6 +177,7 @@ impl AppSetup for WidgetsSetup {
             Self::ComboRows => combo_rows(world, false),
             Self::FilterComboRows => combo_rows(world, true),
             Self::ComboInGroup => combo_in_group(world),
+            Self::ComboControls => combo_controls(world),
             Self::FilterCombos => filter_combos(world),
             Self::ThemeEditor => theme_editor(world),
             Self::Reveal => reveal(world),
@@ -2936,6 +2938,42 @@ fn combo_in_group(world: &mut World) {
             ));
         });
     });
+}
+
+fn control_row(spawner: In<ItemViewSpawner>, items: Query<&Item<String>>, mut commands: Commands) {
+    let Ok(item) = items.get(spawner.item) else {
+        return;
+    };
+    commands.spawn((
+        PushButton::from_label(format!("Edit {}", item.data)),
+        Name::new(format!("edit {}", item.data)),
+        ChildOf(spawner.view),
+    ));
+}
+
+/// A filter combo and a combo whose rows each hold a button of the app's own.
+fn combo_controls(world: &mut World) {
+    let create = ItemViewCreator::new(world.register_system(control_row));
+    let root = row_root(world);
+    let items = || {
+        Selection::builder()
+            .zero_or_one()
+            .build_with_items(["a", "b"].map(Item::new))
+    };
+    world.spawn((
+        FilterCombo::default(),
+        Name::new("filter combo"),
+        create,
+        items(),
+        ChildOf(root),
+    ));
+    let combo = world
+        .spawn((Combo, Name::new("plain combo"), items(), ChildOf(root)))
+        .id();
+    if let Some(list) = world.get::<ComboRefs>(combo).map(ComboRefs::list) {
+        world.entity_mut(list).insert(create);
+    }
+    world.entity_mut(root).with_children(spawn_theme_button);
 }
 
 fn valid_slider(value: f32, min: f32, max: f32, step: Option<f32>) -> Slider {
