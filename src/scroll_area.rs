@@ -33,8 +33,10 @@ use crate::{HoverLock, MouseEvent, MouseKind};
 
 pub(crate) use pan::{DragTaken, Fling, OwnsTouchDrag, TouchPans, step_flings};
 use pan::{catch_flings, close_presses, forget_pointer, pan_with_finger, send_taken_drags};
-pub(crate) use popup_bar::{PopupScrollBar, popup_scroll_bar};
-use popup_bar::{place_popup_scroll_bars, theme_new_popup_scroll_bars, theme_popup_scroll_bars};
+pub(crate) use popup_bar::{PopupScrollBar, overlay_scroll_bar, popup_scroll_bar};
+use popup_bar::{
+    place_popup_scroll_bars, theme_new_overlay_scroll_bars, theme_overlay_scroll_bars,
+};
 
 /// The shortest a scroll thumb gets on a track at least this long, so it can still be grabbed.
 const MIN_THUMB_LENGTH: f32 = 24.0;
@@ -78,9 +80,9 @@ impl Plugin for ScrollAreaPlugin {
                 Update,
                 (
                     (|| None::<Entity>)
-                        .pipe(theme_popup_scroll_bars)
+                        .pipe(theme_overlay_scroll_bars)
                         .run_if(resource_changed::<Theme>),
-                    theme_new_popup_scroll_bars,
+                    theme_new_overlay_scroll_bars,
                 ),
             )
             .add_systems(
@@ -646,6 +648,9 @@ pub(crate) fn update_scroll_position(
 
         for entity in resolved.iter() {
             if texts.overflows(*entity) {
+                if flinging.contains(*entity) {
+                    commands.entity(*entity).try_remove::<Fling>();
+                }
                 texts.scroll(*entity, -dy);
                 continue;
             }

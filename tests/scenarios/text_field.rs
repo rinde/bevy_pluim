@@ -1,12 +1,17 @@
 //! Scenario tests of `TextField`.
 
+use std::time::Duration;
+
 use bevy::text::{EditableText, TextEdit};
+use bevy::time::TimeUpdateStrategy;
+use bevy::ui_widgets::ScrollbarThumb;
 
 use bevy::a11y::AccessibilityNode;
 use bevy::camera::NormalizedRenderTarget;
 use bevy::clipboard::Clipboard;
 use bevy::input::ButtonState;
 use bevy::input::keyboard::{Key, KeyboardInput};
+use bevy::input_focus::tab_navigation::TabIndex;
 use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::picking::pointer::{
     Location, PointerAction, PointerButton, PointerId, PointerInput, PointerLocation,
@@ -537,6 +542,10 @@ fn ten_lines() -> String {
 /// single line, and a filler that lets the area scroll.
 fn notes_app() -> App {
     let mut app = widgets_app();
+    // A fling and a finger's speed go by the clock.
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+        16,
+    )));
     app.init_resource::<NotesCommits>();
     let root = spawn_camera_and_root(app.world_mut());
     let frame = app
@@ -767,11 +776,11 @@ fn a_finger_scrolls_the_text_of_a_field_without_selecting_or_panning_the_area() 
     run_notes(
         &mut app,
         [
-            Step::touch_drag(
-                Target::screen(center),
-                Target::screen(center - Vec2::new(0.0, 60.0)),
-                6,
-            ),
+            Step::touch_down(Target::screen(center)),
+            Step::wait(2),
+            Step::touch_move(Target::screen(center - Vec2::new(0.0, 60.0))),
+            Step::wait(12),
+            Step::touch_up(),
             Step::wait(3),
         ],
     );
@@ -1026,4 +1035,329 @@ fn a_long_placeholder_and_the_icon_keep_to_the_lines_of_a_text_field() {
     );
     let icon = edges(refs.icon().unwrap(), false);
     assert!((icon.0 - lines_top).abs() <= 1.0, "{icon:?} {lines_top}");
+}
+
+/// The window position of the middle of `entity`.
+fn center_of(app: &App, entity: Entity) -> Vec2 {
+    app.world()
+        .get::<UiGlobalTransform>(entity)
+        .unwrap()
+        .translation
+}
+
+/// The notes field, scrolled to the start of its text, and its middle.
+fn notes_at_the_start() -> (App, Vec2) {
+    let mut app = notes_app();
+    run_notes(
+        &mut app,
+        [
+            Step::move_to(Target::name("notes")),
+            Step::wheel(0.0, 1000.0),
+            Step::wait(2),
+        ],
+    );
+    let notes = entity_named(&mut app, "notes");
+    let center = center_of(&app, notes);
+    (app, center)
+}
+
+fn caret_of(app: &mut App, name: &str) -> usize {
+    let input = notes_input(app, name);
+    app.world()
+        .get::<EditableText>(input)
+        .unwrap()
+        .editor
+        .raw_selection()
+        .focus()
+        .index()
+}
+
+fn focused(app: &App) -> Option<Entity> {
+    app.world().get_resource::<InputFocus>().unwrap().get()
+}
+
+fn scroll_bar_of(app: &mut App, name: &str) -> Option<Entity> {
+    let field = entity_named(app, name);
+    app.world()
+        .get::<TextFieldRefs>(field)
+        .unwrap()
+        .scroll_bar()
+}
+
+fn thumb_of(app: &mut App, name: &str) -> Entity {
+    let bar = scroll_bar_of(app, name).unwrap();
+    let children = app.world().get::<Children>(bar).unwrap();
+    children
+        .iter()
+        .find(|child| app.world().get::<ScrollbarThumb>(*child).is_some())
+        .unwrap()
+}
+
+/// A finger's tap at `at`.
+fn tap_at(at: Vec2) -> [Step; 4] {
+    [
+        Step::touch_down(Target::screen(at)),
+        Step::wait(2),
+        Step::touch_up(),
+        Step::wait(3),
+    ]
+}
+
+/// Lifts the finger a scenario left down, where it is: the next scenario does not know of it.
+fn lift_finger(app: &mut App) {
+    let world = app.world_mut();
+    let (id, location) = world
+        .query::<(&PointerId, &PointerLocation)>()
+        .iter(world)
+        .find_map(|(id, pointer)| {
+            matches!(id, PointerId::Touch(_)).then(|| (*id, pointer.location.clone()))
+        })
+        .unwrap();
+    world.write_message(PointerInput::new(
+        id,
+        location.unwrap(),
+        PointerAction::Release(PointerButton::Primary),
+    ));
+    for _ in 0..10 {
+        app.update();
+    }
+}
+
+/// A fast swipe up from `from`, lifted while moving.
+fn swipe_up(from: Vec2) -> [Step; 2] {
+    [
+        Step::touch_drag(
+            Target::screen(from),
+            Target::screen(from - Vec2::new(0.0, 30.0)),
+            3,
+        ),
+        Step::wait(1),
+    ]
+}
+
+#[test]
+fn the_scroll_bar_of_a_text_field_shows_only_while_its_text_is_longer() {
+    let mut app = notes_app();
+    let shown = |app: &mut App, name| {
+        let bar = scroll_bar_of(app, name).unwrap();
+        *app.world().get::<InheritedVisibility>(bar).unwrap()
+    };
+    assert!(shown(&mut app, "notes").get());
+    assert!(!shown(&mut app, "short").get());
+
+    let notes = entity_named(&mut app, "notes");
+    let bar = scroll_bar_of(&mut app, "notes").unwrap();
+    app.world_mut()
+        .entity_mut(notes)
+        .insert(TextField::new("one line"));
+    for _ in 0..3 {
+        app.update();
+    }
+    assert_eq!(scroll_bar_of(&mut app, "notes"), None);
+    assert!(app.world().get_entity(bar).is_err());
+}
+
+#[test]
+fn the_scroll_bar_of_a_text_field_follows_the_text_and_scrolls_it() {
+    let (mut app, _) = notes_at_the_start();
+    let thumb = thumb_of(&mut app, "notes");
+    let top = center_of(&app, thumb);
+    run_notes(&mut app, [Step::wheel(0.0, -40.0), Step::wait(3)]);
+    let moved = center_of(&app, thumb);
+    assert!(moved.y > top.y, "{moved} {top}");
+
+    let focus = focused(&app);
+    run_notes(
+        &mut app,
+        [
+            Step::drag(
+                Target::screen(moved),
+                Target::screen(moved + Vec2::new(0.0, 500.0)),
+                5,
+            ),
+            Step::wait(3),
+        ],
+    );
+    let line = line_height(&mut app);
+    let end = text_offset(&mut app, "notes");
+    assert!(7.0f32.mul_add(line, -end).abs() < line / 2.0, "{end}");
+    assert_eq!(area_offset(&mut app), 0.0);
+    assert_eq!(focused(&app), focus, "the bar leaves the focus");
+
+    // A click on the track above the thumb pages up.
+    let bar = scroll_bar_of(&mut app, "notes").unwrap();
+    let track = center_of(&app, bar);
+    let height = app.world().get::<ComputedNode>(bar).unwrap().size().y;
+    run_notes(
+        &mut app,
+        [
+            Step::move_to(Target::screen(track - Vec2::new(0.0, height / 2.0 - 2.0))),
+            Step::click(),
+            Step::wait(3),
+        ],
+    );
+    let paged = text_offset(&mut app, "notes");
+    assert!(
+        3.0f32.mul_add(-line, end - paged).abs() <= 1.0,
+        "{end} {paged}"
+    );
+    assert_eq!(focused(&app), focus);
+}
+
+#[test]
+fn a_finger_drags_the_thumb_of_a_text_field() {
+    let (mut app, _) = notes_at_the_start();
+    let thumb = thumb_of(&mut app, "notes");
+    let from = center_of(&app, thumb);
+    let before = focused(&app);
+    run_notes(
+        &mut app,
+        [
+            Step::touch_drag(
+                Target::screen(from),
+                Target::screen(from + Vec2::new(0.0, 500.0)),
+                5,
+            ),
+            Step::wait(3),
+        ],
+    );
+    assert!(text_offset(&mut app, "notes") > 0.0);
+    assert_eq!(area_offset(&mut app), 0.0);
+    assert_eq!(focused(&app), before);
+}
+
+#[test]
+fn a_swipe_over_a_text_field_flings_its_text_to_a_stop() {
+    let (mut app, center) = notes_at_the_start();
+    run_notes(&mut app, swipe_up(center));
+    let lifted = text_offset(&mut app, "notes");
+    for _ in 0..600 {
+        app.update();
+    }
+    let rested = text_offset(&mut app, "notes");
+    let line = line_height(&mut app);
+    assert!(rested > lifted + 10.0, "{lifted} {rested}");
+    assert!(rested <= 7.0f32.mul_add(line, line / 2.0), "{rested}");
+    app.update();
+    assert_eq!(text_offset(&mut app, "notes"), rested);
+    assert_eq!(area_offset(&mut app), 0.0);
+}
+
+#[test]
+fn a_touch_stops_the_fling_of_a_text_field_and_is_no_tap() {
+    let (mut app, center) = notes_at_the_start();
+    let before = focused(&app);
+    run_notes(&mut app, swipe_up(center));
+    run_notes(
+        &mut app,
+        [Step::touch_down(Target::screen(center)), Step::wait(2)],
+    );
+    let caught = text_offset(&mut app, "notes");
+    lift_finger(&mut app);
+    assert_eq!(text_offset(&mut app, "notes"), caught);
+    assert_eq!(focused(&app), before);
+}
+
+#[test]
+fn the_wheel_stops_the_fling_of_a_text_field() {
+    let (mut app, center) = notes_at_the_start();
+    run_notes(&mut app, swipe_up(center));
+    run_notes(
+        &mut app,
+        [
+            Step::move_to(Target::name("notes")),
+            Step::wheel(0.0, 10.0),
+            Step::wait(1),
+        ],
+    );
+    let wheeled = text_offset(&mut app, "notes");
+    run_notes(&mut app, [Step::wait(10)]);
+    assert_eq!(text_offset(&mut app, "notes"), wheeled);
+}
+
+#[test]
+fn a_finger_that_pans_a_text_field_neither_focuses_it_nor_moves_the_caret() {
+    let (mut app, center) = notes_at_the_start();
+    let other = notes_input(&mut app, "short");
+    app.world_mut()
+        .get_resource_mut::<InputFocus>()
+        .unwrap()
+        .set(other, FocusCause::Navigated);
+    app.update();
+    let caret = caret_of(&mut app, "notes");
+
+    run_notes(&mut app, swipe_up(center));
+    run_notes(&mut app, [Step::wait(10)]);
+
+    assert_eq!(focused(&app), Some(other));
+    assert_eq!(caret_of(&mut app, "notes"), caret);
+    assert!(
+        app.world()
+            .get_resource::<NotesCommits>()
+            .unwrap()
+            .0
+            .is_empty()
+    );
+    assert!(text_offset(&mut app, "notes") > 0.0);
+}
+
+#[test]
+fn a_finger_that_taps_a_text_field_focuses_it_and_places_the_caret_on_the_lift() {
+    let (mut app, center) = notes_at_the_start();
+    let input = notes_input(&mut app, "notes");
+    let caret = caret_of(&mut app, "notes");
+    let before = focused(&app);
+    run_notes(
+        &mut app,
+        [Step::touch_down(Target::screen(center)), Step::wait(3)],
+    );
+    assert_eq!(focused(&app), before, "not before the lift");
+    assert_eq!(caret_of(&mut app, "notes"), caret);
+    lift_finger(&mut app);
+    assert_eq!(focused(&app), Some(input));
+    let placed = caret_of(&mut app, "notes");
+    assert_ne!(placed, caret);
+    assert!(app.world().get::<TabIndex>(input).is_some());
+
+    // Once focused, a pan still leaves the caret and a tap still moves it.
+    run_notes(&mut app, swipe_up(center));
+    run_notes(&mut app, [Step::wait(200)]);
+    assert_eq!(caret_of(&mut app, "notes"), placed);
+    assert_eq!(focused(&app), Some(input));
+    run_notes(&mut app, tap_at(center));
+    assert_ne!(caret_of(&mut app, "notes"), placed);
+}
+
+#[test]
+fn a_finger_that_taps_a_text_field_twice_selects_a_word() {
+    let (mut app, center) = notes_at_the_start();
+    // On the first word of a line; past its end there is no word to select.
+    let notes = entity_named(&mut app, "notes");
+    let width = app.world().get::<ComputedNode>(notes).unwrap().size().x;
+    let word = center - Vec2::new(width / 2.0 - 25.0, 0.0);
+    run_notes(&mut app, tap_at(word).into_iter().chain(tap_at(word)));
+    let input = notes_input(&mut app, "notes");
+    let selected = app
+        .world()
+        .get::<EditableText>(input)
+        .unwrap()
+        .editor
+        .selected_text()
+        .map(str::to_owned);
+    assert!(selected.is_some_and(|word| !word.is_empty()));
+}
+
+#[test]
+fn a_mouse_press_still_focuses_a_text_field_at_once() {
+    let (mut app, center) = notes_at_the_start();
+    let input = notes_input(&mut app, "notes");
+    run_notes(
+        &mut app,
+        [
+            Step::move_to(Target::screen(center)),
+            Step::press(),
+            Step::wait(2),
+        ],
+    );
+    assert_eq!(focused(&app), Some(input));
 }

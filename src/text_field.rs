@@ -1,12 +1,13 @@
 //! `TextField`: a text a person can type in, on one line or several.
 
+mod scrolling;
+
 use accesskit::Role;
 use bevy::a11y::AccessibilityNode;
 use bevy::asset::HandleTemplate;
 use bevy::clipboard::{Clipboard, ClipboardRead};
 use bevy::ecs::entity::EntityHashSet;
 use bevy::ecs::lifecycle::HookContext;
-use bevy::ecs::system::SystemParam;
 use bevy::ecs::template::{OptionTemplate, SpecializeFromTemplate, Template, TemplateContext};
 use bevy::ecs::world::DeferredWorld;
 use bevy::input::keyboard::{Key, KeyboardInput};
@@ -14,12 +15,10 @@ use bevy::input_focus::tab_navigation::TabIndex;
 use bevy::input_focus::{
     AcquireFocus, FocusCause, FocusGained, FocusLost, FocusedInput, InputFocus,
 };
-use bevy::picking::events::{PointerDrag, PointerState};
-use bevy::picking::pointer::{PointerButton, PointerId};
 use bevy::prelude::*;
 use bevy::text::{
     EditableText, EditableTextFilter, EditableTextSystems, FontCx, LayoutCx, LineBreak,
-    TextCursorStyle, TextEdit, TextEditChange, TextLayoutInfo, TextReadWriteMode, apply_text_edits,
+    TextCursorStyle, TextEdit, TextEditChange, TextReadWriteMode, apply_text_edits,
 };
 use bevy::ui::{InteractionDisabled, UiSystems};
 use bevy::ui_widgets::TextInput;
@@ -30,6 +29,8 @@ use crate::focus::{
 };
 use crate::icon::{Icon, IconColor};
 use crate::theme::{Theme, one_or_all};
+pub(crate) use scrolling::TextScroller;
+use scrolling::{HeldPress, scroll_bar};
 
 /// Registers the systems of [`TextField`] and [`TextFieldError`].
 /// Needs Bevy's `TextInputPlugin` and `PointerFocusPlugin`, which `UiWidgetsPlugins` adds.
@@ -55,17 +56,9 @@ impl Plugin for TextFieldPlugin {
         .add_systems(PostUpdate, keep_error_room.after(UiSystems::Layout))
         .add_systems(
             PostUpdate,
-            keep_finger_drags_from_selecting
-                .in_set(EditableTextSystems)
-                .before(apply_text_edits)
-                .run_if(resource_exists::<PointerState>)
-                .run_if(resource_exists::<Messages<PointerDrag>>),
-        )
-        .add_systems(
-            PostUpdate,
             join_pasted_lines
                 .in_set(EditableTextSystems)
-                .after(keep_finger_drags_from_selecting)
+                .after(scrolling::keep_finger_drags_from_selecting)
                 .before(apply_text_edits)
                 .run_if(resource_exists::<Clipboard>)
                 .run_if(resource_exists::<FontCx>)
@@ -73,6 +66,7 @@ impl Plugin for TextFieldPlugin {
         )
         .add_observer(on_disabled_added)
         .add_observer(on_disabled_removed);
+        scrolling::build(app);
     }
 }
 
@@ -449,6 +443,7 @@ impl TextField {
                 placeholder,
                 icon: None,
                 error: None,
+                scroll_bar: None,
             })
             .observe(on_field_acquire_focus);
     }
@@ -628,7 +623,7 @@ fn remove_icon_accessibility(
 /// # use bevy::prelude::*;
 /// # use bevy_pluim::text_field::TextFieldRefs;
 /// # let e = Entity::PLACEHOLDER;
-/// let _ = TextFieldRefs { input: e, placeholder: e, icon: None, error: None };
+/// let _ = TextFieldRefs { input: e, placeholder: e, icon: None, error: None, scroll_bar: None };
 /// ```
 ///
 /// ```compile_fail
@@ -645,6 +640,7 @@ pub struct TextFieldRefs {
     placeholder: Entity,
     icon: Option<Entity>,
     error: Option<Entity>,
+    scroll_bar: Option<Entity>,
 }
 
 impl TextFieldRefs {
@@ -670,6 +666,12 @@ impl TextFieldRefs {
     #[must_use]
     pub const fn error(&self) -> Option<Entity> {
         self.error
+    }
+
+    /// The scroll bar of a field of several lines, hidden while its text fits.
+    #[must_use]
+    pub const fn scroll_bar(&self) -> Option<Entity> {
+        self.scroll_bar
     }
 }
 
@@ -746,10 +748,20 @@ fn apply_text_field(
             .entity(icon)
             .insert(icon_node(text_field.multiline()));
     }
-    if icon != refs.icon {
-        commands
-            .entity(field.0)
-            .insert(TextFieldRefs { icon, ..*refs });
+    let bar = match (refs.scroll_bar, text_field.multiline()) {
+        (None, true) => Some(commands.spawn(scroll_bar(field.0)).id()),
+        (Some(bar), false) => {
+            commands.entity(bar).despawn();
+            None
+        }
+        (bar, _) => bar,
+    };
+    if icon != refs.icon || bar != refs.scroll_bar {
+        commands.entity(field.0).insert(TextFieldRefs {
+            icon,
+            scroll_bar: bar,
+            ..*refs
+        });
     }
     node.min_width = text_field.min_width;
     node.max_width = text_field.max_width;
@@ -830,98 +842,6 @@ fn icon_node(multiline: bool) -> Node {
             ..UiRect::ZERO
         },
         ..default()
-    }
-}
-
-/// Scrolls the text of the multi-line fields whose text is longer than they show.
-#[derive(SystemParam)]
-pub(crate) struct TextScroller<'w, 's> {
-    fields: Query<'w, 's, (&'static TextField, &'static TextFieldRefs)>,
-    inputs: Query<
-        'w,
-        's,
-        (
-            &'static mut EditableText,
-            &'static TextLayoutInfo,
-            &'static ComputedNode,
-        ),
-    >,
-}
-
-impl TextScroller<'_, '_> {
-    /// Whether `field` is a multi-line field with a text to scroll.
-    pub(crate) fn overflows(&self, field: Entity) -> bool {
-        self.fields.get(field).is_ok_and(|(text_field, refs)| {
-            text_field.multiline()
-                && self
-                    .inputs
-                    .get(refs.input)
-                    .is_ok_and(|(editable, layout, _)| max_offset(editable, layout) > 0.0)
-        })
-    }
-
-    /// Scrolls the text of `field` down by `distance` logical pixels, as far as the text goes.
-    pub(crate) fn scroll(&mut self, field: Entity, distance: f32) {
-        let Ok((_, refs)) = self.fields.get(field) else {
-            return;
-        };
-        let Ok((mut editable, layout, node)) = self.inputs.get_mut(refs.input) else {
-            return;
-        };
-        let max = max_offset(&editable, layout);
-        let offset = editable.viewport.offset.y;
-        let moved = (offset + distance / node.inverse_scale_factor()).clamp(0.0, max);
-        if moved.to_bits() != offset.to_bits() {
-            editable.viewport.offset.y = moved;
-        }
-    }
-}
-
-/// How far the text can scroll, in physical pixels; less than one is rounding.
-fn max_offset(editable: &EditableText, layout: &TextLayoutInfo) -> f32 {
-    let overflow = layout.size.y - editable.viewport.size.y;
-    if overflow < 1.0 { 0.0 } else { overflow }
-}
-
-/// A finger that drags over a text to scroll must not select in it, as Bevy's drag would.
-fn keep_finger_drags_from_selecting(
-    pointers: Res<PointerState>,
-    mut drags: MessageReader<PointerDrag>,
-    mut inputs: Query<(&TextFieldInput, &mut EditableText, &TextLayoutInfo)>,
-    fields: Query<&TextField>,
-) {
-    let finger = |pointer, button| {
-        matches!(pointer, PointerId::Touch(_)) && button == PointerButton::Primary
-    };
-    // A lift or cancel empties `dragging` in the frame that may still hold the last move's edit.
-    let moved = drags
-        .read()
-        .filter(|drag| finger(drag.pointer.id, drag.button))
-        .map(|drag| drag.entity);
-    // A finger at rest past an edge still autoscrolls.
-    let held = pointers
-        .pointer_buttons
-        .iter()
-        .filter(|&(&(pointer, button), _)| finger(pointer, button))
-        .flat_map(|(_, state)| state.dragging.keys().copied());
-    for dragged in moved.chain(held) {
-        let Ok((input, mut editable, layout)) = inputs.get_mut(dragged) else {
-            continue;
-        };
-        if !fields.get(input.field).is_ok_and(TextField::multiline)
-            || max_offset(&editable, layout) <= 0.0
-        {
-            continue;
-        }
-        let selects = |edit: &TextEdit| {
-            matches!(
-                edit,
-                TextEdit::ExtendSelectionToPoint(_) | TextEdit::ScrollBy(_)
-            )
-        };
-        if editable.pending_edits.iter().any(selects) {
-            editable.pending_edits.retain(|edit| !selects(edit));
-        }
     }
 }
 
@@ -1024,13 +944,24 @@ fn sync_disabled(
 /// Gives the box's border the focus too: a press there would bubble on and clear the focus.
 fn on_field_acquire_focus(
     mut trigger: On<AcquireFocus>,
-    fields: Query<&TextFieldRefs, Without<InteractionDisabled>>,
+    fields: Query<(&TextFieldRefs, Option<&HeldPress>), Without<InteractionDisabled>>,
+    parents: Query<&ChildOf>,
     mut focus: ResMut<InputFocus>,
 ) {
-    let Ok(refs) = fields.get(trigger.event_target()) else {
+    let Ok((refs, held)) = fields.get(trigger.event_target()) else {
         return;
     };
     trigger.propagate(false);
+    let origin = trigger.original_event_target();
+    // The scroll bar leaves the focus where it is, and a held press waits for its lift.
+    let on_bar = refs.scroll_bar.is_some_and(|bar| {
+        std::iter::once(origin)
+            .chain(parents.iter_ancestors(origin))
+            .any(|part| part == bar)
+    });
+    if on_bar || held.is_some_and(HeldPress::pressing) {
+        return;
+    }
     if focus.get() != Some(refs.input) {
         focus.set(refs.input, FocusCause::Navigated);
     }

@@ -1,0 +1,392 @@
+//! Scrolling a [`TextField`] of several lines: its scroll bar, the wheel and a finger.
+
+#![expect(
+    clippy::redundant_pub_crate,
+    reason = "the parent module re-exports these to the rest of the crate"
+)]
+
+use bevy::ecs::system::SystemParam;
+use bevy::input_focus::tab_navigation::TabIndex;
+use bevy::input_focus::{FocusCause, InputFocus};
+use bevy::picking::PickingSystems;
+use bevy::picking::events::{PointerDrag, PointerState, pointer_events};
+use bevy::picking::hover::{HoverMap, update_interactions};
+use bevy::picking::pointer::{PointerAction, PointerButton, PointerId, PointerInput};
+use bevy::prelude::*;
+use bevy::text::{EditableText, EditableTextSystems, TextEdit, TextLayoutInfo, apply_text_edits};
+use bevy::ui::{InteractionDisabled, UiSystems};
+
+use super::{TextField, TextFieldInput, TextFieldRefs};
+use crate::scroll_area::overlay_scroll_bar;
+use crate::{MouseEvent, MouseKind};
+
+pub(super) fn build(app: &mut App) {
+    app.add_observer(tap_held_press)
+        .add_systems(
+            PostUpdate,
+            (
+                keep_finger_drags_from_selecting
+                    .in_set(EditableTextSystems)
+                    .before(apply_text_edits)
+                    .run_if(resource_exists::<PointerState>)
+                    .run_if(resource_exists::<Messages<PointerDrag>>),
+                sync_scroll_bars.after(UiSystems::PostLayout),
+            ),
+        )
+        .add_systems(
+            PreUpdate,
+            (
+                hold_finger_presses
+                    .after(update_interactions)
+                    .before(pointer_events)
+                    .run_if(resource_exists::<Messages<PointerInput>>),
+                (release_held_presses, finish_taps)
+                    .chain()
+                    .after(pointer_events)
+                    .run_if(any_with_component::<HeldPress>),
+            )
+                .in_set(PickingSystems::Hover),
+        );
+}
+
+/// The scroll bar of the field `field`, a child of it, with the node it scrolls.
+pub(super) fn scroll_bar(field: Entity) -> impl Bundle {
+    // Bevy's `Scrollbar` scrolls a `ScrollPosition`, which the text does not have: this stands in.
+    let proxy = SpawnWith(move |bar: &mut ChildSpawner| {
+        let bar_entity = bar.target_entity();
+        let target = bar
+            .spawn((
+                Name::new("TextFieldScrollProxy"),
+                ScrollPosition::default(),
+                ComputedNode::default(),
+            ))
+            .id();
+        bar.world_mut().entity_mut(bar_entity).insert((
+            overlay_scroll_bar(target),
+            TextScrollBar {
+                field,
+                target,
+                shown: 0.0,
+            },
+        ));
+    });
+    (
+        Name::new("TextFieldScrollBar"),
+        Node {
+            position_type: PositionType::Absolute,
+            right: Val::Px(0.0),
+            top: Val::Px(0.0),
+            bottom: Val::Px(0.0),
+            ..default()
+        },
+        Children::spawn(proxy),
+        ChildOf(field),
+    )
+}
+
+/// The scroll bar of a field, with the stand-in it scrolls.
+#[derive(Component, Debug)]
+struct TextScrollBar {
+    field: Entity,
+    target: Entity,
+    /// The stand-in's position when it and the text last agreed.
+    shown: f32,
+}
+
+/// Carries the text's scroll position to the bar's stand-in, or the bar's to the text.
+fn sync_scroll_bars(
+    mut bars: Query<(&mut TextScrollBar, &mut Visibility)>,
+    mut targets: Query<(&mut ScrollPosition, &mut ComputedNode), Without<EditableText>>,
+    fields: Query<&TextFieldRefs>,
+    mut inputs: Query<(&mut EditableText, &TextLayoutInfo, &ComputedNode)>,
+) {
+    for (mut bar, mut visibility) in &mut bars {
+        let Ok(refs) = fields.get(bar.field) else {
+            continue;
+        };
+        let (Ok((mut editable, layout, node)), Ok((mut position, mut computed))) =
+            (inputs.get_mut(refs.input), targets.get_mut(bar.target))
+        else {
+            continue;
+        };
+        let max = max_offset(&editable, layout);
+        let scale = node.inverse_scale_factor();
+        let size = editable.viewport.size;
+        let content = Vec2::new(size.x, size.y + max);
+        if computed.size != size
+            || computed.content_size != content
+            || computed.inverse_scale_factor.to_bits() != scale.to_bits()
+        {
+            computed.size = size;
+            computed.content_size = content;
+            computed.inverse_scale_factor = scale;
+        }
+        if position.y.to_bits() != bar.shown.to_bits() {
+            let offset = (position.y / scale).clamp(0.0, max);
+            if offset.to_bits() != editable.viewport.offset.y.to_bits() {
+                editable.viewport.offset.y = offset;
+            }
+        }
+        let shown = editable.viewport.offset.y * scale;
+        if position.y.to_bits() != shown.to_bits() {
+            position.y = shown;
+        }
+        if bar.shown.to_bits() != shown.to_bits() {
+            bar.shown = shown;
+        }
+        visibility.set_if_neq(if max > 0.0 {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        });
+    }
+}
+
+/// A finger's press on a text it can scroll, kept from focusing the field and placing the caret
+/// until it lifts as a tap.
+#[derive(Component, Debug)]
+pub(super) struct HeldPress {
+    pointer: PointerId,
+    /// The press is still being delivered.
+    pressing: bool,
+    tapped: bool,
+    tab_index: i32,
+    /// What Bevy would have done to the caret on the press.
+    edits: Vec<TextEdit>,
+}
+
+impl HeldPress {
+    pub(super) const fn pressing(&self) -> bool {
+        self.pressing
+    }
+}
+
+// Bevy focuses and places the caret on the press: take the `TabIndex` away while it is sent.
+fn hold_finger_presses(
+    mut inputs: MessageReader<PointerInput>,
+    hover_map: Option<Res<HoverMap>>,
+    parents: Query<&ChildOf>,
+    fields: Query<&TextFieldRefs, Without<InteractionDisabled>>,
+    tab_indices: Query<&TabIndex>,
+    texts: TextScroller,
+    held: Query<(Entity, &HeldPress)>,
+    mut commands: Commands,
+) {
+    for input in inputs.read() {
+        if !matches!(input.pointer_id, PointerId::Touch(_))
+            || !matches!(input.action, PointerAction::Press(PointerButton::Primary))
+        {
+            continue;
+        }
+        // A press that did not end in a tap must not make a later one of this pointer do so.
+        for (field, _) in held.iter().filter(|(_, h)| h.pointer == input.pointer_id) {
+            commands.entity(field).remove::<HeldPress>();
+        }
+        let Some(hits) = hover_map
+            .as_ref()
+            .and_then(|map| map.get(&input.pointer_id))
+        else {
+            continue;
+        };
+        for &hit in hits.keys() {
+            let mut on_bar = None;
+            for entity in std::iter::once(hit).chain(parents.iter_ancestors(hit)) {
+                let Ok(refs) = fields.get(entity) else {
+                    on_bar = on_bar.or(Some(entity));
+                    continue;
+                };
+                let through_bar = std::iter::once(hit)
+                    .chain(parents.iter_ancestors(hit))
+                    .any(|part| Some(part) == refs.scroll_bar);
+                if through_bar || !texts.overflows(entity) {
+                    break;
+                }
+                let Ok(&TabIndex(tab_index)) = tab_indices.get(refs.input) else {
+                    break;
+                };
+                commands.entity(refs.input).remove::<TabIndex>();
+                commands.entity(entity).insert(HeldPress {
+                    pointer: input.pointer_id,
+                    pressing: true,
+                    tapped: false,
+                    tab_index,
+                    edits: Vec::new(),
+                });
+                break;
+            }
+        }
+    }
+}
+
+// A click lands on the field (its border), or on its input or icon.
+fn tap_held_press(t: On<MouseEvent>, parents: Query<&ChildOf>, mut held: Query<&mut HeldPress>) {
+    if matches!(t.kind, MouseKind::Click(PointerButton::Primary))
+        && let Some(field) = std::iter::once(t.entity)
+            .chain(parents.get(t.entity).map(ChildOf::parent).ok())
+            .find(|&entity| held.contains(entity))
+        && let Ok(mut held) = held.get_mut(field)
+        && held.pointer == t.pointer
+    {
+        held.tapped = true;
+    }
+}
+
+/// Gives the input its `TabIndex` back and sets the press's caret edits aside.
+fn release_held_presses(
+    mut held: Query<(&mut HeldPress, &TextFieldRefs)>,
+    mut inputs: Query<&mut EditableText>,
+    mut commands: Commands,
+) {
+    for (mut held, refs) in &mut held {
+        if !held.pressing {
+            continue;
+        }
+        held.pressing = false;
+        commands.entity(refs.input).insert(TabIndex(held.tab_index));
+        let Ok(mut editable) = inputs.get_mut(refs.input) else {
+            continue;
+        };
+        let places_caret = |edit: &TextEdit| {
+            matches!(
+                edit,
+                TextEdit::MoveToPoint(_)
+                    | TextEdit::ShiftClickExtension(_)
+                    | TextEdit::SelectWordAtPoint(_)
+                    | TextEdit::SelectAll
+            )
+        };
+        held.edits = editable
+            .pending_edits
+            .iter()
+            .filter(|edit| places_caret(edit))
+            .cloned()
+            .collect();
+        if !held.edits.is_empty() {
+            editable.pending_edits.retain(|edit| !places_caret(edit));
+        }
+    }
+}
+
+/// Does on the lift of a tap what the press held back.
+fn finish_taps(
+    mut held: Query<(Entity, &mut HeldPress, &TextFieldRefs)>,
+    mut inputs: Query<&mut EditableText>,
+    mut focus: ResMut<InputFocus>,
+    mut commands: Commands,
+) {
+    for (field, mut held, refs) in &mut held {
+        if !held.tapped {
+            continue;
+        }
+        if focus.get() != Some(refs.input) {
+            focus.set(refs.input, FocusCause::Navigated);
+        }
+        if let Ok(mut editable) = inputs.get_mut(refs.input) {
+            for edit in held.edits.drain(..) {
+                editable.queue_edit(edit);
+            }
+        }
+        commands.entity(field).remove::<HeldPress>();
+    }
+}
+
+/// Scrolls the text of the multi-line fields whose text is longer than they show.
+#[derive(SystemParam)]
+pub(crate) struct TextScroller<'w, 's> {
+    fields: Query<'w, 's, (&'static TextField, &'static TextFieldRefs)>,
+    inputs: Query<
+        'w,
+        's,
+        (
+            &'static mut EditableText,
+            &'static TextLayoutInfo,
+            &'static ComputedNode,
+        ),
+    >,
+}
+
+impl TextScroller<'_, '_> {
+    /// Whether `field` is a multi-line field with a text to scroll.
+    pub(crate) fn overflows(&self, field: Entity) -> bool {
+        self.fields.get(field).is_ok_and(|(text_field, refs)| {
+            text_field.multiline()
+                && self
+                    .inputs
+                    .get(refs.input)
+                    .is_ok_and(|(editable, layout, _)| max_offset(editable, layout) > 0.0)
+        })
+    }
+
+    /// Scrolls the text of `field` down by `distance` logical pixels, as far as the text goes.
+    pub(crate) fn scroll(&mut self, field: Entity, distance: f32) {
+        let Ok((_, refs)) = self.fields.get(field) else {
+            return;
+        };
+        let Ok((mut editable, layout, node)) = self.inputs.get_mut(refs.input) else {
+            return;
+        };
+        let max = max_offset(&editable, layout);
+        let offset = editable.viewport.offset.y;
+        let moved = (offset + distance / node.inverse_scale_factor()).clamp(0.0, max);
+        if moved.to_bits() != offset.to_bits() {
+            editable.viewport.offset.y = moved;
+        }
+    }
+
+    /// How far down the text of the multi-line `field` is scrolled, in logical pixels.
+    pub(crate) fn offset(&self, field: Entity) -> Option<f32> {
+        let (text_field, refs) = self.fields.get(field).ok()?;
+        let (editable, _, node) = self.inputs.get(refs.input).ok()?;
+        text_field
+            .multiline()
+            .then(|| editable.viewport.offset.y * node.inverse_scale_factor())
+    }
+}
+
+/// How far the text can scroll, in physical pixels; less than one is rounding.
+fn max_offset(editable: &EditableText, layout: &TextLayoutInfo) -> f32 {
+    let overflow = layout.size.y - editable.viewport.size.y;
+    if overflow < 1.0 { 0.0 } else { overflow }
+}
+
+/// A finger that drags over a text to scroll must not select in it, as Bevy's drag would.
+pub(super) fn keep_finger_drags_from_selecting(
+    pointers: Res<PointerState>,
+    mut drags: MessageReader<PointerDrag>,
+    mut inputs: Query<(&TextFieldInput, &mut EditableText, &TextLayoutInfo)>,
+    fields: Query<&TextField>,
+) {
+    let finger = |pointer, button| {
+        matches!(pointer, PointerId::Touch(_)) && button == PointerButton::Primary
+    };
+    // A lift or cancel empties `dragging` in the frame that may still hold the last move's edit.
+    let moved = drags
+        .read()
+        .filter(|drag| finger(drag.pointer.id, drag.button))
+        .map(|drag| drag.entity);
+    // A finger at rest past an edge still autoscrolls.
+    let held = pointers
+        .pointer_buttons
+        .iter()
+        .filter(|&(&(pointer, button), _)| finger(pointer, button))
+        .flat_map(|(_, state)| state.dragging.keys().copied());
+    for dragged in moved.chain(held) {
+        let Ok((input, mut editable, layout)) = inputs.get_mut(dragged) else {
+            continue;
+        };
+        if !fields.get(input.field).is_ok_and(TextField::multiline)
+            || max_offset(&editable, layout) <= 0.0
+        {
+            continue;
+        }
+        let selects = |edit: &TextEdit| {
+            matches!(
+                edit,
+                TextEdit::ExtendSelectionToPoint(_) | TextEdit::ScrollBy(_)
+            )
+        };
+        if editable.pending_edits.iter().any(selects) {
+            editable.pending_edits.retain(|edit| !selects(edit));
+        }
+    }
+}
