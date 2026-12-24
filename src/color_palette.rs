@@ -11,7 +11,7 @@ use bevy::ui::{InteractionDisabled, Selected};
 use bevy::ui_widgets::ListBoxMultiSelect;
 
 use crate::button::restyle_on;
-use crate::disabled::{faded, restyle_owner_on};
+use crate::disabled::{faded, restyle_entry_on};
 use crate::focus::{AccessibilitySync, sync_label};
 use crate::list::{
     CornerStyle, ItemView, List, ListLayout, NoDefaultItems, NoteViews, ViewOrder,
@@ -34,7 +34,7 @@ pub struct ColorPalettePlugin;
 impl Plugin for ColorPalettePlugin {
     fn build(&self, app: &mut App) {
         restyle_on::<ColorPalette, InteractionDisabled, _>(app, theme_items);
-        restyle_owner_on(app, ItemView::list, theme_items);
+        restyle_entry_on::<ItemView, _>(app, restyle_swatch);
         app.add_systems(
             Update,
             (
@@ -413,6 +413,32 @@ fn theme_items(
                 .run_system_cached_with(set_highlight, (*item_view_id, *item_color, hover_state));
         }
     }
+}
+
+/// Restyles the one `swatch` whose own [`InteractionDisabled`] came or went.
+fn restyle_swatch(
+    swatch: In<Entity>,
+    item_views: Query<(&ItemView, &Hovered)>,
+    palettes: Query<(), With<ColorPalette>>,
+    color_items: Query<&Item<Color>>,
+    selections: SelectionParam,
+    hover_lock: Res<HoverLock>,
+    mut commands: Commands,
+) {
+    let Ok((view, hovered)) = item_views.get(swatch.0) else {
+        return;
+    };
+    if !palettes.contains(view.list()) {
+        return;
+    }
+    let Ok(Item { data: item_color }) = color_items.get(view.item()) else {
+        return;
+    };
+    let selected = selections
+        .get(view.list())
+        .is_some_and(|selection| selection.is_selected(view.item()));
+    let hover_state = HoverState::of(selected, hover_lock.hovered(*hovered));
+    commands.run_system_cached_with(set_highlight, (swatch.0, *item_color, hover_state));
 }
 
 fn on_selection_change(

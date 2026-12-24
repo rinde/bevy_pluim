@@ -413,3 +413,44 @@ fn a_disabled_entry_alone_looks_disabled_until_it_is_enabled() {
         }
     }
 }
+
+impl Screen {
+    /// Paints every background and text of `entry` a color no restyle gives it.
+    fn paint(&mut self, entry: Entity) {
+        const PAINT: Color = Color::srgb(0.1, 0.2, 0.3);
+        let world = self.app.world_mut();
+        let mut pending = vec![entry];
+        while let Some(entity) = pending.pop() {
+            let mut node = world.entity_mut(entity);
+            if let Some(mut background) = node.get_mut::<BackgroundColor>() {
+                background.0 = PAINT;
+            }
+            if let Some(mut text) = node.get_mut::<TextColor>() {
+                text.0 = PAINT;
+            }
+            if let Some(children) = node.get::<Children>() {
+                pending.extend(children.iter());
+            }
+        }
+    }
+}
+
+#[test]
+fn disabling_one_row_or_swatch_restyles_no_other() {
+    for kind in [Kind::List(CornerStyle::FollowLayout), Kind::Palette] {
+        let mut screen = screen(kind, false);
+        let entries = screen.entries();
+        for &other in &[entries[0], entries[2]] {
+            screen.paint(other);
+        }
+        settle_frames(&mut screen.app);
+        let painted = screen.looks();
+        for disabled in [true, false] {
+            screen.set_disabled(entries[1], disabled);
+            let now = screen.looks();
+            assert_eq!(now[0], painted[0], "{kind:?} disabled: {disabled}");
+            assert_eq!(now[2], painted[2], "{kind:?} disabled: {disabled}");
+            assert_eq!(now[1] == painted[1], !disabled, "{kind:?}");
+        }
+    }
+}
