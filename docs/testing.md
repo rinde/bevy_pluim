@@ -187,9 +187,13 @@ with `cargo clippy --test recorded_scenarios_gpu --features record`.
   `Recorder::check` to run the rendered checks without generating recordings.
   It is not part of `just ci`.
 
-## CI reruns
+## CI runs and reruns
+
+A new push to a pull request cancels the CI run before it. Every push to `main`
+has a concurrency group of its own, so each commit gets a complete run with all
+four seeds.
 
 `.github/workflows/rerun-without-runner.yml` reruns the failed jobs of a CI run
 when none of them started, which happens when GitHub has no free (macOS)
 runner. It stops after 10 attempts, and leaves a run alone when a job really
-failed or when the branch has a newer run.
+failed or, except for a push to `main`, when the branch has a newer run.

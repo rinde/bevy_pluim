@@ -296,6 +296,10 @@ pub(super) fn fill_modals(
         commands.entity(modal).remove::<DemoModal>();
         commands.spawn((
             Label::regular("Trains on it stop at the next station."),
+            Node {
+                align_self: AlignSelf::Center,
+                ..default()
+            },
             ChildOf(panel.body()),
         ));
         commands.spawn((

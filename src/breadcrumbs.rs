@@ -118,7 +118,13 @@ fn selection_change(
                     let separator = Label::regular(" > ");
                     commands.entity(bread_crumbs_ref).with_children(|parent| {
                         parent
-                            .spawn((*bc, Node::DEFAULT))
+                            .spawn((
+                                *bc,
+                                Node {
+                                    align_items: AlignItems::Center,
+                                    ..default()
+                                },
+                            ))
                             .with_children(|sub_parent| {
                                 sub_parent.spawn(separator);
                                 sub_parent

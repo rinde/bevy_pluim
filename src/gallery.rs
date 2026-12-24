@@ -443,7 +443,14 @@ fn sync_cards(
                         ChildOf(gallery),
                     ))
                     .id();
-                commands.spawn((Label::overline(title.as_str()), ChildOf(group)));
+                commands.spawn((
+                    Label::overline(title.as_str()),
+                    Node {
+                        align_self: AlignSelf::Center,
+                        ..default()
+                    },
+                    ChildOf(group),
+                ));
                 commands
                     .spawn((
                         Name::new("GalleryCards"),
