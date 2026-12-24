@@ -16,6 +16,7 @@ use bevy_pluim::combo::Combo;
 use bevy_pluim::confirm_dialog::ConfirmDialog;
 use bevy_pluim::context_menu::ContextMenu;
 use bevy_pluim::divider::Divider;
+use bevy_pluim::ellipsis_label::EllipsisLabel;
 use bevy_pluim::filter_chips::{Chip, FilterChips};
 use bevy_pluim::filter_combo::FilterCombo;
 use bevy_pluim::float::Float;
@@ -133,6 +134,7 @@ const TABLE: &[Row] = &[
         0,
         filter_combo,
     ),
+    widget("ellipsis_label", "EllipsisLabel", 4, ellipsis_label),
     widget("float", "Float", 1, float),
     with_items("gallery", "Gallery", 3, 19, 5, gallery),
     widget("icon", "Icon", 1, icon),
@@ -298,6 +300,13 @@ fn filter_combo(world: &mut World, parent: Entity, items: usize) -> Spawn {
 
 fn float(_: &mut World, parent: Entity, _: usize) -> Spawn {
     spawning((Node::default(), Float, ChildOf(parent)))
+}
+
+fn ellipsis_label(_: &mut World, parent: Entity, _: usize) -> Spawn {
+    spawning((
+        EllipsisLabel::new(Label::regular("Trains")),
+        ChildOf(parent),
+    ))
 }
 
 fn gallery(world: &mut World, parent: Entity, items: usize) -> Spawn {

@@ -109,7 +109,8 @@ jobs:
         if: runner.os == 'macOS'
         run: just check-ios
 
-  # Checks every scenario offscreen on a software GPU (lavapipe).
+  # Checks every scenario, and a picture of every overview page, offscreen on a
+  # software GPU (lavapipe).
   record:
     name: Check rendered scenarios
     runs-on: ubuntu-latest
@@ -136,6 +137,23 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       # Keep the target, features and selection in step with `just record`.
       - name: Compile scenario recorder
-        run: cargo nextest run --test recorded_scenarios_gpu --features record --run-ignored all --no-run
+        run: cargo nextest run --test recorded_scenarios_gpu --test overview_pictures_gpu --features record --run-ignored all --no-run
       - name: Check rendered scenarios
         run: cargo nextest run --test recorded_scenarios_gpu --features record --run-ignored all
+      - name: Compare the pictures of the overview
+        if: ${{ !cancelled() }}
+        run: just pictures
+      # The pictures taken and their differences, and those of pages that had none.
+      - name: Collect the pictures that do not match
+        if: failure()
+        run: |
+          mkdir -p target/picture-failures
+          git ls-files --others -z tests/pictures | grep -zv '/\.scenario$' |
+            xargs -0 -r -I{} cp --parents {} target/picture-failures
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: overview-pictures
+          path: target/picture-failures
+          include-hidden-files: true
+          if-no-files-found: ignore

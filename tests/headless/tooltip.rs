@@ -548,6 +548,33 @@ fn a_setting_row_keeps_its_description_beside_a_tooltip() {
 }
 
 #[test]
+fn a_setting_row_without_a_description_leaves_it_to_a_tooltip() {
+    let mut app = headless_app();
+    let row = app
+        .world_mut()
+        .spawn((SettingRow::new("Theme", ""), Tooltip::new("Tip")))
+        .id();
+    let settle = |app: &mut App| {
+        app.update();
+        app.update();
+    };
+    settle(&mut app);
+    assert_eq!(description(&app, row).as_deref(), Some("Tip"));
+
+    for (text, expected) in [("Light or dark", "Light or dark"), ("", "Tip")] {
+        app.world_mut()
+            .entity_mut(row)
+            .insert(SettingRow::new("Theme", text));
+        settle(&mut app);
+        assert_eq!(description(&app, row).as_deref(), Some(expected));
+    }
+
+    app.world_mut().entity_mut(row).remove::<Tooltip>();
+    settle(&mut app);
+    assert_eq!(description(&app, row), None);
+}
+
+#[test]
 fn a_badge_describes_its_button_before_the_tooltip_does() {
     let mut app = headless_app();
     let node = described_node(&mut app, "Tip");

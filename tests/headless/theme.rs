@@ -19,6 +19,7 @@ use bevy_pluim::color_palette::ColorPalette;
 use bevy_pluim::color_palette_combo::ColorPaletteCombo;
 use bevy_pluim::color_push_button::ColorPushButton;
 use bevy_pluim::divider::Divider;
+use bevy_pluim::ellipsis_label::EllipsisLabel;
 use bevy_pluim::filter_combo::FilterCombo;
 use bevy_pluim::float::Float;
 use bevy_pluim::icon_button::{IconButton, IconButtonSize};
@@ -261,6 +262,7 @@ fn spawn_text_widgets(app: &mut App) {
         ChildOf(root),
     ));
     world.spawn((Label::regular("Label"), ChildOf(root)));
+    world.spawn((EllipsisLabel::new(Label::regular("Label")), ChildOf(root)));
     world.spawn((Pill::new("running"), ChildOf(root)));
     world.spawn((SettingRow::new("Theme", "Light or dark"), ChildOf(root)));
     world.spawn((Label::overline("Overline"), ChildOf(root)));

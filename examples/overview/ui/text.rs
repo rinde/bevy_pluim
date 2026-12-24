@@ -32,6 +32,13 @@ pub(super) fn labels(spawner: In<StackChildSpawner>, mut commands: Commands) {
                     --
                     @variant("Overline", bsn! { ~{Label::overline("Overline")} })
                     --
+                    @variant("Ellipsis: too narrow", bsn! {
+                        Node { width: px(160.0) }
+                        Children [
+                            ~{EllipsisLabel::new(Label::regular("Freight from the harbor to the mill"))}
+                        ]
+                    })
+                    --
                     @variant("Divider", bsn! {
                         @{Divider::horizontal_scene()}
                         Node { width: px(200.0) }

@@ -1,5 +1,6 @@
 //! Scenario tests of `VirtualList`.
 
+use accesskit::Role;
 use bevy::a11y::AccessibilityNode;
 use bevy::input::ButtonState;
 use bevy::input_focus::{FocusCause, InputFocus};
@@ -11,7 +12,8 @@ use bevy_pluim::scroll_area::{ScrollArea, ScrollContents};
 use bevy_pluim::select::{Item, ItemOf, ItemValues, Selection};
 use bevy_pluim::theme::{Theme, ThemeMode};
 use bevy_pluim::virtual_list::{
-    MIN_ROW_HEIGHT, RowHeight, RowHeightError, ShownItem, VirtualList, VirtualListRow,
+    MIN_ROW_HEIGHT, RowHeight, RowHeightError, ShownItem, VirtualList, VirtualListHeaders,
+    VirtualListRow,
 };
 use bevy_stagecraft::{AppSetup, Check, Scenario, Step, Target};
 
@@ -360,6 +362,146 @@ fn virtual_list_rows_are_named_by_their_item_through_scrolling_and_edits() {
     for (item, name) in row_names(&mut app) {
         assert_eq!(name, item, "after the items went");
     }
+}
+
+/// The role, position and set size of each pooled row that shows an item, by the item's index.
+fn row_places(app: &mut App) -> Vec<(usize, Role, Option<usize>, Option<usize>)> {
+    let world = app.world_mut();
+    let mut rows = world.query::<(&VirtualListRow, &AccessibilityNode)>();
+    rows.iter(world)
+        .filter_map(|(row, node)| {
+            let index = row.shown?.index;
+            Some((
+                index,
+                node.role(),
+                node.position_in_set(),
+                node.size_of_set(),
+            ))
+        })
+        .collect()
+}
+
+#[test]
+fn a_virtual_list_header_row_is_a_heading_that_no_position_counts() {
+    let mut app = widgets_app();
+    WidgetsSetup::GroupedVirtualList
+        .build(app.world_mut())
+        .unwrap();
+    for _ in 0..4 {
+        app.update();
+    }
+    let (list, contents) = virtual_list_and_contents(&mut app);
+    let count = app.world().get::<ItemValues>(list).unwrap().len();
+    // A header at every 50th index.
+    let headers = count.div_ceil(50);
+    let size = |app: &App| {
+        app.world()
+            .get::<AccessibilityNode>(list)
+            .unwrap()
+            .size_of_set()
+    };
+    assert_eq!(size(&app), Some(count - headers));
+
+    // The same pooled rows are handed from headers to items and back.
+    for offset in [0.0, 40.0, 68.0, 96.0, 1_412.0, 5_000.0 * 28.0, 0.0] {
+        app.world_mut()
+            .entity_mut(contents)
+            .insert(ScrollPosition(Vec2::new(0.0, offset)));
+        app.update();
+        let places = row_places(&mut app);
+        assert!(!places.is_empty());
+        for (index, role, position, set) in places {
+            let wanted = if index % 50 == 0 {
+                (Role::Heading, None, None)
+            } else {
+                let position = index + 1 - (index / 50 + 1);
+                (Role::ListItem, Some(position), Some(count - headers))
+            };
+            assert_eq!((role, position, set), wanted, "row {index} at {offset}");
+        }
+    }
+
+    app.update();
+    let before = row_ticks(&mut app);
+    app.update();
+    assert_eq!(row_ticks(&mut app), before, "an idle frame writes no node");
+
+    app.world_mut()
+        .entity_mut(list)
+        .remove::<VirtualListHeaders>();
+    app.update();
+    assert_eq!(size(&app), Some(count));
+    for (index, role, position, set) in row_places(&mut app) {
+        assert_eq!(
+            (role, position, set),
+            (Role::ListItem, Some(index + 1), Some(count)),
+            "row {index} without headers"
+        );
+    }
+}
+
+#[test]
+fn a_virtual_list_leaves_a_heading_an_app_gave_an_item_row() {
+    // Makes the row of "Row 2" a heading.
+    fn create(
+        spawner: In<ItemViewSpawner>,
+        items: Query<&Item<String>>,
+        mut nodes: Query<&mut AccessibilityNode>,
+    ) {
+        if items
+            .get(spawner.item)
+            .is_ok_and(|item| item.data == "Row 2")
+            && let Ok(mut node) = nodes.get_mut(spawner.view)
+        {
+            node.set_role(Role::Heading);
+        }
+    }
+
+    let mut app = widgets_app();
+    let root = spawn_camera_and_root(app.world_mut());
+    let creator = ItemViewCreator::new(app.world_mut().register_system(create));
+    let list = app
+        .world_mut()
+        .spawn((
+            VirtualList::new(RowHeight::new(28.0).unwrap()),
+            creator,
+            Selection::builder()
+                .one()
+                .build_with_items((1..=3).map(|number| Item::new(format!("Row {number}")))),
+            ChildOf(root),
+        ))
+        .id();
+    let roles = |app: &mut App| {
+        let mut places: Vec<(usize, Role)> = row_places(app)
+            .into_iter()
+            .map(|(index, role, ..)| (index, role))
+            .collect();
+        places.sort_by_key(|(index, _)| *index);
+        places.into_iter().map(|(_, role)| role).collect::<Vec<_>>()
+    };
+    let app_heading = [Role::ListItem, Role::Heading, Role::ListItem];
+    for _ in 0..4 {
+        app.update();
+    }
+    assert_eq!(roles(&mut app), app_heading);
+
+    let height = RowHeight::new(40.0).unwrap();
+    app.world_mut()
+        .entity_mut(list)
+        .insert(VirtualListHeaders::new(height, [0]));
+    app.update();
+    app.update();
+    assert_eq!(
+        roles(&mut app),
+        [Role::Heading, Role::Heading, Role::ListItem]
+    );
+
+    app.world_mut()
+        .entity_mut(list)
+        .remove::<VirtualListHeaders>();
+    app.update();
+    app.update();
+    assert_eq!(roles(&mut app), app_heading);
 }
 
 #[test]
