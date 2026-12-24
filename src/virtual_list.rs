@@ -19,7 +19,7 @@ use crate::focus::{
     sync_role, tab_just_pressed,
 };
 use crate::list::{
-    CornerStyle, ItemLabel, ItemViewCreator, ItemViewSpawner, SEPARATED_ITEM_PADDING,
+    CornerStyle, HeaderLabel, ItemLabel, ItemViewCreator, ItemViewSpawner, SEPARATED_ITEM_PADDING,
     SEPARATED_LIST_PADDING, SEPARATED_RING_WIDTH, SEPARATED_ROW_GAP, item_border, row_background,
     sync_selected,
 };
@@ -713,7 +713,7 @@ fn show_rows(
         ),
         Without<VirtualList>,
     >,
-    mut labels: Query<&mut Text>,
+    mut labels: Query<(&mut Text, Has<HeaderLabel>)>,
     texts: Query<&Item<String>>,
     views: Views,
     selections: SelectionParam,
@@ -813,8 +813,10 @@ fn show_rows(
                 node.height = row_height;
             }
 
-            if let Some(RowLabel(label)) = label
-                && let Ok(mut label_text) = labels.get_mut(*label)
+            let is_header = index.is_some_and(|index| layout.is_header(index));
+            if creator.is_none()
+                && let Some(&RowLabel(label)) = label
+                && let Ok((mut label_text, captioned)) = labels.get_mut(label)
             {
                 let text = item
                     .and_then(|item| texts.get(item).ok())
@@ -822,9 +824,17 @@ fn show_rows(
                 if label_text.0 != text {
                     text.clone_into(&mut label_text.0);
                 }
+                // Inserting `ItemLabel` again themes it.
+                if is_header && !captioned {
+                    commands.entity(label).insert((ItemLabel, HeaderLabel));
+                } else if !is_header && captioned {
+                    commands
+                        .entity(label)
+                        .remove::<HeaderLabel>()
+                        .insert(ItemLabel);
+                }
             }
 
-            let is_header = index.is_some_and(|index| layout.is_header(index));
             let is_selected = !is_header
                 && item.is_some_and(|item| {
                     selection.is_some_and(|selection| selection.is_selected(item))

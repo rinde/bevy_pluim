@@ -862,7 +862,7 @@ pub(crate) struct ItemLabel;
 
 /// Marks the [`ItemLabel`] of a header row, which is themed as a caption.
 #[derive(Component, Debug, Clone, Copy)]
-struct HeaderLabel;
+pub(crate) struct HeaderLabel;
 
 impl ItemLabel {
     fn on_insert(mut world: DeferredWorld, context: HookContext) {
