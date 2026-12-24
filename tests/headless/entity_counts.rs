@@ -176,7 +176,7 @@ const TABLE: &[Row] = &[
     widget("switch", "Switch", 3, switch),
     with_items("tab_bar", "TabBar", 3, 8, 2, tab_bar),
     widget("text_field", "TextField", 9, text_field),
-    widget("theme_editor", "ThemeEditor", 1444, theme_editor),
+    widget("theme_editor", "ThemeEditor", 1461, theme_editor),
     widget("toast", "Toast", 3, toast),
     with_items("toolbar", "Toolbar", 3, 10, 3, toolbar),
     widget("tooltip", "Tooltip, hidden", 0, tooltip),

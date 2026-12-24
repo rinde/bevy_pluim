@@ -347,6 +347,8 @@ pub struct ThemeColors {
     pub slider_track: Color,
     /// The fill of a slider's track up to its thumb, and the thumb's border.
     pub slider_fill: Color,
+    /// The fill of a `ProgressBar` on its [`slider_track`](Self::slider_track).
+    pub progress_fill: Color,
     /// The translucent layer that dims what is behind a `Modal`.
     pub backdrop: Color,
 }
@@ -407,6 +409,7 @@ pub const DEFAULT_LIGHT_THEME_COLORS: ThemeColors = ThemeColors {
     chip_on_ink: Color::srgb_u8(0x1E, 0x3F, 0x62),
     slider_track: Color::srgb_u8(0xD3, 0xCE, 0xC2),
     slider_fill: Color::srgb_u8(0xAE, 0x6E, 0x14),
+    progress_fill: Color::srgb_u8(0x9A, 0x60, 0x10),
     backdrop: Color::srgba(0.0, 0.0, 0.0, 0.4),
 };
 /// The default colors of the dark theme.
@@ -459,6 +462,7 @@ pub const DEFAULT_DARK_THEME_COLORS: ThemeColors = ThemeColors {
     chip_on_ink: Color::srgb_u8(0x14, 0x17, 0x1C),
     slider_track: Color::srgb_u8(0x3A, 0x40, 0x48),
     slider_fill: Color::srgb_u8(0xF2, 0xA9, 0x3B),
+    progress_fill: Color::srgb_u8(0xF2, 0xA9, 0x3B),
     backdrop: Color::srgba(0.0, 0.0, 0.0, 0.65),
 };
 
@@ -635,6 +639,7 @@ mod tests {
             ("chip_on_ink", l.chip_on_ink, d.chip_on_ink),
             ("slider_track", l.slider_track, d.slider_track),
             ("slider_fill", l.slider_fill, d.slider_fill),
+            ("progress_fill", l.progress_fill, d.progress_fill),
         ];
         for (name, light, dark) in pairs {
             assert_ne!(light, dark, "{name} is the same in both themes");
@@ -986,6 +991,11 @@ mod tests {
                     c.background_primary,
                 ),
                 ("slider_fill on card_surface", c.slider_fill, c.card_surface),
+                (
+                    "progress_fill on slider_track",
+                    c.progress_fill,
+                    c.slider_track,
+                ),
                 (
                     "warning_border on background_primary",
                     c.warning_border,
