@@ -20,6 +20,7 @@ use bevy_pluim::filter_chips::{Chip, FilterChips};
 use bevy_pluim::filter_combo::FilterCombo;
 use bevy_pluim::gallery::{Gallery, GalleryCard};
 use bevy_pluim::icon_button::{IconButton, IconButtonSize};
+use bevy_pluim::label::Label;
 use bevy_pluim::list::{ItemNote, List, ListLayout};
 use bevy_pluim::numeric_stepper::{NumericStepper, Value, ValueRef};
 use bevy_pluim::panel::Panel;
@@ -31,7 +32,7 @@ use bevy_pluim::setting_row::{SettingRow, SettingRows};
 use bevy_pluim::slider::Slider;
 use bevy_pluim::tab_bar::TabBar;
 use bevy_pluim::tailwind::COLORS;
-use bevy_pluim::theme::Theme;
+use bevy_pluim::theme::{Theme, ThemeMode};
 use bevy_pluim::theme_editor::ThemeEditor;
 use bevy_pluim::toast::Toast;
 use bevy_pluim::toolbar::{Tool, Toolbar, ToolbarStyle};
@@ -218,6 +219,10 @@ enum Workload {
     /// The baseline for the push buttons, with their parent and child entities.
     BevyTextChildren,
     PushButtons,
+    /// The floor `LabelsThemeSwitching` is read against.
+    LabelsIdle,
+    /// The `Theme` switches between light and dark every frame.
+    LabelsThemeSwitching,
     Tooltips,
     /// The pointer rests on each tooltip host in turn, so every popup shows.
     TooltipsHovering,
@@ -262,6 +267,8 @@ enum Workload {
     ListItemsGridAdding,
     PaletteCombosIdle,
     CombosIdle,
+    /// `CombosIdle`, the `Theme` switching between light and dark every frame.
+    CombosThemeSwitching,
     /// `CombosIdle` with `LONG_COMBO_ITEMS` options each.
     LongCombosIdle,
     FilterCombosIdle,
@@ -342,10 +349,12 @@ enum Workload {
 }
 
 impl Workload {
-    const ALL: [Self; 77] = [
+    const ALL: [Self; 80] = [
         Self::BevyTexts,
         Self::BevyTextChildren,
         Self::PushButtons,
+        Self::LabelsIdle,
+        Self::LabelsThemeSwitching,
         Self::BevyNodes,
         Self::Tooltips,
         Self::TooltipsHovering,
@@ -369,6 +378,7 @@ impl Workload {
         Self::SteppersIdle,
         Self::PaletteCombosIdle,
         Self::CombosIdle,
+        Self::CombosThemeSwitching,
         Self::LongCombosIdle,
         Self::FilterCombosIdle,
         Self::LongFilterCombosIdle,
@@ -428,6 +438,8 @@ impl Workload {
             Self::BevyNodes => "bevy-nodes",
             Self::BevyTextChildren => "bevy-text-children",
             Self::PushButtons => "push-buttons",
+            Self::LabelsIdle => "labels-idle",
+            Self::LabelsThemeSwitching => "labels-theme-switching",
             Self::Tooltips => "tooltips",
             Self::TooltipsHovering => "tooltips-hovering",
             Self::TooltipsScrubbing => "tooltips-scrubbing",
@@ -458,6 +470,7 @@ impl Workload {
             Self::SteppersIdle => "steppers-idle",
             Self::PaletteCombosIdle => "palette-combos-idle",
             Self::CombosIdle => "combos-idle",
+            Self::CombosThemeSwitching => "combos-theme-switching",
             Self::LongCombosIdle => "long-combos-idle",
             Self::FilterCombosIdle => "filter-combos-idle",
             Self::LongFilterCombosIdle => "long-filter-combos-idle",
@@ -506,7 +519,11 @@ impl Workload {
 
     const fn default_size(self) -> usize {
         match self {
-            Self::BevyTexts | Self::BevyTextChildren | Self::PushButtons => 1_000,
+            Self::BevyTexts
+            | Self::BevyTextChildren
+            | Self::PushButtons
+            | Self::LabelsIdle
+            | Self::LabelsThemeSwitching => 1_000,
             Self::BevyNodes
             | Self::Tooltips
             | Self::TooltipsHovering
@@ -549,6 +566,7 @@ impl Workload {
             | Self::SegmentedControlsSelectionChanging
             | Self::GalleriesIdle
             | Self::CombosIdle
+            | Self::CombosThemeSwitching
             | Self::FilterCombosIdle
             | Self::IndicatorsAnimating
             | Self::BevyNodesResizing
@@ -1263,6 +1281,18 @@ fn frame(app: &mut App, workload: Workload, size: usize, index: usize) {
     {
         theme.set_changed();
     }
+    if matches!(
+        workload,
+        Workload::LabelsThemeSwitching | Workload::CombosThemeSwitching
+    ) && let Some(mut theme) = app.world_mut().get_resource_mut::<Theme>()
+    {
+        // From the current mode, not `index`, which stays 0 during warm-up.
+        let mode = match theme.mode() {
+            ThemeMode::Light => ThemeMode::Dark,
+            ThemeMode::Dark => ThemeMode::Light,
+        };
+        theme.set_mode(mode);
+    }
     app.update();
 }
 
@@ -1432,6 +1462,11 @@ fn spawn(world: &mut World, run: Run) {
             Workload::PushButtons => {
                 for index in 0..run.size {
                     root.spawn(PushButton::from_label(format!("Button {index}")));
+                }
+            }
+            Workload::LabelsIdle | Workload::LabelsThemeSwitching => {
+                for index in 0..run.size {
+                    root.spawn(Label::Regular(format!("Label {index}")));
                 }
             }
             Workload::Tooltips | Workload::TooltipsHovering | Workload::TooltipsScrubbing => {
@@ -1615,7 +1650,7 @@ fn spawn(world: &mut World, run: Run) {
                     ));
                 }
             }
-            Workload::CombosIdle => {
+            Workload::CombosIdle | Workload::CombosThemeSwitching => {
                 for row in 0..run.size {
                     root.spawn((Combo, list_of_three(row)));
                 }
