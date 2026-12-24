@@ -2,14 +2,18 @@
 
 use accesskit::Role;
 use bevy::a11y::AccessibilityNode;
+use bevy::ecs::entity::EntityHashSet;
 use bevy::ecs::lifecycle::HookContext;
 use bevy::ecs::system::SystemParam;
 use bevy::ecs::world::DeferredWorld;
 use bevy::input::keyboard::KeyboardInput;
 use bevy::input_focus::{FocusedInput, InputFocus};
 use bevy::picking::PickingSystems;
+use bevy::picking::backend::HitData;
 use bevy::picking::events::pointer_events;
-use bevy::picking::hover::{HoverMap, Hovered, PointerCaptureMap, update_interactions};
+use bevy::picking::hover::{
+    HoverMap, Hovered, PointerCaptureMap, PreviousHoverMap, update_interactions,
+};
 use bevy::picking::pointer::{PointerAction, PointerId, PointerInput};
 use bevy::prelude::*;
 use bevy::ui::{InteractionDisabled, Pressed};
@@ -33,17 +37,22 @@ pub struct SliderPlugin;
 impl Plugin for SliderPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Reinserting>()
+            .init_resource::<SetAside>()
             .add_observer(on_value_change)
             .add_observer(on_insert_value)
             .add_observer(keep_navigation_keys)
             .add_observer(drop_taken_drag)
             .add_systems(
                 PreUpdate,
-                remember_presses
-                    .after(update_interactions)
-                    .before(pointer_events)
-                    .in_set(PickingSystems::Hover)
-                    .run_if(resource_exists::<Messages<PointerInput>>),
+                (
+                    (remember_presses, set_aside_other_pointers)
+                        .chain()
+                        .after(update_interactions)
+                        .before(pointer_events)
+                        .run_if(resource_exists::<Messages<PointerInput>>),
+                    put_hits_back.after(pointer_events),
+                )
+                    .in_set(PickingSystems::Hover),
             )
             .add_systems(
                 Last,
@@ -757,6 +766,8 @@ fn remember_presses(
     sliders: PressedSliders,
     mut commands: Commands,
 ) {
+    // The commands below are not applied yet for a second press of the same frame.
+    let mut taken = EntityHashSet::default();
     for input in inputs.read() {
         if !matches!(input.action, PointerAction::Press(PointerButton::Primary)) {
             continue;
@@ -771,17 +782,89 @@ fn remember_presses(
             let slider = std::iter::once(hit)
                 .chain(parents.iter_ancestors(hit))
                 .find_map(|entity| Some((entity, sliders.get(entity).ok()?)));
-            let Some((entity, (value, drag, before, pressed))) = slider else {
+            let Some((entity, (value, _, before, _))) = slider else {
                 continue;
             };
-            // Another pointer's while it holds the slider.
-            if before.is_none() || !(pressed || drag.dragging) {
+            // Another pointer's until it lifts, even while it only rests on the thumb.
+            if before.is_none_or(|before| before.pointer == input.pointer_id)
+                && taken.insert(entity)
+            {
                 commands.entity(entity).try_insert(BeforePress {
                     pointer: input.pointer_id,
                     value: value.0,
                 });
             }
         }
+    }
+}
+
+/// The hits kept from picking while it sends its events: the pointer, whether from the previous
+/// hover map, and the hit.
+#[derive(Resource, Default)]
+struct SetAside(Vec<(PointerId, bool, Entity, HitData)>);
+
+// A button event of any other pointer reaches Bevy's slider, which takes it, so hide the held
+// slider from that pointer.
+fn set_aside_other_pointers(
+    mut inputs: MessageReader<PointerInput>,
+    hover_map: Option<ResMut<HoverMap>>,
+    previous: Option<ResMut<PreviousHoverMap>>,
+    held: Query<(Entity, &BeforePress)>,
+    parents: Query<&ChildOf>,
+    mut aside: ResMut<SetAside>,
+) {
+    let (Some(mut hover_map), Some(mut previous)) = (hover_map, previous) else {
+        return;
+    };
+    for input in inputs.read() {
+        if !matches!(
+            input.action,
+            PointerAction::Press(_) | PointerAction::Release(_) | PointerAction::Cancel
+        ) {
+            continue;
+        }
+        let pointer = input.pointer_id;
+        let on_held = |hit: Entity| {
+            held.iter().any(|(slider, before)| {
+                before.pointer != pointer
+                    && (hit == slider || parents.iter_ancestors(hit).any(|a| a == slider))
+            })
+        };
+        // A release is sent to what the pointer was over the frame before.
+        for (from_previous, map) in [(false, &mut **hover_map), (true, &mut **previous)] {
+            let Some(hits) = map.get_mut(&pointer) else {
+                continue;
+            };
+            hits.retain(|&hit, data| {
+                let keep = !on_held(hit);
+                if !keep {
+                    aside.0.push((pointer, from_previous, hit, data.clone()));
+                }
+                keep
+            });
+        }
+    }
+}
+
+// Everything else still needs to know where the pointer is: a popup closes on a lift outside it.
+fn put_hits_back(
+    mut aside: ResMut<SetAside>,
+    hover_map: Option<ResMut<HoverMap>>,
+    previous: Option<ResMut<PreviousHoverMap>>,
+) {
+    if aside.0.is_empty() {
+        return;
+    }
+    let (Some(mut hover_map), Some(mut previous)) = (hover_map, previous) else {
+        return;
+    };
+    for (pointer, from_previous, hit, data) in aside.0.drain(..) {
+        let map = if from_previous {
+            &mut **previous
+        } else {
+            &mut **hover_map
+        };
+        map.entry(pointer).or_default().insert(hit, data);
     }
 }
 
@@ -855,13 +938,31 @@ fn a_touch_was_canceled(touches: Option<Res<Touches>>) -> bool {
     touches.is_some_and(|touches| touches.iter_just_canceled().next().is_some())
 }
 
-/// Bevy's headless slider ends a press on a release only: a canceled touch must let go of every
-/// held slider.
+/// Bevy's headless slider ends a press on a release only: a canceled touch must let go of the
+/// sliders it holds, and of those with no known holder.
 fn end_canceled_presses(
-    mut sliders: Query<(Entity, &mut SliderDragState, Has<Pressed>), With<HeadlessSlider>>,
+    touches: Res<Touches>,
+    mut sliders: Query<
+        (
+            Entity,
+            &mut SliderDragState,
+            Has<Pressed>,
+            Option<&BeforePress>,
+        ),
+        With<HeadlessSlider>,
+    >,
     mut commands: Commands,
 ) {
-    for (slider, mut drag, pressed) in &mut sliders {
+    for (slider, mut drag, pressed, before) in &mut sliders {
+        if let Some(before) = before {
+            let canceled = touches
+                .iter_just_canceled()
+                .any(|touch| before.pointer == PointerId::Touch(touch.id()));
+            if !canceled {
+                continue;
+            }
+            commands.entity(slider).try_remove::<BeforePress>();
+        }
         if drag.dragging {
             drag.dragging = false;
         }
