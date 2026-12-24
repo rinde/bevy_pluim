@@ -11,7 +11,7 @@
         Check(Component(
             target: Nth(1, Within(Name("row list"), Component("ItemView"))),
             path: "BackgroundColor.0",
-            is: Eq(Srgba((red:0.23137255,green:0.50980395,blue:0.9647059,alpha:1.0))),
+            is: Eq(Srgba((red:0.972549,green:0.84313726,blue:0.6431373,alpha:1.0))),
         )),
         TouchTap(Within(Name("row list"), Text("b"))),
         Wait(2),

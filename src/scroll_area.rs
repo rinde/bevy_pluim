@@ -350,7 +350,7 @@ struct ScrollThumb;
 /// The thumb's background for a state; shared by the pointer handler, the drag restyle and the theme system.
 const fn thumb_background(colors: &ThemeColors, hovered: bool, pressed: bool) -> Color {
     if pressed {
-        colors.selected_hovered_item
+        colors.pressed_background
     } else if hovered {
         colors.hovered_item
     } else {

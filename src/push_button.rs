@@ -265,7 +265,7 @@ pub(crate) const fn background_for(colors: &ThemeColors, state: ButtonState) -> 
     if disabled {
         colors.background_primary
     } else if pressed {
-        colors.selected_hovered_item
+        colors.pressed_background
     } else if on {
         if hovered {
             colors.accent_subtle_hovered

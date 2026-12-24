@@ -1,8 +1,8 @@
 //! The [`Theme`] resource that styles every widget, and its default light and dark colors.
 
 use bevy::color::palettes::tailwind::{
-    BLUE_200, BLUE_400, BLUE_500, BLUE_600, BLUE_700, BLUE_800, BLUE_900, GRAY_50, GRAY_100,
-    GRAY_200, GRAY_400, GRAY_600, GRAY_700, GRAY_800, GRAY_900, GRAY_950,
+    BLUE_200, BLUE_400, BLUE_600, BLUE_700, BLUE_800, BLUE_900, GRAY_50, GRAY_100, GRAY_200,
+    GRAY_400, GRAY_600, GRAY_700, GRAY_800, GRAY_900, GRAY_950,
 };
 use bevy::ecs::query::{IterQueryData, QueryFilter};
 use bevy::prelude::*;
@@ -261,6 +261,8 @@ pub struct ThemeColors {
     pub hovered_item: Color,
     /// The background of a selected item that is hovered.
     pub selected_hovered_item: Color,
+    /// The background of a pressed button, checkbox or switch and of a dragged scroll thumb.
+    pub pressed_background: Color,
     /// The color of borders.
     pub border: Color,
     /// The color of the border of a selected or hovered widget.
@@ -359,9 +361,10 @@ impl Default for ThemeColors {
 pub const DEFAULT_LIGHT_THEME_COLORS: ThemeColors = ThemeColors {
     background_primary: Color::Srgba(GRAY_50),
     background_secondary: Color::Srgba(GRAY_200),
-    selected_item: Color::Srgba(BLUE_500),
+    selected_item: Color::srgb_u8(0xF8, 0xD7, 0xA4),
     hovered_item: Color::Srgba(BLUE_200),
-    selected_hovered_item: Color::Srgba(BLUE_400),
+    selected_hovered_item: Color::srgb_u8(0xF3, 0xC9, 0x7F),
+    pressed_background: Color::Srgba(BLUE_400),
     border: Color::Srgba(GRAY_200),
     border_highlight: Color::Srgba(BLUE_400),
     text_primary: Color::Srgba(GRAY_900),
@@ -410,9 +413,10 @@ pub const DEFAULT_LIGHT_THEME_COLORS: ThemeColors = ThemeColors {
 pub const DEFAULT_DARK_THEME_COLORS: ThemeColors = ThemeColors {
     background_primary: Color::Srgba(GRAY_950),
     background_secondary: Color::Srgba(GRAY_800),
-    selected_item: Color::Srgba(BLUE_800),
+    selected_item: Color::srgb_u8(0x5A, 0x3E, 0x12),
     hovered_item: Color::Srgba(BLUE_900),
-    selected_hovered_item: Color::Srgba(BLUE_700),
+    selected_hovered_item: Color::srgb_u8(0x6B, 0x4A, 0x16),
+    pressed_background: Color::Srgba(BLUE_700),
     border: Color::Srgba(GRAY_700),
     border_highlight: Color::Srgba(BLUE_800),
     text_primary: Color::Srgba(GRAY_100),
@@ -584,6 +588,11 @@ mod tests {
                 d.accent_subtle_hovered,
             ),
             ("selection_ring", l.selection_ring, d.selection_ring),
+            (
+                "pressed_background",
+                l.pressed_background,
+                d.pressed_background,
+            ),
             (
                 "hovered_selected_item",
                 l.hovered_selected_item,
@@ -757,6 +766,15 @@ mod tests {
         assert!((contrast_ratio(Color::WHITE, Color::WHITE) - 1.0).abs() < 0.001);
     }
 
+    #[test]
+    fn a_selected_row_is_colored_unlike_a_hovered_one() {
+        for c in [DEFAULT_LIGHT_THEME_COLORS, DEFAULT_DARK_THEME_COLORS] {
+            assert_ne!(c.selected_item, c.hovered_item);
+            assert_ne!(c.selected_hovered_item, c.hovered_item);
+            assert_ne!(c.selected_hovered_item, c.selected_item);
+        }
+    }
+
     /// Exempt: `text_disabled`, `text_tertiary` and the decorative colors (`border`, `divider`,
     /// `chip_border`, `accent_subtle_bar`, `slider_track`).
     #[test]
@@ -814,6 +832,11 @@ mod tests {
                     "text_primary on hovered_item",
                     c.text_primary,
                     c.hovered_item,
+                ),
+                (
+                    "text_primary on pressed_background",
+                    c.text_primary,
+                    c.pressed_background,
                 ),
                 (
                     "text_primary on hovered_selected_item",

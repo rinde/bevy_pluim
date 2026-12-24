@@ -19,7 +19,7 @@ Used by `PushButton`, `IconButton`, `Link` and `ColorPushButton`. Each keeps its
 
 ## Edge cases
 
-- A pressed toggle looks pressed whether it is on or not: `PushButton` and a `Neutral` `IconButton` both show `selected_hovered_item`.
+- A pressed toggle looks pressed whether it is on or not: `PushButton` and a `Neutral` `IconButton` both show `pressed_background`.
 - A `Warning` button and an on `Danger` button keep the fill of their tone.
 
 ## Tests

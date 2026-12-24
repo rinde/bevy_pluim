@@ -6,7 +6,7 @@
     steps: [
         Wait(2),
         Capture(name: "hovered", value: Resource(path: "Theme.colors.hovered_item")),
-        Capture(name: "pressed", value: Resource(path: "Theme.colors.selected_hovered_item")),
+        Capture(name: "pressed", value: Resource(path: "Theme.colors.pressed_background")),
         Capture(name: "on", value: Resource(path: "Theme.colors.accent")),
         Capture(name: "off", value: Resource(path: "Theme.colors.card_surface")),
         Capture(name: "locked", value: Resource(path: "Theme.colors.background_secondary")),

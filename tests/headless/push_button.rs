@@ -143,7 +143,7 @@ fn a_held_push_button_is_pressed_and_colored_through_the_root() {
     assert!(app.world().entity(button).contains::<Pressed>());
     assert_eq!(
         background(&app, button),
-        colors.selected_hovered_item,
+        colors.pressed_background,
         "Bevy's Button stops Press from bubbling, yet the color must still follow it"
     );
 
@@ -180,7 +180,7 @@ fn changing_the_theme_under_a_pressed_push_button_keeps_it_pressed() {
 
     assert_eq!(
         background(&app, button),
-        DEFAULT_DARK_THEME_COLORS.selected_hovered_item
+        DEFAULT_DARK_THEME_COLORS.pressed_background
     );
 }
 
@@ -381,12 +381,12 @@ fn a_push_button_with_no_default_hover_rests_at_the_primary_background() {
     press(&mut app, plain);
     assert!(app.world().entity(owned).contains::<Pressed>());
     assert_eq!(background(&app, owned), light.background_primary);
-    assert_eq!(background(&app, plain), light.selected_hovered_item);
+    assert_eq!(background(&app, plain), light.pressed_background);
 
     app.world_mut().entity_mut(plain).insert(Hovered(true));
     hover_and_toggle_theme(&mut app, owned);
     assert_eq!(background(&app, owned), dark.background_primary);
-    assert_eq!(background(&app, plain), dark.selected_hovered_item);
+    assert_eq!(background(&app, plain), dark.pressed_background);
 }
 
 #[test]
@@ -523,5 +523,5 @@ fn no_default_hover_removed_after_spawn_brings_the_hover_colors_back() {
     press(&mut app, button);
 
     let colors = *app.world().get_resource::<Theme>().unwrap().colors();
-    assert_eq!(background(&app, button), colors.selected_hovered_item);
+    assert_eq!(background(&app, button), colors.pressed_background);
 }

@@ -26,7 +26,7 @@ Cross-cutting design: [scrolling](../design/scrolling.md).
 - A thumb is at least 24 px long (`MIN_THUMB_LENGTH`, shared with the popup bar), or as long as a shorter track. Bevy's drag ignores the minimum, so a thumb at it falls behind the pointer by up to its own length.
 - `show_scroll_bars` hides a bar whose axis fits, looking again when the contents lay out or the `Scrollbar` changes; `refresh_changed_scroll_bars` re-places a changed bar.
 - Theming touches only the marked thumb; other children of a bar are the app's.
-- The thumb background is `thumb_background(colors, hovered, pressed)` (`scroll_thumb_background`, `hovered_item`, `selected_hovered_item`), used by the pointer handler, the `ScrollbarDragState` restyle and `theme_scroll_area`, so a theme change keeps the hover color.
+- The thumb background is `thumb_background(colors, hovered, pressed)` (`scroll_thumb_background`, `hovered_item`, `pressed_background`), used by the pointer handler, the `ScrollbarDragState` restyle and `theme_scroll_area`, so a theme change keeps the hover color.
 
 ## Wheel
 

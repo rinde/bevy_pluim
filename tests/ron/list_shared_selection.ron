@@ -13,7 +13,7 @@
         Check(Component(
             target: Within(Name("one-or-more list"), Role(role: ListItem, label: "Portugal")),
             path: "BackgroundColor.0",
-            is: Eq(Srgba((red:0.23137255,green:0.50980395,blue:0.9647059,alpha:1.0))),
+            is: Eq(Srgba((red:0.972549,green:0.84313726,blue:0.6431373,alpha:1.0))),
         )),
         MoveTo(Within(Name("one-or-more list"), Role(role: ListItem, label: "Netherlands"))), Click(Left),
         Check(App(Selected(of: Name("one-or-more list"), items: ["Portugal"]))),

@@ -23,7 +23,7 @@ fn hover_and_click(colors: &ThemeColors) -> Scenario {
             Step::move_to(add_button()),
             Step::check(background_is(colors.hovered_item)),
             Step::press(),
-            Step::check(background_is(colors.selected_hovered_item)),
+            Step::check(background_is(colors.pressed_background)),
             Step::check(Check::resource::<Clicks>(".0").eq(0_u32)),
             Step::release(),
             Step::check(background_is(colors.hovered_item)),

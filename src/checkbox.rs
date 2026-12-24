@@ -227,7 +227,7 @@ const fn look(colors: &ThemeColors, state: ButtonState) -> Look {
     }
     Look {
         background: if pressed {
-            colors.selected_hovered_item
+            colors.pressed_background
         } else if hovered {
             colors.hovered_item
         } else {

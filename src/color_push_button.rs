@@ -141,7 +141,7 @@ const fn background_for(colors: &ThemeColors, state: ButtonState) -> Color {
     if disabled {
         colors.background_primary
     } else if pressed {
-        colors.selected_hovered_item
+        colors.pressed_background
     } else if hovered {
         colors.hovered_item
     } else {
