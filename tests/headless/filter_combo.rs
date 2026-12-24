@@ -21,6 +21,7 @@ use bevy_pluim::select::{
     Item, ItemOf, ItemValues, Selection, SelectionBuilder, SelectionBuilderWithValue,
     SelectionParam, SelectionValue,
 };
+use bevy_pluim::text_field::TextField;
 use bevy_pluim::theme::Theme;
 
 const CITIES: [&str; 4] = ["Amsterdam", "Delft", "Den Haag", "Utrecht"];
@@ -1326,4 +1327,95 @@ fn an_accessible_label_wins_over_the_name_of_a_filter_combo_and_keeps_its_query(
         assert_eq!(fa.query_text(), "del");
         assert_eq!(fa.shown(), ["Delft"]);
     }
+}
+
+/// The search box's placeholder and name and the empty line's text, on screen and for a screen
+/// reader.
+fn check_filter_texts(app: &App, refs: FilterComboRefs, [placeholder, name, empty]: [&str; 3]) {
+    let world = app.world();
+    let field = world.get::<TextField>(refs.field()).unwrap();
+    assert_eq!(field.placeholder.as_deref(), Some(placeholder));
+    let mut nodes = vec![refs.field()];
+    let mut on_screen = false;
+    while let Some(node) = nodes.pop() {
+        on_screen |= world
+            .get::<Text>(node)
+            .is_some_and(|text| text.0 == placeholder);
+        nodes.extend(world.get::<Children>(node).into_iter().flatten().copied());
+    }
+    assert!(on_screen, "{placeholder} is not on screen");
+    assert_eq!(label_of(app, refs.input()), Some(name));
+    assert_eq!(world.get::<Text>(refs.empty()).unwrap().0, empty);
+    assert_eq!(label_of(app, refs.empty()), Some(empty));
+}
+
+#[test]
+fn a_filter_combo_shows_the_english_texts_without_a_setting() {
+    let mut app = headless_app();
+    let combo = app
+        .world_mut()
+        .spawn((
+            FilterCombo::default(),
+            Selection::builder()
+                .zero_or_one()
+                .build_with_items(["a"].map(Item::new)),
+        ))
+        .id();
+    settle_frames(&mut app);
+    let refs = *app.world().get::<FilterComboRefs>(combo).unwrap();
+    check_filter_texts(&app, refs, ["Search..", "Search", "No matching items"]);
+}
+
+#[test]
+fn a_filter_combo_shows_the_apps_texts_and_follows_their_change() {
+    let mut app = headless_app();
+    let texts = |[placeholder, name, empty]: [&str; 3]| {
+        FilterCombo::default()
+            .with_search_placeholder(placeholder)
+            .with_search_name(name)
+            .with_no_matches_text(empty)
+    };
+    let dutch = ["Zoek..", "Zoeken", "Niets gevonden"];
+    let french = ["Chercher..", "Chercher", "Aucun"];
+    let combo = app
+        .world_mut()
+        .spawn((
+            texts(dutch),
+            Selection::builder()
+                .zero_or_one()
+                .build_with_items(["a"].map(Item::new)),
+        ))
+        .id();
+    settle_frames(&mut app);
+    let refs = *app.world().get::<FilterComboRefs>(combo).unwrap();
+    check_filter_texts(&app, refs, dutch);
+
+    app.world_mut().entity_mut(combo).insert(texts(french));
+    settle_frames(&mut app);
+    check_filter_texts(&app, refs, french);
+
+    app.world_mut()
+        .entity_mut(combo)
+        .insert(FilterCombo::default());
+    settle_frames(&mut app);
+    check_filter_texts(&app, refs, ["Search..", "Search", "No matching items"]);
+}
+
+#[test]
+fn the_name_of_a_filter_combo_wins_over_its_search_name() {
+    let mut app = headless_app();
+    let combo = app
+        .world_mut()
+        .spawn((
+            FilterCombo::default()
+                .with_name("City")
+                .with_search_name("Zoeken"),
+            Selection::builder()
+                .zero_or_one()
+                .build_with_items(["a"].map(Item::new)),
+        ))
+        .id();
+    settle_frames(&mut app);
+    let refs = *app.world().get::<FilterComboRefs>(combo).unwrap();
+    assert_eq!(label_of(&app, refs.input()), Some("City"));
 }

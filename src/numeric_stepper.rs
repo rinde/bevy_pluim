@@ -122,7 +122,8 @@ pub struct NumericStepper {
     pub increase_name: String,
     /// The minimum width of the value label, in logical pixels.
     pub label_min_width: f32,
-    /// The accessible name of the stepper itself; a stepper without one has no label.
+    /// The accessible name of the stepper itself; a stepper without one has no label, and its
+    /// number editor is named "Value".
     pub name: Option<String>,
 }
 
@@ -757,7 +758,7 @@ fn on_activate(
 /// never sees them.
 fn on_key_input(
     mut trigger: On<FocusedInput<KeyboardInput>>,
-    steppers: Query<(), With<NumericStepper>>,
+    steppers: Query<&NumericStepper>,
     editors: Query<&ScrubEditor>,
     value_refs: Query<&ValueRef>,
     mut values: Query<&mut Value>,
@@ -795,6 +796,7 @@ fn on_key_input(
                     value_entity,
                     &children,
                     &values,
+                    &steppers,
                     &mut nodes,
                     &mut commands,
                 );

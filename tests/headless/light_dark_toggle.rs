@@ -1,13 +1,16 @@
 //! `light_dark_toggle` tests.
 
-use crate::helpers::{NodeWrites, headless_app, headless_app_with, record_node_writes, settle};
+use crate::helpers::{
+    NodeWrites, headless_app, headless_app_with, label_of, record_node_writes,
+    reset_accessibility_node, settle,
+};
 use bevy::a11y::AccessibilityNode;
 use bevy::prelude::*;
 use bevy::ui::Selected;
 use bevy::ui_widgets::Activate;
 use bevy::window::{PrimaryWindow, Window, WindowTheme, WindowThemeChanged};
 use bevy_pluim::light_dark_toggle::{
-    LightDarkOption, LightDarkToggle, SystemTheme, ThemePreference,
+    LightDarkLabels, LightDarkOption, LightDarkToggle, SystemTheme, ThemePreference,
 };
 use bevy_pluim::theme::{Theme, ThemeMode};
 
@@ -428,4 +431,68 @@ fn restyling_a_light_dark_toggle_without_a_visible_change_does_not_write_any_nod
     settle(&mut app);
     let writes = &app.world().get_resource::<NodeWrites>().unwrap().0;
     assert!(writes.is_empty(), "nodes written again: {writes:?}");
+}
+
+/// The text of each option, on screen and for a screen reader, and the name of the toggle.
+fn check_labels(app: &mut App, toggle: Entity, [light, system, dark, name]: [&str; 4]) {
+    assert_eq!(label_of(app, toggle), Some(name));
+    for (preference, wanted) in [
+        (ThemePreference::Light, light),
+        (ThemePreference::System, system),
+        (ThemePreference::Dark, dark),
+    ] {
+        let option = light_dark_option(app, preference);
+        assert_eq!(label_of(app, option), Some(wanted));
+        let shown: Vec<&str> = app
+            .world()
+            .get::<Children>(option)
+            .unwrap()
+            .iter()
+            .filter_map(|child| app.world().get::<Text>(child))
+            .map(|text| text.0.as_str())
+            .collect();
+        assert_eq!(shown, [wanted]);
+    }
+}
+
+#[test]
+fn a_light_dark_toggle_shows_the_apps_labels_and_follows_their_change_and_removal() {
+    let labels = |[light, system, dark, name]: [&str; 4]| LightDarkLabels {
+        light: light.into(),
+        system: system.into(),
+        dark: dark.into(),
+        name: name.into(),
+    };
+    let english = ["Light", "System", "Dark", "Theme"];
+    let dutch = ["Licht", "Systeem", "Donker", "Thema"];
+    let french = ["Clair", "Système", "Sombre", "Thème"];
+    let mut app = headless_app();
+    let toggle = app.world_mut().spawn((LightDarkToggle, labels(dutch))).id();
+    settle(&mut app);
+    check_labels(&mut app, toggle, dutch);
+
+    app.world_mut().entity_mut(toggle).insert(labels(french));
+    settle(&mut app);
+    check_labels(&mut app, toggle, french);
+
+    // Bevy resets a node's label in layout; the sync puts the app's back.
+    for preference in [ThemePreference::Light, ThemePreference::Dark] {
+        let option = light_dark_option(&mut app, preference);
+        reset_accessibility_node(&mut app, option);
+    }
+    reset_accessibility_node(&mut app, toggle);
+    settle(&mut app);
+    check_labels(&mut app, toggle, french);
+
+    app.world_mut()
+        .entity_mut(toggle)
+        .remove::<LightDarkLabels>();
+    settle(&mut app);
+    check_labels(&mut app, toggle, english);
+
+    app.world_mut().entity_mut(toggle).insert(labels(dutch));
+    settle(&mut app);
+    check_labels(&mut app, toggle, dutch);
+    app.world_mut().entity_mut(toggle).despawn();
+    settle(&mut app);
 }
