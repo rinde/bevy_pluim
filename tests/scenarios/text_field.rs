@@ -1104,6 +1104,29 @@ fn an_ime_composition_refused_within_one_frame_leaves_the_text_alone() {
     assert!(changes(&app).is_empty());
 }
 
+/// Wayland sends a commit and the next preedit in one batch.
+#[test]
+fn an_ime_commit_refused_with_the_next_preedit_in_its_batch_keeps_the_selection() {
+    let (mut app, input, window) = selected_field(digits("123"));
+    preedit(&mut app, window, "nihon");
+    app.update();
+    preedit(&mut app, window, "");
+    app.world_mut().write_message(Ime::Commit {
+        window,
+        value: "x".into(),
+    });
+    preedit(&mut app, window, "go");
+    app.update();
+
+    commit(&mut app, window, "y");
+
+    assert_eq!(
+        value_and_selection(&app, input),
+        ("123".into(), Some("123".into()))
+    );
+    assert_eq!(changes(&app), ["", "123"]);
+}
+
 #[test]
 fn an_ime_commit_over_a_selection_counts_the_maximum_without_it() {
     for composes in [false, true] {

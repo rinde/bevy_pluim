@@ -63,7 +63,7 @@ A line break is a character like any other to the [limits](#limits): it counts t
 - A new `TextField` without a limit takes it off.
 - In `bsn!`: `max_characters: {Some(6)}`, `filter: {Some::<fn(char) -> bool>(|c| c.is_ascii_digit())}`.
 - `filter` is not reflected.
-- An IME composition is checked only when it commits: until then its preedit text shows and replaces a selection, with a `TextFieldChange` for the removal. A refused commit puts the text and selection back, with another `TextFieldChange`. A composition that ends without a commit leaves the selection removed.
+- An IME composition is checked only when it commits: until then its preedit text shows and replaces a selection, with a `TextFieldChange` for the removal. A refused commit puts the text and selection back, with another `TextFieldChange`. A composition that ends without a commit leaves the selection removed. Edits queued in the same frame ahead of a composition are not in the remembered selection, and a refused commit drops them.
 - An IME commit goes in as typing does (`TextEdit::Insert`), so the maximum is counted without the selection it replaces. `keep_selection_from_refused_commits` rewrites Bevy's `ImeCommit` for this, which does not.
 
 ## Leading icon

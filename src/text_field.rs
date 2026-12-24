@@ -730,21 +730,8 @@ fn keep_selection_from_refused_commits(
         if editable.pending_edits.is_empty() && input.composed_over.is_none() {
             continue;
         }
-        let composes = editable
-            .pending_edits
-            .iter()
-            .any(|edit| matches!(edit, TextEdit::ImeSetCompose { value, .. } if !value.is_empty()));
-        let commit =
-            editable
-                .pending_edits
-                .iter()
-                .enumerate()
-                .find_map(|(index, edit)| match edit {
-                    TextEdit::ImeCommit { value } => Some((index, value.clone())),
-                    _ => None,
-                });
         if !editable.is_composing() {
-            if composes {
+            if starts_composition(&editable.pending_edits) {
                 let selection = editable.editor.raw_selection();
                 let (anchor, focus) = (selection.anchor().index(), selection.focus().index());
                 input.composed_over = (anchor != focus).then(|| ComposedOver {
@@ -752,41 +739,64 @@ fn keep_selection_from_refused_commits(
                     anchor,
                     focus,
                 });
-            } else if commit.is_none() && input.composed_over.is_some() {
+            } else if first_commit(&editable.pending_edits).is_none()
+                && input.composed_over.is_some()
+            {
                 input.composed_over = None;
             }
         }
-        let Some((index, text)) = commit else {
-            continue;
-        };
         let Ok(field) = fields.get(input.field) else {
             continue;
         };
-        let refused = |over: &ComposedOver| {
-            field.filter.is_some_and(|filter| !text.chars().all(filter))
-                || field
-                    .max_characters
-                    .is_some_and(|max| over.kept_characters() + text.chars().count() > max)
-        };
-        match input.composed_over.take() {
-            Some(over) if refused(&over) => {
-                editable.pending_edits.drain(..=index);
-                let mut driver = editable
-                    .editor
-                    .driver(&mut font_context, &mut layout_context.0);
-                driver.clear_compose();
-                driver.editor.set_text(&over.value);
-                driver.select_byte_range(over.anchor, over.focus);
-            }
-            // `Insert` counts the maximum without the selection, which `ImeCommit` does not.
-            _ => {
-                editable.pending_edits.splice(
-                    index..=index,
-                    [TextEdit::clear_ime_compose(), TextEdit::Insert(text)],
-                );
+        // One batch can commit, start the next composition and commit that too.
+        while let Some((index, text)) = first_commit(&editable.pending_edits) {
+            let refused = |over: &ComposedOver| {
+                field.filter.is_some_and(|filter| !text.chars().all(filter))
+                    || field
+                        .max_characters
+                        .is_some_and(|max| over.kept_characters() + text.chars().count() > max)
+            };
+            match input.composed_over.take() {
+                Some(over) if refused(&over) => {
+                    editable.pending_edits.drain(..=index);
+                    let mut driver = editable
+                        .editor
+                        .driver(&mut font_context, &mut layout_context.0);
+                    driver.clear_compose();
+                    driver.editor.set_text(&over.value);
+                    driver.select_byte_range(over.anchor, over.focus);
+                    // The next composition replaces the same selection.
+                    if starts_composition(&editable.pending_edits) {
+                        input.composed_over = Some(over);
+                    }
+                }
+                // `Insert` counts the maximum without the selection, which `ImeCommit` does not.
+                _ => {
+                    editable.pending_edits.splice(
+                        index..=index,
+                        [TextEdit::clear_ime_compose(), TextEdit::Insert(text.into())],
+                    );
+                }
             }
         }
     }
+}
+
+fn starts_composition(edits: &[TextEdit]) -> bool {
+    edits
+        .iter()
+        .any(|edit| matches!(edit, TextEdit::ImeSetCompose { value, .. } if !value.is_empty()))
+}
+
+/// The index and text of the first `ImeCommit` in `edits`.
+fn first_commit(edits: &[TextEdit]) -> Option<(usize, String)> {
+    edits
+        .iter()
+        .enumerate()
+        .find_map(|(index, edit)| match edit {
+            TextEdit::ImeCommit { value } => Some((index, value.to_string())),
+            _ => None,
+        })
 }
 
 fn apply_text_field(
