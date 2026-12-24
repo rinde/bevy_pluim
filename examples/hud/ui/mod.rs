@@ -615,13 +615,24 @@ fn fill_panels(
                 ));
                 commands.spawn((
                     Label::caption("Select a train to follow it"),
+                    Node {
+                        align_self: AlignSelf::Center,
+                        ..default()
+                    },
                     ChildOf(refs.footer()),
                 ));
             }
             PanelKind::Stops => spawn_show_rows(&mut commands, refs.body(), &STOPS),
             PanelKind::Warnings => spawn_show_rows(&mut commands, refs.body(), &WARNINGS),
             PanelKind::Schedules => {
-                commands.spawn((Label::secondary("No schedules yet."), ChildOf(refs.body())));
+                commands.spawn((
+                    Label::secondary("No schedules yet."),
+                    Node {
+                        align_self: AlignSelf::Center,
+                        ..default()
+                    },
+                    ChildOf(refs.body()),
+                ));
             }
             PanelKind::Preferences => {
                 let rows = [

@@ -45,10 +45,7 @@ impl Plugin for LabelPlugin {
 #[require(
     Name::new("Label"),
     UiLabel,
-    Node {
-        align_self: AlignSelf::Center,
-        ..default()
-    },
+    Node,
     Pickable {
         should_block_lower: false,
         ..default()

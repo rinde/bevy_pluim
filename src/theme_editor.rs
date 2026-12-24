@@ -79,7 +79,12 @@ impl ThemeEditor {
             ))
             .id();
         let mode_label = commands
-            .spawn((Label::secondary(""), ThemeEditorModeLabel, ChildOf(editor)))
+            .spawn((
+                Label::secondary(""),
+                centered(),
+                ThemeEditorModeLabel,
+                ChildOf(editor),
+            ))
             .id();
         let scroll_area = commands
             .spawn((
@@ -459,6 +464,14 @@ const fn see_through() -> Pickable {
     }
 }
 
+/// Centers a heading in its column.
+fn centered() -> Node {
+    Node {
+        align_self: AlignSelf::Center,
+        ..default()
+    }
+}
+
 /// The column of rows; the contents of a scroll area lay out in a row.
 fn rows_column() -> impl Bundle {
     (
@@ -474,7 +487,7 @@ fn rows_column() -> impl Bundle {
 }
 
 fn spawn_rows(column: &mut ChildSpawner, colors: Entity, theme: &Theme) {
-    column.spawn((Label::overline("Colors"), see_through()));
+    column.spawn((Label::overline("Colors"), centered(), see_through()));
     for slot in editable_color_slots() {
         column.spawn(color_row(colors, &slot, theme.colors()));
     }
@@ -482,7 +495,7 @@ fn spawn_rows(column: &mut ChildSpawner, colors: Entity, theme: &Theme) {
     for parameter in theme_parameters() {
         if parameter.section != section {
             section = parameter.section;
-            column.spawn((Label::overline(section), see_through()));
+            column.spawn((Label::overline(section), centered(), see_through()));
         }
         if let Some(row) = parameter_row(parameter, theme) {
             column.spawn(row);
