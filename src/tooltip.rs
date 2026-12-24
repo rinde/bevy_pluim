@@ -503,18 +503,44 @@ fn despawn_popup_with_owner(
         .try_insert(TooltipClock::default());
 }
 
-/// Whether nothing of the node's box is inside what clips it.
+/// Whether nothing of the node's box is inside all of what clips it.
 fn clipped_out(node: &ComputedNode, transform: &UiGlobalTransform, clip: &CalculatedClip) -> bool {
     let Some(rects) = clip.rects() else {
         return true;
     };
-    rects.iter().any(|clip| {
-        let local = clip.world_to_clip_local * **transform;
-        let half = node.size() / 2.0;
-        let reach = local.matrix2.x_axis.abs() * half.x + local.matrix2.y_axis.abs() * half.y;
-        (local.translation + reach).cmple(clip.rect.min).any()
-            || (local.translation - reach).cmpge(clip.rect.max).any()
-    })
+    let half = node.size() / 2.0;
+    // In world space: the clip rects need not share axes.
+    let mut visible: Vec<Vec2> = [
+        -half,
+        Vec2::new(half.x, -half.y),
+        half,
+        Vec2::new(-half.x, half.y),
+    ]
+    .map(|corner| transform.transform_point2(corner))
+    .to_vec();
+    for clip in rects {
+        let local = |point| clip.world_to_clip_local.transform_point2(point);
+        visible = cut(&visible, |point| local(point).x - clip.rect.min.x);
+        visible = cut(&visible, |point| clip.rect.max.x - local(point).x);
+        visible = cut(&visible, |point| local(point).y - clip.rect.min.y);
+        visible = cut(&visible, |point| clip.rect.max.y - local(point).y);
+    }
+    visible.is_empty()
+}
+
+/// The part of a convex polygon where `depth`, an affine function, is positive.
+fn cut(polygon: &[Vec2], depth: impl Fn(Vec2) -> f32) -> Vec<Vec2> {
+    let mut kept = Vec::with_capacity(polygon.len() + 1);
+    for (&from, &to) in polygon.iter().zip(polygon.iter().cycle().skip(1)) {
+        let (from_depth, to_depth) = (depth(from), depth(to));
+        if from_depth > 0.0 {
+            kept.push(from);
+        }
+        if (from_depth > 0.0) != (to_depth > 0.0) {
+            kept.push(from.lerp(to, from_depth / (from_depth - to_depth)));
+        }
+    }
+    kept
 }
 
 fn place_popups(

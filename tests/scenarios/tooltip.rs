@@ -242,3 +242,86 @@ fn a_tooltip_that_repeats_a_label_adds_no_description() {
     assert_eq!(access(overline).description(), None);
     assert_eq!(access(other).description(), Some("All trains"));
 }
+
+#[test]
+fn a_focused_tooltip_hides_while_nested_clips_leave_nothing_of_its_node_visible() {
+    let mut app = widgets_app();
+    let root = spawn_camera_and_root(app.world_mut());
+    let sized = |height| Node {
+        width: px(100),
+        height: px(height),
+        flex_shrink: 0.0,
+        ..default()
+    };
+    let column = || Node {
+        flex_direction: FlexDirection::Column,
+        flex_shrink: 0.0,
+        ..default()
+    };
+    // The node straddles the bottom edge of the inner viewport.
+    let inner = ScrollArea::bundle(
+        move |contents| {
+            contents.spawn((
+                column(),
+                children![sized(90), (sized(30), Tooltip::new("Tip")), sized(400)],
+            ));
+        },
+        true,
+        false,
+    );
+    let outer = app
+        .world_mut()
+        .spawn((
+            ChildOf(root),
+            ScrollArea::bundle(
+                move |contents| {
+                    contents.spawn(column()).with_children(|column| {
+                        column.spawn((inner, sized(100)));
+                        column.spawn(sized(400));
+                    });
+                },
+                true,
+                false,
+            ),
+            sized(200),
+        ))
+        .id();
+    app.update();
+    let world = app.world_mut();
+    let node = world
+        .query_filtered::<Entity, With<Tooltip>>()
+        .single(world)
+        .unwrap();
+    let contents = world
+        .query_filtered::<(Entity, &ChildOf), With<ScrollContents>>()
+        .iter(world)
+        .find(|(_, parent)| parent.parent() == outer)
+        .unwrap()
+        .0;
+    world.insert_resource(InputFocus::from_entity(node));
+    world.insert_resource(InputFocusVisible(true));
+
+    let mut visibility_at = |scroll: f32| {
+        app.world_mut()
+            .get_mut::<ScrollPosition>(contents)
+            .unwrap()
+            .y = scroll;
+        for _ in 0..60 {
+            app.update();
+        }
+        let world = app.world_mut();
+        *world
+            .query_filtered::<&Visibility, With<TooltipPopup>>()
+            .single(world)
+            .unwrap()
+    };
+    assert_eq!(visibility_at(0.0), Visibility::Inherited);
+    assert_eq!(
+        visibility_at(95.0),
+        Visibility::Inherited,
+        "a sliver in view"
+    );
+    // The node now overlaps each viewport, but never both at once.
+    assert_eq!(visibility_at(105.0), Visibility::Hidden);
+    assert_eq!(visibility_at(95.0), Visibility::Inherited, "scrolled back");
+}
