@@ -70,6 +70,8 @@ jobs:
         run: cargo nextest run --workspace --all-targets ${{ github.event_name != 'pull_request' && '--ignore-default-filter' || '' }}
       - name: Run doctests
         run: cargo test --quiet --workspace --doc
+      - name: Run the benchmark workloads briefly
+        run: just bench-smoke
 
   unused-deps:
     name: Unused dependencies

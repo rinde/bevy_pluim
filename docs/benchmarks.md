@@ -3,8 +3,9 @@
 `examples/bench.rs` measures what the widgets cost per frame and in memory,
 in a headless app (the tester's `HeadlessPlugins`: a virtual 1280 x 720
 window, fixed 1/60 s frames, picking and UI layout, no GPU, no rendering). It
-is part of #652; it is not run by `just ci` and asserts nothing, because a
-timing assertion on shared hardware is brittle.
+is part of #652. It asserts no timing, because a timing assertion on shared
+hardware is brittle; CI only checks that every workload still runs
+([below](#checking-that-the-workloads-run)).
 
 ## Running it
 
@@ -31,6 +32,18 @@ Heap allocation counts are not reported: a counting global allocator needs
 `unsafe`, which the crate forbids. Use `heaptrack` or `valgrind --tool=dhat`
 on the same binary (`target/release/examples/bench --workload NAME`) for those,
 and a Bevy `trace`/Tracy build for per-system time.
+
+## Checking that the workloads run
+
+```sh
+just bench-smoke
+```
+
+Runs the whole suite in the debug build with `--size 20 --frames 12`, after
+the usual warm-up, so it says nothing about speed. The `test` job of CI and
+`just ci` run it. A workload fails when its process crashes, or when it finds
+its own setup wrong (`tooltips-scrubbing` with a popup showing). The suite
+still runs the others, then names the failed ones and exits with an error.
 
 ## Workloads
 

@@ -46,8 +46,8 @@ When asked to file tickets, follow [`docs/filing-tickets.md`](docs/filing-ticket
 file all of them first, then add the dependencies, and only when that is done
 for the whole set mark them `ready for agent`.
 
-Run `just ci` locally to check the same lint, test and unused-dependency
-recipes used by CI.
+Run `just ci` locally to check the same lint, test, benchmark-smoke and
+unused-dependency recipes used by CI.
 
 ## Where to find what
 
@@ -394,9 +394,10 @@ through the `justfile` and so do not use it.
 | Run an example | `just example NAME` | `cargo run --example NAME` |
 | Play every scenario in a real window | `just gallery-test` | `cargo run --example gallery -- --run-all` |
 | Benchmark CPU and memory | `just bench -- --workload tooltips --size 5000` | `cargo run --release --example bench -- ...`, see `docs/benchmarks.md` |
+| Check that every benchmark workload runs | `just bench-smoke` | `cargo run --example bench -- --size 20 --frames 12` |
 | Check rendered scenarios | `just record` (`just record --save` to save recordings) | Needs a GPU, see [Recording the scenarios](docs/testing.md#recording-the-scenarios) |
 | Run the dialogs example in the iOS Simulator | `just ios-dialogs` (`just ios-dialogs "iPhone 15"` for another simulator) | macOS with Xcode; builds for `aarch64-apple-ios-sim`, see [`docs/modules/dialogs.md`](docs/modules/dialogs.md#tests) |
-| All of CI | `just ci` | lint, test, `cargo machete --with-metadata` |
+| All of CI | `just ci` | lint, test, bench-smoke, `cargo machete --with-metadata` |
 
 **The first build is slow.** Bevy takes many minutes to compile from cold;
 dependencies are built with `opt-level = 3` even in dev (see `Cargo.toml`) so

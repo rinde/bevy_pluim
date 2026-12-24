@@ -80,6 +80,10 @@ record $option="":
 bench *ARGS:
     cargo run --release --example bench -- {{ARGS}}
 
+# Run every benchmark workload briefly in a debug build, failing if one does.
+bench-smoke:
+    cargo run --quiet --example bench -- --size 20 --frames 12
+
 # Check the dialogs crate for the iOS device and simulator targets (needs the
 # targets from rust-toolchain.toml; a library check, so no Apple SDK is linked).
 check-ios:
@@ -110,7 +114,7 @@ ios-dialogs DEVICE="":
         --predicate 'process == "dialogs" AND senderImagePath ENDSWITH "/dialogs" AND NOT composedMessage BEGINSWITH "processing non"'
 
 # Everything CI would run; the iOS check only on macOS hosts.
-ci: lint test unused-deps
+ci: lint test bench-smoke unused-deps
     @if [ "$(uname -s)" = Darwin ]; then just check-ios; fi
 
 # Build and open the API documentation.
