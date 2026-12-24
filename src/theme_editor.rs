@@ -464,7 +464,6 @@ const fn see_through() -> Pickable {
     }
 }
 
-/// Centers a heading in its column.
 fn centered() -> Node {
     Node {
         align_self: AlignSelf::Center,
