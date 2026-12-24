@@ -32,4 +32,4 @@ Cross-cutting design: [popups](../design/popups.md), [lists and selection](../de
 - `a_color_palette_combo_takes_its_accessible_name_from_its_accessible_label`.
 - `a_closed_color_palette_combo_builds_no_swatches_until_it_opens`, `despawning_color_palette_combos_open_or_dormant_leaves_no_swatches_behind`, `editing_an_item_color_in_place_updates_its_swatch_highlight_combo_preview_and_name`, `a_swatch_and_the_combo_button_use_the_name_of_an_item_and_follow_its_changes`, `a_palette_combo_value_returns_after_a_reset_and_follows_an_edited_color`.
 - `color_palette_combo_scroll_closes.ron`, `color_palette_combo_keyboard_press_slid_off_keeps_escape.ron`, `color_palette_combo_drag_out_keeps_popup_open.ron`, `color_palette_named_swatch.ron`, `color_palette_combo_default_entry_*.ron`, `color_palette_combo_popup_fits_its_content.ron`, `the_default_entry_of_a_palette_taller_than_the_popup_stays_in_view`.
-- Workload `palette-combos-idle`.
+- Workloads `palette-combos-idle`, `item-extras-idle`, `item-bare-idle`.

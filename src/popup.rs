@@ -352,8 +352,8 @@ fn refocus_popovers(
     }
 }
 
-/// Closes `owner` when the focus leaves its focus target, or a popover, for something outside
-/// the popup.
+/// Closes `owner` when the focus leaves its popup from its focus target, its footer or a control
+/// in it; observe it on [`PopupParts::popup`], which those focus losses bubble to.
 ///
 /// A click inside the popup or a press on the button keeps it open and returns the focus; focus
 /// nobody took otherwise goes back to the button, unless the widget is hidden. A popover stays open
@@ -376,17 +376,15 @@ pub(crate) fn close_on_focus_lost(
         };
         let parts = *popup.parts;
         let popover = parts.kind == PopupKind::Popover;
+        let target = lost.original_event_target();
+        let own = target == parts.focus || Some(target) == parts.footer;
         let holds = |entity| {
-            if popover {
+            if popover || !own {
                 pointers.inside(entity, parts.popup)
             } else {
                 entity == parts.focus || Some(entity) == parts.footer
             }
         };
-        // The event bubbles: for a combo only the target itself losing the focus counts.
-        if !popover && !holds(lost.event().entity) {
-            return;
-        }
         let open = popup.is_open();
         // A popover that is opening is hidden itself, so what is around it counts.
         let hidden = if popover {

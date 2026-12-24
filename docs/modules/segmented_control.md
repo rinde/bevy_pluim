@@ -44,4 +44,4 @@ Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.m
 - Icons: `changing_or_removing_an_item_icon_updates_its_segment_in_place`, `many_icon_segmented_controls_keep_one_icon_and_hidden_label_per_segment`, `segmented_control_icons_*.ron`.
 - Clearable: `a_clearable_segmented_control_is_a_group_of_toggle_buttons`, `clicking_the_picked_segment_of_a_zero_or_one_control_clears_it`, `enter_or_space_on_the_picked_segment_of_a_zero_or_one_control_clears_it`, `activating_the_picked_segment_of_a_one_control_keeps_it`.
 - `segmented_control_accessible_radio_group.ron`, `segmented_control_touch_*.ron`.
-- Workloads `segment-items-adding`, `segmented-controls-idle`, `segmented-controls-selection-changing`.
+- Workloads `segment-items-adding`, `segmented-controls-idle`, `segmented-controls-selection-changing`, `item-extras-idle`, `item-bare-idle`.
