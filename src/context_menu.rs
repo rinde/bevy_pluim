@@ -19,7 +19,7 @@ use crate::popup::{AtPoint, PopupParts};
 use crate::scroll_area::TouchPans;
 use crate::select::SelectionParam;
 use crate::tooltip::{self, TOOLTIP_DELAY_SECS};
-use crate::virtual_list::{VirtualList, VirtualListRow, VirtualListState};
+use crate::virtual_list::{VirtualList, VirtualListHeaders, VirtualListRow, VirtualListState};
 use crate::{CancelCause, DRAG_THRESHOLD, MouseEvent, MouseKind, end_press};
 
 /// Registers the systems and observers of [`ContextMenu`].
@@ -173,6 +173,7 @@ struct Rows<'w, 's> {
     parents: Query<'w, 's, &'static ChildOf>,
     views: Query<'w, 's, &'static ItemView, (With<ListItem>, Without<HeaderRow>)>,
     pooled: Query<'w, 's, &'static VirtualListRow>,
+    headers: Query<'w, 's, &'static VirtualListHeaders>,
     lists: Query<'w, 's, (), Or<(With<List>, With<VirtualList>)>>,
 }
 
@@ -181,7 +182,11 @@ impl Rows<'_, '_> {
     fn item_at(&self, target: Entity) -> Option<Entity> {
         for entity in std::iter::once(target).chain(self.parents.iter_ancestors(target)) {
             if let Ok(row) = self.pooled.get(entity) {
-                return row.shown.map(|shown| shown.item);
+                let headers = self.headers.get(row.list).ok();
+                return row
+                    .shown
+                    .filter(|shown| !headers.is_some_and(|headers| headers.contains(shown.index)))
+                    .map(|shown| shown.item);
             }
             if let Ok(view) = self.views.get(entity) {
                 return Some(view.item());
