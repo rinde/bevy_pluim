@@ -9,7 +9,8 @@ When the setup described here changes, update this file in the same PR.
 
 `rust-toolchain.toml` pins the compiler, and the `justfile` is the one place
 commands are defined; every recipe is a plain `cargo` call you can read out
-of it. You need `just` and, for `unused-deps`, `cargo-machete`.
+of it. You need `just` and, for `unused-deps`, `cargo-machete` and, for `deny`,
+`cargo-deny`.
 `sccache` is optional: when it is on the `PATH` the `justfile` exports it as
 `RUSTC_WRAPPER`, so a fresh worktree gets its dependencies from the cache
 instead of compiling Bevy again. A `RUSTC_WRAPPER` you set yourself wins, and

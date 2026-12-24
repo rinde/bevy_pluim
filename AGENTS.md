@@ -264,6 +264,7 @@ scenario tester dependency and cloud setup: [`docs/development.md`](docs/develop
 | Lint | `just lint` | `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --document-private-items` |
 | Test (one shuffle seed) | `just test` | `cargo nextest run --workspace --all-targets` then `cargo test --workspace --doc` |
 | Test (all shuffle seeds) | `just test-all-seeds` | `cargo test --workspace --all-targets` then `cargo test --workspace --doc` |
+| Check dependencies for security advisories and crate sources | `just deny` | `cargo deny --locked check advisories sources`; not in `just ci`, CI runs it when `Cargo.lock` changes and weekly, see `deny.toml` |
 | Run an example | `just example NAME` | `cargo run --example NAME` |
 | Play every scenario in a real window | `just gallery-test` | `cargo run --example gallery -- --run-all` |
 | Benchmark CPU and memory | `just bench -- --workload tooltips --size 5000` | `cargo run --release --example bench -- ...`, see `docs/benchmarks.md` |

@@ -1,0 +1,17 @@
+# What `just deny` checks: security advisories, yanked crates and where crates come from.
+
+[graph]
+all-features = true
+
+[advisories]
+yanked = "deny"
+# The default checks only our direct dependencies, and most crates come through Bevy.
+unsound = "all"
+# Only for what cannot be solved here: `{ id = "RUSTSEC-…", reason = "why, and a link" }`.
+ignore = []
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = ["https://github.com/rinde/bevy_stagecraft"]
