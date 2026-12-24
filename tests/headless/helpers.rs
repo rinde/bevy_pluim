@@ -19,6 +19,7 @@ use bevy::picking::DefaultPickingPlugins;
 use bevy::picking::backend::HitData;
 use bevy::picking::events::{
     Pointer, PointerClick, PointerDrag, PointerOut, PointerOver, PointerPress, PointerRelease,
+    PointerState,
 };
 use bevy::picking::hover::Hovered;
 use bevy::picking::pointer::{Location, PointerButton, PointerId};
@@ -838,6 +839,24 @@ pub fn click_with(app: &mut App, target: Entity, button: PointerButton, pointer:
         duration: std::time::Duration::ZERO,
     });
     app.update();
+}
+
+/// What picking records for a button that is down, which the events triggered here do not.
+pub fn hold(app: &mut App, button: PointerButton, held: Entity) {
+    let hit = HitData::new(Entity::PLACEHOLDER, 0.0, None, None);
+    app.world_mut()
+        .get_resource_mut::<PointerState>()
+        .unwrap()
+        .get_mut(PointerId::Mouse, button)
+        .pressing
+        .insert(
+            held,
+            (
+                pointer_location(),
+                bevy::platform::time::Instant::now(),
+                hit,
+            ),
+        );
 }
 
 pub fn release_with(app: &mut App, target: Entity, button: PointerButton, pointer: PointerId) {

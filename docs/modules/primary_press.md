@@ -18,6 +18,8 @@ Bevy's observers run in no set order with ours, and all see the world as it was 
 - Focus: Bevy's checkbox takes it on any press, also when disabled. For a press on a disabled one the system before `pointer_events` keeps the whole `InputFocus`, and the one after puts it back, so no focus events are sent.
 - Drags: Bevy marks the `SliderDragState` or `ScrollbarDragState` as dragging at `PointerDragStart`; a queued command unmarks it before the first `PointerDrag`. A slider also loses `Pressed` and its pointer capture.
 
+A rejected press does not look pressed either: `Rejection` tells the `MouseEvent` producer in `lib.rs`, so `MouseEvent::pressed` is false for it on a button, checkbox, slider or scroll thumb. Its kind stays `Pressed`.
+
 ## Edge cases
 
 - Another button that starts to drag a slider during a primary drag ends the drag with a final `ValueChange`: Bevy has moved the drag's origin by then.
@@ -30,4 +32,4 @@ Bevy's observers run in no set order with ours, and all see the world as it was 
 - `tests/headless/button.rs`: which clicks and taps activate a button, with Bevy's observers added before and after the library's, and which presses activate an `ActivateOnPress` button.
 - `tests/headless/checkbox.rs`, `checkbox_touch.ron`: rejected buttons, pans and long presses on a checkbox.
 - `tests/headless/slider.rs`: `a_secondary_or_middle_press_or_drag_leaves_a_slider_alone` and the tests after it.
-- `tests/headless/scroll_area.rs`: `only_a_primary_press_or_a_finger_drives_a_scroll_bar`.
+- `tests/headless/scroll_area.rs`: `only_a_primary_press_or_a_finger_drives_a_scroll_bar` and `a_primary_press_on_a_scroll_thumb_held_by_another_button_does_not_look_pressed`.

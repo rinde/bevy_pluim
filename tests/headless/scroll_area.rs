@@ -1,9 +1,9 @@
 //! `scroll_area` tests.
 
 use crate::helpers::{
-    background, give_width, headless_app, hover, item_views, lay_out, pointer_location, press,
-    press_key_on, press_with, real_input, release_with, selected_items, settle_frames, tabs_of,
-    tick, views_of_list, wheel_app,
+    background, give_width, headless_app, hold, hover, item_views, lay_out, pointer_location,
+    press, press_key_on, press_with, real_input, release_with, selected_items, settle_frames,
+    tabs_of, tick, views_of_list, wheel_app,
 };
 use bevy::MinimalPlugins;
 use bevy::asset::AssetPlugin;
@@ -2110,6 +2110,16 @@ fn another_button_leaves_a_held_scroll_thumb_pressed() {
     }
     release_with(&mut app, thumb, PointerButton::Primary, PointerId::Mouse);
     assert!(app.world().get::<Pressed>(thumb).is_none(), "let go");
+}
+
+#[test]
+fn a_primary_press_on_a_scroll_thumb_held_by_another_button_does_not_look_pressed() {
+    for button in [PointerButton::Secondary, PointerButton::Middle] {
+        let (mut app, _, thumb, _) = pointed_bar();
+        hold(&mut app, button, thumb);
+        press(&mut app, thumb);
+        assert!(app.world().get::<Pressed>(thumb).is_none(), "{button:?}");
+    }
 }
 
 /// Ten thousand rows of 28 px.

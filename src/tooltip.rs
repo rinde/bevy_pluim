@@ -815,6 +815,7 @@ mod tests {
             pointer: PointerId::Touch(0),
             press_hit: None,
             position: Vec2::ZERO,
+            rejected: false,
         });
         app.world_mut().flush();
     }
@@ -886,6 +887,7 @@ mod tests {
             pointer: PointerId::Touch(1),
             press_hit: None,
             position: Vec2::ZERO,
+            rejected: false,
         });
         for _ in 0..4 {
             tick(&mut app);

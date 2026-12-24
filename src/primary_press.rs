@@ -3,6 +3,7 @@
 
 #![expect(clippy::redundant_pub_crate, reason = "pub would trip unreachable_pub")]
 
+use bevy::ecs::system::SystemParam;
 use bevy::input_focus::InputFocus;
 use bevy::picking::PickingSystems;
 use bevy::picking::events::{PointerState, pointer_events};
@@ -60,6 +61,43 @@ fn is_rejected(
                 // Picking records the hovered node, which may be a child of the widget.
                 .any(|&held| held == target || parents.iter_ancestors(held).any(|a| a == target))
         })
+}
+
+/// Tells a press that the guarded widget under it will not act on.
+#[derive(SystemParam)]
+pub(crate) struct Rejection<'w, 's> {
+    // A `ScrollbarDragState` is on the scroll thumb.
+    guarded: Query<
+        'w,
+        's,
+        (),
+        Or<(
+            With<Button>,
+            With<Checkbox>,
+            With<Slider>,
+            With<ScrollbarDragState>,
+        )>,
+    >,
+    pointers: Option<Res<'w, PointerState>>,
+    parents: Query<'w, 's, &'static ChildOf>,
+}
+
+impl Rejection<'_, '_> {
+    pub(crate) fn rejects(
+        &self,
+        button: PointerButton,
+        pointer: PointerId,
+        target: Entity,
+    ) -> bool {
+        self.guarded.contains(target)
+            && is_rejected(
+                button,
+                pointer,
+                target,
+                self.pointers.as_deref(),
+                &self.parents,
+            )
+    }
 }
 
 /// A headless checkbox made to ignore clicks by an [`ActivateOnPress`].

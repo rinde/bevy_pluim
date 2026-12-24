@@ -128,7 +128,7 @@ use crate::panel::PanelPlugin;
 use crate::pill::PillPlugin;
 use crate::popover::PopoverPlugin;
 use crate::popup::PopupPlugin;
-use crate::primary_press::PrimaryPressPlugin;
+use crate::primary_press::{PrimaryPressPlugin, Rejection};
 use crate::progress_bar::ProgressBarPlugin;
 use crate::push_button::PushButtonPlugin;
 use crate::reveal::RevealPlugin;
@@ -414,6 +414,8 @@ struct MouseEvent {
     press_hit: Option<(Entity, f32)>,
     /// Where the pointer is, in logical pixels of its render target.
     position: Vec2,
+    /// A press that the widget will not act on.
+    rejected: bool,
 }
 
 impl MouseEvent {
@@ -426,8 +428,9 @@ impl MouseEvent {
         !self.touch() && !matches!(self.kind, MouseKind::Out | MouseKind::Cancel(_))
     }
 
+    /// Whether the pressed look shows.
     const fn pressed(&self) -> bool {
-        self.kind.pressed()
+        self.kind.pressed() && !self.rejected
     }
 }
 
@@ -540,6 +543,7 @@ fn restore_hover(
             pointer: PointerId::Mouse,
             press_hit: None,
             position: Vec2::ZERO,
+            rejected: false,
         });
     }
 }
@@ -549,6 +553,7 @@ fn observer_transformer<E>(
     trigger: On<E>,
     hover_lock: Res<HoverLock>,
     pans: Res<TouchPans>,
+    rejection: Rejection,
     mut commands: Commands,
 ) where
     E: PointerEvent
@@ -566,12 +571,17 @@ fn observer_transformer<E>(
         return;
     }
     if trigger.event_target() == original {
+        let rejected = matches!(
+            kind,
+            MouseKind::Pressed(button) if rejection.rejects(button, pointer, original)
+        );
         commands.trigger(MouseEvent {
             entity: original,
             kind,
             pointer,
             press_hit: trigger.event().press_hit(),
             position: trigger.event().pointer().location().position,
+            rejected,
         });
     }
 }
@@ -595,6 +605,7 @@ fn end_press(
             pointer,
             press_hit: None,
             position: Vec2::ZERO,
+            rejected: false,
         });
         if entity == last {
             break;
@@ -625,6 +636,7 @@ mod tests {
             pointer,
             press_hit: None,
             position: Vec2::ZERO,
+            rejected: false,
         }
     }
 
