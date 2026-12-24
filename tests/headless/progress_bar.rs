@@ -171,11 +171,11 @@ fn a_progress_bar_follows_the_theme() {
         (color(bar), color(fill_of(app, bar)))
     };
     let light = DEFAULT_LIGHT_THEME_COLORS;
-    assert_eq!(colors(&app), (light.slider_track, light.accent));
+    assert_eq!(colors(&app), (light.slider_track, light.progress_fill));
     toggle_theme(&mut app);
     app.update();
     let dark = DEFAULT_DARK_THEME_COLORS;
-    assert_eq!(colors(&app), (dark.slider_track, dark.accent));
+    assert_eq!(colors(&app), (dark.slider_track, dark.progress_fill));
 }
 
 #[test]

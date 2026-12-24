@@ -242,7 +242,10 @@ fn theme_progress_bars(
 ) {
     let colors = theme.colors();
     for (bar, refs) in one_or_all(&mut bars, bar.0) {
-        for (part, color) in [(bar, colors.slider_track), (refs.fill, colors.accent)] {
+        for (part, color) in [
+            (bar, colors.slider_track),
+            (refs.fill, colors.progress_fill),
+        ] {
             if let Ok(mut background) = backgrounds.get_mut(part) {
                 background.set_if_neq(BackgroundColor(color));
             }
