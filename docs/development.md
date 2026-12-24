@@ -51,9 +51,9 @@ needs a pinned nightly and trails Bevy releases.
 ## Bevy features
 
 The library depends on `bevy` with `default-features = false` and the features
-`ui_api`, `scene`, `picking`, `bevy_ui_widgets` and `bevy_render` (the icons it
-draws use `bevy::render::render_resource` image types), so it forces neither
-audio, 3D / PBR, glTF nor a windowing backend on a downstream app (#696). The
+`ui_api`, `scene`, `picking`, `bevy_ui_widgets`, `bevy_clipboard` (`TextField`
+reads a paste) and `bevy_render` (the icons it draws use
+`bevy::render::render_resource` image types), so it forces neither audio, 3D / PBR, glTF nor a windowing backend on a downstream app (#696). The
 application chooses the rest: the platform and renderer features (`bevy_winit`,
 `bevy_ui_render`, `default_font`, ..), most simply Bevy's `ui` profile or
 `default`. The examples and tests get Bevy's default features, `bevy_ui_debug`
