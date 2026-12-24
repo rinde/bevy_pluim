@@ -440,6 +440,20 @@ fn a_detached_node_is_reported_as_a_second_ui_root_once() {
 }
 
 #[test]
+fn a_root_that_lost_its_node_is_not_counted_when_another_appears() {
+    let _alone = alone();
+    let mut app = widgets_app();
+    let root = spawn_camera_and_root(app.world_mut());
+    app.update();
+    let errors = ui_root_errors(&mut app, |app| {
+        app.world_mut().entity_mut(root).remove::<Node>();
+        app.world_mut().spawn(Node::default());
+        update_many(app);
+    });
+    assert!(errors.is_empty(), "{errors:#?}");
+}
+
+#[test]
 fn a_node_reattached_in_the_frame_it_was_detached_is_not_reported() {
     let _alone = alone();
     let mut app = widgets_app();
