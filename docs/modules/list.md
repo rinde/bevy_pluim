@@ -26,6 +26,7 @@ Cross-cutting design: [lists and selection](../design/lists-and-selection.md), [
 - Views are built when the `List` or its `Selection` is inserted, whichever is last (a scene inserts them in its own order).
 - `sync_list_views` then follows `StructureChanges` (new, removed or reordered items, an `Item<String>` added, edited or removed, new `Selection` or `ItemsRef`, despawned source), with no observer on the items. It reconciles in linear time: a view stays while its item is wanted and is its only view, others are despawned, and `order_item_views` puts them in item order (non-view children, such as a popup's scroll bar, keep their side). Arrow keys and corner rounding follow that order.
 - Views that already match are not restyled. Selection changes are collected, and each list is visited once per frame.
+- Without an `ItemViewCreator`, an item with no `Item<String>` has no row, also when it loses it later; its row comes back with the string. The `Selection` is not changed.
 
 ## Layout and corners
 
@@ -36,8 +37,6 @@ Cross-cutting design: [lists and selection](../design/lists-and-selection.md), [
 - `CornerStyle::Separated` is the panel style: 6 px padding, 2 px gaps, all corners rounded, 1 px `selection_ring` border on the selected row. It overwrites the list's padding and gaps and restores the app's on leaving, except fields the app changed meanwhile.
 - Both are immutable: a new value restyles the list and rows.
 - `theme_items` and `theme_lists` write `Node` with `set_if_neq`, so a new item changes only the rows whose look differs.
-
-- Without an `ItemViewCreator`, an item with no `Item<String>` has no row, also when it loses it later; its row comes back with the string. The `Selection` is not changed.
 
 ## Rows, notes and renames
 
