@@ -15,6 +15,7 @@ Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.m
 - The focus ring: `draw_focus_ring`, in the set `DrawFocusRing` (`PostUpdate`, before layout). It touches only the entity that should have the ring and the one that had it.
 - `scroll_to_tabbed_focus` (`PostUpdate`, after layout and the focus events): in a frame with a Tab press, triggers `ScrollIntoView` on the entity the ring goes to, leaving a `VirtualList` to `virtual_list.rs` ([scrolling](../design/scrolling.md#a-scroll-area-scrolls-what-the-keys-focus-into-view)).
 - `AccessibilitySync` (`PostUpdate`, after `UiSystems::PostLayout`, where Bevy's `button_changed` sets `Role::Button`, and before `AccessibilitySystems::Update`): widgets set roles, toggled states and labels here so Bevy does not undo them. Helpers `sync_role`, `sync_toggled`, `sync_label`, `sync_value`, `clear_label`, `sync_controls`, `sync_labeled_by` write only on a difference; `node_id` maps an entity to its `accesskit::NodeId`.
+- `FocusNodeOf` (a relationship, with `FocusNode` on the widget) marks the part that takes the focus in place of the widget: the button of the three combos, the input of a `TextField`. A [`Tooltip`](tooltip.md) on the widget describes it.
 - Group labels: a container without its own title (`Card`, a toolbar or radio group) has none; `SettingRow` is labeled with its title; `Panel` is `labeled_by` its title `Label`. An app can insert Bevy's `AccessibleLabel`.
 
 ## Hidden-state tracking

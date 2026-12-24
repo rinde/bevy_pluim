@@ -18,12 +18,16 @@ use bevy::ui::{ComputedNode, FixedNode, Pressed, UiGlobalTransform};
 use bevy::window::{PrimaryWindow, Window};
 use bevy_pluim::UiRoot;
 use bevy_pluim::badge::Badge;
+use bevy_pluim::color_palette_combo::{ColorPaletteCombo, ColorPaletteComboRefs};
+use bevy_pluim::combo::{Combo, ComboRefs};
+use bevy_pluim::filter_combo::{FilterCombo, FilterComboRefs};
 use bevy_pluim::icon_button::{IconButton, IconButtonSize};
 use bevy_pluim::modal::{Modal, ModalRefs, ModalState};
 use bevy_pluim::panel::Panel;
 use bevy_pluim::segmented_control::SegmentLabels;
 use bevy_pluim::select::Selection;
 use bevy_pluim::setting_row::SettingRow;
+use bevy_pluim::text_field::{TextField, TextFieldError, TextFieldRefs};
 use bevy_pluim::toolbar::ToolbarStyle;
 use bevy_pluim::tooltip::{Tooltip, TooltipPopup};
 
@@ -580,6 +584,116 @@ fn a_badge_describes_its_button_before_the_tooltip_does() {
         app.update();
     }
     assert_eq!(written(&app), before, "an empty badge rewrites the node");
+}
+
+/// Spawns `widget` with a tooltip and returns it with the node that `focusable` finds.
+fn tipped_widget(
+    widget: impl Bundle,
+    focusable: fn(&World, Entity) -> Entity,
+) -> (App, Entity, Entity) {
+    let mut app = headless_app_with(|app| {
+        app.add_plugins((bevy::text::TextPlugin, bevy::ui_widgets::TextInputPlugin));
+    });
+    let owner = app.world_mut().spawn((widget, Tooltip::new("Tip"))).id();
+    settle(&mut app);
+    let part = focusable(app.world(), owner);
+    (app, owner, part)
+}
+
+fn assert_tooltip_describes_the_part(widget: impl Bundle, focusable: fn(&World, Entity) -> Entity) {
+    let (mut app, owner, part) = tipped_widget(widget, focusable);
+    assert_eq!(description(&app, part).as_deref(), Some("Tip"));
+
+    app.world_mut()
+        .entity_mut(owner)
+        .insert(Tooltip::new("Other"));
+    app.update();
+    assert_eq!(description(&app, part).as_deref(), Some("Other"));
+
+    reset_accessibility_node(&mut app, part);
+    settle(&mut app);
+    assert_eq!(description(&app, part).as_deref(), Some("Other"));
+
+    app.world_mut().entity_mut(part).insert(Tooltip::new("Own"));
+    app.update();
+    assert_eq!(description(&app, part).as_deref(), Some("Own"));
+    app.world_mut().entity_mut(part).remove::<Tooltip>();
+    app.update();
+    assert_eq!(description(&app, part).as_deref(), Some("Other"));
+
+    app.world_mut().entity_mut(owner).remove::<Tooltip>();
+    app.update();
+    assert_eq!(description(&app, part), None);
+}
+
+fn text_field_input(world: &World, field: Entity) -> Entity {
+    world.get::<TextFieldRefs>(field).unwrap().input()
+}
+
+#[test]
+fn a_tooltip_on_a_combo_describes_its_button() {
+    assert_tooltip_describes_the_part(Combo, |world, combo| {
+        world.get::<ComboRefs>(combo).unwrap().button()
+    });
+}
+
+#[test]
+fn a_tooltip_on_a_filter_combo_describes_its_button() {
+    assert_tooltip_describes_the_part(FilterCombo::default(), |world, combo| {
+        world.get::<FilterComboRefs>(combo).unwrap().button()
+    });
+}
+
+#[test]
+fn a_tooltip_on_a_color_palette_combo_describes_its_button() {
+    assert_tooltip_describes_the_part(ColorPaletteCombo, |world, combo| {
+        world.get::<ColorPaletteComboRefs>(combo).unwrap().button()
+    });
+}
+
+#[test]
+fn a_tooltip_on_a_text_field_describes_its_input() {
+    assert_tooltip_describes_the_part(TextField::new(""), text_field_input);
+}
+
+#[test]
+fn a_text_field_error_and_a_tooltip_share_the_description_of_the_input() {
+    let (mut app, field, input) = tipped_widget(TextField::new(""), text_field_input);
+
+    app.world_mut()
+        .entity_mut(field)
+        .insert(TextFieldError::new("Required"));
+    settle(&mut app);
+    assert_eq!(description(&app, input).as_deref(), Some("Required"));
+
+    for tooltip in [Some("Other"), None] {
+        match tooltip {
+            Some(text) => app.world_mut().entity_mut(field).insert(Tooltip::new(text)),
+            None => app.world_mut().entity_mut(field).remove::<Tooltip>(),
+        };
+        settle(&mut app);
+        assert_eq!(description(&app, input).as_deref(), Some("Required"));
+    }
+
+    app.world_mut()
+        .entity_mut(field)
+        .insert(Tooltip::new("Back"));
+    app.world_mut().entity_mut(field).remove::<TextFieldError>();
+    settle(&mut app);
+    assert_eq!(description(&app, input).as_deref(), Some("Back"));
+
+    let written = |app: &App| {
+        app.world()
+            .entity(input)
+            .get_ref::<AccessibilityNode>()
+            .unwrap()
+            .last_changed()
+    };
+    let before = written(&app);
+    for _ in 0..3 {
+        app.update();
+    }
+    assert_eq!(written(&app), before, "an idle frame writes the input");
 }
 
 fn focus_app() -> (App, Entity, Vec<Entity>) {

@@ -31,7 +31,7 @@ Copy, cut and paste are Bevy's, through its `Clipboard` resource. The system cli
 - Text, caret and focus are left alone, and no event is sent. A new `TextField` keeps the error.
 - The box's border is `warning_border`. The message (`TextFieldRefs::error()`, `warning_text`, secondary size) hangs below the box, wraps within its width and takes no pointer.
 - The field keeps room for it in `margin.bottom`, sized after layout to the wrapped height (so it settles a frame later). It owns that margin while the error is there and puts the earlier value back when the error is removed.
-- The input's accessibility node is marked invalid (`Invalid::True`) with the message as its description; both are cleared with the error.
+- The input's accessibility node is marked invalid (`Invalid::True`) with the message as its description; both are cleared with the error. A [`Tooltip`](tooltip.md) on the field describes the input while it has no error.
 - A disabled field keeps showing its error.
 - The box clips only sideways (`Overflow::clip_x`), so the message can hang below it. An app that gives the field's `Node` another `overflow` that clips vertically hides the message.
 

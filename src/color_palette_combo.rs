@@ -16,7 +16,7 @@ use crate::color_palette::{ColorName, ColorPalette, PaletteDormant, item_color_n
 use crate::color_push_button::ColorPushButton;
 use crate::combo::ComboState;
 use crate::float::Float;
-use crate::focus::{AccessibilitySync, FOCUS_RING_REACH};
+use crate::focus::{AccessibilitySync, FOCUS_RING_REACH, FocusNodeOf};
 use crate::icon_button::ToggleState;
 use crate::list::{ItemView, ListLayout};
 use crate::popup::{
@@ -150,6 +150,7 @@ fn on_insert_combo(
                 Name::new("ColorPaletteComboButton"),
                 ColorPushButton::new(Color::Srgba(Srgba::NONE)),
                 NoDefaultHover,
+                FocusNodeOf(combo),
                 Pickable {
                     should_block_lower: false,
                     ..default()
