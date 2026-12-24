@@ -1,9 +1,15 @@
 //! Scenario tests of `ScrollArea`.
 
-use bevy::input_focus::InputFocus;
+use bevy::input::ButtonState;
+use bevy::input::keyboard::KeyboardInput;
+use bevy::input_focus::directional_navigation::DirectionalNavigationMap;
 use bevy::input_focus::tab_navigation::TabIndex;
+use bevy::input_focus::{FocusCause, FocusedInput, InputFocus};
+use bevy::math::CompassOctant;
 use bevy::prelude::*;
-use bevy::ui::{ComputedNode, InteractionDisabled, UiGlobalTransform};
+use bevy::ui::auto_directional_navigation::AutoDirectionalNavigation;
+use bevy::ui::{ComputedNode, FixedNode, InteractionDisabled, UiGlobalTransform};
+use bevy::window::PrimaryWindow;
 use bevy_pluim::label::Label;
 use bevy_pluim::list::List;
 use bevy_pluim::modal::{Modal, ModalRefs};
@@ -11,6 +17,7 @@ use bevy_pluim::panel::{Panel, PanelRefs};
 use bevy_pluim::push_button::PushButton;
 use bevy_pluim::scroll_area::{ScrollArea, ScrollContents};
 use bevy_pluim::select::{Item, Selection};
+use bevy_pluim::text_field::{TextField, TextFieldRefs};
 use bevy_pluim::virtual_list::{RowHeight, VirtualList};
 use bevy_stagecraft::{Scenario, Step, SyntheticInput, Target, resolve};
 
@@ -269,6 +276,212 @@ fn tab_reaches_a_panel_body_with_nothing_focusable_and_the_keys_scroll_it() {
     assert!((scroll_of(&app, area).y - 306.0).abs() < 1.5);
     press(&mut app, KeyCode::Home);
     assert!(scroll_of(&app, area).y.abs() < 0.5);
+}
+
+/// A panel of [`keyboard_panel`] whose body starts with a focused button.
+fn panel_with_a_focused_button() -> (App, PanelRefs, Entity) {
+    let (mut app, refs) = keyboard_panel(10);
+    let button = app
+        .world_mut()
+        .spawn((PushButton::from_label("Accept"), ChildOf(refs.body())))
+        .id();
+    app.world_mut()
+        .entity_mut(refs.body())
+        .insert_children(0, &[button]);
+    settle(&mut app);
+    focus(&mut app, button);
+    (app, refs, button)
+}
+
+fn focus(app: &mut App, entity: Entity) {
+    app.world_mut()
+        .get_resource_mut::<InputFocus>()
+        .unwrap()
+        .set(entity, FocusCause::Navigated);
+    settle(app);
+}
+
+/// The keys pressed that reached the window, so that nothing kept.
+#[derive(Resource, Default)]
+struct Unused(Vec<KeyCode>);
+
+fn record_unused_keys(app: &mut App) {
+    app.init_resource::<Unused>();
+    let window = app
+        .world_mut()
+        .query_filtered::<Entity, With<PrimaryWindow>>()
+        .single(app.world())
+        .unwrap();
+    app.world_mut().entity_mut(window).observe(
+        |input: On<FocusedInput<KeyboardInput>>, mut unused: ResMut<Unused>| {
+            if input.input.state.is_pressed() {
+                unused.0.push(input.input.key_code);
+            }
+        },
+    );
+}
+
+fn unused_keys(app: &mut App) -> Vec<KeyCode> {
+    std::mem::take(&mut app.world_mut().get_resource_mut::<Unused>().unwrap().0)
+}
+
+#[test]
+fn the_keys_a_focused_control_leaves_scroll_the_area_around_it() {
+    let (mut app, refs, button) = panel_with_a_focused_button();
+    let area = refs.scroll_area();
+    record_unused_keys(&mut app);
+
+    press(&mut app, KeyCode::ArrowDown);
+    assert!((scroll_of(&app, area).y - 100.0).abs() < 0.5);
+    press(&mut app, KeyCode::PageDown);
+    assert!((scroll_of(&app, area).y - 300.0).abs() < 1.5);
+    press(&mut app, KeyCode::Home);
+    assert!(scroll_of(&app, area).y.abs() < 0.5);
+    press(&mut app, KeyCode::End);
+    assert!(scroll_of(&app, area).y > 300.0);
+    press(&mut app, KeyCode::PageUp);
+    press(&mut app, KeyCode::ArrowUp);
+    assert!(scroll_of(&app, area).y < 100.0);
+
+    assert_eq!(focused(&app), Some(button));
+    assert_eq!(unused_keys(&mut app), []);
+}
+
+#[test]
+fn a_key_that_cannot_move_the_area_around_the_focus_goes_on() {
+    let (mut app, refs, _) = panel_with_a_focused_button();
+    record_unused_keys(&mut app);
+
+    for key in [KeyCode::ArrowUp, KeyCode::PageUp, KeyCode::ArrowRight] {
+        press(&mut app, key);
+        assert_eq!(unused_keys(&mut app), [key]);
+    }
+    assert!(scroll_of(&app, refs.scroll_area()).y.abs() < 0.5);
+}
+
+#[test]
+fn a_shortcut_or_a_directional_navigation_arrow_does_not_scroll_the_area_around_the_focus() {
+    let (mut app, refs, button) = panel_with_a_focused_button();
+    let area = refs.scroll_area();
+
+    for modifier in [KeyCode::ControlLeft, KeyCode::AltRight, KeyCode::SuperLeft] {
+        crate::send_key(&mut app, modifier, ButtonState::Pressed, false);
+        press(&mut app, KeyCode::ArrowDown);
+        crate::send_key(&mut app, modifier, ButtonState::Released, false);
+        assert!(scroll_of(&app, area).y.abs() < 0.5, "{modifier:?}");
+    }
+
+    let mut edges = DirectionalNavigationMap::default();
+    edges.add_edge(button, area, CompassOctant::South);
+    app.insert_resource(edges);
+    press(&mut app, KeyCode::ArrowDown);
+    assert!(scroll_of(&app, area).y.abs() < 0.5);
+    app.world_mut()
+        .remove_resource::<DirectionalNavigationMap>();
+
+    app.world_mut()
+        .entity_mut(button)
+        .insert(AutoDirectionalNavigation::default());
+    press(&mut app, KeyCode::ArrowDown);
+    assert!(scroll_of(&app, area).y.abs() < 0.5);
+    press(&mut app, KeyCode::PageDown);
+    assert!(scroll_of(&app, area).y > 100.0);
+}
+
+#[test]
+fn the_keys_of_a_text_field_do_not_scroll_the_area_around_it() {
+    let (mut app, refs) = keyboard_panel(10);
+    let area = refs.scroll_area();
+    let field = app
+        .world_mut()
+        .spawn((TextField::new("Name"), ChildOf(refs.body())))
+        .id();
+    settle(&mut app);
+    let input = app.world().get::<TextFieldRefs>(field).unwrap().input();
+    focus(&mut app, input);
+    let before = scroll_of(&app, area);
+
+    for key in [
+        KeyCode::ArrowDown,
+        KeyCode::ArrowRight,
+        KeyCode::End,
+        KeyCode::Home,
+    ] {
+        press(&mut app, key);
+        assert_eq!(scroll_of(&app, area), before, "{key:?}");
+    }
+}
+
+#[test]
+fn the_keys_of_a_popup_do_not_scroll_the_area_around_it() {
+    let (mut app, refs) = keyboard_panel(10);
+    let area = refs.scroll_area();
+    let popup = app
+        .world_mut()
+        .spawn((Node::default(), FixedNode, ChildOf(refs.body())))
+        .id();
+    let button = app
+        .world_mut()
+        .spawn((PushButton::from_label("Accept"), ChildOf(popup)))
+        .id();
+    settle(&mut app);
+    focus(&mut app, button);
+    let before = scroll_of(&app, area);
+
+    press(&mut app, KeyCode::PageDown);
+
+    assert_eq!(scroll_of(&app, area), before);
+}
+
+#[test]
+fn an_inner_area_at_its_end_hands_the_keys_to_the_area_around_it() {
+    let (mut app, refs) = keyboard_panel(10);
+    let outer = refs.scroll_area();
+    let inner = app
+        .world_mut()
+        .spawn((
+            Node {
+                height: px(80),
+                flex_shrink: 0.0,
+                ..default()
+            },
+            ScrollArea::bundle(
+                |contents: &mut ChildSpawner| {
+                    contents
+                        .spawn(Node {
+                            flex_direction: FlexDirection::Column,
+                            flex_shrink: 0.0,
+                            ..default()
+                        })
+                        .with_children(|column| {
+                            column.spawn(PushButton::from_label("Accept"));
+                            column.spawn(Node {
+                                height: px(100),
+                                ..default()
+                            });
+                        });
+                },
+                true,
+                false,
+            ),
+            ChildOf(refs.body()),
+        ))
+        .id();
+    app.world_mut()
+        .entity_mut(refs.body())
+        .insert_children(0, &[inner]);
+    settle(&mut app);
+    let contents = app.world().get::<Children>(inner).unwrap()[0];
+    let column = app.world().get::<Children>(contents).unwrap()[0];
+    let button = app.world().get::<Children>(column).unwrap()[0];
+    focus(&mut app, button);
+    let before = scroll_of(&app, outer).y;
+
+    press(&mut app, KeyCode::End);
+    assert!(scroll_of(&app, inner).y > 0.0);
+    assert!((scroll_of(&app, outer).y - before).abs() < 0.5);
+    press(&mut app, KeyCode::End);
+    assert!(scroll_of(&app, outer).y > before + 100.0);
 }
 
 #[test]
