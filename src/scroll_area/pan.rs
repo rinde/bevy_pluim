@@ -28,6 +28,8 @@ pub(crate) struct TouchPans {
     /// Fingers whose press reached a flinging area, for [`catch_flings`] to resolve once the
     /// whole press has been delivered.
     pub(super) on_fling: Vec<PointerId>,
+    /// Offers for [`send_taken_drags`] to send.
+    taken: Vec<DragTaken>,
 }
 
 impl TouchPans {
@@ -55,7 +57,7 @@ enum PanTarget {
     Area(Entity),
     /// The finger went down on a slider, a stepper or a scroll bar, which keeps the drag: for
     /// a whole press only when it is inside the area that would pan, or in front of it.
-    OwnDrag,
+    OwnDrag(Entity),
 }
 
 #[derive(Debug, Default)]
@@ -65,7 +67,7 @@ struct Pan {
     /// The nodes under the finger when it went down that some scroll area scrolls.
     under: Vec<UnderFinger>,
     /// The nodes under the finger when it went down that belong to an [`OwnsTouchDrag`] widget.
-    own_drags: Vec<(Entity, HitRank)>,
+    own_drags: Vec<OwnDragNode>,
     target: PanTarget,
     /// The press may still reach further nodes; one press sends each its own event.
     pressing: bool,
@@ -89,6 +91,14 @@ struct UnderFinger {
     rank: HitRank,
     /// Those of `area` and the areas around it that were flinging then, innermost first.
     flinging: Vec<Entity>,
+}
+
+/// A node the finger went down on, with the [`OwnsTouchDrag`] widget it belongs to.
+#[derive(Debug)]
+struct OwnDragNode {
+    node: Entity,
+    widget: Entity,
+    rank: HitRank,
 }
 
 impl Pan {
@@ -116,7 +126,9 @@ impl Pan {
         self.pressed.push(node);
         match found {
             PanTarget::Nothing => return,
-            PanTarget::OwnDrag => self.own_drags.push((node, rank)),
+            PanTarget::OwnDrag(widget) => {
+                self.own_drags.push(OwnDragNode { node, widget, rank });
+            }
             PanTarget::Area(area) => self.under.push(UnderFinger {
                 area,
                 rank,
@@ -127,7 +139,8 @@ impl Pan {
     }
 
     /// Ends the press on every node under the finger, inside the panned area or not, and on their
-    /// ancestors: a `Button` among them would fire on the lift.
+    /// ancestors: a `Button` among them would fire on the lift. A widget that drags ends its own
+    /// press on [`DragTaken`], as another finger may hold it.
     fn end_presses(
         &self,
         commands: &mut Commands,
@@ -135,7 +148,11 @@ impl Pan {
         hierarchy: &Query<(Option<&ChildOf>, Has<FixedNode>)>,
     ) {
         for &node in &self.pressed {
-            end_press(commands, pointer, node, Entity::PLACEHOLDER, |child| {
+            let own = self.own_drags.iter().find(|own| own.node == node);
+            let Some(first) = own.map_or(Some(node), |own| parent_in(hierarchy, own.widget)) else {
+                continue;
+            };
+            end_press(commands, pointer, first, Entity::PLACEHOLDER, |child| {
                 parent_in(hierarchy, child)
             });
         }
@@ -156,15 +173,21 @@ impl Pan {
         else {
             return PanTarget::Nothing;
         };
-        let kept = self
-            .own_drags
+        self.own_drags
             .iter()
-            .any(|&(node, rank)| rank <= front || inside(hierarchy, node, area));
-        if kept {
-            PanTarget::OwnDrag
-        } else {
-            PanTarget::Area(area)
-        }
+            .find(|own| own.rank <= front || inside(hierarchy, own.node, area))
+            .map_or(PanTarget::Area(area), |own| PanTarget::OwnDrag(own.widget))
+    }
+
+    /// The offers to the widgets seen through the area being panned to give up the finger.
+    fn offers(&self, pointer: PointerId) -> impl Iterator<Item = DragTaken> {
+        self.own_drags
+            .iter()
+            .map(move |&OwnDragNode { node, widget, .. }| DragTaken {
+                entity: widget,
+                node,
+                pointer,
+            })
     }
 }
 
@@ -227,7 +250,7 @@ pub(super) fn forget_pointer(
 /// so the lift neither activates nor picks anything.
 ///
 /// A finger that goes down on an [`OwnsTouchDrag`] node inside that area, or in front of it,
-/// keeps its own drag and does not pan.
+/// keeps its own drag and does not pan. One seen through the area gets a [`DragTaken`].
 pub(super) fn pan_with_finger(
     t: On<MouseEvent>,
     mut pans: ResMut<TouchPans>,
@@ -250,7 +273,7 @@ pub(super) fn pan_with_finger(
             let found = find_pan_target(event.entity, &hierarchy, &own_drag, &scrolled, &texts);
             let caught = match found {
                 PanTarget::Area(area) => flinging_around(area, &hierarchy, &flinging),
-                PanTarget::Nothing | PanTarget::OwnDrag => Vec::new(),
+                PanTarget::Nothing | PanTarget::OwnDrag(_) => Vec::new(),
             };
             if !caught.is_empty() {
                 pans.on_fling.push(event.pointer);
@@ -277,7 +300,12 @@ pub(super) fn pan_with_finger(
             button: PointerButton::Primary,
             distance,
         } => {
-            let Some(pan) = pans.pans.get_mut(&event.pointer) else {
+            let TouchPans {
+                pans: by_pointer,
+                taken,
+                ..
+            } = &mut *pans;
+            let Some(pan) = by_pointer.get_mut(&event.pointer) else {
                 return;
             };
             let PanTarget::Area(target) = pan.target else {
@@ -288,7 +316,12 @@ pub(super) fn pan_with_finger(
             }
             record_sample(&mut pan.samples, now, distance);
             if !pan.panning {
-                if distance.length() <= DRAG_THRESHOLD {
+                let starts = distance.length() > DRAG_THRESHOLD;
+                // A finger that stopped a fling is no tap, so even its wobble drags nothing.
+                if starts || pan.caught().is_some() {
+                    taken.extend(pan.offers(event.pointer));
+                }
+                if !starts {
                     return;
                 }
                 pan.panning = true;
@@ -331,6 +364,14 @@ pub(super) fn pan_with_finger(
             }
         }
         _ => {}
+    }
+}
+
+/// Sends the offers of the frame's pans once every pointer event is handled: a widget's own drag
+/// of the same event may run after the pan, and would move what the widget had put back.
+pub(super) fn send_taken_drags(mut pans: ResMut<TouchPans>, mut commands: Commands) {
+    for offer in pans.taken.drain(..) {
+        commands.trigger(offer);
     }
 }
 
@@ -397,6 +438,16 @@ fn fling_velocity(finger: Vec2, node: &Node) -> Vec2 {
 /// A widget that a finger drags itself, so the drag pans no scroll area around it.
 #[derive(Component, Debug, Copy, Clone, Default)]
 pub(crate) struct OwnsTouchDrag;
+
+/// The scroll area in front of an [`OwnsTouchDrag`] widget took the finger's drag: unless another
+/// finger holds it, the widget ends the press from `node` and goes back to its value from before.
+#[derive(EntityEvent, Debug, Copy, Clone)]
+pub(crate) struct DragTaken {
+    pub(crate) entity: Entity,
+    /// The node of the widget the finger went down on.
+    pub(crate) node: Entity,
+    pub(crate) pointer: PointerId,
+}
 
 /// A scroll area that keeps scrolling after a finger let go of it, slowing down.
 #[derive(Component, Debug)]
@@ -481,7 +532,7 @@ pub(super) fn catch_flings(
     hierarchy: Query<(Option<&ChildOf>, Has<FixedNode>)>,
     mut commands: Commands,
 ) {
-    let TouchPans { pans, on_fling } = &mut *pans;
+    let TouchPans { pans, on_fling, .. } = &mut *pans;
     for pointer in on_fling.drain(..) {
         let Some(pan) = pans.get(&pointer) else {
             continue;
@@ -491,6 +542,9 @@ pub(super) fn catch_flings(
         };
         for &area in caught {
             commands.entity(area).try_remove::<Fling>();
+        }
+        for offer in pan.offers(pointer) {
+            commands.trigger(offer);
         }
         pan.end_presses(&mut commands, pointer, &hierarchy);
     }
@@ -529,7 +583,7 @@ fn find_pan_target(
     let mut current = Some(entity);
     while let Some(entity) = current {
         if own_drag.contains(entity) {
-            return PanTarget::OwnDrag;
+            return PanTarget::OwnDrag(entity);
         }
         if found.is_none()
             && (texts.overflows(entity)
