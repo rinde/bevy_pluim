@@ -26,7 +26,7 @@ use crate::glyph_images::{GlyphKey, shared};
 use crate::icon::Icon;
 use crate::list::{
     CornerStyle, HeaderRow, ItemView, ItemViewCreator, ItemViewSpawner, List, ListDormant,
-    OwnsPointer,
+    ListLayout, OwnsPointer, Pages,
 };
 use crate::popup::{self, ComboNames, PopupKind, PopupParts, ValueChanges};
 use crate::push_button::{NoDefaultHover, PushButton, PushButtonLabel, PushButtonRefs};
@@ -108,8 +108,8 @@ const SETTLE_FRAMES: u8 = 3;
 /// # Keyboard
 ///
 /// The focus stays in the search box: typing edits the query, Arrow Down and Arrow Up move the
-/// active option, and Enter picks it as a click would. Escape, Tab and an outside click close
-/// the popup without picking.
+/// active option, Page Down and Page Up move it by the options in view, and Enter picks it as a
+/// click would. Escape, Tab and an outside click close the popup without picking.
 #[derive(Component, Debug, Clone, Default, PartialEq, Eq, Reflect)]
 #[reflect(Component)]
 #[component(on_add = Self::on_add, on_insert = Self::on_insert)]
@@ -740,6 +740,7 @@ fn on_key(
     children: Query<&Children>,
     rows: Query<(&ItemView, &Node, Has<HeaderRow>), Without<FilterEmpty>>,
     mut selections: SelectionParam,
+    pages: Pages,
     mut commands: Commands,
 ) {
     let target = input.event_target();
@@ -759,7 +760,7 @@ fn on_key(
     let key = &input.event().input;
     let (pressed, repeat, key_code) = (key.state.is_pressed(), key.repeat, key.key_code);
     match key_code {
-        KeyCode::ArrowDown | KeyCode::ArrowUp => {
+        KeyCode::ArrowDown | KeyCode::ArrowUp | KeyCode::PageDown | KeyCode::PageUp => {
             input.propagate(false);
             if !pressed {
                 return;
@@ -780,8 +781,13 @@ fn on_key(
                 .and_then(|active| shown.iter().position(|shown| shown.item == active.item));
             let last = shown.len() - 1;
             let next = match (key_code, at) {
+                (KeyCode::PageDown | KeyCode::PageUp, Some(at)) => {
+                    let views: Vec<Entity> = shown.iter().map(|shown| shown.view).collect();
+                    let forward = key_code == KeyCode::PageDown;
+                    pages.from(refs.list, ListLayout::Vertical, &views, at, forward)
+                }
+                (KeyCode::PageDown | KeyCode::PageUp | KeyCode::ArrowDown, None) => 0,
                 (KeyCode::ArrowDown, Some(at)) => (at + 1) % shown.len(),
-                (KeyCode::ArrowDown, None) => 0,
                 (_, Some(at)) => at.checked_sub(1).unwrap_or(last),
                 (_, None) => last,
             };

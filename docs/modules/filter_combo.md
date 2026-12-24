@@ -28,7 +28,8 @@ Cross-cutting design: [popups](../design/popups.md), [keyboard focus and navigat
 ## Keyboard
 
 - The input handles the keys (`on_key`, registered after Bevy's `TextInput` observer, whose Up / Down caret move it pops).
-- Arrow Down / Up move through shown rows, wrapping, repeats included. They, Enter and Escape `propagate(false)`, so an app's directional navigation never sees them.
+- Arrow Down / Up move through shown rows, wrapping, repeats included. Page Down / Up move by the shown rows in view, as in a [`List`](list.md) popup, stop at the ends and keep the active row in view, repeats included.
+- Arrows, page keys, Enter and Escape `propagate(false)`, so an app's directional navigation never sees them.
 - Enter or numpad Enter (not repeats) toggle the active item through `update_selection`, as a click does, and close for a selection of one at most.
 - Escape closes without picking; it is matched by key code, as some key sources fill no logical key.
 - Nothing acts while `EditableText::is_composing()`; that is the only guard for an IME's commit key.
@@ -57,6 +58,7 @@ The button is a `Role::ComboBox` (label the name, none without one; value the se
 
 ## Tests
 
+- Page keys: `page_keys_move_the_active_option_of_a_filter_combo_by_the_rows_in_view` (`tests/scenarios/filter_combo.rs`).
 - `a_filter_combo_shows_the_english_texts_without_a_setting`, `a_filter_combo_shows_the_apps_texts_and_follows_their_change`, `the_name_of_a_filter_combo_wins_over_its_search_name`.
 - `a_filter_combo_takes_its_accessible_name_from_its_accessible_label`, `an_accessible_label_wins_over_the_name_of_a_filter_combo_and_keeps_its_query`.
 - `renaming_an_item_updates_a_filter_combos_button_rows_and_matches`, `renaming_an_item_of_another_source_does_not_rematch_an_open_filter_combo`, `a_filter_combo_never_activates_or_picks_a_header_and_hides_it_while_typing`, `a_filter_combo_with_a_view_creator_draws_its_options_and_its_button_through_it`, `filter_combo_nodes_follow_renames_and_resets_and_idle_frames_do_not_visit_them`.

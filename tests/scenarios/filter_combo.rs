@@ -5,7 +5,7 @@ use bevy::input::ButtonState;
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::input_focus::InputFocus;
 use bevy::prelude::*;
-use bevy::ui::Selected;
+use bevy::ui::{ComputedNode, Selected};
 use bevy::ui_widgets::ActiveDescendant;
 use bevy::window::PrimaryWindow;
 use bevy_pluim::combo::ComboState;
@@ -14,7 +14,9 @@ use bevy_pluim::select::{Item, ItemValues, Selection, SelectionParam};
 use bevy_stagecraft::DEFAULT_WINDOW_SIZE;
 
 use crate::common::{spawn_camera_and_root, widgets_app};
-use crate::{ComboKind, a_capped_popup_moves_above_once_it_fits_there, edges, item_views, settle};
+use crate::{
+    ComboKind, a_capped_popup_moves_above_once_it_fits_there, edges, item_views, send_key, settle,
+};
 
 #[test]
 fn a_capped_filter_combo_popup_moves_above_once_the_window_has_grown() {
@@ -148,4 +150,97 @@ fn a_character_typed_right_after_opening_a_long_filter_combo_filters_it() {
             Some(rows[150])
         );
     }
+}
+
+/// The index of the active option among the shown rows, which must be inside the list's view.
+fn active_in_view(app: &App, refs: FilterComboRefs) -> usize {
+    let active = app
+        .world()
+        .get::<ActiveDescendant>(refs.input())
+        .unwrap()
+        .0
+        .unwrap();
+    let (list, row) = (edges(app, refs.list()), edges(app, active));
+    // A popup's largest scroll position leaves out its 1 px border.
+    assert!(
+        row.0 >= list.0 - 0.5 && row.1 <= list.1 + 1.5,
+        "in view: {row:?} {list:?}"
+    );
+    item_views(app, refs.list())
+        .into_iter()
+        .filter(|&view| app.world().get::<Node>(view).unwrap().display != Display::None)
+        .position(|view| view == active)
+        .unwrap()
+}
+
+/// Presses a key, or repeats a held one, and lets the list scroll.
+fn press(app: &mut App, key: KeyCode, repeat: bool) {
+    send_key(app, key, ButtonState::Pressed, repeat);
+    settle(app);
+}
+
+#[test]
+#[expect(clippy::cast_sign_loss, reason = "both lengths are positive")]
+fn page_keys_move_the_active_option_of_a_filter_combo_by_the_rows_in_view() {
+    let mut app = widgets_app();
+    let root = spawn_camera_and_root(app.world_mut());
+    let combo = app
+        .world_mut()
+        .spawn((
+            FilterCombo::default(),
+            Selection::builder()
+                .zero_or_one()
+                .build_with_items((0..100).map(|n| Item::new(format!("Row {n:02}")))),
+            ChildOf(root),
+        ))
+        .id();
+    settle(&mut app);
+    let refs = *app.world().get::<FilterComboRefs>(combo).unwrap();
+    app.world_mut().entity_mut(combo).insert(ComboState::Open);
+    settle(&mut app);
+    assert_eq!(active_in_view(&app, refs), 0);
+
+    let rows = item_views(&app, refs.list());
+    let pitch = edges(&app, rows[1]).0 - edges(&app, rows[0]).0;
+    let list = app.world().get::<ComputedNode>(refs.list()).unwrap();
+    let page = (list.size().y / pitch).floor() as usize;
+    assert!(page > 1 && page < 50, "{page}");
+
+    press(&mut app, KeyCode::PageDown, false);
+    assert_eq!(active_in_view(&app, refs), page);
+    press(&mut app, KeyCode::PageDown, true);
+    assert_eq!(active_in_view(&app, refs), 2 * page);
+    for _ in 0..100 / page {
+        press(&mut app, KeyCode::PageDown, true);
+    }
+    assert_eq!(active_in_view(&app, refs), 99);
+    press(&mut app, KeyCode::PageUp, false);
+    assert_eq!(active_in_view(&app, refs), 99 - page);
+    for _ in 0..100 / page {
+        press(&mut app, KeyCode::PageUp, true);
+    }
+    assert_eq!(active_in_view(&app, refs), 0);
+
+    // The query leaves the 19 rows with a 1, and a page counts only those.
+    let window = app
+        .world_mut()
+        .query_filtered::<Entity, With<PrimaryWindow>>()
+        .single(app.world())
+        .unwrap();
+    app.world_mut().write_message(KeyboardInput {
+        key_code: KeyCode::Digit1,
+        logical_key: Key::Character("1".into()),
+        state: ButtonState::Pressed,
+        text: Some("1".into()),
+        repeat: false,
+        window,
+    });
+    settle(&mut app);
+    let first = active_in_view(&app, refs);
+    press(&mut app, KeyCode::PageDown, false);
+    assert_eq!(active_in_view(&app, refs), (first + page).min(18));
+    for _ in 0..19 {
+        press(&mut app, KeyCode::PageDown, false);
+    }
+    assert_eq!(active_in_view(&app, refs), 18);
 }
