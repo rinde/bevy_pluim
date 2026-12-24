@@ -9,6 +9,7 @@ Cross-cutting design: [popups](../design/popups.md), [lists and selection](../de
 ## Behavior
 
 - A `ColorPalette` in a popup as high as its contents, up to 250 px (less where the window has less room), then it scrolls: a `Float` child of the combo, centered under the button, 10 px inside the window, above the button when it would run off the bottom. It follows the button while open and closes when an ancestor scrolls ([popups](../design/popups.md)).
+- It owns its `Node`'s `flex_direction` (column), also when the app brings the `Node`, so the button fills the combo's width.
 - The palette gets `Selection::Ref` to the combo's selection; the private `PaletteOwner` on it names the combo. Replacing the combo's `ItemsRef` therefore rebuilds the swatches.
 - The button is a `ColorPushButton` with `NoDefaultHover`. The combo inserts a new one when the selection, or the color of the first selected item, changes.
 - Over a selection of many (`OneOrMore`, `ZeroOrMore`) the square shows the first selected color in selection order (`Srgba::NONE` when none is usable), with no split swatch or counter. A pick or Enter / Space leaves the popup open; Escape, an outside click, focus loss and the button close it.

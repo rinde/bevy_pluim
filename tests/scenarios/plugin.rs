@@ -6,6 +6,7 @@ use bevy::prelude::*;
 use bevy::ui::ComputedNode;
 use bevy_pluim::callout::Callout;
 use bevy_pluim::collapsible_card::{CollapsibleCard, CollapsibleCardRefs, FoldEdge};
+use bevy_pluim::color_palette_combo::{ColorPaletteCombo, ColorPaletteComboRefs};
 use bevy_pluim::combo::{Combo, ComboRefs};
 use bevy_pluim::filter_chips::{Chip, FilterChips};
 use bevy_pluim::filter_combo::{FilterCombo, FilterComboRefs};
@@ -180,6 +181,16 @@ fn widgets_stack_their_parts_when_the_app_brings_a_node() {
     let filter = world
         .spawn((FilterCombo::default(), wide(), cities(), ChildOf(root)))
         .id();
+    let palette = world
+        .spawn((
+            ColorPaletteCombo,
+            wide(),
+            Selection::builder()
+                .one()
+                .build_with_items([Color::WHITE, Color::BLACK].map(|data| Item { data })),
+            ChildOf(root),
+        ))
+        .id();
     for card in [top, bottom] {
         let body = app.world().get::<CollapsibleCardRefs>(card).unwrap().body();
         app.world_mut().spawn((
@@ -236,7 +247,16 @@ fn widgets_stack_their_parts_when_the_app_brings_a_node() {
     let button = app.world().get::<ComboRefs>(combo).unwrap().button();
     let filter_button = app.world().get::<FilterComboRefs>(filter).unwrap().button();
     assert_above(&app, "Combo", button, child(&app, combo, 1));
-    for (name, button) in [("Combo", button), ("FilterCombo", filter_button)] {
+    let palette_button = app
+        .world()
+        .get::<ColorPaletteComboRefs>(palette)
+        .unwrap()
+        .button();
+    for (name, button) in [
+        ("Combo", button),
+        ("FilterCombo", filter_button),
+        ("ColorPaletteCombo", palette_button),
+    ] {
         let width = laid_out(&app, button).width();
         assert!((width - 420.0).abs() < 0.5, "{name} button is {width} wide");
     }
