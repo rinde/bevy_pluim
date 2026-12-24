@@ -247,4 +247,6 @@ four seeds.
 `.github/workflows/rerun-without-runner.yml` reruns the failed jobs of a CI run
 when none of them started, which happens when GitHub has no free (macOS)
 runner. It stops after 10 attempts, and leaves a run alone when a job really
-failed or, except for a push to `main`, when the branch has a newer run.
+failed or, except for a push to `main`, when the branch has a newer run. It
+also succeeds without doing anything when someone else has already rerun the
+run and it is still running.

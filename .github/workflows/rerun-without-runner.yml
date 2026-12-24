@@ -27,7 +27,7 @@ jobs:
       - name: Rerun the failed jobs if none of them started
         run: |
           started=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?per_page=100" --jq '
-            [.jobs[] | select(.conclusion != "success" and .conclusion != "skipped")
+            [.jobs[] | select(.status == "completed" and .conclusion != "success" and .conclusion != "skipped")
                      | select((.steps | length) > 0) | .name] | join(", ")')
           if [ -n "$started" ]; then
             echo "Not rerunning, these jobs ran and failed: $started"
@@ -42,4 +42,12 @@ jobs:
               exit 0
             fi
           fi
-          gh run rerun "$RUN_ID" --failed
+          if output=$(gh run rerun "$RUN_ID" --failed 2>&1); then
+            echo "$output"
+            exit 0
+          fi
+          echo "$output"
+          if [[ "$output" != *"This workflow is already running"* ]]; then
+            exit 1
+          fi
+          echo "Not rerunning, run $RUN_ID is already running again"
