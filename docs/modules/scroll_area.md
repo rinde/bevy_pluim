@@ -11,7 +11,7 @@ Cross-cutting design: [scrolling](../design/scrolling.md).
 - `scroll_area.rs`: the widget: the plugin, `ScrollArea`, its bars and thumbs, scroll-into-view, the wheel and theming.
 - `scroll_area/pan.rs`: a finger's pan (`TouchPans`, `OwnsTouchDrag`) and fling (`Fling`, `step_flings`).
 - `scroll_area/bar_drag.rs`: a scroll bar gives up a finger on `DragTaken`.
-- `scroll_area/keys.rs`: the tab stop of an area with nothing focusable inside, and its keys.
+- `scroll_area/keys.rs`: the tab stop of an area with nothing focusable inside, its keys and a popover's.
 - `scroll_area/popup_bar.rs`: `PopupScrollBar`, the bar of a popup that scrolls itself, and `OverlayScrollBar`, what it shares with a multi-line text field's bar.
 
 ## Building
@@ -50,6 +50,7 @@ Cross-cutting design: [scrolling](../design/scrolling.md).
 - While the area itself is focused, the arrows move a wheel line (`MouseScrollPixelsPerLine`), Page Up and Page Down the visible length, Home and End go to the ends (up and down, or sideways in a sideways-only area). Keys of an axis it scrolls do not bubble on, also at a limit. Keys that bubble up from a descendant scroll nothing.
 - A key that moves the area ends its fling, as any other move of the `ScrollPosition` does.
 - A press in such an area (text, a scroll bar) focuses it, as for any tab stop.
+- A [`Popover`](popover.md) that overflows takes the same keys while it has the focus itself, with or without something focusable inside. One that fits lets them go on.
 
 ## Rounded corners
 

@@ -160,7 +160,7 @@ keeps the arrows, Home, End, Page Up and Page Down that reach it from its button
 limit (arrows move one step, the page keys ten, Home and End go to the bounds), but not while
 its number editor is open. A focused
 [scroll area](../modules/scroll_area.md#keyboard) keeps the arrows of the axes it scrolls, Page Up,
-Page Down, Home and End. The focus ring follows
+Page Down, Home and End, and so does a focused [popover](../modules/popover.md) that overflows. The focus ring follows
 `InputFocus` whatever moved it, while `InputFocusVisible` is true. A `SegmentedControl`, `FilterChips` and
 `Gallery` and `LightDarkToggle` keep the arrows, Home and End while one of their own items has the focus, a `Toolbar`
 left, right, Home and End (up and down go through), a `Menu` up, down, Home and End, all through `navigate_roving_group` (see
