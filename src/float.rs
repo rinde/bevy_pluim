@@ -25,10 +25,12 @@ impl Plugin for FloatPlugin {
     }
 }
 
+pub(crate) const FLOAT_Z: i32 = 1000;
+
 /// A popup layer placed by `left` and `top` in the viewport, outside its ancestors' layout and clipping.
 #[derive(Component, Copy, Clone, Debug, Default, Eq, PartialEq, Reflect)]
 #[reflect(Component)]
-#[require(FixedNode, GlobalZIndex(1000), BoxShadow::default())]
+#[require(FixedNode, GlobalZIndex(FLOAT_Z), BoxShadow::default())]
 #[component(on_insert=Self::on_insert)]
 pub struct Float;
 
@@ -56,6 +58,22 @@ fn theme_float(
         node.set_if_neq(wanted);
         *bs = BoxShadow::from(theme.large_shadow());
     }
+}
+
+/// `base`, raised above the `GlobalZIndex` of each of `around`: Bevy does not order equal ones
+/// by nesting.
+pub(crate) fn z_above(
+    base: i32,
+    around: impl Iterator<Item = Entity>,
+    z_indices: &Query<&GlobalZIndex>,
+) -> GlobalZIndex {
+    GlobalZIndex(
+        z_indices
+            .iter_many(around)
+            .matched()
+            .map(|z| z.0.saturating_add(1))
+            .fold(base, i32::max),
+    )
 }
 
 /// The logical size of the UI target, falling back to `window` when `target` is unusable.

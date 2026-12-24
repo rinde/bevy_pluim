@@ -34,7 +34,7 @@ Cross-cutting design: [popups](../design/popups.md). The controller it shares wi
 ## Look and accessibility
 
 - A column with 8 px padding and row gap, on `card_surface` with a `border` edge; `Float` gives the radius and shadow.
-- `GlobalZIndex` 950, one more per popover around it: above a modal (900), below combo popups and tooltips (1000).
+- `GlobalZIndex` 950, one more per popover around it: above a modal (900), below combo popups (1000) and tooltips (1150).
 - The popover is a `Role::Dialog` labeled by `name`; there is no default name.
 - An anchor with an `AccessibilityNode` says `expanded` and `controls` the popover. With more than one popover on an anchor, the open one speaks.
 
