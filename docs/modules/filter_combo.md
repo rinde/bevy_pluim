@@ -9,7 +9,7 @@ Cross-cutting design: [popups](../design/popups.md), [keyboard focus and navigat
 ## Behavior
 
 - A sibling of `Combo` (not a mode of it) whose popup has a search box above the options: `FilterCombo::default().with_name("City")`, on a node with a `Selection` (own or `Selection::Ref`), with an optional `ComboPlaceholder`.
-- Built-in texts, each replaced per combo: `with_search_placeholder` ("Search.."), `with_search_name` ("Search") and `with_no_matches_text` ("No matching items"). Inserting a new `FilterCombo` follows them, keeping the query. The button's "Select.." is `ComboPlaceholder`.
+- Built-in texts, each replaced per combo: `with_search_placeholder` ("Search.."), `with_search_name` ("Search") and `with_no_matches_text` ("No matching items"). `FilterCombo` is immutable: inserting a new one follows its name and texts, keeping the query. The button's "Select.." is `ComboPlaceholder`.
 - It owns its `Node`'s `flex_direction` (column), also when the app brings the `Node`. The 200 px width is a default: an app that brings its own `Node` chooses the width.
 - Insert `InteractionDisabled` on the combo (not its button) to disable it, which also closes an open popup ([popup](popup.md)).
 - It reuses `ComboButton`, `ComboList`, `ComboState`, [`popup.rs`](popup.md) and `combo.rs`'s chevron and text helpers.
@@ -59,7 +59,7 @@ The button is a `Role::ComboBox` (label the name, none without one; value the se
 ## Tests
 
 - Page keys: `page_keys_move_the_active_option_of_a_filter_combo_by_the_rows_in_view` (`tests/scenarios/filter_combo.rs`).
-- `a_filter_combo_shows_the_english_texts_without_a_setting`, `a_filter_combo_shows_the_apps_texts_and_follows_their_change`, `the_name_of_a_filter_combo_wins_over_its_search_name`.
+- `a_filter_combo_shows_the_english_texts_without_a_setting`, `a_filter_combo_shows_the_apps_texts_and_follows_their_change`, `the_name_of_a_filter_combo_wins_over_its_search_name` (also a new name from a new `FilterCombo`).
 - `a_filter_combo_takes_its_accessible_name_from_its_accessible_label`, `an_accessible_label_wins_over_the_name_of_a_filter_combo_and_keeps_its_query`.
 - `renaming_an_item_updates_a_filter_combos_button_rows_and_matches`, `renaming_an_item_of_another_source_does_not_rematch_an_open_filter_combo`, `a_filter_combo_never_activates_or_picks_a_header_and_hides_it_while_typing`, `a_filter_combo_with_a_view_creator_draws_its_options_and_its_button_through_it`, `filter_combo_nodes_follow_renames_and_resets_and_idle_frames_do_not_visit_them`.
 - `a_long_filter_combo_first_shows_every_option_with_the_selected_one_in_view`, `a_character_typed_right_after_opening_a_long_filter_combo_filters_it`.
