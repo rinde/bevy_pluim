@@ -1221,6 +1221,25 @@ fn an_ime_commit_refused_after_a_canceled_composition_restores_nothing() {
     assert_eq!(value_and_selection(&app, input), (String::new(), None));
 }
 
+#[test]
+fn a_canceled_ime_composition_leaves_the_selection_removed_until_escape() {
+    let (mut app, input, window) = selected_field(TextField::new("123"));
+    preedit(&mut app, window, "nihon");
+    app.update();
+
+    preedit(&mut app, window, "");
+    app.update();
+
+    assert_eq!(value_and_selection(&app, input), (String::new(), None));
+    assert_eq!(changes(&app), [""]);
+
+    press_named_key(&mut app, KeyCode::Escape, Key::Escape, ButtonState::Pressed);
+    app.update();
+
+    assert_eq!(value_and_selection(&app, input).0, "123");
+    assert_eq!(changes(&app), ["", "123"]);
+}
+
 /// The window position of the middle of `entity`.
 fn center_of(app: &App, entity: Entity) -> Vec2 {
     app.world()
