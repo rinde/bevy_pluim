@@ -13,7 +13,7 @@ use bevy::picking::events::PointerClick;
 use bevy::picking::hover::Hovered;
 use bevy::platform::collections::HashSet;
 use bevy::prelude::*;
-use bevy::ui::InteractionDisabled;
+use bevy::ui::{InteractionDisabled, Selected};
 use bevy::ui_widgets::{SelectedTab, Tab, TabList, ValueChange};
 
 use crate::HoverLock;
@@ -71,6 +71,8 @@ impl Plugin for TabBarPlugin {
                 sync_tab_index
                     .after(collect_hidden_changes)
                     .after(InputFocusSystems::FocusChangeEvents),
+                // The tab list unmarks a disabled tab before the focus change events.
+                keep_disabled_tab_selected.after(InputFocusSystems::FocusChangeEvents),
             ),
         )
         .add_observer(on_insert_selection)
@@ -514,6 +516,26 @@ fn sync_tab_index(
             if index.0 != wanted {
                 index.0 = wanted;
             }
+        }
+    }
+}
+
+/// Marks the selected tab [`Selected`] also when it is disabled itself.
+fn keep_disabled_tab_selected(
+    bars: Query<&SelectedTab, With<TabBar>>,
+    unmarked: Query<
+        (),
+        (
+            With<TabBarTab>,
+            With<InteractionDisabled>,
+            Without<Selected>,
+        ),
+    >,
+    mut commands: Commands,
+) {
+    for selected_tab in &bars {
+        if let Some(tab) = selected_tab.0.filter(|tab| unmarked.contains(*tab)) {
+            commands.entity(tab).insert(Selected);
         }
     }
 }

@@ -85,7 +85,7 @@ button and close an open popup ([popup](../modules/popup.md)). So do the widgets
 item button, also one spawned later: Bevy's `Button` then ignores clicks and keys, the group
 has no tab stop, and the focus leaves it. A button the app disabled itself, before or while
 the widget is disabled, stays disabled when the widget is enabled. A `TabBar` passes nothing
-on, because Bevy unselects a disabled tab: its `TabList` ignores clicks and keys itself, and
+on: its `TabList` ignores clicks and keys itself, and
 `tab_bar.rs` gives every tab -1 and clears a focus on one. Tests: `tests/headless/disabled.rs`.
 How a disabled entry looks: [disabled](../modules/disabled.md#look).
 
