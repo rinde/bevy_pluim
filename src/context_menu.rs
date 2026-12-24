@@ -20,7 +20,7 @@ use crate::scroll_area::TouchPans;
 use crate::select::SelectionParam;
 use crate::tooltip::{self, TOOLTIP_DELAY_SECS};
 use crate::virtual_list::{VirtualList, VirtualListHeaders, VirtualListRow, VirtualListState};
-use crate::{CancelCause, DRAG_THRESHOLD, MouseEvent, MouseKind, end_press};
+use crate::{CancelCause, DRAG_THRESHOLD, MouseEvent, MouseKind};
 
 /// Registers the systems and observers of [`ContextMenu`].
 #[derive(Copy, Clone, Debug)]
@@ -384,15 +384,9 @@ fn open_on_long_press(
     let Some(found) = contexts.at(under.target).filter(|_| !pans.panned(pointer)) else {
         return;
     };
-    pans.claim(pointer);
-    // Up to the root: no button around the menu's node may activate on the lift either.
-    end_press(
-        &mut commands,
-        pointer,
-        under.target,
-        Entity::PLACEHOLDER,
-        |child| contexts.parents.get(child).ok().map(ChildOf::parent),
-    );
+    pans.claim(&mut commands, pointer, under.target, |child| {
+        contexts.parents.get(child).ok().map(ChildOf::parent)
+    });
     let opening = Opening {
         found,
         item: rows.item_at(under.target),

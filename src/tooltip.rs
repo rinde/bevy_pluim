@@ -17,7 +17,7 @@ use crate::float::{Float, UiViewport, below_or_above, keep_in_window_x, z_above}
 use crate::focus::{AccessibilitySync, FocusNode, FocusNodeOf};
 use crate::scroll_area::TouchPans;
 use crate::theme::Theme;
-use crate::{CancelCause, DRAG_THRESHOLD, HoverLock, MouseEvent, MouseKind, end_press};
+use crate::{CancelCause, DRAG_THRESHOLD, HoverLock, MouseEvent, MouseKind};
 
 /// Seconds a [`Tooltip`] node must be hovered, held or keyboard-focused before the popup shows.
 pub const TOOLTIP_DELAY_SECS: f32 = 0.5;
@@ -421,14 +421,9 @@ fn update_tooltips(
                 commands.entity(entity).insert(TooltipRef(popup));
                 if let Some(touch) = clock.touch.filter(|_| touched) {
                     commands.entity(popup).insert(TouchPopup);
-                    pans.claim(touch.pointer);
-                    end_press(
-                        &mut commands,
-                        touch.pointer,
-                        touch.target,
-                        entity,
-                        |child| parents.get(child).ok().map(ChildOf::parent),
-                    );
+                    pans.claim(&mut commands, touch.pointer, touch.target, |child| {
+                        parents.get(child).ok().map(ChildOf::parent)
+                    });
                 }
             }
             (true, Some(TooltipRef(popup))) => {

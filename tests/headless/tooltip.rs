@@ -8,14 +8,16 @@ use crate::helpers::{
     tooltip_app,
 };
 use bevy::a11y::AccessibilityNode;
+use bevy::input::touch::{TouchInput, TouchPhase};
 use bevy::input_focus::pointer_focus::PointerFocusPlugin;
 use bevy::input_focus::{FocusCause, InputFocus, InputFocusVisible};
 use bevy::picking::backend::HitData;
-use bevy::picking::events::{Pointer, PointerRelease};
+use bevy::picking::events::{Pointer, PointerDrag, PointerPress, PointerRelease};
 use bevy::picking::hover::Hovered;
 use bevy::picking::pointer::{PointerButton, PointerId};
 use bevy::prelude::*;
 use bevy::ui::{ComputedNode, FixedNode, Pressed, UiGlobalTransform};
+use bevy::ui_widgets::Activate;
 use bevy::window::{PrimaryWindow, Window};
 use bevy_pluim::UiRoot;
 use bevy_pluim::badge::Badge;
@@ -1266,4 +1268,102 @@ fn a_long_press_that_shows_a_tooltip_selects_nothing_on_the_lift() {
         lift_finger(&mut app, second, finger);
         assert_ne!(selected_items(&app, widget), before, "a tap selects");
     }
+}
+
+#[derive(Resource, Default)]
+struct Activations(usize);
+
+/// One press that reaches all of `under` in the same frame, as picking sends it.
+fn press_all(app: &mut App, under: &[Entity], finger: PointerId) {
+    for &entity in under {
+        app.world_mut().trigger(PointerPress {
+            entity,
+            pointer: Pointer::new(finger, pointer_location()),
+            count: 1,
+            button: PointerButton::Primary,
+            hit: HitData::new(Entity::PLACEHOLDER, 0.0, None, None),
+        });
+    }
+    app.update();
+}
+
+/// A finger's press on all of `under`, held past the delay if `hold`, then lifted.
+fn press_all_and_lift(app: &mut App, under: &[Entity], finger: PointerId, hold: bool) {
+    press_all(app, under, finger);
+    if hold {
+        wait(app);
+        assert_eq!(tooltip_popups(app), ["tip"]);
+    }
+    for &node in under {
+        lift_finger(app, node, finger);
+    }
+}
+
+#[test]
+fn a_long_press_that_shows_a_tooltip_activates_no_button_outside_its_nodes() {
+    for around in [false, true] {
+        for reversed in [false, true] {
+            let case = format!("around: {around}, reversed: {reversed}");
+            let mut app = tooltip_app().0;
+            app.init_resource::<Activations>();
+            let button = app
+                .world_mut()
+                .spawn(PushButton::from_label("behind"))
+                .observe(|_: On<Activate>, mut count: ResMut<Activations>| count.0 += 1)
+                .id();
+            let tipped = app
+                .world_mut()
+                .spawn((Node::default(), Tooltip::new("tip")))
+                .id();
+            if around {
+                app.world_mut().entity_mut(tipped).insert(ChildOf(button));
+            }
+            settle(&mut app);
+            let mut under = [tipped, button];
+            if reversed {
+                under.reverse();
+            }
+
+            press_all_and_lift(&mut app, &under, PointerId::Touch(0), true);
+            let taps = app.world().get_resource::<Activations>().unwrap().0;
+            assert_eq!(taps, 0, "{case}");
+
+            press_all_and_lift(&mut app, &under, PointerId::Touch(1), false);
+            let taps = app.world().get_resource::<Activations>().unwrap().0;
+            assert_eq!(taps, 1, "{case}: a tap activates");
+        }
+    }
+}
+
+#[test]
+fn a_long_press_that_shows_a_tooltip_takes_the_scrub_of_a_stepper_behind_it() {
+    let (mut app, _, stepper, label) = scrub_stepper_app(1);
+    give_width(&mut app, stepper);
+    let tipped = app
+        .world_mut()
+        .spawn((Node::default(), Tooltip::new("tip")))
+        .id();
+    settle(&mut app);
+    let finger = PointerId::Touch(0);
+    // Or the stepper ends a scrub that no finger is down for.
+    app.world_mut().write_message(TouchInput {
+        phase: TouchPhase::Started,
+        position: Vec2::ZERO,
+        window: Entity::PLACEHOLDER,
+        force: None,
+        id: 0,
+    });
+    press_all(&mut app, &[tipped, label], finger);
+    wait(&mut app);
+    assert_eq!(tooltip_popups(&mut app), ["tip"]);
+    app.world_mut().trigger(PointerDrag {
+        entity: label,
+        pointer: Pointer::new(finger, pointer_location()),
+        button: PointerButton::Primary,
+        distance: Vec2::new(100.0, 0.0),
+        delta: Vec2::new(100.0, 0.0),
+    });
+    app.update();
+    let value = app.world().get::<Value>(stepper).unwrap();
+    assert_eq!(value.as_u8(), Some(1));
 }

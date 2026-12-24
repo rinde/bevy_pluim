@@ -77,7 +77,7 @@ says from the pointer that it was a finger. `MouseKind::Cancel` ends a press lik
 release away from the node: no `Click`, no `Activate`. `CancelCause::System` is
 picking's `PointerCancel` (sent to every hovered node, nothing follows it);
 `CancelCause::Widget` is sent by `end_press` in `lib.rs` when a touch pan or a
-`Tooltip` long press takes a press over, with the finger still down. A finger does not
+long press takes a press over, with the finger still down. A finger does not
 hover: **the hover look asks `MouseEvent::hovered()`**
 (false for a touch `Over`, and for `Out` and `Cancel`), `pressed()` is true for a
 primary `Pressed`, and the shared look functions (`background_for`, `item_background`,
@@ -92,15 +92,15 @@ lifting activates nothing (`push_button_touch_*.ron` (looks, disabled, slide-off
 `breadcrumbs_touch_tap_trims.ron`, `breadcrumbs_touch_slide_off_and_disabled.ron`, `breadcrumbs_touch_looks.ron`, `panel_touch_close.ron`, `panel_touch_slide_off.ron`, `link_touch.ron`, `color_push_button_touch.ron`; the list widgets' `list_touch_*.ron`, `virtual_list_touch_*.ron` and `color_palette_touch_taps_pick.ron` (a tap picks as a click does, a custom row reads `Hovered`, which a finger never sets); the popups' (#796): `combo_touch_*.ron`, `filter_combo_touch_*.ron` and `color_palette_combo_touch_*.ron` (a tap opens, a second tap closes, a tap on an option picks, a tap outside closes, a tap on the popup does not reach what is beneath); the `TouchTaps` resource counts the `Activate`s of `compact button` and `no hover button` (end of the `Buttons` screen) and of `ButtonNames`' link and color button, and the `IconButtons` screen ends with a `disabled toggle button`; the other widgets' touch
 work is the rest of epic #793).
 
-**Long press on a `Tooltip` (#802).** A finger held `TOOLTIP_DELAY_SECS` on a `Tooltip` node without moving past `DRAG_THRESHOLD` (the shared `crate::DRAG_THRESHOLD`) shows the popup (above the node when it fits). When it shows, the press is canceled (`end_press`: `Pressed` removed, a `Cancel(CancelCause::Widget)` for the look) and the finger is claimed (`TouchPans::claim`, as for a context menu below), so the lift fires no `Activate` or `MouseKind::Click` and the widget picks nothing, also a `List` row or a `TabBar` tab, and its drag scrolls nothing; a short tap is unchanged. Every `Activate` widget (`IconButton`, `Toolbar`, `SegmentedControl`, an app's button) is covered without code of its own; a widget that picks on `MouseKind::Released` would not be. The - and + of a `NumericStepper` are the exception (`NoLongPress`): they repeat while held. See [`tooltip.rs`](../modules/tooltip.md).
+**Long press on a `Tooltip` (#802).** A finger held `TOOLTIP_DELAY_SECS` on a `Tooltip` node without moving past `DRAG_THRESHOLD` (the shared `crate::DRAG_THRESHOLD`) shows the popup (above the node when it fits). When it shows, the finger is claimed (`TouchPans::claim`, as for a context menu below) and the press is canceled on every node under it and their ancestors (`end_press`: `Pressed` removed, a `Cancel(CancelCause::Widget)` for the look), also outside the tooltip node; a `Slider` or `NumericStepper` seen through another node gives up the finger (`DragTaken`), so the lift fires no `Activate` or `MouseKind::Click` and the widget picks nothing, also a `List` row or a `TabBar` tab, and its drag scrolls nothing; a short tap is unchanged. Every `Activate` widget (`IconButton`, `Toolbar`, `SegmentedControl`, an app's button) is covered without code of its own; a widget that picks on `MouseKind::Released` would not be. The - and + of a `NumericStepper` are the exception (`NoLongPress`): they repeat while held. See [`tooltip.rs`](../modules/tooltip.md).
 
 **Context menus.** A node with a [`ContextMenu`](../modules/context_menu.md) opens its menu on a
 secondary click, a `MouseKind::Click(PointerButton::Secondary)` on it or inside it, and on a
 finger held there for `TOOLTIP_DELAY_SECS` without moving past `DRAG_THRESHOLD`. The observer
 reads `MouseEvent`, which is sent on the node under the pointer before any `PointerClick` is
 stopped on the way up, so a `List` row is heard while `keep_other_buttons_from_picking` still
-keeps the click from the `ListBox`. When the long press opens, the press is canceled up to the
-root (`end_press`) and the finger is claimed (`TouchPans::claim`), so it counts as panned: its
+keeps the click from the `ListBox`. When the long press opens, the finger is claimed
+(`TouchPans::claim`), which cancels the press on every node under it, up to the root, so it counts as panned: its
 lift picks, activates and closes nothing, and its drag scrolls nothing. Bevy's `ListBox` and
 tab list pick on `PointerClick` itself, so `List` rows and `TabBar` tabs each stop that click for
 a finger that panned or was claimed. A pan therefore opens no

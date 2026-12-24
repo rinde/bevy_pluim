@@ -41,10 +41,29 @@ impl TouchPans {
             .is_some_and(|pan| pan.panning || pan.claimed || pan.caught().is_some())
     }
 
-    /// Takes over the finger's press, as a long press does: its drag pans nothing and its lift is
-    /// no tap.
-    pub(crate) fn claim(&mut self, pointer: PointerId) {
-        self.pans.entry(pointer).or_default().claimed = true;
+    /// Takes over the finger's press, as a long press on `target` does: its drag pans nothing,
+    /// its lift is no tap, and the press ends on every node under the finger.
+    ///
+    /// A widget around `target` loses the press but keeps its value; one the finger only reached
+    /// through another node gets a [`DragTaken`].
+    pub(crate) fn claim(
+        &mut self,
+        commands: &mut Commands,
+        pointer: PointerId,
+        target: Entity,
+        parent_of: impl Fn(Entity) -> Option<Entity>,
+    ) {
+        let pan = self.pans.entry(pointer).or_default();
+        pan.claimed = true;
+        end_press(commands, pointer, target, Entity::PLACEHOLDER, &parent_of);
+        pan.end_presses(commands, pointer, &parent_of);
+        for offer in pan.offers(pointer) {
+            let around = std::iter::successors(Some(target), |&node| parent_of(node))
+                .any(|node| node == offer.entity);
+            if !around {
+                commands.trigger(offer);
+            }
+        }
     }
 }
 
@@ -145,16 +164,14 @@ impl Pan {
         &self,
         commands: &mut Commands,
         pointer: PointerId,
-        hierarchy: &Query<(Option<&ChildOf>, Has<FixedNode>)>,
+        parent_of: impl Fn(Entity) -> Option<Entity>,
     ) {
         for &node in &self.pressed {
             let own = self.own_drags.iter().find(|own| own.node == node);
-            let Some(first) = own.map_or(Some(node), |own| parent_in(hierarchy, own.widget)) else {
+            let Some(first) = own.map_or(Some(node), |own| parent_of(own.widget)) else {
                 continue;
             };
-            end_press(commands, pointer, first, Entity::PLACEHOLDER, |child| {
-                parent_in(hierarchy, child)
-            });
+            end_press(commands, pointer, first, Entity::PLACEHOLDER, &parent_of);
         }
     }
 
@@ -325,7 +342,9 @@ pub(super) fn pan_with_finger(
                     return;
                 }
                 pan.panning = true;
-                pan.end_presses(&mut commands, event.pointer, &hierarchy);
+                pan.end_presses(&mut commands, event.pointer, |child| {
+                    parent_in(&hierarchy, child)
+                });
             }
             let delta = distance - pan.applied;
             pan.applied = distance;
@@ -443,7 +462,7 @@ fn fling_velocity(finger: Vec2, node: &Node) -> Vec2 {
 #[derive(Component, Debug, Copy, Clone, Default)]
 pub(crate) struct OwnsTouchDrag;
 
-/// The scroll area in front of an [`OwnsTouchDrag`] widget took the finger's drag: unless another
+/// A pan or a long press took the finger from an [`OwnsTouchDrag`] widget: unless another
 /// finger holds it, the widget ends the press from `node` and goes back to its value from before.
 #[derive(EntityEvent, Debug, Copy, Clone)]
 pub(crate) struct DragTaken {
@@ -580,7 +599,7 @@ pub(super) fn catch_flings(
         for offer in pan.offers(pointer) {
             commands.trigger(offer);
         }
-        pan.end_presses(&mut commands, pointer, &hierarchy);
+        pan.end_presses(&mut commands, pointer, |child| parent_in(&hierarchy, child));
     }
 }
 

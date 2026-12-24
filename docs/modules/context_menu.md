@@ -16,7 +16,7 @@ Cross-cutting design: [pointer and buttons](../design/pointer-and-buttons.md#tou
   let item = targets.get(chosen.entity)?.item();
   ```
 
-- A secondary click opens it at the pointer. A finger held `TOOLTIP_DELAY_SECS` without moving opens it where the finger went down, and the lift activates, picks and closes nothing. A finger that moves past the drag threshold pans as before and opens nothing.
+- A secondary click opens it at the pointer. A finger held `TOOLTIP_DELAY_SECS` without moving opens it where the finger went down, and the lift activates, picks and closes nothing, also on a node under the finger outside the `ContextMenu` node. A finger that moves past the drag threshold pans as before and opens nothing.
 - The menu key and Shift+F10 open it at the bottom left corner of the focused node, or of the active row of a focused list.
 - `fit_at_point` keeps it in the window.
 - `ContextTarget` on the `Menu` says what it was opened on: `node()`, the one with the `ContextMenu`, and `item()`, the item of the row of a `List` or `VirtualList`. It is set before the menu shows, so an observer of its insert can adjust the entries. It stays after the menu closes, as `MenuActivated` comes after, and is removed when the popover is opened some other way.
@@ -35,5 +35,5 @@ Cross-cutting design: [pointer and buttons](../design/pointer-and-buttons.md#tou
 
 ## Tests
 
-- `tests/headless/context_menu.rs`: a plain node, `List` and scrolled `VirtualList` rows, `VirtualList` header rows, a `Tooltip` node, taps and moving fingers, the keys.
+- `tests/headless/context_menu.rs`: a plain node, `List` and scrolled `VirtualList` rows, `VirtualList` header rows, a `Tooltip` node, taps and moving fingers, a button beside the node under the finger, the keys.
 - `WidgetsSetup::ContextMenu` and `tests/ron/context_menu_*.ron`: pointer, finger and keyboard.

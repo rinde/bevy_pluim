@@ -27,6 +27,9 @@ use bevy_pluim::virtual_list::{RowHeight, VirtualList, VirtualListHeaders, Virtu
 const FINGER: PointerId = PointerId::Touch(1);
 const AT: Vec2 = Vec2::new(120.0, 90.0);
 
+#[derive(Resource, Default)]
+struct Activations(u32);
+
 struct Screen {
     app: App,
     root: Entity,
@@ -350,8 +353,6 @@ fn choosing_an_entry_closes_the_menu_and_opening_it_otherwise_forgets_the_target
 
 #[test]
 fn a_held_finger_opens_the_menu_and_the_lift_activates_nothing() {
-    #[derive(Resource, Default)]
-    struct Activations(u32);
     let mut screen = screen();
     let node = screen.plain_node();
     screen.app.init_resource::<Activations>();
@@ -626,5 +627,44 @@ fn the_row_wins_from_the_list_it_lies_on_whichever_is_heard_first() {
         for node in order {
             lift(&mut screen.app, node, FINGER, PointerButton::Primary);
         }
+    }
+}
+
+#[test]
+fn a_long_press_that_opens_the_menu_activates_no_button_beside_its_node() {
+    for reversed in [false, true] {
+        let mut screen = screen();
+        let node = screen.plain_node();
+        screen.app.init_resource::<Activations>();
+        let button = screen
+            .app
+            .world_mut()
+            .spawn((PushButton::from_label("behind"), ChildOf(screen.root)))
+            .observe(|_: On<Activate>, mut count: ResMut<Activations>| count.0 += 1)
+            .id();
+        settle(&mut screen.app);
+        let mut under = [node, button];
+        if reversed {
+            under.reverse();
+        }
+        // One press reaches both in the same frame, as picking sends it.
+        for entity in under {
+            screen.app.world_mut().trigger(PointerPress {
+                entity,
+                pointer: pointer(FINGER, AT),
+                count: 1,
+                button: PointerButton::Primary,
+                hit: hit(),
+            });
+        }
+        for _ in 0..7 {
+            screen.app.update();
+        }
+        assert_eq!(screen.state(), PopoverState::Open, "reversed: {reversed}");
+        for entity in under {
+            lift(&mut screen.app, entity, FINGER, PointerButton::Primary);
+        }
+        let taps = screen.app.world().get_resource::<Activations>().unwrap().0;
+        assert_eq!(taps, 0, "reversed: {reversed}");
     }
 }
