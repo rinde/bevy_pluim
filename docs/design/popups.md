@@ -104,8 +104,7 @@ Where it differs:
 - It also closes when its anchor is despawned.
 - A release in the frame it opened is not an outside press, since the control that opens it
   need not be the anchor.
-- A combo popup inside has the higher `GlobalZIndex` (1000 over 950): Bevy draws a nested node
-  of the same global z under the popup around it.
+- A combo popup inside has the higher `GlobalZIndex` (1000 over 950).
 
 ## A `Menu` is contents of a popover
 
@@ -123,6 +122,14 @@ While open, its `PopupParts::button` is the node with the `ContextMenu`, so scro
 node, hiding it and despawning it close the menu, but a press on it counts as outside (it is no
 button that toggles) and the anchor's accessibility node is left alone. Closing restores the
 popover's own anchor.
+
+## A popup draws above the `Float` around its widget
+
+Bevy stacks every node with a `GlobalZIndex` by that value alone: nesting does not order equal
+ones, so a popup of 1000 inside an app's `Float` of 1000 could draw under it. A combo popup, as
+it opens, and a tooltip popup, as it spawns, take their own z (1000, 1150) or one more than the
+highest `GlobalZIndex` among their ancestors (`float.rs`'s `z_above`). A z the app changes while
+the popup is open counts from the next opening.
 
 ## Hiding a combo closes its popup
 

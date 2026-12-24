@@ -24,6 +24,7 @@ mod combo;
 mod examples;
 mod filter_chips;
 mod filter_combo;
+mod float;
 mod focus;
 mod gallery;
 mod indicator;

@@ -10,7 +10,7 @@ use bevy::ui::{ComputedNode, Pressed, UiGlobalTransform, UiSystems};
 use bevy::ui_widgets::Activate;
 
 use crate::context_menu::ContextNodes;
-use crate::float::{Float, UiViewport, below_or_above, keep_in_window_x};
+use crate::float::{Float, UiViewport, below_or_above, keep_in_window_x, z_above};
 use crate::focus::AccessibilitySync;
 use crate::theme::Theme;
 use crate::{CancelCause, DRAG_THRESHOLD, HoverLock, MouseEvent, MouseKind, end_press};
@@ -317,6 +317,7 @@ fn update_tooltips(
     theme: Res<Theme>,
     hover_lock: Option<Res<HoverLock>>,
     parents: Query<&ChildOf>,
+    z_indices: Query<&GlobalZIndex>,
     focus: Option<Res<InputFocus>>,
     visible: Option<Res<InputFocusVisible>>,
     mut commands: Commands,
@@ -371,7 +372,9 @@ fn update_tooltips(
             && (touched || (engaged && !clock.suppressed && clock.elapsed >= TOOLTIP_DELAY_SECS));
         match (wanted, popup) {
             (true, None) => {
-                let popup = spawn_popup(&mut commands, &theme, entity, &tooltip.text);
+                let around = std::iter::once(entity).chain(parents.iter_ancestors(entity));
+                let z = z_above(TOOLTIP_Z, around, &z_indices);
+                let popup = spawn_popup(&mut commands, &theme, entity, &tooltip.text, z);
                 commands.entity(entity).insert(TooltipRef(popup));
                 if let Some(touch) = clock.touch.filter(|_| touched) {
                     commands.entity(popup).insert(TouchPopup);
@@ -407,13 +410,19 @@ fn update_tooltips(
     }
 }
 
-fn spawn_popup(commands: &mut Commands, theme: &Theme, owner: Entity, text: &str) -> Entity {
+fn spawn_popup(
+    commands: &mut Commands,
+    theme: &Theme,
+    owner: Entity,
+    text: &str,
+    z: GlobalZIndex,
+) -> Entity {
     let popup = commands
         .spawn((
             Name::new("Tooltip popup"),
             TooltipPopup { owner },
             Float,
-            GlobalZIndex(TOOLTIP_Z),
+            z,
             popup_node(theme),
             BackgroundColor(theme.colors().card_surface),
             BorderColor::all(theme.colors().border),

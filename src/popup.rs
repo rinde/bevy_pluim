@@ -34,7 +34,8 @@ use crate::HoverLock;
 use crate::color_palette;
 use crate::filter_combo;
 use crate::float::{
-    Float, UiViewport, VerticalFit, WINDOW_MARGIN, fit_at_point, fit_vertically, keep_in_window_x,
+    FLOAT_Z, Float, UiViewport, VerticalFit, WINDOW_MARGIN, fit_at_point, fit_vertically,
+    keep_in_window_x, z_above,
 };
 use crate::focus::{
     FOCUS_RING_REACH, HiddenDirty, Unreachable, clear_label, collect_hidden_changes, is_hidden,
@@ -1144,6 +1145,8 @@ fn follow_open_popups(popups: Query<(Popup, Option<&PopupPhase>)>, mut placement
 fn on_insert_state(
     t: On<Insert<ComboState>>,
     combos: Query<(&ComboState, &PopupParts)>,
+    parents: Query<&ChildOf>,
+    z_indices: Query<&GlobalZIndex>,
     mut commands: Commands,
 ) {
     let combo = t.event().event_target();
@@ -1157,7 +1160,8 @@ fn on_insert_state(
         } else {
             commands.run_system_cached_with(list::wake, parts.list);
         }
-        commands.entity(parts.popup).insert(Visibility::Hidden);
+        let z = z_above(FLOAT_Z, parents.iter_ancestors(parts.popup), &z_indices);
+        commands.entity(parts.popup).insert((Visibility::Hidden, z));
         commands.entity(combo).insert(PopupPhase::Placing);
     } else {
         // Sleep at the end of the frame: the `ListBox` is still handling the pick that closed it.
