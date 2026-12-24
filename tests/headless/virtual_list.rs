@@ -1,9 +1,10 @@
 //! `virtual_list` tests.
 
 use crate::helpers::{
-    Drawn, background, children_of, click_with, despawns_the_source_of_a_widget, drawn_texts,
-    headless_app, hover, label, points_a_live_selection_at_items_that_are_gone, press_key_on,
-    selected_items, settle_frames, spawn_drawn, spawn_item_source, wheel_app,
+    Drawn, NodeWrites, background, children_of, click_with, despawns_the_source_of_a_widget,
+    drawn_texts, headless_app, hover, item_entities_of, label, node_writes,
+    points_a_live_selection_at_items_that_are_gone, press_key_on, record_node_writes,
+    selected_items, settle_frames, spawn_drawn, spawn_item_source, toggle_theme, wheel_app,
 };
 use bevy::a11y::AccessibilityNode;
 use bevy::input_focus::InputFocus;
@@ -13,6 +14,7 @@ use bevy::prelude::*;
 use bevy::ui::{InteractionDisabled, Selected};
 use bevy::ui_widgets::ActiveDescendant;
 use bevy::window::{PrimaryWindow, Window};
+use bevy_pluim::list::{ItemViewCreator, ItemViewSpawner};
 use bevy_pluim::select::{
     Item, ItemOf, ItemsRef, Selection, SelectionBuilder, SelectionBuilderWithValue,
     SelectionPicked, SelectionValue,
@@ -559,4 +561,148 @@ fn headers_inserted_over_the_active_virtual_list_row_move_it_to_an_item_row() {
     assert_eq!(selected_items(&app, list), items[1..2]);
     insert(&mut app, &[0, 1, 2]);
     assert_eq!(active_index(&app, list), None);
+}
+
+#[derive(Resource, Default)]
+struct TextWrites(Vec<Entity>);
+
+#[expect(clippy::type_complexity, reason = "a filter over three components")]
+fn record_text_writes(
+    texts: Query<Entity, Or<(Changed<Text>, Changed<TextFont>, Changed<TextColor>)>>,
+    mut writes: ResMut<TextWrites>,
+) {
+    writes.0.extend(&texts);
+}
+
+/// The ink and size of the text the default row `row` draws.
+fn row_text_look(app: &App, row: Entity) -> (Color, FontSize) {
+    let label = children_of(app, row)
+        .into_iter()
+        .find(|child| app.world().get::<Text>(*child).is_some())
+        .unwrap();
+    (
+        app.world().get::<TextColor>(label).unwrap().0,
+        app.world().get::<TextFont>(label).unwrap().font_size,
+    )
+}
+
+fn header_and_item_looks(app: &App) -> [(Color, FontSize); 2] {
+    let theme = app.world().get_resource::<Theme>().unwrap();
+    [
+        (
+            theme.colors().text_secondary,
+            Theme::font_size(theme.font_size_caption),
+        ),
+        (
+            theme.colors().text_primary,
+            Theme::font_size(theme.font_size_secondary),
+        ),
+    ]
+}
+
+#[test]
+fn a_default_virtual_list_header_row_draws_its_label_as_a_list_header_does() {
+    for list_kind in [
+        plain_list(),
+        VirtualList::separated(RowHeight::new(28.0).unwrap()).unwrap(),
+    ] {
+        let (mut app, area, list, items) = headed_list(list_kind, &[0, 9], 40);
+        app.init_resource::<NodeWrites>()
+            .init_resource::<TextWrites>()
+            .add_systems(Last, (record_node_writes, record_text_writes));
+        let [header, item] = header_and_item_looks(&app);
+        let row = virtual_row_of(&mut app, items[0]);
+        let other = virtual_row_of(&mut app, items[1]);
+        assert_eq!(row_text_look(&app, row), header);
+        assert_eq!(row_text_look(&app, other), item);
+
+        // The pooled rows of items 0 and 1 are handed on: one header to an item, one item to a
+        // header.
+        let pool = children_of(&app, list)
+            .into_iter()
+            .filter(|child| app.world().get::<VirtualListRow>(*child).is_some())
+            .count();
+        let scroll = |app: &mut App, rows: usize| {
+            app.world_mut()
+                .entity_mut(area)
+                .insert(ScrollPosition(Vec2::new(0.0, rows as f32 * 28.0)));
+            settle_frames(app);
+        };
+        scroll(&mut app, pool + 2);
+        assert_eq!(virtual_row_of(&mut app, items[pool]), row, "handed over");
+        assert_eq!(row_text_look(&app, row), item);
+        scroll(&mut app, 9);
+        let header_row = virtual_row_of(&mut app, items[9]);
+        assert_eq!(row_text_look(&app, header_row), header);
+
+        toggle_theme(&mut app);
+        settle_frames(&mut app);
+        let [header, item] = header_and_item_looks(&app);
+        assert_eq!(
+            row_text_look(&app, header_row),
+            header,
+            "after a theme change"
+        );
+        scroll(&mut app, 0);
+        assert_eq!(row_text_look(&app, row), header, "back to a header");
+        assert_eq!(row_text_look(&app, other), item);
+
+        for restyle in [false, true] {
+            app.update();
+            app.world_mut()
+                .get_resource_mut::<TextWrites>()
+                .unwrap()
+                .0
+                .clear();
+            let nodes = node_writes(&mut app, |app| {
+                if restyle {
+                    app.world_mut()
+                        .get_resource_mut::<Theme>()
+                        .unwrap()
+                        .set_changed();
+                }
+                settle_frames(app);
+            });
+            assert!(nodes.is_empty(), "restyle {restyle}: {nodes:?}");
+            let texts = &app.world().get_resource::<TextWrites>().unwrap().0;
+            assert!(texts.is_empty(), "restyle {restyle}: {texts:?}");
+        }
+
+        app.world_mut()
+            .entity_mut(list)
+            .remove::<VirtualListHeaders>();
+        settle_frames(&mut app);
+        assert_eq!(row_text_look(&app, row), item, "headers removed");
+    }
+}
+
+#[test]
+fn a_virtual_list_leaves_the_text_of_a_header_an_app_creator_drew() {
+    fn create(spawner: In<ItemViewSpawner>, mut commands: Commands) {
+        commands.spawn((Text::new("own"), ChildOf(spawner.view)));
+    }
+    let mut app = headless_app();
+    app.world_mut().spawn((Window::default(), PrimaryWindow));
+    let root = app.world_mut().spawn(Node::default()).id();
+    let creator = app.world_mut().register_system(create);
+    let list = app
+        .world_mut()
+        .spawn((
+            plain_list(),
+            VirtualListHeaders::new(RowHeight::new(28.0).unwrap(), [0]),
+            ItemViewCreator::new(creator),
+            Selection::builder()
+                .zero_or_more()
+                .build_with_items([Item::new("a".to_string())]),
+            ChildOf(root),
+        ))
+        .id();
+    settle_frames(&mut app);
+    let item = item_entities_of(&app, list)[0];
+    let row = virtual_row_of(&mut app, item);
+    let drawn = |app: &App| row_text_look(app, row);
+    let before = drawn(&app);
+    toggle_theme(&mut app);
+    settle_frames(&mut app);
+    assert_eq!(drawn(&app), before);
 }
