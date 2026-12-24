@@ -9,14 +9,13 @@ use bevy::input_focus::tab_navigation::TabIndex;
 use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::prelude::*;
 
-use crate::float::Float;
+use crate::float::{Float, z_above};
 use crate::focus::{AccessibilitySync, clear_label, sync_controls, sync_expanded, sync_label};
-use crate::popup::{self, AtPoint, FocusReturn, PopupKind, PopupParts, PopupPhase};
+use crate::popup::{self, AtPoint, Beside, FocusReturn, PopupKind, PopupParts, PopupPhase};
 use crate::scroll_area::popup_scroll_bar;
 use crate::theme::{Theme, one_or_all};
 
-/// Above a modal (900), below the popups (1000) a popover may hold: a popup nested in one of its
-/// own depth would draw under it.
+/// Above a modal (900), below the popups (1000) a popover may hold.
 const POPOVER_Z: i32 = 950;
 
 /// The space around the contents, which also leaves room for their focus rings.
@@ -219,9 +218,9 @@ fn setup(
 fn sync_state(
     popover: In<Entity>,
     mut popovers: Query<(&PopoverState, &mut ScrollPosition, Has<FocusReturn>), With<PopupParts>>,
-    mut pointed: Query<(&Popover, &mut PopupParts), With<AtPoint>>,
+    mut configs: Query<(&Popover, &mut PopupParts, Has<AtPoint>)>,
     parents: Query<&ChildOf>,
-    outer: Query<(), With<Popover>>,
+    z_indices: Query<&GlobalZIndex>,
     mut focus: ResMut<InputFocus>,
     mut commands: Commands,
 ) {
@@ -229,18 +228,29 @@ fn sync_state(
     let Ok((&state, mut scroll, opened)) = popovers.get_mut(popover) else {
         return;
     };
+    let Ok((config, mut parts, pointed)) = configs.get_mut(popover) else {
+        return;
+    };
     match state {
-        PopoverState::Open if !opened => {
+        PopoverState::Open => {
+            // Also when already open: a context menu may have moved to another node.
+            let anchor = parts.button;
+            let around = parents
+                .iter_ancestors(popover)
+                .chain(std::iter::once(anchor))
+                .chain(parents.iter_ancestors(anchor))
+                .filter(|&entity| entity != popover);
+            commands
+                .entity(popover)
+                .insert((z_above(POPOVER_Z, around, &z_indices), Beside(anchor)));
+            if opened {
+                return;
+            }
             if scroll.0 != Vec2::ZERO {
                 scroll.0 = Vec2::ZERO;
             }
-            let depth = parents
-                .iter_ancestors(popover)
-                .filter(|&ancestor| outer.contains(ancestor))
-                .count();
             // Hidden until layout has sized it and it is placed.
             commands.entity(popover).insert((
-                GlobalZIndex(POPOVER_Z.saturating_add(i32::try_from(depth).unwrap_or_default())),
                 FocusReturn(focus.get()),
                 Visibility::Hidden,
                 PopupPhase::Placing,
@@ -249,7 +259,7 @@ fn sync_state(
             focus.set(popover, FocusCause::Navigated);
         }
         PopoverState::Closed => {
-            if let Ok((config, mut parts)) = pointed.get_mut(popover) {
+            if pointed {
                 parts.button = config.anchor;
                 commands.entity(popover).remove::<AtPoint>();
             }
@@ -258,7 +268,6 @@ fn sync_state(
                 .insert(Visibility::Hidden)
                 .remove::<(FocusReturn, PopupPhase, JustOpened)>();
         }
-        PopoverState::Open => {}
     }
 }
 

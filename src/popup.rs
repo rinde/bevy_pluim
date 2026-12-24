@@ -299,6 +299,12 @@ pub(crate) fn insert_parts(
         });
 }
 
+/// The node a popover last opened beside: the popover counts as inside whatever holds that node.
+///
+/// Stays after closing, for the press that closed it.
+#[derive(Component, Debug, Copy, Clone)]
+pub(crate) struct Beside(pub(crate) Entity);
+
 /// Toggles `combo` when its button activates.
 pub(crate) fn toggle_on_activate(
     combo: Entity,
@@ -403,7 +409,9 @@ pub(crate) fn close_on_focus_lost(
             if popover || !own {
                 pointers.inside(entity, parts.popup)
             } else {
-                entity == parts.focus || Some(entity) == parts.footer
+                entity == parts.focus
+                    || Some(entity) == parts.footer
+                    || pointers.in_popover_from(entity, parts.popup)
             }
         };
         let open = popup.is_open();
@@ -451,7 +459,10 @@ pub(crate) fn close_on_focus_lost(
             if pointers.over(None, parts.popup)
                 && focus.get().is_none_or(|new| {
                     pointers.inside(new, parts.popup)
-                        || (!focus_visible.0 && pointers.inside(parts.popup, new))
+                        || (!focus_visible.0
+                            && std::iter::once(parts.popup)
+                                .chain(pointers.parents.iter_ancestors(parts.popup))
+                                .any(|around| around == new))
                 })
             {
                 if focus
@@ -468,6 +479,21 @@ pub(crate) fn close_on_focus_lost(
         }
         if open {
             popup.close(&mut commands);
+            // Tab out of a popover also leaves the combos it was opened from.
+            if popover
+                && focus_visible.0
+                && let Some(new) = focus.get()
+            {
+                for outer in &popups {
+                    if outer.parts.kind != PopupKind::Popover
+                        && outer.is_open()
+                        && pointers.inside(parts.button, outer.parts.popup)
+                        && !pointers.inside(new, outer.parts.popup)
+                    {
+                        outer.close(&mut commands);
+                    }
+                }
+            }
         }
     }
 }
@@ -689,6 +715,7 @@ pub(crate) struct PopupPointers<'w, 's> {
     bars: Query<'w, 's, &'static PopupScrollBar>,
     pans: Res<'w, TouchPans>,
     points: Query<'w, 's, (), With<AtPoint>>,
+    beside: Query<'w, 's, &'static Beside>,
 }
 
 impl PopupPointers<'_, '_> {
@@ -717,8 +744,36 @@ impl PopupPointers<'_, '_> {
             .map_or_else(Vec::new, |hits| hits.keys().copied().collect())
     }
 
+    /// Whether `test` holds for `hit` or anything around it, a popover being around its contents
+    /// and its anchor around the popover.
     fn within(&self, hit: Entity, test: &impl Fn(Entity) -> bool) -> bool {
-        test(hit) || self.parents.iter_ancestors(hit).any(test)
+        let mut seen = vec![hit];
+        let mut next = 0;
+        while let Some(&entity) = seen.get(next) {
+            if test(entity) {
+                return true;
+            }
+            next += 1;
+            let parent = self.parents.get(entity).ok().map(ChildOf::parent);
+            let anchor = self.beside.get(entity).ok().map(|beside| beside.0);
+            for around in parent.into_iter().chain(anchor) {
+                if !seen.contains(&around) {
+                    seen.push(around);
+                }
+            }
+        }
+        false
+    }
+
+    /// Whether `entity` is in a popover that opened beside a node in `ancestor`.
+    fn in_popover_from(&self, entity: Entity, ancestor: Entity) -> bool {
+        std::iter::once(entity)
+            .chain(self.parents.iter_ancestors(entity))
+            .any(|around| {
+                self.beside
+                    .get(around)
+                    .is_ok_and(|beside| self.inside(beside.0, ancestor))
+            })
     }
 
     /// Whether `entity` is `ancestor` or inside it.

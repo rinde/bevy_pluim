@@ -8,7 +8,10 @@ use bevy::ui::{ComputedNode, Selected, UiGlobalTransform};
 use bevy::ui_widgets::ActiveDescendant;
 use bevy::window::{PrimaryWindow, WindowResized};
 use bevy_pluim::combo::{Combo, ComboButton, ComboRefs, ComboState};
+use bevy_pluim::context_menu::ContextMenu;
 use bevy_pluim::list::ItemView;
+use bevy_pluim::menu::{Menu, MenuEntry, MenuEntryView};
+use bevy_pluim::popover::{Popover, PopoverState};
 use bevy_pluim::select::{Item, ItemValues, Selection, SelectionParam};
 use bevy_stagecraft::{Check, DEFAULT_WINDOW_SIZE, Scenario, Step, Target, WidgetRole};
 
@@ -432,4 +435,164 @@ fn a_key_right_after_opening_a_long_combo_keeps_the_active_row_in_view() {
             settle(&mut app);
         }
     }
+}
+
+/// A combo whose rows open a context menu in a popover under the root, as any popover is spawned.
+fn a_context_menu_on_the_rows_of_a_combo(steps: impl IntoIterator<Item = Step>) -> Scenario {
+    Scenario::new("a context menu on a combo row keeps the combo open")
+        .setup(|world| {
+            let root = spawn_camera_and_root(world);
+            let anchor = world.spawn((Node::default(), ChildOf(root))).id();
+            let popover = world
+                .spawn((
+                    Popover::new(anchor),
+                    PopoverState::Closed,
+                    Name::new("popover"),
+                    ChildOf(root),
+                ))
+                .id();
+            let menu = world
+                .spawn((
+                    Menu,
+                    Name::new("menu"),
+                    Selection::builder()
+                        .zero_or_one()
+                        .build_with_items(["Rename", "Delete"].map(|label| Item {
+                            data: MenuEntry::new(label),
+                        })),
+                    ChildOf(popover),
+                ))
+                .id();
+            world.add_observer(
+                move |insert: On<Insert<ItemView>>,
+                      menus: Query<(), With<MenuEntryView>>,
+                      mut commands: Commands| {
+                    let row = insert.event_target();
+                    if !menus.contains(row) {
+                        commands.entity(row).insert(ContextMenu::new(menu));
+                    }
+                },
+            );
+            world.spawn((
+                Combo,
+                Name::new("combo"),
+                Selection::builder()
+                    .zero_or_one()
+                    .build_with_items(LETTERS.map(Item::new)),
+                ChildOf(root),
+            ));
+        })
+        .steps(
+            [
+                Step::wait(2),
+                Step::move_to(Target::within(
+                    Target::name("combo"),
+                    Target::component::<ComboButton>(),
+                )),
+                Step::click(),
+                Step::wait(3),
+            ]
+            .into_iter()
+            .chain(steps),
+        )
+}
+
+fn combo_row(label: &str) -> Target {
+    Target::within(
+        Target::name("combo"),
+        Target::role(WidgetRole::ListItem, label),
+    )
+}
+
+fn first_entry() -> Target {
+    Target::nth(
+        0,
+        Target::within(Target::name("menu"), Target::component::<MenuEntryView>()),
+    )
+}
+
+fn states(combo: ComboState, popover: PopoverState) -> [Step; 3] {
+    [
+        Step::wait(3),
+        Step::check(Check::component::<ComboState>(Target::name("combo"), "").eq(combo)),
+        Step::check(Check::component::<PopoverState>(Target::name("popover"), "").eq(popover)),
+    ]
+}
+
+#[test]
+fn a_press_in_a_context_menu_from_a_combo_row_keeps_the_combo_open() {
+    let open = [
+        Step::move_to(combo_row("b")),
+        Step::Click(MouseButton::Right),
+    ];
+    let mut steps = Vec::new();
+    // Picking an entry.
+    steps.extend(open.clone());
+    steps.extend(states(ComboState::Open, PopoverState::Open));
+    steps.extend([Step::move_to(first_entry()), Step::click()]);
+    steps.extend(states(ComboState::Open, PopoverState::Closed));
+    // Escape.
+    steps.extend(open.clone());
+    steps.extend(states(ComboState::Open, PopoverState::Open));
+    steps.push(Step::tap(KeyCode::Escape));
+    steps.extend(states(ComboState::Open, PopoverState::Closed));
+    // A press elsewhere in the combo popup closes only the menu.
+    steps.extend(open);
+    steps.extend([Step::move_to(combo_row("a")), Step::click()]);
+    steps.extend(states(ComboState::Closed, PopoverState::Closed));
+    let report = play(&a_context_menu_on_the_rows_of_a_combo(steps));
+    assert!(report.passed(), "{:#?}", report.failures());
+}
+
+#[test]
+fn a_press_outside_a_context_menu_and_its_combo_closes_both() {
+    let mut steps = vec![
+        Step::move_to(combo_row("b")),
+        Step::Click(MouseButton::Right),
+    ];
+    steps.extend(states(ComboState::Open, PopoverState::Open));
+    steps.extend([
+        Step::move_to(Target::screen(Vec2::new(900.0, 500.0))),
+        Step::click(),
+    ]);
+    steps.extend(states(ComboState::Closed, PopoverState::Closed));
+    let report = play(&a_context_menu_on_the_rows_of_a_combo(steps));
+    assert!(report.passed(), "{:#?}", report.failures());
+}
+
+#[test]
+fn tab_out_of_a_context_menu_closes_the_combo_it_was_opened_from() {
+    let mut steps = vec![
+        Step::move_to(combo_row("b")),
+        Step::Click(MouseButton::Right),
+    ];
+    steps.extend(states(ComboState::Open, PopoverState::Open));
+    steps.push(Step::tap(KeyCode::Tab));
+    steps.extend(states(ComboState::Closed, PopoverState::Closed));
+    let report = play(&a_context_menu_on_the_rows_of_a_combo(steps));
+    assert!(report.passed(), "{:#?}", report.failures());
+}
+
+#[test]
+fn a_finger_and_the_menu_key_open_a_context_menu_on_a_combo_row() {
+    // A long press, then a tap on an entry.
+    let mut steps = vec![
+        Step::touch_down(combo_row("b")),
+        Step::wait(60),
+        Step::touch_up(),
+    ];
+    steps.extend(states(ComboState::Open, PopoverState::Open));
+    steps.push(Step::touch_tap(first_entry()));
+    steps.extend(states(ComboState::Open, PopoverState::Closed));
+    // The menu key on the active row of the focused list, then Enter.
+    steps.extend([
+        Step::tap(KeyCode::ArrowDown),
+        Step::wait(2),
+        Step::tap(KeyCode::ContextMenu),
+    ]);
+    steps.extend(states(ComboState::Open, PopoverState::Open));
+    steps.push(Step::tap(KeyCode::Enter));
+    steps.extend(states(ComboState::Open, PopoverState::Closed));
+    let report = play(&a_context_menu_on_the_rows_of_a_combo(steps));
+    assert!(report.passed(), "{:#?}", report.failures());
 }

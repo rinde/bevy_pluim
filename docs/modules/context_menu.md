@@ -30,7 +30,8 @@ Cross-cutting design: [pointer and buttons](../design/pointer-and-buttons.md#tou
 - A long press on a `TabBar` tab does not select it.
 - A secondary click on a `List` row does not pick it. A header row, and the background of a list, give no item.
 - A virtual list's active row that is scrolled out of view still gives its item; the menu then opens at the list's corner.
-- Submenus are not built, and a combo popup draws above the menu.
+- On a row of a combo popup, the menu draws above the popup and a press in it keeps the combo open.
+- Submenus are not built.
 
 ## Tests
 

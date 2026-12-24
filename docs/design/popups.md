@@ -108,7 +108,16 @@ Where it differs:
 - It also closes when its anchor is despawned.
 - A release in the frame it opened is not an outside press, since the control that opens it
   need not be the anchor.
-- A combo popup inside has the higher `GlobalZIndex` (1000 over 950).
+- A combo popup inside has the higher `GlobalZIndex` (`z_above`, below).
+
+## A popover is part of what holds its anchor
+
+A popover spawned under the UI root for a node in a combo popup, as a context menu on a row is,
+is no descendant of that popup. `popup.rs`'s `Beside` keeps the node it last opened beside, and
+`PopupPointers` follows it as well as `ChildOf`: a press in the popover is no press outside the
+combo, and the focus moving into it is not leaving. `Beside` stays after closing, since a press
+on a menu entry closes the popover before the outside press is read. Tab out of such a popover
+to something outside the combo closes the combo too.
 
 ## A `Menu` is contents of a popover
 
@@ -130,10 +139,11 @@ popover's own anchor.
 ## A popup draws above the `Float` around its widget
 
 Bevy stacks every node with a `GlobalZIndex` by that value alone: nesting does not order equal
-ones, so a popup of 1000 inside an app's `Float` of 1000 could draw under it. A combo popup, as
-it opens, and a tooltip popup, as it spawns, take their own z (1000, 1150) or one more than the
-highest `GlobalZIndex` among their ancestors (`float.rs`'s `z_above`). A z the app changes while
-the popup is open counts from the next opening.
+ones, so a popup of 1000 inside an app's `Float` of 1000 could draw under it. A combo popup and
+a popover, as they open, and a tooltip popup, as it spawns, take their own z (1000, 950, 1150) or
+one more than the highest `GlobalZIndex` among their ancestors (`float.rs`'s `z_above`), for a
+popover also among its anchor and the anchor's ancestors. A z the app changes while the popup is
+open counts from the next opening.
 
 ## Hiding a combo closes its popup
 
