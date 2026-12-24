@@ -179,3 +179,20 @@ fn an_image_the_app_removed_is_generated_again() {
         assert!(images(&app).get(id).is_some());
     }
 }
+
+#[test]
+fn the_built_in_icons_are_drawn_at_twice_the_size_they_are_shown() {
+    let mut app = glyph_app();
+    spawn_glyph_widgets(&mut app, 1);
+    let nodes: Vec<_> = app
+        .world_mut()
+        .query::<(&ImageNode, &Node)>()
+        .iter(app.world())
+        .map(|(image, node)| (image.image.id(), node.width, node.height))
+        .collect();
+    assert_eq!(shown_images(&mut app).len(), 6);
+    for (id, width, height) in nodes {
+        assert_eq!(images(&app).get(id).unwrap().size(), UVec2::splat(32));
+        assert_eq!((width, height), (px(16), px(16)));
+    }
+}

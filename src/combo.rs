@@ -1,19 +1,19 @@
 //! `Combo`: a button that opens a [`List`] in a [`Float`].
 
+use std::f32::consts::FRAC_1_SQRT_2;
+
 use bevy::a11y::AccessibilityNode;
-use bevy::asset::RenderAssetUsages;
 use bevy::ecs::lifecycle::HookContext;
 use bevy::ecs::world::DeferredWorld;
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
-use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::ui_widgets::{ReselectListRow, ValueChange};
 use itertools::Itertools;
 
 use crate::button::OwnsAccessibility;
 use crate::float::Float;
 use crate::focus::AccessibilitySync;
-use crate::glyph_images::{GlyphKey, shared};
+use crate::glyph_images::{GLYPH_SIZE, GlyphKey, from_distance, shared};
 use crate::icon::Icon;
 use crate::list::{ItemView, List, ListDormant, NoDefaultItems, OwnsPointer};
 pub use crate::popup::ComboState;
@@ -108,31 +108,15 @@ pub struct ComboList;
 
 pub(crate) const PLACEHOLDER_TEXT: &str = "Select..";
 
-pub(crate) const CHEVRON_SIZE: f32 = 16.0;
+pub(crate) const CHEVRON_SIZE: f32 = GLYPH_SIZE;
 
+/// A triangle pointing down, from (1.5, 5) and (14.5, 5) to (8, 11.5).
 pub(crate) fn chevron() -> Image {
-    const SIZE: u32 = 16;
-    let mut data = vec![0u8; (SIZE * SIZE * 4) as usize];
-    for y in 5..11u32 {
-        let half_width = 6 - (y - 5);
-        for x in (8 - half_width)..(8 + half_width) {
-            let at = ((y * SIZE + x) * 4) as usize;
-            if let Some(pixel) = data.get_mut(at..at + 4) {
-                pixel.copy_from_slice(&[255; 4]);
-            }
-        }
-    }
-    Image::new(
-        Extent3d {
-            width: SIZE,
-            height: SIZE,
-            depth_or_array_layers: 1,
-        },
-        TextureDimension::D2,
-        data,
-        TextureFormat::Rgba8UnormSrgb,
-        RenderAssetUsages::default(),
-    )
+    from_distance(|p| {
+        let right = (p.x + p.y - 19.5) * FRAC_1_SQRT_2;
+        let left = (p.y - p.x - 3.5) * FRAC_1_SQRT_2;
+        (5.0 - p.y).max(right).max(left)
+    })
 }
 
 impl Combo {

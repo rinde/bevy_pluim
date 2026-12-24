@@ -17,7 +17,7 @@ use bevy::ui_widgets::Activate;
 use itertools::Either;
 
 use crate::card::Card;
-use crate::glyph_images::{self, GlyphKey};
+use crate::glyph_images::{self, GLYPH_SIZE, GlyphKey, from_distance};
 use crate::icon::{Icon, IconColor};
 use crate::icon_button::{IconButton, IconButtonSize};
 use crate::popup::FocusReturn;
@@ -887,37 +887,12 @@ fn theme_toasts(
     }
 }
 
-/// The diagonal cross of the close button, white on transparent.
+/// The diagonal cross of the close button.
 fn cross_image() -> Image {
-    const SIZE: u32 = 16;
-    let mut data = vec![0u8; (SIZE * SIZE * 4) as usize];
-    for y in 0..SIZE {
-        for x in 0..SIZE {
-            let p = Vec2::new(x as f32, y as f32) + 0.5 - SIZE as f32 / 2.0;
-            // The distance to the nearer diagonal, and along it from the center.
-            let across = (p.x.abs() - p.y.abs()).abs() * std::f32::consts::FRAC_1_SQRT_2;
-            let along = p.x.abs().max(p.y.abs());
-            let coverage = (1.5 - across).clamp(0.0, 1.0) * (5.5 - along).clamp(0.0, 1.0);
-            let at = ((y * SIZE + x) * 4) as usize;
-            if let Some(pixel) = data.get_mut(at..at + 4) {
-                #[expect(
-                    clippy::cast_sign_loss,
-                    reason = "coverage is clamped to 0..=1, so the alpha is 0..=255"
-                )]
-                let alpha = (coverage * 255.0).round() as u8;
-                pixel.copy_from_slice(&[255, 255, 255, alpha]);
-            }
-        }
-    }
-    Image::new(
-        Extent3d {
-            width: SIZE,
-            height: SIZE,
-            depth_or_array_layers: 1,
-        },
-        TextureDimension::D2,
-        data,
-        TextureFormat::Rgba8UnormSrgb,
-        RenderAssetUsages::default(),
-    )
+    from_distance(|p| {
+        let p = p - Vec2::splat(GLYPH_SIZE / 2.0);
+        // Across the nearer diagonal, and along the longer axis from the center.
+        let across = (p.x.abs() - p.y.abs()).abs() * std::f32::consts::FRAC_1_SQRT_2;
+        (across - 1.0).max(p.abs().max_element() - 5.0)
+    })
 }
