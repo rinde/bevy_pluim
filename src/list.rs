@@ -28,8 +28,8 @@ use crate::float::UiViewport;
 use crate::focus::{AccessibilitySync, TabStop, sync_label, sync_role};
 use crate::scroll_area::TouchPans;
 use crate::select::{
-    ChangedItems, ChangedRows, Item, NoData, Selection, SelectionParam, SelectionValue,
-    StructureChanges, items_change, items_in_order, order_views,
+    ChangedItems, ChangedRows, Item, Selection, SelectionParam, SelectionValue, StructureChanges,
+    items_change, items_in_order, order_views,
 };
 use crate::theme::{Theme, ThemeColors, contrast_ratio, one_or_all};
 use crate::virtual_list::{VirtualList, VirtualListRow};
@@ -1626,7 +1626,7 @@ pub(crate) struct ViewOrder {
 }
 
 fn sync_list_views(
-    mut changes: StructureChanges<List, NoData>,
+    mut changes: StructureChanges<List, String>,
     selections: SelectionParam,
     mut commands: Commands,
 ) {
@@ -1673,11 +1673,11 @@ fn sync_item_views(
     }
 
     let mut commands_run = Vec::new();
-    let wanted: HashSet<Entity> = items.iter().copied().collect();
+    let wanted: HashSet<Entity> = items.iter().copied().filter(buildable).collect();
     let mut shown = HashSet::with_capacity(existing.len());
     for (view_ref, ItemView { item_ref, .. }) in existing {
         if !wanted.contains(item_ref) || !shown.insert(*item_ref) {
-            // a view without a corresponding item, or a second view of one
+            // a view without a buildable item, or a second view of one
             commands.entity(view_ref).despawn();
         }
     }
