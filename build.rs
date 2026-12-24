@@ -25,7 +25,7 @@ fn main() {
     files.sort();
 
     println!("cargo:rerun-if-changed=tests/ron");
-    println!("cargo:rerun-if-changed=tests/scenarios.rs");
+    println!("cargo:rerun-if-changed=tests/scenarios");
     let output = std::path::PathBuf::from(std::env::var("OUT_DIR").expect("Cargo sets OUT_DIR"));
 
     let mut ron_tests = String::new();

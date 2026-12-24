@@ -160,7 +160,7 @@ which doc to open, and each doc links on to the design notes it relies on.
   benchmark; `scroll-flings-idle` and `scroll-flings-active` cover flings) and `gallery` (plays the scenario files in a window). See
   [`docs/examples.md`](docs/examples.md).
 - Tests: `tests/headless/` (behavior in a headless `App`, one module per widget),
-  `tests/reflection.rs` (type registry), `tests/logs.rs` (what the library logs), `tests/scenarios.rs` and
+  `tests/reflection.rs` (type registry), `tests/logs.rs` (what the library logs), `tests/scenarios/` (one module per widget) and
   `tests/ron_scenarios.rs` (scripted scenarios, `tests/ron/*.ron`), and the
   GPU-only `tests/recorded_scenarios_gpu.rs`. See
   [`docs/testing.md`](docs/testing.md).
@@ -238,7 +238,7 @@ which doc to open, and each doc links on to the design notes it relies on.
   ([`docs/design/scrolling.md`](docs/design/scrolling.md)). Details:
   [`docs/design/pointer-and-buttons.md`](docs/design/pointer-and-buttons.md#touch-793-795).
   Every interactive group of the gallery's `GROUPS` has a `*_touch*.ron` scenario;
-  `every_interactive_gallery_group_has_a_touch_scenario` in `tests/scenarios.rs` fails
+  `every_interactive_gallery_group_has_a_touch_scenario` in `tests/scenarios/examples.rs` fails
   for one that has none, and a display-only group is listed there as exempt.
 - **A long press on a `Tooltip` node cancels its press.** When the touch popup shows,
   `tooltip.rs` removes `Pressed` from the pressed node up to the tooltip node and triggers a
@@ -371,7 +371,7 @@ comments use American English (`color`, `behavior`, `center`, `canceled`).
    others.
 7. A `WidgetsSetup` screen for the scenarios: a variant in
    `tests/widgets_setup/mod.rs`, added to the smoke test in
-   `tests/scenarios.rs`, and its notes under the screens of
+   `tests/scenarios/plugin.rs`, and its notes under the screens of
    [`docs/scenario-files.md`](docs/scenario-files.md).
 
 ## Running things
@@ -423,7 +423,7 @@ ask for the part you need:
   `... 2>&1 | tail -n 50`, or `... 2>&1 | grep -E 'FAILED|error|panicked'` to
   see only what broke.
 - Read large files in parts (an offset and a line limit, or `sed -n '120,200p'`)
-  after finding the place with `grep -n`; `tests/scenarios.rs` is too long to read whole.
+  after finding the place with `grep -n`.
 
 `just bevy-lint` exists but is deliberately **not** part of `just ci`: it
 needs a pinned nightly and trails Bevy releases.
@@ -449,7 +449,7 @@ with a downstream fixture that sets `default-features = false`:
 `bevy_stagecraft` (`github.com/rinde/bevy_stagecraft`) is a public
 `[dev-dependencies]` git dependency pinned to a revision in `Cargo.toml`; it
 drives scripted pointer and keyboard scenarios against the widgets
-(`tests/scenarios.rs`, see [Writing a scenario](docs/testing.md#writing-a-scenario)).
+(`tests/scenarios/`, see [Writing a scenario](docs/testing.md#writing-a-scenario)).
 
 - **Bumping it** means changing `rev` in `Cargo.toml` and `Cargo.lock`
   together (`cargo update -p bevy_stagecraft`); `--locked` in CI fails if

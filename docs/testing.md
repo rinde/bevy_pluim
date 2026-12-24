@@ -11,7 +11,7 @@ When the behavior described here changes, update this file in the same PR.
 | `tests/headless/` | widget behavior driven by hand-written triggers in a headless `App` |
 | `tests/reflection.rs` | the widget types and `Theme` are in the type registry |
 | `tests/logs.rs` | what the library logs, and how often; every test that captures logs goes here, and they run one at a time so no other app's logs are captured |
-| `tests/scenarios.rs` | Rust scenarios played by `bevy_stagecraft`, a smoke test that every `WidgetsSetup` screen builds, the tests of `WidgetsCheck`, and generated per-file tests that play each `tests/ron/` file with the UI drawn to an image (`image_target_app`) and under shuffled schedules, see [Determinism](testing.md#determinism) |
+| `tests/scenarios/` | Rust scenarios played by `bevy_stagecraft`, one module per widget, a smoke test that every `WidgetsSetup` screen builds, the tests of `WidgetsCheck`, and in `main.rs` the shared helpers and generated per-file tests that play each `tests/ron/` file with the UI drawn to an image (`image_target_app`) and under shuffled schedules, see [Determinism](testing.md#determinism) |
 | `tests/ron_scenarios.rs` | Generated libtest cases for every `.ron` file and each of its default, scale 2 and text 1.5x variants, see [Scenario files](scenario-files.md) |
 | `tests/recorded_scenarios_gpu.rs` | needs `--features record` and a GPU, and is `#[ignore]`d: records every `tests/ron/` file offscreen, see [Recording the scenarios](testing.md#recording-the-scenarios) |
 | `tests/common/mod.rs` | `widgets_app()` and `spawn_camera_and_root`, shared by the scenario targets |
@@ -74,8 +74,8 @@ vocabulary) and asserts on what they did. Prefer it to hand-written pointer
 event triggers (`PointerPress` and the like) whenever the claim is about what a
 person would see after using the UI.
 
-- **Where.** Scenarios go in `tests/scenarios.rs`, a test target of its own, so
-  `tests/headless/` stays as it is. Shared code lives in `tests/common/mod.rs`
+- **Where.** Scenarios go in the widget's module in `tests/scenarios/`, a test
+  target of its own, so `tests/headless/` stays as it is. Shared code lives in `tests/common/mod.rs`
   and is pulled in with `mod common;`. Its items are `pub` under a file-level
   `#![expect(unreachable_pub, ..)]`, because clippy's `redundant_pub_crate`
   rejects `pub(crate)` there. Keep it small: a helper that is not used by every
@@ -118,7 +118,7 @@ person would see after using the UI.
   (a `TouchTap` on "Add" counts one `Activate` in `Clicks`) is the smoke
   scenario that the steps reach the widgets; the touch epic (#793) adds the
   per-widget touch files. See the tester's README ("Touch").
-  `every_interactive_gallery_group_has_a_touch_scenario` (`tests/scenarios.rs`) reads
+  `every_interactive_gallery_group_has_a_touch_scenario` (`tests/scenarios/examples.rs`) reads
   the gallery's `GROUPS` and fails when an interactive group has no `*_touch*.ron`
   file; a display-only group is listed in `GROUPS_WITHOUT_TOUCH` there.
 - **Start from a screen.** `.app_setup(WidgetsSetup::Buttons)` (or `setup:
@@ -136,7 +136,7 @@ person would see after using the UI.
 Since Bevy 0.20 many system sets (the UI's in `PostUpdate`) are ordered only
 where systems' data access conflicts, so a system that runs at the right
 moment only by luck would pass on one order and fail on another.
-Generated tests in `tests/scenarios.rs` play every `tests/ron/` file once for
+Generated tests in `tests/scenarios/main.rs` play every `tests/ron/` file once for
 each of `PreUpdate`, `Update`, `PostUpdate` and `Last` and each of the fixed
 seeds `[1, 2, 3, 0x5eed_cafe]` (never the clock), with that schedule built with
 `ScheduleBuildSettings::shuffle_seed` and the single-threaded executor, so the
@@ -176,7 +176,7 @@ with `cargo clippy --test recorded_scenarios_gpu --features record`.
   the widgets read hover from picking, which works for any target (see ["Is the
   pointer on it?"](design/pointer-and-buttons.md#is-the-pointer-on-it-is-pickings-hovered)). Combos, palette combos and the hover colors of lists
   and palettes used to read `RelativeCursorPosition` and misbehaved in a
-  recording (#100). Generated per-file tests in `tests/scenarios.rs` play each
+  recording (#100). Generated per-file tests in `tests/scenarios/main.rs` play each
   file headless with the camera aimed at an image, as the recorder does but
   without a GPU, so this is caught by `just test`. A failure names its file;
   there is no allowlist, so a

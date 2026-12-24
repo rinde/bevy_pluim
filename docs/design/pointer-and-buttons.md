@@ -25,7 +25,7 @@ roots both get `UiRoot`, so a widget must not take `Single<.., With<UiRoot>>`;
 a popup is a `Float` child of its widget instead, which needs no root at all.
 The tester's cursor overlay spawns its roots with a `UiTargetCamera`, so they
 get no `UiRoot` (`the_cursor_overlays_roots_get_no_ui_root` in
-`tests/scenarios.rs`).
+`tests/scenarios/plugin.rs`).
 
 ## Mouse events
 

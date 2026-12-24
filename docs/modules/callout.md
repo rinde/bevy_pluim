@@ -26,4 +26,4 @@ Cross-cutting design: [popups](../design/popups.md).
 
 ## Tests
 
-- Unit tests `a_popup_at_a_point_*` in `float.rs`, scenario `callout_follows_its_point_and_stays_inside_the_window.ron` (`Callout` screen), `a_capped_callout_moves_above_once_it_fits_there` in `tests/scenarios.rs`.
+- Unit tests `a_popup_at_a_point_*` in `float.rs`, scenario `callout_follows_its_point_and_stays_inside_the_window.ron` (`Callout` screen), `a_capped_callout_moves_above_once_it_fits_there` in `tests/scenarios/callout.rs`.
