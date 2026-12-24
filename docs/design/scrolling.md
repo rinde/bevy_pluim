@@ -120,7 +120,7 @@ by index instead, as for its arrow keys. Both run after the layout and, for a
 has its active row; a pointer press or other focus change scrolls nothing. It takes
 every `ScrollContents` above the entity, innermost first, and moves its `ScrollPosition`
 by the least that shows the entity, per axis only where the contents scroll and within
-`[0, max]`; an axis on which the entity already spans the whole view stays where it is; each area further out shows what the one inside it shows of the entity, where
+`[0, max]`; an axis on which the entity already spans the whole view (to within a physical pixel, as layout rounds) stays where it is; each area further out shows what the one inside it shows of the entity, where
 that one's scroll leaves it. A `VirtualList` sends its active row the same way, as a
 rectangle (`ScrollRectIntoView`), after scrolling the nearest vertical area itself to where
 the row will be; that area is never one around the `FixedNode` the list is in. An

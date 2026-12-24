@@ -457,12 +457,20 @@ pub(crate) struct ScrollRectIntoView {
 
 /// The unclamped scroll position that shows `start..end` in a view `view` long, along one axis.
 ///
-/// `None` while `scroll` can stay: `start..end` is inside the view or spans all of it.
-pub(crate) fn scroll_to_show(start: f32, end: f32, scroll: f32, view: f32) -> Option<f32> {
+/// `None` while `scroll` can stay: `start..end` is inside the view or spans all of it. `pixel` is
+/// the logical length of a physical pixel.
+pub(crate) fn scroll_to_show(
+    start: f32,
+    end: f32,
+    scroll: f32,
+    view: f32,
+    pixel: f32,
+) -> Option<f32> {
     let view_end = scroll + view;
-    if start < scroll && end < view_end {
+    // Layout rounds to physical pixels: an edge less than one inside the view still spans it.
+    if start < scroll && end < view_end - pixel {
         Some(start)
-    } else if start > scroll && end > view_end {
+    } else if start > scroll + pixel && end > view_end {
         Some(end - view)
     } else {
         None
@@ -524,6 +532,7 @@ impl Scrollers<'_, '_> {
                 break;
             };
             let max = max_scroll(computed);
+            let pixel = computed.inverse_scale_factor();
             let fixed = self.fixed_nodes.contains(area);
             let Ok((mut scroll_position, node)) = self.contents.get_mut(area) else {
                 break;
@@ -542,14 +551,24 @@ impl Scrollers<'_, '_> {
             let size = view.size();
             let mut after = before;
             if scrolls_x
-                && let Some(x) =
-                    scroll_to_show(local_top_left.x, local_bottom_right.x, before.x, size.x)
+                && let Some(x) = scroll_to_show(
+                    local_top_left.x,
+                    local_bottom_right.x,
+                    before.x,
+                    size.x,
+                    pixel,
+                )
             {
                 after.x = x.clamp(0.0, max.x);
             }
             if scrolls_y
-                && let Some(y) =
-                    scroll_to_show(local_top_left.y, local_bottom_right.y, before.y, size.y)
+                && let Some(y) = scroll_to_show(
+                    local_top_left.y,
+                    local_bottom_right.y,
+                    before.y,
+                    size.y,
+                    pixel,
+                )
             {
                 after.y = y.clamp(0.0, max.y);
             }

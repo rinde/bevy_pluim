@@ -530,6 +530,8 @@ struct View {
     max_scroll: f32,
     /// The height of the view.
     height: f32,
+    /// The logical length of a physical pixel in `area`.
+    pixel: f32,
     /// The window y of the area's top, 0 without one.
     top: f32,
     /// The window x of the list's left and right edges.
@@ -618,6 +620,7 @@ impl Views<'_, '_> {
                 scroll: 0.0,
                 max_scroll: 0.0,
                 height,
+                pixel: scale,
                 top: 0.0,
                 across,
             });
@@ -635,6 +638,7 @@ impl Views<'_, '_> {
             scroll: scroll.y,
             max_scroll: max_scroll(area_computed).y,
             height: area_height,
+            pixel: area_scale,
             top: area_top,
             across,
         })
@@ -1058,7 +1062,8 @@ fn scroll_to_row(
     let row_bottom = 2.0f32.mul_add(FOCUS_RING_REACH, row_top + layout.row_height(index));
     let mut scrolled = view.scroll;
     if let Some(area) = view.area
-        && let Some(wanted) = scroll_to_show(row_top, row_bottom, view.scroll, view.height)
+        && let Some(wanted) =
+            scroll_to_show(row_top, row_bottom, view.scroll, view.height, view.pixel)
     {
         let max_scroll = view
             .max_scroll
