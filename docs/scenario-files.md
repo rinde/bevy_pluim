@@ -380,7 +380,7 @@ A `separated virtual list` of ten thousand rows (`VirtualList::separated(RowHeig
 
 ### The `GroupedVirtualList` screen
 
-A `grouped virtual list` of ten thousand rows in the 240 by 200 `grouped virtual list scroll area`, and "Change theme": 28 px item rows ("Row 2" to "Row 50", then "Row 52", ..) with a 40 px header row ("Group 1", "Group 2", ..) at every 50th index (`VirtualListHeaders`), a `One` selection of its own. It has its own screen because the `VirtualList` screen's files count its single-height list.
+A `grouped virtual list` of ten thousand rows in the 240 by 200 `grouped virtual list scroll area`, and "Change theme": 28 px item rows ("Row 2" to "Row 50", then "Row 52", ..) with a 40 px header row ("Group 1", "Group 2", ..) at every 50th index (`VirtualListHeaders`), a `One` selection of its own. The header items are `ItemHeader(true)`, so the selection starts on "Row 2"; a header row cannot be picked or made active. It has its own screen because the `VirtualList` screen's files count its single-height list.
 
 ### The `Reveal` screen
 

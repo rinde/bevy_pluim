@@ -24,7 +24,7 @@ use crate::list::{
     sync_selected,
 };
 use crate::scroll_area::max_scroll;
-use crate::select::{Item, SelectionParam};
+use crate::select::{Item, SelectionParam, SelectionValue};
 use crate::theme::{Theme, one_or_all};
 use crate::{HoverLock, MouseEvent, MouseKind};
 
@@ -247,6 +247,10 @@ impl VirtualList {
 
 /// Which rows of a [`VirtualList`] are section headers, and how high they are.
 ///
+/// A header is a heading: the user can neither pick it nor make it the active row. Give its item
+/// [`ItemHeader(true)`](crate::list::ItemHeader) too, or a `One` or `OneOrMore` selection may pick
+/// it on its own.
+///
 /// Insert it next to the list; item rows keep the list's own [`RowHeight`]. Looking up a row's
 /// top, the list's height or the row at an offset takes a binary search over the headers, never
 /// a walk over the rows. Insert a new value when the headers change: the rows' views are made
@@ -335,9 +339,58 @@ impl<'a> Rows<'a> {
         self.headers.partition_point(|header| *header < index)
     }
 
+    fn is_header(&self, index: usize) -> bool {
+        self.headers.binary_search(&index).is_ok()
+    }
+
+    /// The first row at or after `index` that is not a header, among `count` rows.
+    fn item_from(&self, index: usize, count: usize) -> Option<usize> {
+        let found = self.headers.binary_search(&index).map_or(index, |first| {
+            // `header - k` never falls, so the run of neighboring headers ends at a partition.
+            let (mut low, mut high) = (first + 1, self.headers.len());
+            while low < high {
+                let mid = low + (high - low) / 2;
+                if self.headers.get(mid) == Some(&(index + (mid - first))) {
+                    low = mid + 1;
+                } else {
+                    high = mid;
+                }
+            }
+            index + (low - first)
+        });
+        (found < count).then_some(found)
+    }
+
+    /// The last row at or before `index` that is not a header.
+    fn item_to(&self, index: usize) -> Option<usize> {
+        let Ok(last) = self.headers.binary_search(&index) else {
+            return Some(index);
+        };
+        let (mut low, mut high) = (0, last);
+        while low < high {
+            let mid = low + (high - low) / 2;
+            if self
+                .headers
+                .get(mid)
+                .is_some_and(|header| header + (last - mid) == index)
+            {
+                high = mid;
+            } else {
+                low = mid + 1;
+            }
+        }
+        self.headers.get(low)?.checked_sub(1)
+    }
+
+    /// Row `index` of `count` if it is not a header, else the next such row, else the previous one.
+    fn nearest_item(&self, index: usize, count: usize) -> Option<usize> {
+        let index = index.min(count.checked_sub(1)?);
+        self.item_from(index, count).or_else(|| self.item_to(index))
+    }
+
     /// The height of row `index`.
     fn row_height(&self, index: usize) -> f32 {
-        if self.headers.binary_search(&index).is_ok() {
+        if self.is_header(index) {
             self.header_height
         } else {
             self.list.row_height.0
@@ -668,8 +721,10 @@ fn show_rows(
         let items = selections
             .get_items(list)
             .map_or(&[][..], |(_, items)| items);
-        if items.is_empty() && state.active.is_some() {
-            state.active = None;
+        if let Some(active) = state.active
+            && (layout.is_header(active) || layout.item_from(0, items.len()).is_none())
+        {
+            state.active = layout.nearest_item(active, items.len());
         }
         let Some(view) = views.of(list) else {
             continue;
@@ -759,14 +814,17 @@ fn show_rows(
                 }
             }
 
-            let is_selected = item
-                .is_some_and(|item| selection.is_some_and(|selection| selection.is_selected(item)));
+            let is_header = index.is_some_and(|index| layout.is_header(index));
+            let is_selected = !is_header
+                && item.is_some_and(|item| {
+                    selection.is_some_and(|selection| selection.is_selected(item))
+                });
             sync_selected(&mut commands, row, was_selected, is_selected);
             background.set_if_neq(BackgroundColor(row_background(
                 theme.colors(),
                 virtual_list.style(),
                 is_selected,
-                hover_lock.hovered(*hovered),
+                !is_header && hover_lock.hovered(*hovered),
                 list_disabled,
             )));
             border.set_if_neq(BorderColor::all(item_border(
@@ -792,6 +850,7 @@ fn pick_on_click(
     parents: Query<&ChildOf>,
     rows: Query<&VirtualListRow>,
     buttons: Query<(), With<Button>>,
+    headers: Query<&VirtualListHeaders>,
     mut states: Query<&mut VirtualListState>,
     disabled: Query<(), With<InteractionDisabled>>,
     mut selections: SelectionParam,
@@ -815,7 +874,10 @@ fn pick_on_click(
     let Some(ShownItem { index, item }) = row.shown else {
         return;
     };
-    if disabled.contains(row.list) {
+    let is_header = headers
+        .get(row.list)
+        .is_ok_and(|headers| headers.contains(index));
+    if is_header || disabled.contains(row.list) {
         return;
     }
     if let Ok(mut state) = states.get_mut(row.list) {
@@ -881,10 +943,11 @@ fn navigate(
     let Some(last_index) = count.checked_sub(1) else {
         return;
     };
-    let current = state.active.map(|index| index.min(last_index)).or_else(|| {
-        let selection = selections.get(list)?;
-        items.iter().position(|item| selection.is_selected(item))
-    });
+    let layout = Rows::new(*virtual_list, headers);
+    let current = state
+        .active
+        .and_then(|index| layout.nearest_item(index, count))
+        .or_else(|| first_selected_item(&layout, items, selections.get(list)?));
 
     if is_pick {
         if disabled.contains(list) {
@@ -899,22 +962,33 @@ fn navigate(
         return;
     }
 
-    let layout = Rows::new(*virtual_list, headers);
     let view = views.of(list);
     let page = view.map_or(1, |view| view.rows_per_page(&layout));
+    let first_item = || layout.item_from(0, count);
+    let last_item = || layout.item_to(last_index);
     let next = match key.key_code {
-        KeyCode::ArrowUp | KeyCode::ArrowLeft => match current {
-            Some(index) if index > 0 && index <= last_index => index - 1,
-            _ => last_index,
-        },
-        KeyCode::ArrowDown | KeyCode::ArrowRight => match current {
-            Some(index) if index < last_index => index + 1,
-            _ => 0,
-        },
-        KeyCode::PageUp => current.unwrap_or(0).saturating_sub(page),
-        KeyCode::PageDown => current.map_or(0, |index| index.saturating_add(page).min(last_index)),
-        KeyCode::Home => 0,
-        _ => last_index,
+        KeyCode::ArrowUp | KeyCode::ArrowLeft => current
+            .and_then(|index| layout.item_to(index.checked_sub(1)?))
+            .or_else(last_item),
+        KeyCode::ArrowDown | KeyCode::ArrowRight => current
+            .and_then(|index| layout.item_from(index + 1, count))
+            .or_else(first_item),
+        KeyCode::PageUp => {
+            let target = current.unwrap_or(0).saturating_sub(page);
+            layout
+                .item_to(target)
+                .or_else(|| layout.item_from(target, count))
+        }
+        KeyCode::PageDown => {
+            let target = current.map_or(0, |index| index.saturating_add(page).min(last_index));
+            layout.nearest_item(target, count)
+        }
+        KeyCode::Home => first_item(),
+        _ => last_item(),
+    };
+    // Only headers: there is no row to move to.
+    let Some(next) = next else {
+        return;
     };
     state.active = Some(next);
     focus_visible.0 = true;
@@ -922,6 +996,18 @@ fn navigate(
     if let Some(view) = view {
         scroll_to_row(view, &layout, next, count, &views, &mut commands);
     }
+}
+
+/// The first selected row that is not a header.
+fn first_selected_item(
+    layout: &Rows,
+    items: &[Entity],
+    selection: &SelectionValue,
+) -> Option<usize> {
+    items
+        .iter()
+        .enumerate()
+        .position(|(index, item)| selection.is_selected(*item) && !layout.is_header(index))
 }
 
 /// Scrolls the area around a list just far enough to show row `index` and its focus ring.
@@ -980,12 +1066,17 @@ fn scroll_to_tabbed_row(
     scroll_to_row(view, &layout, index, items.len(), &views, &mut commands);
 }
 
-/// Makes the first selected item (else the first item) the active row when the list gets the focus.
+/// Makes the first selected item row (else the first item row) the active row when the list gets
+/// the focus.
 ///
 /// Reads [`InputFocus`], not `FocusGained`: Bevy sends that after layout, a frame late.
 fn activate_on_focus(
     focus: Res<InputFocus>,
-    mut lists: Query<&mut VirtualListState>,
+    mut lists: Query<(
+        &VirtualList,
+        Option<&VirtualListHeaders>,
+        &mut VirtualListState,
+    )>,
     selections: SelectionParam,
 ) {
     if !focus.is_changed() {
@@ -994,7 +1085,7 @@ fn activate_on_focus(
     let Some(list) = focus.get() else {
         return;
     };
-    let Ok(mut state) = lists.get_mut(list) else {
+    let Ok((virtual_list, headers, mut state)) = lists.get_mut(list) else {
         return;
     };
     if state.active.is_some() {
@@ -1003,13 +1094,11 @@ fn activate_on_focus(
     let Some((_, items)) = selections.get_item_values(list) else {
         return;
     };
-    if items.is_empty() {
-        return;
-    }
-    let first_selected = selections
+    let layout = Rows::new(*virtual_list, headers);
+    state.active = selections
         .get(list)
-        .and_then(|selection| items.iter().position(|item| selection.is_selected(item)));
-    state.active = Some(first_selected.unwrap_or(0));
+        .and_then(|selection| first_selected_item(&layout, items, selection))
+        .or_else(|| layout.item_from(0, items.len()));
 }
 
 /// Clears the active row when the list loses the focus.
@@ -1267,6 +1356,24 @@ mod tests {
         }
         let (top, row_height) = walked[count - 1];
         assert!((rows.content_height(count) - (top + row_height)).abs() < 8.0);
+    }
+
+    #[test]
+    fn the_item_row_lookups_match_a_walk_over_every_set_of_headers() {
+        let list = VirtualList::new(height(20.0));
+        let count = 7;
+        for set in 0..1_usize << count {
+            let indices: Vec<usize> = (0..count).filter(|index| set & (1 << index) != 0).collect();
+            let headers = headers(&indices);
+            let rows = rows(list, Some(&headers));
+            for index in 0..count {
+                let after = (index..count).find(|row| !rows.is_header(*row));
+                let before = (0..=index).rev().find(|row| !rows.is_header(*row));
+                assert_eq!(rows.item_from(index, count), after, "{indices:?} {index}");
+                assert_eq!(rows.item_to(index), before, "{indices:?} {index}");
+                assert_eq!(rows.nearest_item(index, count), after.or(before));
+            }
+        }
     }
 
     #[test]
