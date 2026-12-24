@@ -13,6 +13,7 @@ use bevy::math::FloatOrd;
 use bevy::picking::pointer::{PointerButton, PointerId};
 use bevy::prelude::*;
 use bevy::ui::FixedNode;
+use bevy::ui_widgets::Scrollbar;
 
 use super::{max_scroll, scroll_by};
 use crate::text_field::TextScroller;
@@ -75,7 +76,8 @@ enum PanTarget {
     /// The front-most scroll area under the finger, or the innermost one nested in it.
     Area(Entity),
     /// The finger went down on a slider, a stepper or a scroll bar, which keeps the drag: for
-    /// a whole press only when it is inside the area that would pan, or in front of it.
+    /// a whole press only when it is inside the area that would pan, or in front of it, and it
+    /// is not a slider or stepper in a flinging area.
     OwnDrag(Entity),
 }
 
@@ -118,6 +120,20 @@ struct OwnDragNode {
     node: Entity,
     widget: Entity,
     rank: HitRank,
+    /// A slider or stepper in a flinging area: the touch only stops the fling.
+    yields: bool,
+    /// The flings the touch stops while the widget keeps the drag: those around what a scroll
+    /// bar scrolls.
+    stops: Vec<Entity>,
+}
+
+/// The flinging areas a node of a press is concerned with.
+#[derive(Debug, Default)]
+struct Flings {
+    /// The area around the node, unless it is a scroll bar's.
+    area: Option<Entity>,
+    /// Those flinging around `area`, or around what the scroll bar scrolls, innermost first.
+    flinging: Vec<Entity>,
 }
 
 impl Pan {
@@ -139,19 +155,34 @@ impl Pan {
         node: Entity,
         found: PanTarget,
         rank: HitRank,
-        flinging: Vec<Entity>,
+        flings: Flings,
         hierarchy: &Query<(Option<&ChildOf>, Has<FixedNode>)>,
     ) {
         self.pressed.push(node);
         match found {
             PanTarget::Nothing => return,
             PanTarget::OwnDrag(widget) => {
-                self.own_drags.push(OwnDragNode { node, widget, rank });
+                let Flings { area, mut flinging } = flings;
+                let yields = area.is_some() && !flinging.is_empty();
+                if let Some(area) = area.filter(|_| yields) {
+                    self.under.push(UnderFinger {
+                        area,
+                        rank,
+                        flinging: std::mem::take(&mut flinging),
+                    });
+                }
+                self.own_drags.push(OwnDragNode {
+                    node,
+                    widget,
+                    rank,
+                    yields,
+                    stops: flinging,
+                });
             }
             PanTarget::Area(area) => self.under.push(UnderFinger {
                 area,
                 rank,
-                flinging,
+                flinging: flings.flinging,
             }),
         }
         self.target = self.resolve(hierarchy);
@@ -176,7 +207,7 @@ impl Pan {
     }
 
     /// The area the nodes gathered so far pan, unless a widget inside it or in front of it keeps
-    /// the drag. One behind it, outside it, does not.
+    /// the drag. One behind it, outside it, does not, nor one that yields to a fling.
     fn resolve(&self, hierarchy: &Query<(Option<&ChildOf>, Has<FixedNode>)>) -> PanTarget {
         let PanTarget::Area(area) = target_area(&self.under, hierarchy) else {
             return PanTarget::Nothing;
@@ -192,19 +223,17 @@ impl Pan {
         };
         self.own_drags
             .iter()
-            .find(|own| own.rank <= front || inside(hierarchy, own.node, area))
+            .find(|own| !own.yields && (own.rank <= front || inside(hierarchy, own.node, area)))
             .map_or(PanTarget::Area(area), |own| PanTarget::OwnDrag(own.widget))
     }
 
     /// The offers to the widgets seen through the area being panned to give up the finger.
     fn offers(&self, pointer: PointerId) -> impl Iterator<Item = DragTaken> {
-        self.own_drags
-            .iter()
-            .map(move |&OwnDragNode { node, widget, .. }| DragTaken {
-                entity: widget,
-                node,
-                pointer,
-            })
+        self.own_drags.iter().map(move |own| DragTaken {
+            entity: own.widget,
+            node: own.node,
+            pointer,
+        })
     }
 }
 
@@ -267,7 +296,9 @@ pub(super) fn forget_pointer(
 /// so the lift neither activates nor picks anything.
 ///
 /// A finger that goes down on an [`OwnsTouchDrag`] node inside that area, or in front of it,
-/// keeps its own drag and does not pan. One seen through the area gets a [`DragTaken`].
+/// keeps its own drag and does not pan. One seen through the area gets a [`DragTaken`], as does
+/// a slider or stepper in a flinging area: the touch only stops the fling. A scroll bar keeps
+/// its drag and stops the flings around what it scrolls.
 pub(super) fn pan_with_finger(
     t: On<MouseEvent>,
     mut pans: ResMut<TouchPans>,
@@ -275,6 +306,7 @@ pub(super) fn pan_with_finger(
     own_drag: Query<(), With<OwnsTouchDrag>>,
     mut scrolled: Query<(&mut ScrollPosition, &ComputedNode, &Node)>,
     flinging: Query<(), With<Fling>>,
+    bars: Query<&Scrollbar>,
     cameras: Query<&Camera>,
     time: Res<Time>,
     mut texts: TextScroller,
@@ -288,11 +320,24 @@ pub(super) fn pan_with_finger(
     match event.kind {
         MouseKind::Pressed(PointerButton::Primary) => {
             let found = find_pan_target(event.entity, &hierarchy, &own_drag, &scrolled, &texts);
-            let caught = match found {
-                PanTarget::Area(area) => flinging_around(area, &hierarchy, &flinging),
-                PanTarget::Nothing | PanTarget::OwnDrag(_) => Vec::new(),
+            let (area, scrolled_by) = match found {
+                PanTarget::Area(area) => (Some(area), Some(area)),
+                PanTarget::OwnDrag(widget) => bars.get(widget).map_or_else(
+                    |_| {
+                        let area = area_around(widget, &hierarchy, &own_drag, &scrolled, &texts);
+                        (area, area)
+                    },
+                    |bar| (None, Some(bar.target)),
+                ),
+                PanTarget::Nothing => (None, None),
             };
-            if !caught.is_empty() {
+            let flings = Flings {
+                area,
+                flinging: scrolled_by.map_or_else(Vec::new, |scrolled| {
+                    flinging_around(scrolled, &hierarchy, &flinging)
+                }),
+            };
+            if !flings.flinging.is_empty() {
                 pans.on_fling.push(event.pointer);
             }
             let pan = pans.pans.entry(event.pointer).or_default();
@@ -309,7 +354,7 @@ pub(super) fn pan_with_finger(
                 event.entity,
                 found,
                 (Reverse(order), FloatOrd(depth)),
-                caught,
+                flings,
                 &hierarchy,
             );
         }
@@ -580,6 +625,8 @@ fn step_text_fling(
 /// Stops the flings of the area a finger's press resolves to and of the areas around it, and
 /// ends the press under the finger, so its lift activates nothing; as on iOS. Runs after the
 /// frame's pointer events, so the whole press is gathered and `Pressed` is inserted.
+///
+/// A scroll bar that keeps the drag stops its flings and ends no press.
 pub(super) fn catch_flings(
     mut pans: ResMut<TouchPans>,
     hierarchy: Query<(Option<&ChildOf>, Has<FixedNode>)>,
@@ -590,6 +637,12 @@ pub(super) fn catch_flings(
         let Some(pan) = pans.get(&pointer) else {
             continue;
         };
+        // A bar seen through the panned area stops nothing of its own.
+        if !matches!(pan.target, PanTarget::Area(_)) {
+            for &area in pan.own_drags.iter().flat_map(|own| &own.stops) {
+                commands.entity(area).try_remove::<Fling>();
+            }
+        }
         let Some(caught) = pan.caught() else {
             continue;
         };
@@ -622,6 +675,22 @@ fn flinging_around(
         current = parent.filter(|_| !fixed).map(ChildOf::parent);
     }
     found
+}
+
+/// The area around a slider or stepper, unless a fixed node cuts it off.
+fn area_around(
+    widget: Entity,
+    hierarchy: &Query<(Option<&ChildOf>, Has<FixedNode>)>,
+    own_drag: &Query<(), With<OwnsTouchDrag>>,
+    scrolled: &Query<(&mut ScrollPosition, &ComputedNode, &Node)>,
+    texts: &TextScroller,
+) -> Option<Entity> {
+    let (parent, fixed) = hierarchy.get(widget).ok()?;
+    let parent = parent.filter(|_| !fixed)?.parent();
+    match find_pan_target(parent, hierarchy, own_drag, scrolled, texts) {
+        PanTarget::Area(area) => Some(area),
+        PanTarget::Nothing | PanTarget::OwnDrag(_) => None,
+    }
 }
 
 /// What a finger that went down on `entity` pans.
