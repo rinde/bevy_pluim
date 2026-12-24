@@ -2115,9 +2115,21 @@ fn another_button_leaves_a_held_scroll_thumb_pressed() {
 /// Ten thousand rows of 28 px.
 const LONG_LIST_LENGTH: f32 = 280_000.0;
 
+fn thumb_of(app: &App, bar: Entity) -> Entity {
+    let world = app.world();
+    world
+        .get::<Children>(bar)
+        .unwrap()
+        .iter()
+        .find(|child| world.get::<ScrollbarThumb>(*child).is_some())
+        .unwrap()
+}
+
 fn thumb_size(app: &App, bar: Entity) -> Vec2 {
-    let thumb = app.world().get::<Children>(bar).unwrap()[0];
-    app.world().get::<ComputedNode>(thumb).unwrap().size()
+    app.world()
+        .get::<ComputedNode>(thumb_of(app, bar))
+        .unwrap()
+        .size()
 }
 
 #[test]
@@ -2152,13 +2164,7 @@ fn the_thumb_of_a_long_combo_popup_is_long_enough_to_grab() {
     app.world_mut().entity_mut(combo).insert(ComboState::Open);
     settle_frames(&mut app);
     let list = app.world().get::<ComboRefs>(combo).unwrap().list();
-    let bar = app
-        .world_mut()
-        .query::<(Entity, &Scrollbar)>()
-        .iter(app.world())
-        .find(|(_, bar)| bar.target == list)
-        .map(|(entity, _)| entity)
-        .unwrap();
+    let bar = popup_bar_of(&app, list);
     lay_out(
         &mut app,
         list,
@@ -2168,6 +2174,115 @@ fn the_thumb_of_a_long_combo_popup_is_long_enough_to_grab() {
     lay_out(&mut app, bar, Vec2::new(10.0, 200.0), Vec2::ZERO);
     app.update();
     assert_eq!(thumb_size(&app, bar), Vec2::new(10.0, 24.0));
+}
+
+fn popup_bar_of(app: &App, list: Entity) -> Entity {
+    let world = app.world();
+    world
+        .get::<Children>(list)
+        .unwrap()
+        .iter()
+        .find(|child| world.get::<ScrollBar>(*child).is_some())
+        .unwrap()
+}
+
+/// An open combo's list, laid out 100 px high with a 1 px border, with the bar and thumb of it.
+fn bordered_popup(rows_height: f32) -> (App, Entity, Entity, Entity) {
+    let mut app = wheel_app();
+    app.world_mut().spawn((Window::default(), PrimaryWindow));
+    let root = app.world_mut().spawn(Node::default()).id();
+    let combo = app
+        .world_mut()
+        .spawn((
+            Combo,
+            Selection::builder()
+                .zero_or_one()
+                .build_with_items([Item::new("a".to_string())]),
+            ChildOf(root),
+        ))
+        .id();
+    settle_frames(&mut app);
+    app.world_mut().entity_mut(combo).insert(ComboState::Open);
+    settle_frames(&mut app);
+    let list = app.world().get::<ComboRefs>(combo).unwrap().list();
+    let bar = popup_bar_of(&app, list);
+    let thumb = thumb_of(&app, bar);
+    app.world_mut().entity_mut(list).insert(ComputedNode {
+        size: Vec2::splat(100.0),
+        content_size: Vec2::new(98.0, rows_height),
+        border: BorderRect::all(1.0),
+        inverse_scale_factor: 1.0,
+        ..default()
+    });
+    lay_out(&mut app, bar, Vec2::new(10.0, 98.0), Vec2::ZERO);
+    settle_frames(&mut app);
+    (app, list, bar, thumb)
+}
+
+#[test]
+fn dragging_the_thumb_of_a_bordered_popup_reaches_the_end() {
+    for rows_height in [99.0, 300.0] {
+        let (mut app, list, _, thumb) = bordered_popup(rows_height);
+        let mouse = PointerId::Mouse;
+        let primary = PointerButton::Primary;
+        let end = Vec2::new(0.0, 500.0);
+        real_input(
+            &mut app,
+            mouse,
+            thumb,
+            Vec2::ZERO,
+            PointerAction::Press(primary),
+        );
+        real_input(
+            &mut app,
+            mouse,
+            thumb,
+            end,
+            PointerAction::Move { delta: end },
+        );
+        real_input(&mut app, mouse, thumb, end, PointerAction::Release(primary));
+        settle_frames(&mut app);
+
+        // Rows, plus both borders, less the outer height.
+        assert_eq!(scroll_of(&app, list).y, rows_height + 2.0 - 100.0);
+    }
+}
+
+#[test]
+fn a_track_click_of_a_bordered_popup_pages_to_the_end() {
+    let (mut app, list, bar, _) = bordered_popup(150.0);
+    // Near the lower end of the track, around the origin.
+    real_input(
+        &mut app,
+        PointerId::Mouse,
+        bar,
+        Vec2::new(0.0, 45.0),
+        PointerAction::Press(PointerButton::Primary),
+    );
+    settle_frames(&mut app);
+    assert_eq!(scroll_of(&app, list).y, 52.0);
+}
+
+#[test]
+fn the_thumb_of_a_popup_follows_a_list_scrolled_without_it() {
+    let (mut app, list, bar, thumb) = bordered_popup(300.0);
+    let top = app
+        .world()
+        .get::<UiGlobalTransform>(thumb)
+        .unwrap()
+        .translation;
+    app.world_mut().get_mut::<ScrollPosition>(list).unwrap().y = 202.0;
+    settle_frames(&mut app);
+    let size = thumb_size(&app, bar);
+    let bottom = app
+        .world()
+        .get::<UiGlobalTransform>(thumb)
+        .unwrap()
+        .translation;
+    assert!(
+        (bottom.y - top.y - (98.0 - size.y)).abs() < 0.01,
+        "{bottom} {top}"
+    );
 }
 
 #[test]

@@ -36,7 +36,7 @@ use keys::{scroll_with_keys, sync_scroll_stops};
 
 pub(crate) use pan::{DragTaken, Fling, OwnsTouchDrag, TouchPans, step_flings};
 use pan::{catch_flings, close_presses, forget_pointer, pan_with_finger, send_taken_drags};
-pub(crate) use popup_bar::{PopupScrollBar, overlay_scroll_bar, popup_scroll_bar};
+pub(crate) use popup_bar::{PopupScrollBar, overlay_scroll_bar, popup_scroll_bar, scroll_stand_in};
 use popup_bar::{
     place_popup_scroll_bars, theme_new_overlay_scroll_bars, theme_overlay_scroll_bars,
 };
@@ -715,10 +715,15 @@ fn scroll_by(
 /// The largest scroll position of `computed` that layout allows, in logical pixels.
 // `content_size` omits the borders: dropping them here stops short of the end.
 pub(crate) fn max_scroll(computed: &ComputedNode) -> Vec2 {
+    (overflow(computed) * computed.inverse_scale_factor()).max(Vec2::ZERO)
+}
+
+/// How far the contents run past `computed` inside its borders, in physical pixels; negative
+/// while they fit.
+fn overflow(computed: &ComputedNode) -> Vec2 {
     let size = computed.size();
     let border = computed.border.min_inset + computed.border.max_inset;
-    let overflow = computed.content_size() + computed.scrollbar_size.min(size) + border - size;
-    (overflow * computed.inverse_scale_factor()).max(Vec2::ZERO)
+    computed.content_size() + computed.scrollbar_size.min(size) + border - size
 }
 
 /// Buffers [`update_scroll_position`] keeps between frames.
