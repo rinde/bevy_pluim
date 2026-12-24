@@ -87,7 +87,7 @@ fn a_secondary_press_does_not_show_a_push_button_pressed() {
     let (mut app, [push, _]) = buttons(true);
     let colors = DEFAULT_LIGHT_THEME_COLORS;
     press_with(&mut app, push, PointerButton::Secondary, PointerId::Mouse);
-    assert_ne!(background(&app, push), colors.selected_hovered_item);
+    assert_ne!(background(&app, push), colors.pressed_background);
     assert_eq!(background(&app, push), colors.hovered_item);
 }
 

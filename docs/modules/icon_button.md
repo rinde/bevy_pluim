@@ -10,7 +10,7 @@ Cross-cutting design: [pointer, touch and buttons](../design/pointer-and-buttons
 
 - `IconButton::new(handle, name, size)`: a borderless `Button` of control radius with an `Icon` child (`IconButtonRefs`). An app observes `Activate`.
 - Sizes: `Regular` 44 px (22 px icon), `Small` 30 px (16 px), `Large` 54 px (24 px). Small icons are secondary text until hovered.
-- A pressed button that is not disabled shows `selected_hovered_item` with a `TextPrimary` icon (`Warning` keeps its own colors).
+- A pressed button that is not disabled shows `pressed_background` with a `TextPrimary` icon (`Warning` keeps its own colors).
 - `name` is the accessible label; a system keeps it, as Bevy clears a text-less button's label on add.
 - Inserting `IconButton` again swaps icon, name or size.
 - `IconButton` inserts a `Tooltip` with its name.

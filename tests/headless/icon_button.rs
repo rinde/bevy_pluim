@@ -180,7 +180,7 @@ fn a_pressed_toggle_that_is_on_looks_pressed_on_both_buttons() {
     app.update();
     let label = app.world().get::<PushButtonRefs>(push).unwrap().label();
     for button in [push, icon] {
-        assert_eq!(background(&app, button), colors.selected_hovered_item);
+        assert_eq!(background(&app, button), colors.pressed_background);
     }
     assert_eq!(
         app.world().get::<TextColor>(label).unwrap().0,
@@ -363,7 +363,7 @@ fn an_icon_button_shows_the_hover_color_under_the_pointer_and_the_press_color_wh
     assert_eq!(background(&app, button), colors.hovered_item);
 
     press(&mut app, button);
-    assert_eq!(background(&app, button), colors.selected_hovered_item);
+    assert_eq!(background(&app, button), colors.pressed_background);
 
     click_and_release(&mut app, button);
     assert_eq!(background(&app, button), colors.hovered_item);

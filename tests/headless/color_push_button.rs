@@ -118,7 +118,7 @@ fn a_color_push_button_is_colored_while_hovered_and_pressed() {
     pointer_over_or_out(&mut app, button, true);
     assert_eq!(background(&app, button), colors.hovered_item);
     press(&mut app, button);
-    assert_eq!(background(&app, button), colors.selected_hovered_item);
+    assert_eq!(background(&app, button), colors.pressed_background);
     click_and_release(&mut app, button);
     assert_eq!(background(&app, button), colors.hovered_item);
     pointer_over_or_out(&mut app, button, false);

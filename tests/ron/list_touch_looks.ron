@@ -8,7 +8,7 @@
         Check(Component(
             target: Within(Name("one-or-more list"), Role(role: ListItem, label: "Canada")),
             path: "BackgroundColor.0",
-            is: Eq(Srgba((red:0.23137255,green:0.50980395,blue:0.9647059,alpha:1.0))),
+            is: Eq(Srgba((red:0.972549,green:0.84313726,blue:0.6431373,alpha:1.0))),
         )),
         TouchMove(to: Screen((1100.0, 700.0)), finger: 0),
         TouchUp(finger: 0),
@@ -24,7 +24,7 @@
         Check(Component(
             target: Within(Name("one-or-more list"), Role(role: ListItem, label: "Canada")),
             path: "BackgroundColor.0",
-            is: Eq(Srgba((red:0.23137255,green:0.50980395,blue:0.9647059,alpha:1.0))),
+            is: Eq(Srgba((red:0.972549,green:0.84313726,blue:0.6431373,alpha:1.0))),
         )),
         TouchTap(Within(Name("one-or-more list"), Role(role: ListItem, label: "Canada"))),
         Wait(2),

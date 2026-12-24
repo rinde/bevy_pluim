@@ -17,6 +17,7 @@ Cross-cutting design: [lists and selection](../design/lists-and-selection.md), [
 - While focused it keeps arrow, Home, End and page keys from bubbling on, but lets those of a focused descendant (a button in a row) past ([directional navigation](../design/keyboard-focus.md#directional-navigation-is-the-apps)).
 - A list does not scroll and has no maximum height, by design: put it in a `ScrollArea` with a `max_height`, which grows with the rows up to it and then scrolls.
 - A `List` spawns a view per item; use a [`VirtualList`](virtual_list.md) for long lists.
+- Look of a selected row: a joined row (every `CornerStyle` but `Separated`, so combo popups too) is filled with the amber `selected_item`, `selected_hovered_item` while hovered, with `text_primary`; a hovered row that is not selected is the blue `hovered_item`. A `Separated` one has `hovered_selected_item` and a `selection_ring` border, hovered or not.
 - Look when disabled (see [disabled](disabled.md#look)): a disabled row, and every row of a disabled list, has `text_disabled` label and note and no hover or pressed look. A selected one is filled with `hovered_selected_item` and keeps its border. Header rows are no entries and do not change, and a custom view draws its own contents.
 - A row the user picks or lets go triggers [`SelectionPicked`](../design/lists-and-selection.md#the-users-picks).
 
