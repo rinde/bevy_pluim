@@ -923,6 +923,7 @@ impl PopupPlacement<'_, '_> {
             PopupKind::Popover => (popup_size.x, POPOVER_GAP),
             PopupKind::List | PopupKind::Filter => (button_size.x, 0.0),
         };
+        let as_wide_as_button = matches!(parts.kind, PopupKind::List | PopupKind::Filter);
         let (left, fit) = if let Ok(&AtPoint(point)) = self.points.get(parts.popup) {
             let size = Vec2::new(popup_size.x, full_height);
             let fit = fit_at_point(point, Vec2::ZERO, size, target);
@@ -934,9 +935,15 @@ impl PopupPlacement<'_, '_> {
                 },
             )
         } else {
+            // The layout that sized the popup may predate its `min_width`.
+            let laid_out_width = if as_wide_as_button {
+                popup_size.x.max(button_size.x)
+            } else {
+                popup_size.x
+            };
             let left = keep_in_window_x(
                 button_center.x - width / 2.0,
-                popup_size.x,
+                laid_out_width,
                 target.x,
                 WINDOW_MARGIN,
             );
@@ -956,14 +963,13 @@ impl PopupPlacement<'_, '_> {
         } else {
             fit.max_height
         });
-        // The filter popup is as wide as its button at least and scrolls in its list.
-        let filter = parts.kind == PopupKind::Filter;
-        let min_width = if filter {
+        let min_width = if as_wide_as_button {
             Val::Px(button_size.x)
         } else {
             node.min_width
         };
-        let overflow_y = if filter {
+        // The filter popup scrolls in its list.
+        let overflow_y = if parts.kind == PopupKind::Filter {
             node.overflow.y
         } else {
             OverflowAxis::Scroll

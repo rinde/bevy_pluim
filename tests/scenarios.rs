@@ -57,7 +57,7 @@ use bevy_pluim::kbd::Kbd;
 use bevy_pluim::label::Label;
 use bevy_pluim::light_dark_toggle::{LightDarkToggle, ThemePreference};
 use bevy_pluim::link::Link;
-use bevy_pluim::list::{ItemHeader, ItemViewCreator, ItemViewSpawner, List, ListLayout};
+use bevy_pluim::list::{ItemHeader, ItemView, ItemViewCreator, ItemViewSpawner, List, ListLayout};
 use bevy_pluim::numeric_stepper::{NumericStepper, Value};
 use bevy_pluim::panel::{Panel, PanelRefs};
 use bevy_pluim::pill::Pill;
@@ -2008,10 +2008,7 @@ fn clicking_items_changes_what_selected_reports_in_a_scenario() {
     let first_list = || Target::nth(0, Target::component::<List>());
     let second_item_of_first_list = Target::nth(
         1,
-        Target::within(
-            first_list(),
-            Target::component::<bevy_pluim::list::ItemView>(),
-        ),
+        Target::within(first_list(), Target::component::<ItemView>()),
     );
     let selected = |of: Target, items: &[&str]| {
         Step::check(Check::app(WidgetsCheck::Selected {
@@ -2665,10 +2662,7 @@ fn a_swatch_picked_under_the_pointer_keeps_its_hover_highlight_in_a_window_and_i
     let swatch = || {
         Target::nth(
             0,
-            Target::within(
-                Target::name("palette"),
-                Target::component::<bevy_pluim::list::ItemView>(),
-            ),
+            Target::within(Target::name("palette"), Target::component::<ItemView>()),
         )
     };
     let scenario = Scenario::new("pick the first swatch")
@@ -2680,10 +2674,7 @@ fn a_swatch_picked_under_the_pointer_keeps_its_hover_highlight_in_a_window_and_i
 
         let world = app.world();
         let view = resolve(world, &swatch()).unwrap().widget.unwrap();
-        let item = world
-            .get::<bevy_pluim::list::ItemView>(view)
-            .unwrap()
-            .item();
+        let item = world.get::<ItemView>(view).unwrap().item();
         let color = world.get::<Item<Color>>(item).unwrap().data;
         let square = *world.get::<Children>(view).unwrap().first().unwrap();
         let border = world.get::<BorderColor>(square).unwrap().top;
@@ -4778,7 +4769,7 @@ fn a_horizontal_list_in_a_narrow_parent_keeps_the_content_width_of_its_rows() {
     }
     let rows: Vec<Entity> = app
         .world_mut()
-        .query_filtered::<Entity, With<bevy_pluim::list::ItemView>>()
+        .query_filtered::<Entity, With<ItemView>>()
         .iter(app.world())
         .collect();
     assert_eq!(rows.len(), 10);
@@ -5486,10 +5477,7 @@ fn the_overview_scroll_area_page_has_rows_and_visible_scroll_bars() {
     settle(&mut app);
     settle(&mut app);
     let world = app.world_mut();
-    let views = world
-        .query::<&bevy_pluim::list::ItemView>()
-        .iter(world)
-        .count();
+    let views = world.query::<&ItemView>().iter(world).count();
     assert_eq!(views, 40, "two lists of 20 rows");
     let shown = world
         .query::<(&bevy_pluim::scroll_area::ScrollBar, &Visibility)>()
@@ -5763,6 +5751,163 @@ enum ComboKind {
     Plain,
     Filter,
     Palette,
+}
+
+/// A [`Combo`] `left` pixels into an 800 pixel wide window.
+struct SizedCombo {
+    app: App,
+    combo: Entity,
+    list: Entity,
+    button: Entity,
+}
+
+impl SizedCombo {
+    fn open<const N: usize>(left: f32, width: f32, options: [&'static str; N]) -> Self {
+        let mut app = widgets_app();
+        let root = spawn_camera_and_root(app.world_mut());
+        let world = app.world_mut();
+        let (window, mut primary) = world
+            .query_filtered::<(Entity, &mut Window), With<PrimaryWindow>>()
+            .single_mut(world)
+            .unwrap();
+        primary.resolution.set(800.0, 600.0);
+        world.write_message(WindowResized {
+            window,
+            width: 800.0,
+            height: 600.0,
+        });
+        let combo = world
+            .spawn((
+                Combo,
+                Node {
+                    margin: UiRect::left(px(left)),
+                    width: px(width),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+                Selection::builder()
+                    .zero_or_one()
+                    .build_with_items(options.map(|option| Item::new(option.to_string()))),
+                ChildOf(root),
+            ))
+            .id();
+        app.update();
+        app.update();
+        let refs = *app.world().get::<ComboRefs>(combo).unwrap();
+        let mut scene = Self {
+            app,
+            combo,
+            list: refs.list(),
+            button: refs.button(),
+        };
+        scene
+            .app
+            .world_mut()
+            .entity_mut(combo)
+            .insert(ComboState::Open);
+        scene.settle();
+        scene
+    }
+
+    fn settle(&mut self) {
+        for _ in 0..4 {
+            self.app.update();
+        }
+    }
+
+    fn set_width(&mut self, width: f32) {
+        let mut node = self.app.world_mut().get_mut::<Node>(self.combo).unwrap();
+        node.width = px(width);
+        self.settle();
+    }
+
+    /// The left and right of a node in logical pixels.
+    fn sides(&self, node: Entity) -> (f32, f32) {
+        let world = self.app.world();
+        let computed = world.get::<ComputedNode>(node).unwrap();
+        let center = world.get::<UiGlobalTransform>(node).unwrap().translation.x;
+        let half = computed.size().x / 2.0;
+        let scale = computed.inverse_scale_factor();
+        ((center - half) * scale, (center + half) * scale)
+    }
+
+    fn width(&self, node: Entity) -> f32 {
+        let (left, right) = self.sides(node);
+        right - left
+    }
+
+    fn rows(&self) -> Vec<Entity> {
+        let world = self.app.world();
+        world
+            .get::<Children>(self.list)
+            .unwrap()
+            .iter()
+            .filter(|child| world.get::<ItemView>(*child).is_some())
+            .collect()
+    }
+
+    fn assert_rows_fill_the_popup(&self) {
+        let computed = self.app.world().get::<ComputedNode>(self.list).unwrap();
+        let insets = (computed.border.min_inset.x
+            + computed.border.max_inset.x
+            + computed.padding.min_inset.x
+            + computed.padding.max_inset.x)
+            * computed.inverse_scale_factor();
+        let inner = self.width(self.list) - insets;
+        let rows = self.rows();
+        assert!(!rows.is_empty());
+        for row in rows {
+            let width = self.width(row);
+            assert!((width - inner).abs() < 1.0, "row {width} of {inner}");
+        }
+    }
+}
+
+#[test]
+fn a_combo_popup_with_short_options_is_as_wide_as_its_button() {
+    let scene = SizedCombo::open(20.0, 200.0, ["a", "b", "c"]);
+    assert_eq!(scene.sides(scene.list), scene.sides(scene.button));
+    scene.assert_rows_fill_the_popup();
+}
+
+#[test]
+fn a_combo_popup_with_a_long_option_is_wider_than_its_button() {
+    let long = "An option far too long to fit under a narrow button";
+    let scene = SizedCombo::open(20.0, 100.0, ["a", long]);
+    let (popup, button) = (scene.sides(scene.list), scene.sides(scene.button));
+    assert!(popup.1 - popup.0 > 200.0, "popup: {popup:?}");
+    assert!((popup.0 - button.0).abs() < 1.0, "{popup:?} {button:?}");
+    scene.assert_rows_fill_the_popup();
+}
+
+#[test]
+fn a_combo_popup_as_wide_as_its_button_stays_inside_the_window_at_the_right_edge() {
+    let scene = SizedCombo::open(600.0, 200.0, ["a", "b", "c"]);
+    let (left, right) = scene.sides(scene.list);
+    assert!((right - left - 200.0).abs() < 1.0, "{left} {right}");
+    assert!(right <= 790.5 && left >= 10.0, "{left} {right}");
+}
+
+#[test]
+fn a_combo_popup_widening_at_the_right_edge_never_leaves_the_window() {
+    let mut scene = SizedCombo::open(600.0, 100.0, ["a", "b", "c"]);
+    let mut node = scene.app.world_mut().get_mut::<Node>(scene.combo).unwrap();
+    node.width = px(200);
+    for frame in 0..4 {
+        scene.app.update();
+        let (left, right) = scene.sides(scene.list);
+        assert!(right <= 790.5, "frame {frame}: {left} {right}");
+    }
+}
+
+#[test]
+fn an_open_combo_popup_follows_the_width_of_its_button() {
+    let mut scene = SizedCombo::open(20.0, 200.0, ["a", "b", "c"]);
+    for width in [320.0, 120.0] {
+        scene.set_width(width);
+        assert!((scene.width(scene.list) - width).abs() < 1.0, "{width}");
+        scene.assert_rows_fill_the_popup();
+    }
 }
 
 /// A combo `top` pixels down the root, in a window `window_height` high.
@@ -6176,11 +6321,7 @@ fn item_views(app: &App, list: Entity) -> Vec<Entity> {
         .map_or_default(|children| {
             children
                 .iter()
-                .filter(|child| {
-                    app.world()
-                        .entity(*child)
-                        .contains::<bevy_pluim::list::ItemView>()
-                })
+                .filter(|child| app.world().entity(*child).contains::<ItemView>())
                 .collect()
         })
 }
