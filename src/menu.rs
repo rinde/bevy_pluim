@@ -8,8 +8,8 @@ use bevy::ecs::world::DeferredWorld;
 use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
-use bevy::ui::{InteractionDisabled, Pressed};
-use bevy::ui_widgets::{Activate, Button};
+use bevy::ui::{InteractionDisabled, Pressed, UiSystems};
+use bevy::ui_widgets::{Activate, Button, ScrollIntoView};
 
 use crate::button::{ButtonState, changes_look};
 use crate::divider::Divider;
@@ -54,6 +54,10 @@ impl Plugin for MenuPlugin {
                 (
                     // After the roving groups have seen the popover show.
                     focus_opened_menus.after(collect_hidden_changes),
+                    // Layout must have capped the popover, or there is nothing to scroll.
+                    scroll_to_opened_focus
+                        .after(focus_opened_menus)
+                        .after(UiSystems::PostLayout),
                     sync_accessibility.in_set(AccessibilitySync),
                 ),
             )
@@ -233,6 +237,10 @@ struct GroupDivider;
 /// Marks an entry whose [`InteractionDisabled`] comes from [`MenuEntry::disabled`].
 #[derive(Component, Debug, Copy, Clone)]
 struct DisabledByEntry;
+
+/// Marks an entry focused on opening, still to be scrolled into view.
+#[derive(Component, Debug, Copy, Clone)]
+struct ScrollOnOpen;
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 enum Slot {
@@ -601,7 +609,15 @@ fn focus_opened_menus(
             .find(|&entry| entries.get(entry) == Ok(false) && !is_hidden(entry, &shown, &parents));
         if let Some(entry) = first {
             focus.set(entry, FocusCause::Navigated);
+            commands.entity(entry).insert(ScrollOnOpen);
         }
+    }
+}
+
+fn scroll_to_opened_focus(entries: Query<Entity, With<ScrollOnOpen>>, mut commands: Commands) {
+    for entity in &entries {
+        commands.entity(entity).remove::<ScrollOnOpen>();
+        commands.trigger(ScrollIntoView { entity });
     }
 }
 
