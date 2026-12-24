@@ -52,6 +52,8 @@ still runs the others, then names the failed ones and exits with an error.
 | `bevy-texts` | 1 000 | Bevy baseline: nodes with `Text`, the same count as `push-buttons` |
 | `bevy-text-children` | 1 000 | Bevy baseline with the buttons' entity structure: a node with a `Text` child each, two entities per button (`push-buttons` has about four) |
 | `push-buttons` | 1 000 | idle `PushButton`s |
+| `labels-idle` | 1 000 | idle `Label`s: the floor `labels-theme-switching` is read against (#1218) |
+| `labels-theme-switching` | 1 000 | the same `Label`s; `Theme::set_mode` switches between `ThemeMode::Light` and `ThemeMode::Dark` every frame, so every label is restyled (#1218) |
 | `bevy-nodes` | 5 000 | Bevy baseline: plain 20 px nodes, the same count as `tooltips` |
 | `tooltips` | 5 000 | idle nodes each with a `Tooltip` (no pointer, so none shows) |
 | `tooltips-hovering` | 5 000 | the same hosts with a fake mouse pointer that rests on one host after another for 45 frames (longer than the 0.5 s delay), so each frame measures hover tracking and each popup's spawn, layout, placement and despawn; read it against `tooltips`; `HoverLock` is covered by `tooltips-scrubbing` |
@@ -96,6 +98,7 @@ still runs the others, then names the failed ones and exits with an error.
 | `segmented-controls-selection-changing` | 500 `SegmentedControl`s | one control's selection re-inserted per frame, the others unrelated (#709) |
 | `palette-combos-idle` | 50 | closed `ColorPaletteCombo`s over the 242 Tailwind colors, nothing changing (#680) |
 | `combos-idle`, `filter-combos-idle` | 500 closed combos of 3 items | idle `Combo`s or `FilterCombo`s (#909) |
+| `combos-theme-switching` | 500 closed combos of 3 items | the `Combo`s of `combos-idle`, the theme switched as in `labels-theme-switching`; read it against `combos-idle` (#1218) |
 | `long-combos-idle` | 50 | closed `Combo`s of 200 options each, nothing changing (#1110) |
 | `long-filter-combos-idle` | 50 | closed `FilterCombo`s of 200 options each, nothing changing (#1111) |
 | `palettes-idle` | 10 | `ColorPalette`s over the 242 Tailwind colors, nothing changing (#909) |
