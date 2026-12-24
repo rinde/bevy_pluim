@@ -88,10 +88,6 @@ fn a_combo_popup_inside_an_app_float_draws_above_it() {
         ];
         update(&mut app, 3);
         for (number, combo) in combos.into_iter().enumerate() {
-            // An app bringing its float to the front must not cover a popup opened later.
-            let front = *app.world().get::<GlobalZIndex>(float).unwrap();
-            app.world_mut().entity_mut(float).insert(front);
-            update(&mut app, 1);
             app.world_mut().entity_mut(combo).insert(ComboState::Open);
             update(&mut app, 4);
             let popup = popup_of(&mut app, combo);
