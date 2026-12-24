@@ -233,16 +233,18 @@ fn tap_held_press(t: On<MouseEvent>, parents: Query<&ChildOf>, mut held: Query<&
 
 /// Gives the input its `TabIndex` back and sets the press's caret edits aside.
 fn release_held_presses(
-    mut held: Query<(&mut HeldPress, &TextFieldRefs)>,
+    mut held: Query<(&mut HeldPress, &TextFieldRefs, Has<InteractionDisabled>)>,
     mut inputs: Query<&mut EditableText>,
     mut commands: Commands,
 ) {
-    for (mut held, refs) in &mut held {
+    for (mut held, refs, disabled) in &mut held {
         if !held.pressing {
             continue;
         }
         held.pressing = false;
-        commands.entity(refs.input).insert(TabIndex(held.tab_index));
+        if !disabled {
+            commands.entity(refs.input).insert(TabIndex(held.tab_index));
+        }
         let Ok(mut editable) = inputs.get_mut(refs.input) else {
             continue;
         };
@@ -269,13 +271,23 @@ fn release_held_presses(
 
 /// Does on the lift of a tap what the press held back.
 fn finish_taps(
-    mut held: Query<(Entity, &mut HeldPress, &TextFieldRefs)>,
+    mut held: Query<(
+        Entity,
+        &mut HeldPress,
+        &TextFieldRefs,
+        Has<InteractionDisabled>,
+    )>,
     mut inputs: Query<&mut EditableText>,
     mut focus: ResMut<InputFocus>,
     mut commands: Commands,
 ) {
-    for (field, mut held, refs) in &mut held {
+    for (field, mut held, refs, disabled) in &mut held {
         if !held.tapped {
+            continue;
+        }
+        // Disabled while the finger rested on it.
+        if disabled {
+            commands.entity(field).remove::<HeldPress>();
             continue;
         }
         if focus.get() != Some(refs.input) {

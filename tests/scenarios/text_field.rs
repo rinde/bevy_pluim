@@ -17,7 +17,7 @@ use bevy::picking::pointer::{
     Location, PointerAction, PointerButton, PointerId, PointerInput, PointerLocation,
 };
 use bevy::prelude::*;
-use bevy::ui::{CalculatedClip, ComputedNode, UiGlobalTransform};
+use bevy::ui::{CalculatedClip, ComputedNode, InteractionDisabled, UiGlobalTransform};
 use bevy::window::PrimaryWindow;
 use bevy_pluim::scroll_area::{ScrollArea, ScrollContents};
 use bevy_pluim::text_field::{
@@ -1326,6 +1326,27 @@ fn a_finger_that_taps_a_text_field_focuses_it_and_places_the_caret_on_the_lift()
     assert_eq!(focused(&app), Some(input));
     run_notes(&mut app, tap_at(center));
     assert_ne!(caret_of(&mut app, "notes"), placed);
+}
+
+#[test]
+fn a_text_field_disabled_under_a_resting_finger_is_not_focused_by_the_lift() {
+    let (mut app, center) = notes_at_the_start();
+    let input = notes_input(&mut app, "notes");
+    let caret = caret_of(&mut app, "notes");
+    let before = focused(&app);
+    run_notes(
+        &mut app,
+        [Step::touch_down(Target::screen(center)), Step::wait(3)],
+    );
+    let notes = entity_named(&mut app, "notes");
+    app.world_mut()
+        .entity_mut(notes)
+        .insert(InteractionDisabled);
+    app.update();
+    lift_finger(&mut app);
+    assert_eq!(focused(&app), before);
+    assert_eq!(caret_of(&mut app, "notes"), caret);
+    assert!(app.world().get::<TabIndex>(input).is_none());
 }
 
 #[test]
