@@ -21,7 +21,8 @@ used), with one limit: exactly `Name::new("UiRoot")` or `TabGroup::new(0)`,
 inserted after the node was spawned as a root, cannot be told apart from what
 `UiRoot` brought and is removed too. A non-modal group of the app directly
 under the root is
-[not supported](keyboard-focus.md#tab-groups-of-the-app). An app should spawn one root, at startup or later; none is not an error.
+[not supported](keyboard-focus.md#tab-groups-of-the-app). An app should spawn
+one root, at startup or later; none is not an error.
 In `Last` of a frame in which a `UiRoot` was added, a system logs an `error!`
 (it does not panic) if there is more than one, so a node attached in the frame
 it was spawned does not count. Two

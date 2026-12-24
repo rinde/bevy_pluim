@@ -42,8 +42,8 @@ of the parent group and as a group of its own), and Tab then loops over a part o
 and never reaches the rest. Put a plain node between the two
 (`root > Node > (Node, TabGroup) > controls`): every control is then listed once, and
 `TabGroup::order` above 0 puts the group after the root's controls. A modal group directly
-under the root works. Both cases are tested in `tests/headless/plugin.rs`; recheck the limit
-when Bevy is upgraded.
+under the root works. `tests/headless/plugin.rs` tests the non-modal group with and without
+the plain node; recheck the limit when Bevy is upgraded.
 
 ## Composite widgets are one tab stop with arrow keys
 
