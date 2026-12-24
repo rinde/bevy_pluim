@@ -9,7 +9,7 @@ use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::ui::{InteractionDisabled, Pressed};
 use bevy::ui_widgets::Activate;
-use bevy_pluim::icon_button::ToggleState;
+use bevy_pluim::icon_button::{ToggleState, Tone};
 use bevy_pluim::push_button::{
     ButtonSize, IconPlacement, NoDefaultHover, PushButton, PushButtonRefs,
 };
@@ -524,4 +524,72 @@ fn no_default_hover_removed_after_spawn_brings_the_hover_colors_back() {
 
     let colors = *app.world().get_resource::<Theme>().unwrap().colors();
     assert_eq!(background(&app, button), colors.pressed_background);
+}
+
+#[test]
+fn a_toned_push_button_keeps_its_tone_through_hover_press_and_a_new_theme() {
+    let mut app = headless_app();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let button = app
+        .world_mut()
+        .spawn((
+            PushButton::from_label("Delete").with_tone(Tone::Danger),
+            ChildOf(root),
+        ))
+        .id();
+    app.update();
+    app.update();
+    let look = |app: &App| {
+        let world = app.world();
+        let label = world.get::<PushButtonRefs>(button).unwrap().label();
+        (
+            background(app, button),
+            world.get::<TextColor>(label).unwrap().0,
+            world.get::<BorderColor>(button).unwrap().top,
+        )
+    };
+
+    let c = DEFAULT_LIGHT_THEME_COLORS;
+    assert_eq!(
+        look(&app),
+        (c.background_primary, c.warning_text, c.warning_border)
+    );
+
+    hover_and_toggle_theme(&mut app, button);
+    let c = DEFAULT_DARK_THEME_COLORS;
+    assert_eq!(
+        look(&app),
+        (c.hovered_item, c.warning_text, c.warning_border)
+    );
+
+    press(&mut app, button);
+    assert_eq!(
+        look(&app),
+        (c.pressed_background, c.text_primary, c.warning_border)
+    );
+
+    app.world_mut()
+        .entity_mut(button)
+        .remove::<Pressed>()
+        .insert((ToggleState(true), InteractionDisabled));
+    app.update();
+    assert_eq!(
+        look(&app),
+        (c.background_primary, c.text_disabled, c.border)
+    );
+
+    app.world_mut()
+        .entity_mut(button)
+        .remove::<InteractionDisabled>();
+    app.update();
+    assert_eq!(look(&app), (c.danger, c.danger_text, c.danger));
+
+    app.world_mut()
+        .entity_mut(button)
+        .remove::<ToggleState>()
+        .insert(PushButton::from_label("Delete"));
+    app.update();
+    app.update();
+    assert_eq!(look(&app).1, c.text_primary);
+    assert_eq!(look(&app).2, c.border);
 }
