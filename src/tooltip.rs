@@ -14,6 +14,7 @@ use bevy::ui_widgets::Activate;
 use crate::context_menu::ContextNodes;
 use crate::float::{Float, UiViewport, below_or_above, keep_in_window_x, z_above};
 use crate::focus::{AccessibilitySync, FocusNode, FocusNodeOf};
+use crate::scroll_area::TouchPans;
 use crate::theme::Theme;
 use crate::{CancelCause, DRAG_THRESHOLD, HoverLock, MouseEvent, MouseKind, end_press};
 
@@ -41,6 +42,7 @@ pub struct TooltipPlugin;
 impl Plugin for TooltipPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<TooltipClaims>()
+            .init_resource::<TouchPans>()
             .add_observer(despawn_popup_with_owner)
             .add_observer(track_touch)
             .add_observer(dismiss_on_activate)
@@ -358,6 +360,7 @@ fn update_tooltips(
     parents: Query<&ChildOf>,
     z_indices: Query<&GlobalZIndex>,
     focus: KeyboardFocus,
+    mut pans: ResMut<TouchPans>,
     mut commands: Commands,
 ) {
     let locked = hover_lock.is_some_and(|lock| lock.0);
@@ -416,6 +419,7 @@ fn update_tooltips(
                 commands.entity(entity).insert(TooltipRef(popup));
                 if let Some(touch) = clock.touch.filter(|_| touched) {
                     commands.entity(popup).insert(TouchPopup);
+                    pans.claim(touch.pointer);
                     end_press(
                         &mut commands,
                         touch.pointer,
@@ -681,6 +685,7 @@ mod tests {
         app.add_plugins(MinimalPlugins)
             .init_resource::<Theme>()
             .init_resource::<TooltipClaims>()
+            .init_resource::<TouchPans>()
             .add_observer(despawn_popup_with_owner)
             .add_observer(track_touch)
             .add_systems(Update, (track_active_tooltips, update_tooltips).chain());
