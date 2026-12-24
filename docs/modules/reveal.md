@@ -10,7 +10,7 @@ Read this before changing `src/reveal.rs`. When the module's behavior changes, u
 - A control shows while its group is hovered (the control included), was tapped by a finger, or `InputFocus` is the group or a descendant. An open combo popup is a descendant and takes focus, so it keeps the control shown.
 - Hiding keeps the layout: only color alpha changes, over `REVEAL_FADE_SECS` (120 ms).
 - During a `NumericStepper` scrub no group becomes hovered; one already hovered stays so while the pointer is on it.
-- Touch: a tap anywhere in a group reveals its controls and the next tap activates one. They stay until a tap outside the group or any mouse press. A tap in a nested group shows the outer ones. A pan, slide-off or canceled touch is no tap.
+- Touch: a tap anywhere in a group reveals its controls and the next tap activates one. They stay until a tap outside the group or any mouse press. A tap in a nested group shows the outer ones. A pan, slide-off or canceled touch is no tap, nor is a long press that shows a [`Tooltip`](tooltip.md) or opens a [`ContextMenu`](context_menu.md): it reveals and hides nothing.
 
 ## Edge cases
 
@@ -20,4 +20,4 @@ Read this before changing `src/reveal.rs`. When the module's behavior changes, u
 
 ## Tests
 
-- `tests/headless/reveal.rs` (`a_reveal_control_*`, `a_hidden_reveal_control_*`, `focus_inside_a_group_*`, `an_open_popup_keeps_its_reveal_control_shown`, `a_theme_change_while_a_reveal_control_*`), unit tests in `src/reveal.rs`, `reveal_touch.ron` (`Reveal` screen). The overview's "Reveal" page.
+- `tests/headless/reveal.rs` (`a_reveal_control_*`, `a_hidden_reveal_control_*`, `focus_inside_a_group_*`, `an_open_popup_keeps_its_reveal_control_shown`, `a_theme_change_while_a_reveal_control_*`, `a_tap_in_a_nested_reveal_group_*`), unit tests in `src/reveal.rs`, `reveal_touch.ron` and `reveal_touch_long_press.ron` (`Reveal` screen). The overview's "Reveal" page.

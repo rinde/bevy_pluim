@@ -1,8 +1,9 @@
 //! `reveal` tests.
 
-use crate::helpers::{background, headless_app, spawn_combo};
+use crate::helpers::{background, click_with, headless_app, spawn_combo};
 use bevy::input_focus::InputFocus;
 use bevy::picking::hover::Hovered;
+use bevy::picking::pointer::PointerId;
 use bevy::prelude::*;
 use bevy::window::{PrimaryWindow, Window};
 use bevy_pluim::combo::ComboState;
@@ -157,4 +158,27 @@ fn a_theme_change_while_a_reveal_control_is_hidden_keeps_it_hidden() {
     reveal_frame(&mut app, 16);
     assert!(alpha(&app, child) < 1e-3);
     assert!(alpha(&app, control) < 1e-3);
+}
+
+#[test]
+fn a_tap_in_a_nested_reveal_group_shows_the_controls_of_the_outer_groups() {
+    let mut app = headless_app();
+    // A fade stalls on a first `update`, whose time delta is zero.
+    app.update();
+    let (outer, outer_control, _) = spawn_reveal(&mut app);
+    let (inner, inner_control, inner_child) = spawn_reveal(&mut app);
+    app.world_mut().entity_mut(inner).insert(ChildOf(outer));
+    let (_, other_control, _) = spawn_reveal(&mut app);
+    reveal_frame(&mut app, 200);
+
+    click_with(
+        &mut app,
+        inner_child,
+        PointerButton::Primary,
+        PointerId::Touch(1),
+    );
+    reveal_frame(&mut app, 200);
+    assert_eq!(background(&app, inner_control), REVEAL_BASE);
+    assert_eq!(background(&app, outer_control), REVEAL_BASE);
+    assert!(alpha(&app, other_control) < 1e-3);
 }

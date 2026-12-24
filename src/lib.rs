@@ -399,7 +399,7 @@ impl MouseEvent {
         matches!(self.pointer, PointerId::Touch(_))
     }
 
-    /// Whether the hover look shows. The one place that tells touch from mouse: a finger never hovers.
+    /// Whether the hover look shows; a finger never hovers, so no look tests for touch itself.
     const fn hovered(&self) -> bool {
         !self.touch() && !matches!(self.kind, MouseKind::Out | MouseKind::Cancel(_))
     }

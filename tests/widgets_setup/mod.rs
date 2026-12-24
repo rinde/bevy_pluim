@@ -3098,6 +3098,11 @@ fn reveal(world: &mut World) {
             ),
         ));
         spawn_theme_button(root);
+        root.spawn((
+            Name::new("reveal hint"),
+            Label::secondary("Hint"),
+            Tooltip::new("Hint tip"),
+        ));
     });
 }
 
@@ -3129,6 +3134,8 @@ fn reveal_group(strip: &mut ChildSpawner, name: &str) {
             group
                 .spawn((
                     Card,
+                    Name::new(format!("{name} card")),
+                    Tooltip::new(format!("{name} tip")),
                     Node {
                         width: px(160),
                         height: px(60),
