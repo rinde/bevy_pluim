@@ -16,7 +16,7 @@ Read this before changing `src/setting_row.rs`. When the module's behavior chang
 ## Edge cases
 
 - `sync_dividers` looks only at new columns, columns whose `Children` changed and the parent of a row whose refs just arrived. Non-row children are skipped.
-- Two inserts in one command flush build one set of parts (AGENTS.md, "Deferred construction decides at run time").
+- Two inserts in one command flush build one set of parts ([deferred construction](../conventions.md#deferred-construction-decides-at-run-time)).
 
 ## Tests and benchmarks
 

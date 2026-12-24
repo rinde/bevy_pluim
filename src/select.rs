@@ -12,10 +12,8 @@ use bevy::ecs::world::DeferredWorld;
 use bevy::prelude::*;
 use bevy::scene::{EmptySceneEffect, Scene, bsn};
 use derive_more::Deref;
-use educe::Educe;
 use itertools::{Either, Itertools};
 use smallvec::{SmallVec, smallvec};
-use strum::EnumIs;
 
 use crate::list::ItemHeader;
 
@@ -410,15 +408,13 @@ type SelectionVec = SmallVec<[Entity; 4]>;
 /// The selected items, and how many may be selected.
 ///
 /// Methods that change it return the new value, or `None` when the change is refused or a no-op.
-#[derive(Debug, Clone, Educe, Eq, PartialEq, EnumIs, Reflect)]
-#[educe(Default)]
+#[derive(Debug, Clone, Eq, PartialEq, Reflect)]
 pub enum SelectionValue {
     /// Exactly one item.
     ///
     /// `One(Entity::PLACEHOLDER)` is the *pending* state; see [`SelectionValue::is_pending`].
     One(Entity),
     /// At most one item.
-    #[educe(Default)]
     ZeroOrOne(Option<Entity>),
     /// At least one item.
     ///
@@ -428,7 +424,37 @@ pub enum SelectionValue {
     ZeroOrMore(SelectionVec),
 }
 
+impl Default for SelectionValue {
+    fn default() -> Self {
+        Self::ZeroOrOne(None)
+    }
+}
+
 impl SelectionValue {
+    /// Whether this is [`One`](Self::One).
+    #[must_use]
+    pub const fn is_one(&self) -> bool {
+        matches!(self, Self::One(_))
+    }
+
+    /// Whether this is [`ZeroOrOne`](Self::ZeroOrOne).
+    #[must_use]
+    pub const fn is_zero_or_one(&self) -> bool {
+        matches!(self, Self::ZeroOrOne(_))
+    }
+
+    /// Whether this is [`OneOrMore`](Self::OneOrMore).
+    #[must_use]
+    pub const fn is_one_or_more(&self) -> bool {
+        matches!(self, Self::OneOrMore(_))
+    }
+
+    /// Whether this is [`ZeroOrMore`](Self::ZeroOrMore).
+    #[must_use]
+    pub const fn is_zero_or_more(&self) -> bool {
+        matches!(self, Self::ZeroOrMore(_))
+    }
+
     /// This value as a [`Selection`] component.
     #[must_use]
     pub const fn into_component(self) -> Selection {
@@ -1607,6 +1633,34 @@ mod tests {
     #[test]
     fn clearing_one_is_refused() {
         assert_eq!(SelectionValue::One(entity(1)).clear(), None);
+    }
+
+    #[test]
+    fn each_variant_query_is_true_for_its_variant_only() {
+        let queries = |v: SelectionValue| {
+            [
+                v.is_one(),
+                v.is_zero_or_one(),
+                v.is_one_or_more(),
+                v.is_zero_or_more(),
+            ]
+        };
+        assert_eq!(
+            queries(SelectionValue::One(entity(1))),
+            [true, false, false, false]
+        );
+        assert_eq!(
+            queries(SelectionValue::ZeroOrOne(None)),
+            [false, true, false, false]
+        );
+        assert_eq!(
+            queries(SelectionValue::OneOrMore(smallvec![])),
+            [false, false, true, false]
+        );
+        assert_eq!(
+            queries(SelectionValue::ZeroOrMore(smallvec![])),
+            [false, false, false, true]
+        );
     }
 
     // ZeroOrOne

@@ -6,7 +6,7 @@
         Wait(2),
         Check(App(Accessible(of: Within(Name("filter combo"), Component("ComboButton")), role: Some("ComboBox"), label: Some("City"), value: Some(""), states: [Collapsed, Enabled]))),
         Check(App(Accessible(of: Within(Name("filter combo"), Component("TextInput")), role: Some("ComboBox"), label: Some("City"), value: None, states: [Hidden]))),
-        Check(App(Accessible(of: Nth(0, Within(Name("filter combo"), Component("ItemView"))), role: Some("ListItem"), label: None, value: None, states: [Hidden]))),
+        Check(Not(Exists(Within(Name("filter combo"), Component("ItemView"))))),
         MoveTo(Within(Name("filter combo"), Component("ComboButton"))),
         Click(Left),
         Wait(3),

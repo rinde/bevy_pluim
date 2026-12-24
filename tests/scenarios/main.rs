@@ -75,6 +75,7 @@ use bevy_pluim::gallery::{Gallery, GalleryCard};
 use bevy_pluim::icon_button::{IconButton, IconButtonSize};
 use bevy_pluim::kbd::Kbd;
 use bevy_pluim::label::Label;
+use bevy_pluim::list::ItemView;
 use bevy_pluim::list::List;
 use bevy_pluim::numeric_stepper::{NumericStepper, Value};
 use bevy_pluim::pill::Pill;
@@ -728,6 +729,17 @@ fn a_capped_popup_moves_above_once_it_fits_there(kind: ComboKind, close_between:
         scene.set_state(ComboState::Open);
     }
     scene.assert_whole_above(full);
+}
+
+fn item_views(app: &App, list: Entity) -> Vec<Entity> {
+    app.world()
+        .get::<Children>(list)
+        .map_or_default(|children| {
+            children
+                .iter()
+                .filter(|child| app.world().entity(*child).contains::<ItemView>())
+                .collect()
+        })
 }
 
 /// The top and bottom of a node in logical pixels.

@@ -32,6 +32,7 @@ use bevy::ui_widgets::{Activate, ActiveDescendant};
 
 use crate::HoverLock;
 use crate::color_palette;
+use crate::filter_combo;
 use crate::float::{
     Float, UiViewport, VerticalFit, WINDOW_MARGIN, fit_at_point, fit_vertically, keep_in_window_x,
 };
@@ -996,18 +997,28 @@ impl PopupPlacement<'_, '_> {
         }
     }
 
-    /// Scrolls a list popup just far enough to show a row, at its new height: the active one, or
-    /// else the first selected one.
-    fn reveal_row(&mut self, list: Entity, rows: &RevealedRows) {
+    /// Scrolls the list of a list or filter popup just far enough to show a row, at its new
+    /// height: the active one, or else the first selected one.
+    fn reveal_row(&mut self, parts: PopupParts, rows: &RevealedRows) {
+        let list = parts.list;
         let out_of_sight = self.scrolled_away(list);
-        let (Ok((computed, transform)), Ok(children), Ok((node, _))) = (
+        let (Ok((computed, transform)), Ok(children), Ok((node, popup_computed))) = (
             self.buttons.get(list),
             self.children.get(list),
-            self.popups.get(list),
+            self.popups.get(parts.popup),
         ) else {
             return;
         };
-        let active = rows.active.get(list).ok().and_then(|active| active.0);
+        let active = rows
+            .active
+            .get(parts.focus)
+            .ok()
+            .and_then(|active| active.0);
+        let room = if parts.kind == PopupKind::Filter {
+            filter_combo::reveal_room()
+        } else {
+            FOCUS_RING_REACH
+        };
         let first_selected = children
             .iter()
             .filter(|child| rows.selected.contains(*child));
@@ -1020,18 +1031,18 @@ impl PopupPlacement<'_, '_> {
         };
         let scale = computed.inverse_scale_factor();
         let full = computed.size().y.mul_add(scale, out_of_sight);
+        let popup_full = popup_computed
+            .size()
+            .y
+            .mul_add(popup_computed.inverse_scale_factor(), out_of_sight);
         let view = match node.max_height {
-            Val::Px(max) => full.min(max),
+            Val::Px(max) => full - (popup_full - max).max(0.0),
             _ => full,
         };
         let list_top = computed.size().y.mul_add(-0.5, transform.translation.y);
         let row_top = row.size().y.mul_add(-0.5, row_transform.translation.y);
-        let top =
-            (row_top - list_top + computed.scroll_position.y).mul_add(scale, -FOCUS_RING_REACH);
-        let bottom = row
-            .size()
-            .y
-            .mul_add(scale, 2.0f32.mul_add(FOCUS_RING_REACH, top));
+        let top = (row_top - list_top + computed.scroll_position.y).mul_add(scale, -room);
+        let bottom = row.size().y.mul_add(scale, 2.0f32.mul_add(room, top));
         let Ok(mut scroll) = self.scrolls.get_mut(list) else {
             return;
         };
@@ -1136,9 +1147,6 @@ fn on_insert_state(
     let Ok((&state, parts)) = combos.get(combo) else {
         return;
     };
-    if parts.kind == PopupKind::Filter {
-        return;
-    }
     if state == ComboState::Open {
         // Hide the popup until `place_opened_popups` has placed it.
         if parts.kind == PopupKind::Palette {
@@ -1177,14 +1185,14 @@ fn reveal_placed_popups(
 ) {
     for (combo, parts, &phase) in &combos {
         if phase == PopupPhase::Revealing {
-            placement.reveal_row(parts.list, &rows);
+            placement.reveal_row(*parts, &rows);
             commands.entity(combo).remove::<PopupPhase>();
         }
     }
 }
 
 /// Places the popups that just opened once layout has sized them, then shows them.
-fn place_opened_popups(
+pub(crate) fn place_opened_popups(
     combos: Query<(Entity, &PopupParts, &PopupPhase)>,
     rows: RevealedRows,
     mut placement: PopupPlacement,
@@ -1193,8 +1201,8 @@ fn place_opened_popups(
     for (combo, &parts, &phase) in &combos {
         if phase == PopupPhase::Placing {
             placement.place(parts);
-            if parts.kind == PopupKind::List {
-                placement.reveal_row(parts.list, &rows);
+            if matches!(parts.kind, PopupKind::List | PopupKind::Filter) {
+                placement.reveal_row(parts, &rows);
                 commands.entity(combo).insert(PopupPhase::Revealing);
             } else {
                 commands.entity(combo).remove::<PopupPhase>();

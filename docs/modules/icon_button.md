@@ -33,7 +33,7 @@ Cross-cutting design: [pointer, touch and buttons](../design/pointer-and-buttons
 
 ## Edge cases
 
-- Two inserts in one command flush build one set of parts, the last winning (AGENTS.md, "Deferred construction decides at run time").
+- Two inserts in one command flush build one set of parts, the last winning ([deferred construction](../conventions.md#deferred-construction-decides-at-run-time)).
 
 ## Tests
 
