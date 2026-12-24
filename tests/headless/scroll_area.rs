@@ -1682,6 +1682,57 @@ fn a_finger_on_a_flinging_area_stops_it_unless_a_slider_is_in_front() {
     }
 }
 
+#[test]
+fn a_finger_on_an_area_nested_in_a_flinging_one_stops_it_and_taps_nothing() {
+    for popup in [false, true] {
+        let case = format!("popup: {popup}");
+        let (mut app, outer, row) = fling_app();
+        app.init_resource::<PanActivations>();
+        let around = app
+            .world_mut()
+            .spawn((PushButton::from_label("around"), ChildOf(outer)))
+            .observe(|_: On<Activate>, mut count: ResMut<PanActivations>| count.0 += 1)
+            .id();
+        let inner = scrolling_contents(
+            &mut app,
+            Some(around),
+            Overflow::scroll_x(),
+            Vec2::ZERO,
+            1.0,
+        );
+        if popup {
+            app.world_mut().entity_mut(inner).insert(FixedNode);
+        }
+        let button = app
+            .world_mut()
+            .spawn((PushButton::from_label("tap me"), ChildOf(inner)))
+            .observe(|_: On<Activate>, mut count: ResMut<PanActivations>| count.0 += 1)
+            .id();
+        app.update();
+        app.update();
+        fling_gesture(
+            &mut app,
+            row,
+            &steady_moves(5, Vec2::new(0.0, -5.0)),
+            1,
+            0.2,
+        );
+        tap_hits(&mut app, &[(button, 0.0), (around, 0.000_01)]);
+        let caught = scroll_of(&app, outer).y;
+        fling_gesture_settle(&mut app, 0.5);
+        let taps = app.world().get_resource::<PanActivations>().unwrap().0;
+        if popup {
+            assert!(scroll_of(&app, outer).y > caught, "{case}");
+        } else {
+            assert_eq!(scroll_of(&app, outer).y, caught, "{case}");
+            assert_eq!(taps, 0, "{case}");
+            tap_hits(&mut app, &[(button, 0.0)]);
+            let taps = app.world().get_resource::<PanActivations>().unwrap().0;
+            assert_eq!(taps, 1, "{case}: the next tap taps");
+        }
+    }
+}
+
 /// One finger tap that lands on all of `under` (node and hit depth), in that order.
 fn tap_hits(app: &mut App, under: &[(Entity, f32)]) {
     let pointer = || Pointer::new(PointerId::Touch(1), pointer_location());

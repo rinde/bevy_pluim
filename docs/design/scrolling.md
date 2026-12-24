@@ -89,7 +89,8 @@ least 100 px a second, becomes a crate-private `Fling` on the area, and `step_fl
 by 0.998 per millisecond of elapsed time (exact integration, so the distance does not depend on
 the frame rate) until it is under 30 px a second, clamping per axis through `scroll_by`. A new
 touch, a wheel turn, a scroll-bar drag or any other change of the `ScrollPosition` stops it; a
-touch stops only the fling of the area its press resolves to, and is then not a tap. A step that moves the position closes an open combo in the
+touch stops only the flings of the area its press resolves to and of the areas around that one,
+and is then not a tap. A step that moves the position closes an open combo in the
 area, like the wheel; one that does not writes nothing. Non-goal: no rubber band or bounce past
 the limits, the fling stops at `[0, max]`.
 
