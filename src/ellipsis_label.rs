@@ -12,7 +12,9 @@ use bevy::ui::UiSystems;
 use crate::label::Label;
 use crate::theme::Theme;
 
-const ELLIPSIS: char = '…';
+const ELLIPSIS: &str = "…";
+/// Stands in where the font has no "…", as Bevy's default font does not.
+const PERIODS: &str = "..";
 
 /// High enough that the label gives up its width before its siblings do.
 const FLEX_SHRINK: f32 = 1_000_000.0;
@@ -32,7 +34,7 @@ impl Plugin for EllipsisLabelPlugin {
 }
 
 /// A [`Label`] kept on one line that, where it does not fit its width, shows the longest prefix
-/// that does followed by "…".
+/// that does followed by "…", or ".." where no font has the "…".
 ///
 /// It asks for the width of the whole text and shrinks to nothing before its siblings do. A
 /// container between it and the row that limits the width needs `min_width: Val::ZERO`. Line
@@ -102,7 +104,7 @@ impl EllipsisLabel {
 struct EllipsisParts {
     /// The hidden whole text, which gives the label its size.
     full: Entity,
-    /// A hidden "…", to measure it.
+    /// A hidden "…..", to measure both ellipses.
     dots: Entity,
     shown: Entity,
 }
@@ -176,7 +178,7 @@ fn build_ellipsis_label(
             .spawn((
                 part(
                     "EllipsisLabelDots",
-                    ELLIPSIS.to_string(),
+                    format!("{ELLIPSIS}{PERIODS}"),
                     PositionType::Absolute,
                 ),
                 Visibility::Hidden,
@@ -255,7 +257,8 @@ fn cut_ellipsis_labels(
                         .collect::<Vec<_>>()
                 })
             });
-            shorten(&text.0, clusters, room - dots.buffer().full_width())
+            let (ellipsis, width) = ellipsis_of(dots);
+            shorten(&text.0, clusters, room - width, ellipsis)
         };
         if let Ok(mut shown) = texts.get_mut(parts.shown) {
             shown.set_if_neq(Text(wanted));
@@ -263,9 +266,36 @@ fn cut_ellipsis_labels(
     }
 }
 
+/// The ellipsis the font can draw and its width, from the layout of the dots part.
+fn ellipsis_of(dots: &ComputedTextBlock) -> (&'static str, f32) {
+    let (mut ellipsis, mut periods, mut missing) = (0.0, 0.0, false);
+    for line in dots.buffer().lines() {
+        for run in line.runs() {
+            for cluster in run.clusters() {
+                if cluster.text_range().start < ELLIPSIS.len() {
+                    ellipsis += cluster.advance();
+                    missing |= cluster.glyphs().any(|glyph| glyph.id == 0);
+                } else {
+                    periods += cluster.advance();
+                }
+            }
+        }
+    }
+    if missing {
+        (PERIODS, periods)
+    } else {
+        (ELLIPSIS, ellipsis)
+    }
+}
+
 /// The longest prefix of `text` whose clusters, given as (end byte, width), fit in `room`,
-/// followed by the ellipsis.
-fn shorten(text: &str, clusters: impl Iterator<Item = (usize, f32)>, room: f32) -> String {
+/// followed by `ellipsis`.
+fn shorten(
+    text: &str,
+    clusters: impl Iterator<Item = (usize, f32)>,
+    room: f32,
+    ellipsis: &str,
+) -> String {
     let mut clusters: Vec<_> = clusters.collect();
     // Right-to-left runs list their clusters in any order.
     clusters.sort_unstable_by_key(|(end, _)| *end);
@@ -279,7 +309,7 @@ fn shorten(text: &str, clusters: impl Iterator<Item = (usize, f32)>, room: f32) 
         fits = end;
     }
     let prefix = text.get(..fits).unwrap_or_default().trim_end();
-    format!("{prefix}{ELLIPSIS}")
+    format!("{prefix}{ellipsis}")
 }
 
 #[cfg(test)]
@@ -300,7 +330,11 @@ mod tests {
             (70.0, "Zürich…"),
             (80.0, "Zürich H…"),
         ] {
-            assert_eq!(shorten(text, ten_wide(text), room), shown, "{room}");
+            assert_eq!(
+                shorten(text, ten_wide(text), room, ELLIPSIS),
+                shown,
+                "{room}"
+            );
         }
     }
 
