@@ -421,6 +421,12 @@ impl ItemView {
 #[relationship(relationship_target = NoteViews)]
 pub(crate) struct NoteViewOf(Entity);
 
+impl NoteViewOf {
+    pub(crate) const fn new(item: Entity) -> Self {
+        Self(item)
+    }
+}
+
 /// The views that show an item.
 #[derive(Component, Debug)]
 #[relationship_target(relationship = NoteViewOf)]
