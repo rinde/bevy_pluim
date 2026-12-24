@@ -2,15 +2,18 @@
 
 use crate::helpers::{
     AppOwnedChild, activate, background, despawns_the_source_of_a_widget, five, headless_app,
-    node_display, points_a_live_selection_at_items_that_are_gone,
+    headless_app_with, node_display, points_a_live_selection_at_items_that_are_gone, press,
     replaces_a_source_by_an_empty_one, settle_frames, spawn_toolbar, toggle_theme, toolbar_buttons,
     toolbar_children, tools,
 };
 use bevy::a11y::AccessibilityNode;
 use bevy::ecs::system::RunSystemOnce;
-use bevy::input_focus::InputFocus;
+use bevy::input_focus::pointer_focus::PointerFocusPlugin;
+use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
+use bevy::ui::InteractionDisabled;
+use bevy::window::{PrimaryWindow, Window};
 use bevy_pluim::divider::Divider;
 use bevy_pluim::icon_button::Tone;
 use bevy_pluim::select::{Item, Selection, SelectionParam};
@@ -36,6 +39,44 @@ fn selected_label(app: &App, selection_holder: Entity) -> Option<String> {
             .label
             .clone(),
     )
+}
+
+#[test]
+fn a_press_on_a_disabled_tool_leaves_the_focus_where_it_was() {
+    let mut app = headless_app_with(|app| {
+        app.add_plugins(PointerFocusPlugin);
+    });
+    app.world_mut().spawn((Window::default(), PrimaryWindow));
+    let toolbar = spawn_toolbar(&mut app, ToolbarStyle::Filled, Selection::builder().one());
+    let buttons = toolbar_buttons(&app, toolbar);
+    app.world_mut()
+        .entity_mut(buttons[1])
+        .insert(InteractionDisabled);
+    app.world_mut()
+        .get_resource_mut::<InputFocus>()
+        .unwrap()
+        .set(buttons[0], FocusCause::Navigated);
+    settle_frames(&mut app);
+    let focus = |app: &App| app.world().get_resource::<InputFocus>().unwrap().get();
+
+    press(&mut app, buttons[1]);
+    settle_frames(&mut app);
+    assert_eq!(focus(&app), Some(buttons[0]));
+
+    app.world_mut()
+        .entity_mut(toolbar)
+        .insert(InteractionDisabled);
+    settle_frames(&mut app);
+    let elsewhere = app.world_mut().spawn(Node::default()).id();
+    app.world_mut()
+        .get_resource_mut::<InputFocus>()
+        .unwrap()
+        .set(elsewhere, FocusCause::Navigated);
+    for &button in &buttons {
+        press(&mut app, button);
+        settle_frames(&mut app);
+        assert_eq!(focus(&app), Some(elsewhere));
+    }
 }
 
 #[test]
