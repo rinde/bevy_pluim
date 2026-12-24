@@ -393,3 +393,64 @@ fn scrolling_alone_does_not_look_inside_an_area_again() {
 
     assert!(app.world().get::<TabIndex>(refs.scroll_area()).is_none());
 }
+
+#[test]
+fn a_key_keeps_the_sideways_scroll_of_a_wider_virtual_list_at_a_fractional_ui_scale() {
+    // Rounding leaves the list's edge inside the view: its end at 1.1, its start at 1.5.
+    for scale in [1.1, 1.5] {
+        let mut app = widgets_app();
+        app.insert_resource(UiScale(scale));
+        let root = spawn_camera_and_root(app.world_mut());
+        let holder = app
+            .world_mut()
+            .spawn((
+                Node {
+                    width: px(200),
+                    height: px(150),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+                ChildOf(root),
+            ))
+            .id();
+        let area = app
+            .world_mut()
+            .spawn((
+                ScrollArea::bundle(
+                    |contents: &mut ChildSpawner| {
+                        contents
+                            .spawn(Node {
+                                width: px(600),
+                                flex_shrink: 0.0,
+                                flex_direction: FlexDirection::Column,
+                                ..default()
+                            })
+                            .with_child((
+                                VirtualList::new(RowHeight::new(28.0).unwrap()),
+                                thirty_items(),
+                            ));
+                    },
+                    true,
+                    true,
+                ),
+                ChildOf(holder),
+            ))
+            .id();
+        settle(&mut app);
+        press(&mut app, KeyCode::Tab);
+        let contents = app.world().get::<Children>(area).unwrap()[0];
+        let node = app.world().get::<ComputedNode>(contents).unwrap();
+        let end = (node.content_size().x - node.size().x) * node.inverse_scale_factor();
+        assert!(end > 300.0, "scale {scale}: nothing to scroll sideways");
+        for x in [0.0, end] {
+            app.world_mut()
+                .get_mut::<ScrollPosition>(contents)
+                .unwrap()
+                .0
+                .x = x;
+            settle(&mut app);
+            press(&mut app, KeyCode::ArrowDown);
+            assert_eq!(scroll_of(&app, area).x, x, "scale {scale}");
+        }
+    }
+}
