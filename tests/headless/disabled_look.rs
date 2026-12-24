@@ -1,7 +1,8 @@
 //! How a disabled entry of a selection widget looks.
 
 use crate::helpers::{
-    click, headless_app, pointer_over_or_out, press, release, settle_frames, toggle_theme,
+    click, headless_app, is_hovered, pointer_over_or_out, press, release, run_restyle_schedules,
+    settle_frames, toggle_theme,
 };
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
@@ -213,6 +214,16 @@ impl Screen {
         pointer_over_or_out(&mut self.app, entry, true);
         press(&mut self.app, entry);
         settle_frames(&mut self.app);
+        // Those frames cleared the hover.
+        self.app.world_mut().entity_mut(entry).insert(Hovered(true));
+        // Lists and swatches watch no `Hovered`; a theme change makes them read it.
+        self.app
+            .world_mut()
+            .get_resource_mut::<Theme>()
+            .unwrap()
+            .set_changed();
+        run_restyle_schedules(&mut self.app);
+        assert!(is_hovered(&self.app, entry), "{:?}", self.kind);
     }
 
     fn leave(&mut self, entry: Entity) {

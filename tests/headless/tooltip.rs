@@ -1,8 +1,8 @@
 //! `tooltip` tests.
 
 use crate::helpers::{
-    NodeWrites, access_of, click_with, give_width, headless_app, headless_app_with, node_writes,
-    pointer_location, press_and_drag, press_key_on, press_with, record_node_writes,
+    NodeWrites, access_of, click_with, give_width, headless_app, headless_app_with, is_hovered,
+    node_writes, pointer_location, press_and_drag, press_key_on, press_with, record_node_writes,
     reset_accessibility_node, scrub_stepper_app, segments_of, selected_items, set_render_target,
     settle, spawn_segmented_control, spawn_tab_bar, spawn_toolbar, tabs_of, tick, toolbar_buttons,
     tooltip_app,
@@ -898,9 +898,18 @@ fn only_the_node_hovered_or_focused_last_shows_its_tooltip() {
     wait(&mut app);
     assert_eq!(tooltip_popups(&mut app), ["Next"]);
 
-    press_key_on(&mut app, KeyCode::Tab);
+    // A key press runs whole frames, which would clear the hover.
+    app.world_mut()
+        .get_resource_mut::<InputFocusVisible>()
+        .unwrap()
+        .0 = true;
+    app.world_mut()
+        .get_resource_mut::<InputFocus>()
+        .unwrap()
+        .set(buttons[0], FocusCause::Navigated);
     tick(&mut app);
     tick(&mut app);
+    assert!(is_hovered(&app, buttons[2]));
     assert!(
         tooltip_popups(&mut app).is_empty(),
         "the hovered one stayed"
@@ -921,6 +930,7 @@ fn only_the_node_hovered_or_focused_last_shows_its_tooltip() {
         ["Back"],
         "the next newest returns"
     );
+    assert!(is_hovered(&app, buttons[2]));
 }
 
 #[test]
