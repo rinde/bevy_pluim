@@ -328,18 +328,22 @@ fn handle_hover(
             &mut BorderColor,
             Option<&ToggleState>,
             Has<Pressed>,
+            &Hovered,
         ),
         Without<InteractionDisabled>,
     >,
     theme: Res<Theme>,
+    hover_lock: Res<HoverLock>,
     mut commands: Commands,
 ) {
     if !changes_look(trigger.event().kind) {
         return;
     }
-    let hovered = trigger.event().hovered();
     let target = trigger.event().event_target();
-    if let Ok((button, refs, mut background, mut border, toggle, held)) = buttons.get_mut(target) {
+    if let Ok((button, refs, mut background, mut border, toggle, held, &under_mouse)) =
+        buttons.get_mut(target)
+    {
+        let hovered = trigger.event().hovered_over(&hover_lock, under_mouse);
         let pressed = trigger.event().pressed_while(held);
         let state = ButtonState::new(false, pressed, hovered, toggle);
         let look = look(theme.colors(), button.tone, button.size, state);

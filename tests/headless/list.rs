@@ -1923,6 +1923,58 @@ fn a_second_pointer_that_taps_a_held_row_neither_picks_nor_releases_it() {
     assert!(app.world().entity(row).contains::<Selected>());
 }
 
+#[test]
+fn a_finger_that_comes_or_goes_leaves_the_hover_tint_of_a_row_under_the_mouse() {
+    let primary = PointerButton::Primary;
+    let finger = PointerId::Touch(1);
+    let mut app = wheel_app();
+    // Picking sends `Over` and `Out` only for a pointer with a location.
+    app.world_mut().spawn(finger);
+    app.update();
+    for pointer in [PointerId::Mouse, finger] {
+        let delta = Vec2::ZERO;
+        app.world_mut().write_message(PointerInput::new(
+            pointer,
+            pointer_location(),
+            PointerAction::Move { delta },
+        ));
+    }
+    app.update();
+    let (_, views, _) = spawn_list(&mut app, Selection::builder().zero_or_more(), &["a", "b"]);
+    let row = views[1];
+    // Without it the app sends the resting mouse an `Over` every frame, which repaints.
+    app.world_mut()
+        .get_resource_mut::<ButtonInput<MouseButton>>()
+        .unwrap()
+        .press(MouseButton::Left);
+
+    for held in [false, true] {
+        let rest = background(&app, row);
+        hover(&mut app, &[(PointerId::Mouse, row)]);
+        app.update();
+        if held {
+            let press = PointerAction::Press(primary);
+            real_input(&mut app, PointerId::Mouse, row, Vec2::ZERO, press);
+        }
+        let under_mouse = background(&app, row);
+        assert_ne!(under_mouse, rest, "held: {held}");
+
+        hover(&mut app, &[(PointerId::Mouse, row), (finger, row)]);
+        app.update();
+        assert_eq!(background(&app, row), under_mouse, "arrived, held: {held}");
+        hover(&mut app, &[(PointerId::Mouse, row)]);
+        app.update();
+        assert_eq!(background(&app, row), under_mouse, "left, held: {held}");
+
+        if held {
+            let release = PointerAction::Release(primary);
+            real_input(&mut app, PointerId::Mouse, row, Vec2::ZERO, release);
+        }
+        hover(&mut app, &[]);
+        app.update();
+    }
+}
+
 /// The background and border of a view, and the border of the square of a swatch.
 fn view_look(app: &App, view: Entity) -> (Color, Option<BorderColor>, Option<BorderColor>) {
     let square = app.world().get::<Children>(view).and_then(|c| c.first());

@@ -343,16 +343,11 @@ fn handle_mouse_events(
         MouseKind::Pressed(_) => t
             .event()
             .pressed()
-            .then(|| HoverState::of(true, t.event().hovered())),
-        MouseKind::Over | MouseKind::Out | MouseKind::Cancel(_) => {
-            let pressed = t.event().pressed_while(held);
-            // A finger that comes or goes leaves the hover look of a mouse that holds.
-            let under_mouse = pressed && t.event().touch() && hover_lock.hovered(hovered);
-            Some(HoverState::of(
-                is_selected || pressed,
-                t.event().hovered() || under_mouse,
-            ))
-        }
+            .then(|| HoverState::of(true, t.event().hovered_over(&hover_lock, hovered))),
+        MouseKind::Over | MouseKind::Out | MouseKind::Cancel(_) => Some(HoverState::of(
+            is_selected || t.event().pressed_while(held),
+            t.event().hovered_over(&hover_lock, hovered),
+        )),
         MouseKind::Click(_)
         | MouseKind::Drag { .. }
         | MouseKind::DragEnd(_)

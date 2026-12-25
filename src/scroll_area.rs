@@ -408,8 +408,10 @@ fn handle_hover(
         &mut BackgroundColor,
         Option<&ScrollbarDragState>,
         Has<Pressed>,
+        &Hovered,
     )>,
     theme: Res<Theme>,
+    hover_lock: Res<HoverLock>,
     mut commands: Commands,
 ) {
     let kind = trigger.event().kind;
@@ -421,12 +423,13 @@ fn handle_hover(
         return;
     }
     let thumb = trigger.event().event_target();
-    let Ok((mut background, drag, held)) = query.get_mut(thumb) else {
+    let Ok((mut background, drag, held, &under_mouse)) = query.get_mut(thumb) else {
         return;
     };
-    let hovered = trigger.event().hovered();
+    let hovered = trigger.event().hovered_over(&hover_lock, under_mouse);
     let dragging = drag.is_some_and(|drag| drag.dragging);
-    let pressed = trigger.event().pressed_while(held) || (dragging && hovered);
+    // The event's own hover: a resting mouse must not keep a finger's thumb pressed.
+    let pressed = trigger.event().pressed_while(held) || (dragging && trigger.event().hovered());
     if pressed {
         commands.entity(thumb).insert(Pressed);
     } else {

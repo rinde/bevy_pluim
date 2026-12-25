@@ -880,10 +880,14 @@ struct DefaultRow;
 fn handle_mouse_events(
     t: On<MouseEvent>,
     selections: SelectionParam,
-    mut item_views: Query<(&ItemView, &mut BackgroundColor, Has<Pressed>), With<DefaultRow>>,
+    mut item_views: Query<
+        (&ItemView, &Hovered, &mut BackgroundColor, Has<Pressed>),
+        With<DefaultRow>,
+    >,
     disabled: Query<(), With<InteractionDisabled>>,
     styles: Query<&CornerStyle>,
     theme: Res<Theme>,
+    hover_lock: Res<HoverLock>,
     mut commands: Commands,
 ) {
     let kind = t.event().kind;
@@ -895,6 +899,7 @@ fn handle_mouse_events(
             item_ref: target_item_entity,
             list_ref,
         },
+        &under_mouse,
         mut background_color,
         held,
     )) = item_views.get_mut(t.event().event_target())
@@ -915,7 +920,7 @@ fn handle_mouse_events(
     };
     let is_selected = selection.is_selected(*target_item_entity);
 
-    let hovered = t.event().hovered();
+    let hovered = t.event().hovered_over(&hover_lock, under_mouse);
     let pressed = t.event().pressed_while(held);
     let style = styles.get(*list_ref).copied().unwrap_or(CornerStyle::None);
     background_color.0 = item_background(theme.colors(), style, is_selected || pressed, hovered);

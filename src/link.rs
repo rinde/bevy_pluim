@@ -150,14 +150,20 @@ const fn colors_for(colors: &ThemeColors, state: ButtonState) -> (Color, Color) 
 
 fn handle_hover(
     trigger: On<MouseEvent>,
-    mut links: Query<(&mut BackgroundColor, &Children, Has<Pressed>), Without<InteractionDisabled>>,
+    mut links: Query<
+        (&mut BackgroundColor, &Children, Has<Pressed>, &Hovered),
+        Without<InteractionDisabled>,
+    >,
     mut link_texts: Query<&mut TextColor, With<LinkText>>,
     theme: Res<Theme>,
+    hover_lock: Res<HoverLock>,
 ) {
     if !changes_look(trigger.event().kind) {
         return;
     }
-    let Ok((mut link_bg, children, held)) = links.get_mut(trigger.event().event_target()) else {
+    let Ok((mut link_bg, children, held, &under_mouse)) =
+        links.get_mut(trigger.event().event_target())
+    else {
         return;
     };
     let (bg_color, link_color) = colors_for(
@@ -165,7 +171,7 @@ fn handle_hover(
         ButtonState::new(
             false,
             trigger.event().pressed_while(held),
-            trigger.event().hovered(),
+            trigger.event().hovered_over(&hover_lock, under_mouse),
             None,
         ),
     );

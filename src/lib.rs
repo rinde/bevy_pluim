@@ -433,6 +433,11 @@ impl MouseEvent {
         !self.touch() && !matches!(self.kind, MouseKind::Out | MouseKind::Cancel(_))
     }
 
+    /// [`Self::hovered`] on a node, where a finger's event leaves the look of a mouse on it.
+    fn hovered_over(&self, lock: &HoverLock, hovered: Hovered) -> bool {
+        self.hovered() || self.touch() && lock.hovered(hovered)
+    }
+
     /// Whether the pressed look shows.
     const fn pressed(&self) -> bool {
         self.kind.pressed() && !self.rejected
@@ -685,6 +690,17 @@ mod tests {
             rejected: false,
             other_pointer_holds: false,
         }
+    }
+
+    #[test]
+    fn a_fingers_event_shows_the_hover_of_a_resting_mouse_unless_locked() {
+        let (on, off) = (Hovered(true), Hovered(false));
+        for kind in [MouseKind::Over, MouseKind::Out, PRESSED, RELEASED] {
+            assert!(event(kind, FINGER).hovered_over(&HoverLock(false), on));
+            assert!(!event(kind, FINGER).hovered_over(&HoverLock(false), off));
+            assert!(!event(kind, FINGER).hovered_over(&HoverLock(true), on));
+        }
+        assert!(!event(MouseKind::Out, PointerId::Mouse).hovered_over(&HoverLock(false), on));
     }
 
     #[test]

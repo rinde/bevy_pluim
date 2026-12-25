@@ -2585,6 +2585,46 @@ fn a_second_pointer_that_leaves_a_held_scroll_thumb_leaves_it_pressed() {
 }
 
 #[test]
+fn a_finger_on_a_scroll_thumb_under_a_resting_mouse_leaves_it_hovered_and_not_pressed() {
+    let primary = PointerButton::Primary;
+    let finger = PointerId::Touch(1);
+    let (mut app, _, thumb, _) = pointed_bar();
+    // Picking sends `Over` and `Out` only for a pointer with a location.
+    app.world_mut().spawn(finger);
+    app.update();
+    for pointer in [PointerId::Mouse, finger] {
+        let delta = Vec2::ZERO;
+        app.world_mut().write_message(PointerInput::new(
+            pointer,
+            pointer_location(),
+            PointerAction::Move { delta },
+        ));
+    }
+    // Without it the app sends the resting mouse an `Over` every frame, which repaints.
+    app.world_mut()
+        .get_resource_mut::<ButtonInput<MouseButton>>()
+        .unwrap()
+        .press(MouseButton::Left);
+    let rest = background(&app, thumb);
+    hover(&mut app, &[(PointerId::Mouse, thumb)]);
+    app.update();
+    let hovered = background(&app, thumb);
+    assert_ne!(hovered, rest);
+
+    hover(&mut app, &[(PointerId::Mouse, thumb), (finger, thumb)]);
+    app.update();
+    assert_eq!(background(&app, thumb), hovered, "arrived");
+    hover(&mut app, &[(PointerId::Mouse, thumb)]);
+    app.update();
+    assert_eq!(background(&app, thumb), hovered, "left");
+
+    press_and_move(&mut app, thumb, primary, finger);
+    app.update();
+    assert!(app.world().get::<Pressed>(thumb).is_none());
+    assert_eq!(background(&app, thumb), hovered, "dragged");
+}
+
+#[test]
 fn a_held_scroll_thumb_follows_only_the_pointer_that_started_the_drag() {
     let press = PointerAction::Press(PointerButton::Primary);
     let release = PointerAction::Release(PointerButton::Primary);

@@ -426,6 +426,44 @@ fn held_widgets() -> (App, Vec<Entity>) {
 }
 
 #[test]
+fn a_finger_that_comes_or_goes_leaves_the_hover_look_of_a_resting_mouse() {
+    let primary = PointerButton::Primary;
+    let finger = PointerId::Touch(1);
+    let (mut app, targets) = held_widgets();
+    // Without it the app sends the resting mouse an `Over` every frame, which repaints.
+    app.world_mut()
+        .get_resource_mut::<ButtonInput<MouseButton>>()
+        .unwrap()
+        .press(MouseButton::Left);
+    for target in targets {
+        let rest = background(&app, target);
+        hover(&mut app, &[(PointerId::Mouse, target)]);
+        app.update();
+        let hovered = background(&app, target);
+        assert_ne!(hovered, rest, "{target}");
+
+        hover(&mut app, &[(PointerId::Mouse, target), (finger, target)]);
+        app.update();
+        assert_eq!(background(&app, target), hovered, "arrived, {target}");
+        hover(&mut app, &[(PointerId::Mouse, target)]);
+        app.update();
+        assert_eq!(background(&app, target), hovered, "left, {target}");
+
+        for action in [
+            PointerAction::Press(primary),
+            PointerAction::Release(primary),
+        ] {
+            real_input(&mut app, finger, target, Vec2::ZERO, action);
+        }
+        assert_eq!(background(&app, target), hovered, "tapped, {target}");
+
+        hover(&mut app, &[]);
+        app.update();
+        assert_eq!(background(&app, target), rest, "{target}");
+    }
+}
+
+#[test]
 fn a_second_pointer_that_leaves_a_held_button_leaves_it_pressed() {
     let primary = PointerButton::Primary;
     let finger = PointerId::Touch(1);
