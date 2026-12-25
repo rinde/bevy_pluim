@@ -1663,6 +1663,8 @@ fn pan_and_end_over(
             .into_iter()
             .collect::<Vec<_>>(),
     );
+    // The lift goes to what the finger was over the frame before.
+    app.update();
     app.world_mut()
         .write_message(PointerInput::new(finger, location, end));
     app.update();
