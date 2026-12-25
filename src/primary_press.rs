@@ -93,9 +93,23 @@ pub(crate) trait Holder: Component {
 pub(crate) struct SetAside(Vec<(PointerId, bool, Entity, HitData)>);
 
 impl SetAside {
-    /// Keeps a hit of the current hover map that the caller removed, until the events are sent.
-    pub(crate) fn hold_back(&mut self, pointer: PointerId, hit: Entity, data: HitData) {
+    /// Keeps a hit of the current hover map that the caller removed, and the previous map's,
+    /// until the events are sent.
+    pub(crate) fn hold_back(
+        &mut self,
+        pointer: PointerId,
+        hit: Entity,
+        data: HitData,
+        previous: &mut PreviousHoverMap,
+    ) {
         self.0.push((pointer, false, hit, data));
+        // Or picking sends `Out` for a hit the pointer rests on.
+        if let Some(data) = previous
+            .get_mut(&pointer)
+            .and_then(|hits| hits.remove(&hit))
+        {
+            self.0.push((pointer, true, hit, data));
+        }
     }
 }
 
