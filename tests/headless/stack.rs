@@ -784,6 +784,11 @@ fn switching_back_before_either_scene_is_applied_shows_the_selected_child() {
     let b = single_entity_with::<PanelB>(&mut app);
     assert_eq!(node_display(&app, a), Display::Grid);
     assert_eq!(node_display(&app, b), Display::None);
+
+    select_one(&mut app, selection_ref, items[1]);
+
+    assert_eq!(node_display(&app, a), Display::None);
+    assert_eq!(node_display(&app, b), Display::Flex);
 }
 
 #[test]
