@@ -18,7 +18,7 @@ Bevy's observers run in no set order with ours, and all see the world as it was 
 - Focus: Bevy's checkbox takes it on any press, also when disabled. For a press on a disabled one the system before `pointer_events` keeps the whole `InputFocus`, and the one after puts it back, so no focus events are sent.
 - Drags: Bevy marks the `SliderDragState` or `ScrollbarDragState` as dragging at `PointerDragStart`; a queued command unmarks it before the first `PointerDrag`. A slider also loses `Pressed` and its pointer capture. The same is done for a finger whose drag of the widget was taken (`TouchPans::took`, [scrolling](../design/scrolling.md)), whenever it first moves.
 
-A widget that one pointer holds is kept from the others: `set_aside_other_pointers` takes a `Holder` out of the hover maps for another pointer's button events and `put_hits_back` restores them after `pointer_events`. A hit that is new in such a frame has had no `Over` yet, so `hold_back_unseen` keeps it out of the previous map in the next frame, and picking sends `Over` and `Enter` then, or no `Out` if the pointer has left. An `Over` leaves a held - or + and a held thumb looking pressed. `Slider` and the - and + of a `NumericStepper` use it. A [`ScrollArea`](scroll_area.md) bar with a held thumb keeps only its track from other pointers, through `SetAside::hold_back`.
+A widget that one pointer holds is kept from the others: `set_aside_other_pointers` takes a `Holder` out of the hover maps for another pointer's button events and `put_hits_back` restores them after `pointer_events`. A hit that is new in such a frame has had no `Over` yet, so `catch_up` keeps it out of the previous map in the next frame, and picking sends `Over` and `Enter` then, or no `Out` if the pointer has left. What the pointer came from is deferred with it: `defer_departures` takes it out of the previous map and `catch_up` puts it back in the next frame, so `Out` and `Leave` are sent along with `Over` and `Enter`, and the shared ancestors get neither `Leave` nor `Enter`. An `Over` leaves a held - or + and a held thumb looking pressed. `Slider` and the - and + of a `NumericStepper` use it. A [`ScrollArea`](scroll_area.md) bar with a held thumb keeps only its track from other pointers, through `SetAside::hold_back`.
 
 Every system that takes hits out of the hover maps runs in the `HidesHits` set: after picking has read them for `Interaction`, `Hovered` and `DirectlyHovered`, so a hidden mouse hit drops no hover state, and before `pointer_events`.
 
@@ -34,13 +34,15 @@ A rejected press does not look pressed either: `Rejection` tells the `MouseEvent
 
 - Another button that starts to drag a slider during a primary drag ends the drag with a final `ValueChange`: Bevy has moved the drag's origin by then.
 - A `PointerPress` triggered by hand, past picking, is only held back from leaving `Pressed`.
-- A pointer that moves onto a held widget and presses in one frame gets `Over` and `Enter` a frame late, and in that frame the node it came from sends `Leave` also to the ancestors the two share, which then get `Enter` again.
+- A pointer that moves onto a held widget and presses in one frame gets `Over` and `Enter` a frame late, and the node it came from gets `Out` and `Leave` as late.
+- If it also releases in that frame, the departure is not deferred, since the `Release` goes to what it came from: the shared ancestors get `Leave` then and `Enter` a frame later.
+- If in the next frame it moves off the held widget and releases, what it came from gets `Out` and `Leave` a frame after that, and the shared ancestors get a second `Enter`.
 - An app's observer of `ActivateOnPress` sees it removed and added again around a rejected press.
 - A wheel scroll of the same area in the frame of a rejected press on its bar is undone with the page.
 
 ## Tests
 
-- `tests/headless/slider.rs`, `scroll_area.rs`: `a_mouse_that_jumps_onto_*` and `a_mouse_that_only_crosses_a_held_slider_with_a_press_is_never_over_nor_out`.
+- `tests/headless/slider.rs`, `scroll_area.rs`: `a_mouse_that_jumps_onto_*` `a_mouse_that_only_crosses_a_held_slider_with_a_press_is_never_over_nor_out` and `a_mouse_that_leaves_for_a_held_slider_keeps_their_ancestors_entered`.
 - `tests/headless/button.rs`: which clicks and taps activate a button, with Bevy's observers added before and after the library's, and which presses activate an `ActivateOnPress` button.
 - `tests/headless/checkbox.rs`, `checkbox_touch.ron`: rejected buttons, pans and long presses on a checkbox.
 - `tests/headless/slider.rs`: `a_secondary_or_middle_press_or_drag_leaves_a_slider_alone` and the tests after it.
