@@ -1658,7 +1658,7 @@ fn a_finger_that_pans_the_area_from_a_field_that_fits_neither_focuses_it_nor_com
 
 #[test]
 fn a_finger_that_drags_a_focused_field_in_a_scroll_area_selects_nothing() {
-    let (mut app, center) = notes_with_short(TextField::new("Amsterdam Centraal"));
+    let (mut app, center) = notes_with_short(TextField::new("Amsterdam"));
     let input = notes_input(&mut app, "short");
     run_notes(&mut app, tap_at(center));
     assert_eq!(focused(&app), Some(input));
@@ -1679,6 +1679,151 @@ fn a_finger_that_drags_a_focused_field_in_a_scroll_area_selects_nothing() {
     assert!(area_offset(&mut app) > 0.0);
     assert_eq!(caret_of(&mut app, "short"), caret);
     assert_eq!(selected_text(&app, input), None);
+}
+
+const LONG_VALUE: &str = "Amsterdam Centraal Amsterdam Centraal Amsterdam Centraal";
+
+/// The notes app with a focused long field of one line, its input and its middle.
+fn focused_long_field() -> (App, Entity, Vec2) {
+    let (mut app, center) = notes_with_short(TextField::new(LONG_VALUE));
+    let input = notes_input(&mut app, "short");
+    run_notes(&mut app, tap_at(center));
+    assert_eq!(focused(&app), Some(input));
+    assert_eq!(sideways_offset(&mut app), 0.0);
+    (app, input, center)
+}
+
+fn sideways_offset(app: &mut App) -> f32 {
+    let input = notes_input(app, "short");
+    app.world()
+        .get::<EditableText>(input)
+        .unwrap()
+        .viewport
+        .offset
+        .x
+}
+
+/// Drags a finger from `from` by `by`, resting before the lift so nothing flings.
+fn drag_and_rest(from: Vec2, by: Vec2) -> [Step; 5] {
+    [
+        Step::touch_down(Target::screen(from)),
+        Step::wait(2),
+        Step::touch_move(Target::screen(from + by)),
+        Step::wait(12),
+        Step::touch_up(),
+    ]
+}
+
+#[test]
+fn a_finger_scrolls_a_focused_long_field_of_one_line_sideways() {
+    let (mut app, input, center) = focused_long_field();
+    let caret = caret_of(&mut app, "short");
+
+    run_notes(&mut app, drag_and_rest(center, Vec2::new(-60.0, 20.0)));
+    run_notes(&mut app, [Step::wait(3)]);
+    let scrolled = sideways_offset(&mut app);
+    assert!((scrolled - 60.0).abs() <= 1.0, "{scrolled}");
+    assert_eq!(area_offset(&mut app), 0.0);
+    assert_eq!(caret_of(&mut app, "short"), caret);
+    assert_eq!(selected_text(&app, input), None);
+
+    run_notes(&mut app, drag_and_rest(center, Vec2::new(150.0, 0.0)));
+    run_notes(&mut app, [Step::wait(3)]);
+    assert_eq!(sideways_offset(&mut app), 0.0, "it stops at the start");
+}
+
+#[test]
+fn a_mostly_vertical_drag_on_a_focused_long_field_pans_the_area() {
+    let (mut app, input, center) = focused_long_field();
+
+    run_notes(&mut app, drag_and_rest(center, Vec2::new(-30.0, -60.0)));
+    run_notes(&mut app, [Step::wait(3)]);
+
+    assert!(area_offset(&mut app) > 0.0);
+    assert_eq!(sideways_offset(&mut app), 0.0);
+    assert_eq!(selected_text(&app, input), None);
+}
+
+#[test]
+fn a_sideways_drag_leaves_a_long_field_without_the_focus_as_it_was() {
+    let (mut app, center) = notes_with_short(TextField::new(LONG_VALUE));
+    let before = focused(&app);
+
+    run_notes(&mut app, drag_and_rest(center, Vec2::new(-60.0, 0.0)));
+    run_notes(&mut app, [Step::wait(3)]);
+
+    assert_eq!(sideways_offset(&mut app), 0.0);
+    assert_eq!(focused(&app), before);
+}
+
+#[test]
+fn a_swipe_flings_the_text_of_a_field_of_one_line_and_a_touch_stops_it() {
+    let (mut app, input, center) = focused_long_field();
+    let caret = caret_of(&mut app, "short");
+    run_notes(
+        &mut app,
+        [
+            Step::touch_down(Target::screen(center)),
+            Step::touch_move(Target::screen(center - Vec2::new(20.0, 0.0))),
+            Step::touch_move(Target::screen(center - Vec2::new(40.0, 0.0))),
+            Step::touch_up(),
+        ],
+    );
+    let lifted = sideways_offset(&mut app);
+    run_notes(&mut app, [Step::wait(5)]);
+    let flung = sideways_offset(&mut app);
+    assert!(flung > lifted, "{lifted} {flung}");
+
+    run_notes(
+        &mut app,
+        [Step::touch_down(Target::screen(center)), Step::wait(2)],
+    );
+    let caught = sideways_offset(&mut app);
+    lift_finger(&mut app);
+    run_notes(&mut app, [Step::wait(5)]);
+    assert_eq!(sideways_offset(&mut app), caught);
+    assert_eq!(caret_of(&mut app, "short"), caret);
+    assert_eq!(focused(&app), Some(input));
+    assert_eq!(area_offset(&mut app), 0.0);
+}
+
+#[test]
+fn a_focused_long_field_in_a_sideways_row_keeps_sideways_drags_and_gives_up_vertical_ones() {
+    let (mut app, input, _) = focused_long_field();
+    let short = entity_named(&mut app, "short");
+    let column = app.world().get::<ChildOf>(short).unwrap().parent();
+    let row = app
+        .world_mut()
+        .spawn(Node {
+            width: px(120),
+            overflow: Overflow::scroll_x(),
+            flex_shrink: 0.0,
+            ..default()
+        })
+        .id();
+    app.world_mut().entity_mut(column).insert_child(1, row);
+    app.world_mut().entity_mut(short).insert(ChildOf(row));
+    for _ in 0..3 {
+        app.update();
+    }
+    // In the part of the field that the row shows.
+    let width = app.world().get::<ComputedNode>(short).unwrap().size().x;
+    let center = center_of(&app, short) - Vec2::new(width / 2.0 - 60.0, 0.0);
+    assert_eq!(focused(&app), Some(input));
+    let row_offset = |app: &App| app.world().get::<ScrollPosition>(row).unwrap().0.x;
+
+    run_notes(&mut app, drag_and_rest(center, Vec2::new(-40.0, 0.0)));
+    run_notes(&mut app, [Step::wait(3)]);
+    let scrolled = sideways_offset(&mut app);
+    assert!(scrolled > 0.0);
+    assert_eq!(row_offset(&app), 0.0);
+    assert_eq!(area_offset(&mut app), 0.0);
+
+    run_notes(&mut app, drag_and_rest(center, Vec2::new(0.0, -50.0)));
+    run_notes(&mut app, [Step::wait(3)]);
+    assert!(area_offset(&mut app) > 0.0);
+    assert_eq!(row_offset(&app), 0.0);
+    assert_eq!(sideways_offset(&mut app), scrolled);
 }
 
 #[test]

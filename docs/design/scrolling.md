@@ -115,7 +115,10 @@ the limits, the fling stops at `[0, max]`.
 
 The text of a `TextField` of several lines that has more than it shows scrolls like a nested
 area, by the wheel, a finger and its fling, and has a scroll bar of its own, though the text
-has no `ScrollPosition` ([`text_field.md`](../modules/text_field.md#several-lines)).
+has no `ScrollPosition` ([`text_field.md`](../modules/text_field.md#several-lines)). A focused
+field of one line with more text than it shows takes a mostly sideways pan the same way, and
+leaves a mostly vertical one to the area around it
+([`text_field.md`](../modules/text_field.md#a-finger-on-a-field-in-a-scroll-area)).
 
 Bevy's text input acts on the press, so a `TextField` whose finger drag would scroll an area
 (`PansAround`) holds the press until it lifts as a tap
