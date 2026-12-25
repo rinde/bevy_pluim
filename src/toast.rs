@@ -526,14 +526,14 @@ fn sync_action(
         world.entity_mut(button).insert(config);
         return Some(button);
     }
-    Some(
-        world
-            .spawn((config, ButtonSize::Compact, ChildOf(toast)))
-            .observe(move |_: On<Activate>, mut commands: Commands| {
-                commands.queue(move |world: &mut World| close(world, toast, true));
-            })
-            .id(),
-    )
+    let button = world
+        .spawn((config, ButtonSize::Compact, ChildOf(toast)))
+        .observe(move |_: On<Activate>, mut commands: Commands| {
+            commands.queue(move |world: &mut World| close(world, toast, true));
+        })
+        .id();
+    keep_size(world, button);
+    Some(button)
 }
 
 /// `name` is `None` for a toast without a close button.
@@ -565,11 +565,15 @@ fn sync_close(
             commands.queue(move |world: &mut World| close(world, toast, false));
         })
         .id();
-    // A long message would squeeze it down to its icon.
+    keep_size(world, button);
+    Some(button)
+}
+
+/// A long message would squeeze a button smaller than its label or icon.
+fn keep_size(world: &mut World, button: Entity) {
     if let Some(mut node) = world.get_mut::<Node>(button) {
         node.flex_shrink = 0.0;
     }
-    Some(button)
 }
 
 /// Despawns a button the toast no longer has, giving back a focus it held.

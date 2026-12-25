@@ -2,6 +2,7 @@
 
 use bevy::prelude::*;
 use bevy::text::TextLayoutInfo;
+use bevy_pluim::push_button::PushButtonRefs;
 use bevy_pluim::toast::{Toast, ToastRefs, ToastStack, ToastTone};
 use bevy_stagecraft::{Registry, load_ron_file};
 
@@ -140,4 +141,41 @@ fn a_long_word_wraps_inside_the_toast_with_and_without_icon_and_buttons() {
             assert_eq!(laid_out(&app, close).size(), Vec2::splat(30.0));
         }
     }
+}
+
+#[test]
+fn a_long_message_does_not_squeeze_the_action_button() {
+    let long = "Could not save the file because the disk is full. ".repeat(4);
+    let [short, long] = ["Saved", long.as_str()].map(|message| {
+        let mut app = widgets_app();
+        let root = spawn_camera_and_root(app.world_mut());
+        let toast = Toast::new(message)
+            .with_tone(ToastTone::Problem)
+            .with_action("Open containing folder")
+            .dismissible();
+        let toast = app.world_mut().spawn((toast, ChildOf(root))).id();
+        for _ in 0..4 {
+            app.update();
+        }
+        let action = app
+            .world()
+            .get::<ToastRefs>(toast)
+            .unwrap()
+            .action()
+            .unwrap();
+        let label = app.world().get::<PushButtonRefs>(action).unwrap().label();
+        let button = laid_out(&app, action);
+        let text = laid_out(&app, label);
+        let glyphs = app.world().get::<TextLayoutInfo>(label).unwrap().size;
+        assert!(
+            button.contains(text.min) && button.contains(text.max),
+            "label {text:?} leaves {button:?}"
+        );
+        assert!(
+            glyphs.x <= button.width() && glyphs.y <= button.height(),
+            "glyphs of {glyphs} leave {button:?}"
+        );
+        button.size()
+    });
+    assert_eq!(long, short);
 }
