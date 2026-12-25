@@ -1998,7 +1998,12 @@ fn a_finger_on_a_scroll_bar_stops_the_fling_of_its_area_and_keeps_the_drag() {
         fling_gesture_settle(&mut app, 0.5);
         assert_eq!(scroll_of(&app, flinging).y, caught, "{case}");
         assert!(app.world().entity(thumb).contains::<Pressed>(), "{case}");
-        finger_up(&mut app, &under, Vec2::new(0.0, 40.0));
+        let before = scroll_of(&app, contents).y;
+        let (from, to) = (Vec2::new(0.0, 40.0), Vec2::new(0.0, 60.0));
+        finger_moves(&mut app, &under, from, to);
+        // 20 px of a 100 px bar over 400 px of contents.
+        assert_eq!(scroll_of(&app, contents).y, before + 80.0, "{case}");
+        finger_up(&mut app, &under, to);
     }
 }
 

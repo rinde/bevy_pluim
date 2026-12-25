@@ -53,7 +53,7 @@ Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.m
 - Only the primary button or a touch presses, drags and clicks. `Scrub.pointer` is the pointer that went down; a second finger is ignored.
 - A second finger that pans an area over a stepper another finger holds steps nothing: the pan's `Cancel` ends its own press.
 - A [context menu](context_menu.md)'s long press takes the scrub of a stepper that is, is in or is around its node or is seen through it; a [tooltip](tooltip.md)'s only that of a stepper seen through another node, so a stepper with a tooltip can be held and then scrubbed.
-- A finger that pans a scroll area in front of the stepper takes the scrub: the value goes back to what it was before it, with a `ValueChange`. Steps from holding - or + stay, and a stepper another finger holds is left alone.
+- A finger that pans a scroll area in front of the stepper, or whose touch stops the [fling](scroll_area.md#fling) of a scroll area around it or in front of it, takes the scrub: the value goes back to what it was before it, with a `ValueChange`. Steps from holding - or + stay, and a stepper another finger holds is left alone.
 
 ## Holding a button
 
