@@ -24,7 +24,7 @@ use crate::icon::{Icon, IconColor};
 use crate::icon_button::{IconButton, IconButtonSize};
 use crate::modal::Modal;
 use crate::popup::FocusReturn;
-use crate::push_button::{ButtonSize, PushButton};
+use crate::push_button::{ButtonSize, GrowsWithLabel, PushButton};
 use crate::theme::{Theme, ThemeColors, one_or_all};
 
 const DEFAULT_DURATION_SECS: f32 = 3.0;
@@ -32,6 +32,8 @@ const DEFAULT_DURATION_SECS: f32 = 3.0;
 const MAX_DURATION_SECS: f32 = 86_400.0;
 const MAX_WIDTH: f32 = 480.0;
 const GAP: f32 = 8.0;
+/// A wider action label wraps, to leave the message room.
+const MAX_ACTION_WIDTH: f32 = 200.0;
 const DEFAULT_LIMIT: usize = 5;
 const ICON_SIZE: f32 = 16.0;
 
@@ -527,12 +529,15 @@ fn sync_action(
         return Some(button);
     }
     let button = world
-        .spawn((config, ButtonSize::Compact, ChildOf(toast)))
+        .spawn((config, ButtonSize::Compact, GrowsWithLabel, ChildOf(toast)))
         .observe(move |_: On<Activate>, mut commands: Commands| {
             commands.queue(move |world: &mut World| close(world, toast, true));
         })
         .id();
     keep_size(world, button);
+    if let Some(mut node) = world.get_mut::<Node>(button) {
+        node.max_width = px(MAX_ACTION_WIDTH);
+    }
     Some(button)
 }
 

@@ -40,6 +40,9 @@ impl Plugin for PushButtonPlugin {
     }
 }
 
+/// Keeps a wrapped label off the border of a [`GrowsWithLabel`] button.
+const WRAPPED_LABEL_PADDING: Val = Val::Px(4.0);
+
 fn own_node() -> Node {
     Node {
         justify_content: JustifyContent::SpaceBetween,
@@ -116,6 +119,10 @@ impl IconPlacement {
         }
     }
 }
+
+/// Lets a compact button grow past its height to hold a label that wraps.
+#[derive(Component, Clone, Copy, Debug)]
+pub(crate) struct GrowsWithLabel;
 
 /// Marks the label text of a [`PushButton`].
 #[derive(Component, Clone, Copy, Debug, Eq, PartialEq)]
@@ -439,6 +446,7 @@ fn theme_push_button(
         &ButtonSize,
         &IconPlacement,
         Option<&ToggleState>,
+        Has<GrowsWithLabel>,
     )>,
     mut labels: Query<
         (&mut TextColor, &mut TextFont),
@@ -464,6 +472,7 @@ fn theme_push_button(
         size,
         placement,
         toggle,
+        grows,
     ) in one_or_all(&mut buttons, button_id.0)
     {
         let state = ButtonState::new(
@@ -485,6 +494,12 @@ fn theme_push_button(
             *box_shadow = BoxShadow::default();
             wanted.padding = theme.compact_button_padding;
             wanted.height = theme.compact_button_height;
+            if grows {
+                wanted.height = Val::Auto;
+                wanted.min_height = theme.compact_button_height;
+                wanted.padding.top = WRAPPED_LABEL_PADDING;
+                wanted.padding.bottom = WRAPPED_LABEL_PADDING;
+            }
         } else {
             wanted.border_radius = BorderRadius::all(theme.control_radius);
             *box_shadow = theme.small_shadow().into();
