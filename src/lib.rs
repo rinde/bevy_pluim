@@ -420,7 +420,7 @@ struct MouseEvent {
     /// A press that the widget will not act on.
     rejected: bool,
     /// Another pointer presses the widget and is still on it.
-    held_by_another: bool,
+    other_pointer_holds: bool,
 }
 
 impl MouseEvent {
@@ -445,7 +445,7 @@ impl MouseEvent {
             || held
                 && (matches!(self.kind, MouseKind::Over)
                     // Without the holder on it, nothing restyles the node when `Pressed` goes.
-                    || matches!(self.kind, MouseKind::Out) && self.held_by_another)
+                    || matches!(self.kind, MouseKind::Out) && self.other_pointer_holds)
     }
 }
 
@@ -579,7 +579,7 @@ fn restore_hover(
             press_hit: None,
             position: Vec2::ZERO,
             rejected: false,
-            held_by_another: false,
+            other_pointer_holds: false,
         });
     }
 }
@@ -612,7 +612,7 @@ fn observer_transformer<E>(
             kind,
             MouseKind::Pressed(button) if rejection.rejects(button, pointer, original)
         );
-        let held_by_another =
+        let other_pointer_holds =
             matches!(kind, MouseKind::Out) && holders.other_than(pointer, original);
         commands.trigger(MouseEvent {
             entity: original,
@@ -621,7 +621,7 @@ fn observer_transformer<E>(
             press_hit: trigger.event().press_hit(),
             position: trigger.event().pointer().location().position,
             rejected,
-            held_by_another,
+            other_pointer_holds,
         });
     }
 }
@@ -659,7 +659,7 @@ fn end_press_on(commands: &mut Commands, pointer: PointerId, entity: Entity) {
         press_hit: None,
         position: Vec2::ZERO,
         rejected: false,
-        held_by_another: false,
+        other_pointer_holds: false,
     });
 }
 
@@ -683,7 +683,7 @@ mod tests {
             press_hit: None,
             position: Vec2::ZERO,
             rejected: false,
-            held_by_another: false,
+            other_pointer_holds: false,
         }
     }
 
