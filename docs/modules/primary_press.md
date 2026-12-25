@@ -24,6 +24,8 @@ Every system that takes hits out of the hover maps runs in the `HidesHits` set: 
 
 A scroll thumb is held too, from a primary press on it until that pointer lifts or is canceled: Bevy's `Scrollbar` would let another pointer's drag reset or end the one under way.
 
+Hiding a held widget does not reach a secondary or middle button that was already down on it. While another pointer holds the primary button on the same slider or scroll thumb, `set_aside_outside_presses` takes that press and its drag out of `PointerState` in frames where its pointer moves or lifts, and `put_presses_back` restores them after `pointer_events`, unless the button was let go. So picking sends no drag events for it then, not even a `PointerDragEnd`, and it still keeps a primary press of its own pointer off the widget.
+
 The [`NumericStepper`](numeric_stepper.md)'s own scrub handler asks `Rejection::held_by_another` for the same rule.
 
 A rejected press does not look pressed either: `Rejection` tells the `MouseEvent` producer in `lib.rs`, so `MouseEvent::pressed` is false for it on a button, checkbox, slider or scroll thumb. Its kind stays `Pressed`.
@@ -40,4 +42,4 @@ A rejected press does not look pressed either: `Rejection` tells the `MouseEvent
 - `tests/headless/button.rs`: which clicks and taps activate a button, with Bevy's observers added before and after the library's, and which presses activate an `ActivateOnPress` button.
 - `tests/headless/checkbox.rs`, `checkbox_touch.ron`: rejected buttons, pans and long presses on a checkbox.
 - `tests/headless/slider.rs`: `a_secondary_or_middle_press_or_drag_leaves_a_slider_alone` and the tests after it.
-- `tests/headless/scroll_area.rs`: `only_a_primary_press_or_a_finger_drives_a_scroll_bar`, `a_held_scroll_thumb_follows_only_the_pointer_that_started_the_drag` and `a_primary_press_on_a_scroll_thumb_held_by_another_button_does_not_look_pressed`.
+- `tests/headless/scroll_area.rs`: `only_a_primary_press_or_a_finger_drives_a_scroll_bar`, `a_held_scroll_thumb_follows_only_the_pointer_that_started_the_drag`, `another_button_held_on_a_scroll_thumb_before_a_finger_took_it_leaves_the_drag_alone`, `a_tap_on_a_scroll_thumb_leaves_a_button_held_before_it_rejecting_a_primary_press` and `a_primary_press_on_a_scroll_thumb_held_by_another_button_does_not_look_pressed`.

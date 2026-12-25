@@ -2594,6 +2594,67 @@ fn a_held_scroll_thumb_follows_only_the_pointer_that_started_the_drag() {
     }
 }
 
+#[test]
+fn another_button_held_on_a_scroll_thumb_before_a_finger_took_it_leaves_the_drag_alone() {
+    let at = |y| Vec2::new(0.0, y);
+    let moved = PointerAction::Move { delta: at(10.0) };
+    let finger = PointerId::Touch(1);
+    for button in [PointerButton::Secondary, PointerButton::Middle] {
+        for moved_first in [false, true] {
+            let case = format!("{button:?}, moved first: {moved_first}");
+            let (mut app, _, thumb, contents) = pointed_bar();
+            let mouse = |app: &mut App, y, action| {
+                real_input(app, PointerId::Mouse, thumb, at(y), action);
+            };
+            mouse(&mut app, 0.0, PointerAction::Press(button));
+            if moved_first {
+                mouse(&mut app, 10.0, moved);
+            }
+            let press = PointerAction::Press(PointerButton::Primary);
+            real_input(&mut app, finger, thumb, at(0.0), press);
+            real_input(&mut app, finger, thumb, at(10.0), moved);
+            let held = scroll_of(&app, contents).y;
+            assert!(held > 0.0, "{case}");
+
+            mouse(&mut app, 30.0, moved);
+            assert_eq!(scroll_of(&app, contents).y, held, "{case}");
+            real_input(&mut app, finger, thumb, at(20.0), moved);
+            assert_eq!(scroll_of(&app, contents).y, held * 2.0, "{case}");
+            mouse(&mut app, 30.0, PointerAction::Release(button));
+            real_input(&mut app, finger, thumb, at(30.0), moved);
+            assert_eq!(scroll_of(&app, contents).y, held * 3.0, "{case}");
+        }
+    }
+}
+
+#[test]
+fn a_tap_on_a_scroll_thumb_leaves_a_button_held_before_it_rejecting_a_primary_press() {
+    let at = |y| Vec2::new(0.0, y);
+    let press = PointerAction::Press(PointerButton::Primary);
+    let release = PointerAction::Release(PointerButton::Primary);
+    let finger = PointerId::Touch(1);
+    for button in [PointerButton::Secondary, PointerButton::Middle] {
+        for moved_while_tapped in [false, true] {
+            let case = format!("{button:?}, moved while tapped: {moved_while_tapped}");
+            let (mut app, _, thumb, contents) = pointed_bar();
+            let mouse = |app: &mut App, y, action| {
+                real_input(app, PointerId::Mouse, thumb, at(y), action);
+            };
+            mouse(&mut app, 0.0, PointerAction::Press(button));
+            real_input(&mut app, finger, thumb, at(0.0), press);
+            if moved_while_tapped {
+                mouse(&mut app, 10.0, PointerAction::Move { delta: at(10.0) });
+            }
+            real_input(&mut app, finger, thumb, at(0.0), release);
+
+            mouse(&mut app, 10.0, press);
+            assert!(app.world().get::<Pressed>(thumb).is_none(), "{case}");
+            mouse(&mut app, 30.0, PointerAction::Move { delta: at(20.0) });
+            assert_eq!(scroll_of(&app, contents), Vec2::ZERO, "{case}");
+        }
+    }
+}
+
 /// Ten thousand rows of 28 px.
 const LONG_LIST_LENGTH: f32 = 280_000.0;
 

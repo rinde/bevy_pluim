@@ -697,6 +697,73 @@ fn another_button_joining_a_primary_drag_ends_it() {
 }
 
 #[test]
+fn another_button_held_on_a_slider_before_a_finger_took_it_leaves_the_drag_alone() {
+    let at = |x| Vec2::new(x, 0.0);
+    let step = PointerAction::Move { delta: at(20.0) };
+    let finger = PointerId::Touch(1);
+    for button in [PointerButton::Secondary, PointerButton::Middle] {
+        for (moved_first, on_track) in [(false, false), (false, true), (true, false), (true, true)]
+        {
+            let case = format!("{button:?}, moved first: {moved_first}, on track: {on_track}");
+            let (mut app, slider, thumb) = pointed_slider();
+            let target = if on_track { slider } else { thumb };
+            let mouse = |app: &mut App, x, action| {
+                real_input(app, PointerId::Mouse, target, at(x), action);
+            };
+            mouse(&mut app, 0.0, PointerAction::Press(button));
+            if moved_first {
+                mouse(&mut app, 20.0, step);
+            }
+            let press = PointerAction::Press(PointerButton::Primary);
+            real_input(&mut app, finger, target, at(0.0), press);
+            real_input(&mut app, finger, target, at(20.0), step);
+            let held = value_changes(&app).to_vec();
+            // A thumb press adds none.
+            let pressed = app.world().entity(slider).contains::<Pressed>();
+
+            mouse(&mut app, 60.0, step);
+            mouse(&mut app, 60.0, PointerAction::Release(button));
+            assert_eq!(value_changes(&app), held, "{case}");
+            let entity = app.world().entity(slider);
+            assert_eq!(entity.contains::<Pressed>(), pressed, "{case}");
+            assert!(entity.get::<SliderDragState>().unwrap().dragging, "{case}");
+
+            real_input(&mut app, finger, target, at(40.0), step);
+            assert!(value_changes(&app).len() > held.len(), "{case}");
+        }
+    }
+}
+
+#[test]
+fn a_tap_on_a_slider_leaves_a_button_held_before_it_rejecting_a_primary_press() {
+    let at = |x| Vec2::new(x, 0.0);
+    let press = PointerAction::Press(PointerButton::Primary);
+    let release = PointerAction::Release(PointerButton::Primary);
+    let finger = PointerId::Touch(1);
+    for button in [PointerButton::Secondary, PointerButton::Middle] {
+        for moved_while_tapped in [false, true] {
+            let case = format!("{button:?}, moved while tapped: {moved_while_tapped}");
+            let (mut app, slider, thumb) = pointed_slider();
+            let mouse = |app: &mut App, x, action| {
+                real_input(app, PointerId::Mouse, thumb, at(x), action);
+            };
+            mouse(&mut app, 0.0, PointerAction::Press(button));
+            real_input(&mut app, finger, thumb, at(0.0), press);
+            if moved_while_tapped {
+                mouse(&mut app, 20.0, PointerAction::Move { delta: at(20.0) });
+            }
+            real_input(&mut app, finger, thumb, at(0.0), release);
+            let changes = value_changes(&app).to_vec();
+
+            mouse(&mut app, 20.0, press);
+            assert!(!app.world().entity(slider).contains::<Pressed>(), "{case}");
+            mouse(&mut app, 40.0, PointerAction::Move { delta: at(20.0) });
+            assert_eq!(value_changes(&app), changes, "{case}");
+        }
+    }
+}
+
+#[test]
 fn a_primary_press_while_another_button_is_held_on_a_slider_does_nothing() {
     let (mut app, slider, _) = pointed_slider();
     let secondary = PointerAction::Press(PointerButton::Secondary);
