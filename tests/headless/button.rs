@@ -2,8 +2,9 @@
 
 use crate::helpers::{
     Activations, background, click_with, headless_app, headless_app_with, hold, hover, item_views,
-    pointer_location, pointer_over_or_out, pointers_app, press, press_with, real_input,
-    release_with, spawn_palette, spawn_push_button, wheel_app,
+    move_hover, pointer_action, pointer_location, pointer_over_or_out, press, press_with,
+    real_input, release_with, slide_off, slide_on, slide_over, spawn_palette, spawn_push_button,
+    wheel_app,
 };
 use bevy::picking::events::{Pointer, PointerDragEnd, PointerState};
 use bevy::picking::pointer::{PointerAction, PointerButton, PointerId, PointerInput};
@@ -385,9 +386,12 @@ fn the_end_of_a_drag_that_left_a_button_does_not_bring_its_hover_look_back() {
     assert_eq!(background(&app, button), rest);
 }
 
-/// One of each widget with a held look of its own, on a `pointers_app`.
+/// One of each widget with a held look of its own, on a `wheel_app`.
 fn held_widgets() -> (App, Vec<Entity>) {
-    let mut app = pointers_app();
+    let mut app = wheel_app();
+    // Picking sends `Over` and `Out` only for a pointer with a location.
+    let still = PointerAction::Move { delta: Vec2::ZERO };
+    pointer_action(&mut app, PointerId::Mouse, Vec2::ZERO, still);
     let root = app.world_mut().spawn(Node::default()).id();
     let child = ChildOf(root);
     let world = app.world_mut();
@@ -437,11 +441,9 @@ fn a_finger_that_comes_or_goes_leaves_the_hover_look_of_a_resting_mouse() {
         let hovered = background(&app, target);
         assert_ne!(hovered, rest, "{target}");
 
-        hover(&mut app, &[(PointerId::Mouse, target), (finger, target)]);
-        app.update();
+        slide_on(&mut app, finger, target);
         assert_eq!(background(&app, target), hovered, "arrived, {target}");
-        hover(&mut app, &[(PointerId::Mouse, target)]);
-        app.update();
+        slide_off(&mut app, finger);
         assert_eq!(background(&app, target), hovered, "left, {target}");
 
         for action in [
@@ -475,10 +477,7 @@ fn a_second_pointer_that_leaves_a_held_button_leaves_it_pressed() {
             );
             let held = background(&app, target);
             assert_ne!(held, rest, "{target}");
-            hover(&mut app, &[(holder, target), (other, target)]);
-            app.update();
-            hover(&mut app, &[(holder, target)]);
-            app.update();
+            slide_over(&mut app, other, target);
             assert!(app.world().entity(target).contains::<Pressed>(), "{target}");
             assert_eq!(background(&app, target), held, "{target}, {holder:?}");
 
@@ -511,10 +510,7 @@ fn a_button_whose_holder_slid_off_looks_at_rest_after_another_pointer_leaves() {
         );
         hover(&mut app, &[]);
         app.update();
-        hover(&mut app, &[(PointerId::Mouse, target)]);
-        app.update();
-        hover(&mut app, &[]);
-        app.update();
+        slide_over(&mut app, PointerId::Mouse, target);
         assert!(app.world().entity(target).contains::<Pressed>(), "{target}");
         assert_eq!(background(&app, target), rest, "{target}");
 
@@ -530,18 +526,15 @@ fn a_button_whose_holder_slid_off_looks_at_rest_after_another_pointer_leaves() {
     }
 }
 
-/// A press and a release of `pointer` on `target`, over which `holder` stays.
-fn tap_beside(app: &mut App, target: Entity, holder: PointerId, pointer: PointerId) {
+/// A tap of `pointer` on `target`, over which the holder stays.
+fn tap_beside(app: &mut App, target: Entity, pointer: PointerId) {
     for action in [
         PointerAction::Press(PointerButton::Primary),
         PointerAction::Release(PointerButton::Primary),
     ] {
-        hover(app, &[(holder, target), (pointer, target)]);
-        app.world_mut()
-            .write_message(PointerInput::new(pointer, pointer_location(), action));
-        app.update();
+        real_input(app, pointer, target, Vec2::ZERO, action);
     }
-    hover(app, &[(holder, target)]);
+    move_hover(app, pointer, &[]);
     app.update();
 }
 
@@ -571,7 +564,7 @@ fn a_second_pointer_that_taps_a_held_button_changes_nothing() {
             );
             let held = background(&app, target);
 
-            tap_beside(&mut app, target, holder, other);
+            tap_beside(&mut app, target, other);
 
             assert!(app.world().entity(target).contains::<Pressed>(), "{target}");
             assert_eq!(background(&app, target), held, "{target}, {other:?}");
@@ -609,12 +602,8 @@ fn a_button_takes_another_pointer_once_the_press_that_held_it_is_over() {
         );
         hover(&mut app, &[]);
         app.update();
-        app.world_mut().write_message(PointerInput::new(
-            finger,
-            pointer_location(),
-            PointerAction::Release(primary),
-        ));
-        app.update();
+        let release = PointerAction::Release(primary);
+        pointer_action(&mut app, finger, Vec2::ZERO, release);
 
         for action in [
             PointerAction::Press(primary),

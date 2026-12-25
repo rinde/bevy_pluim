@@ -8,8 +8,8 @@ use crate::helpers::{
     node_writes, pointer_location, pointer_over_or_out,
     points_a_live_selection_at_items_that_are_gone, press, press_key_on, press_with, real_input,
     record_node_writes, release_with, rename, reset_accessibility_node, row_text, selected_colors,
-    selected_items, selection_labels, settle, settle_frames, spawn_drawn, spawn_item_source,
-    spawn_palette, spawn_row, toggle_theme, views_of_list, wheel_app,
+    selected_items, selection_labels, settle, settle_frames, slide_off, slide_on, spawn_drawn,
+    spawn_item_source, spawn_palette, spawn_row, toggle_theme, views_of_list, wheel_app,
 };
 use bevy::a11y::AccessibilityNode;
 use bevy::ecs::system::RunSystemOnce;
@@ -1928,25 +1928,12 @@ fn a_finger_that_comes_or_goes_leaves_the_hover_tint_of_a_row_under_the_mouse() 
     let primary = PointerButton::Primary;
     let finger = PointerId::Touch(1);
     let mut app = wheel_app();
-    // Picking sends `Over` and `Out` only for a pointer with a location.
-    app.world_mut().spawn(finger);
-    app.update();
-    for pointer in [PointerId::Mouse, finger] {
-        let delta = Vec2::ZERO;
-        app.world_mut().write_message(PointerInput::new(
-            pointer,
-            pointer_location(),
-            PointerAction::Move { delta },
-        ));
-    }
-    app.update();
     let (_, views, _) = spawn_list(&mut app, Selection::builder().zero_or_more(), &["a", "b"]);
     let row = views[1];
 
     for held in [false, true] {
         let rest = background(&app, row);
-        hover(&mut app, &[(PointerId::Mouse, row)]);
-        app.update();
+        slide_on(&mut app, PointerId::Mouse, row);
         if held {
             let press = PointerAction::Press(primary);
             real_input(&mut app, PointerId::Mouse, row, Vec2::ZERO, press);
@@ -1954,11 +1941,9 @@ fn a_finger_that_comes_or_goes_leaves_the_hover_tint_of_a_row_under_the_mouse() 
         let under_mouse = background(&app, row);
         assert_ne!(under_mouse, rest, "held: {held}");
 
-        hover(&mut app, &[(PointerId::Mouse, row), (finger, row)]);
-        app.update();
+        slide_on(&mut app, finger, row);
         assert_eq!(background(&app, row), under_mouse, "arrived, held: {held}");
-        hover(&mut app, &[(PointerId::Mouse, row)]);
-        app.update();
+        slide_off(&mut app, finger);
         assert_eq!(background(&app, row), under_mouse, "left, held: {held}");
 
         if held {
