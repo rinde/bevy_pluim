@@ -115,8 +115,8 @@ The text of a `TextField` of several lines that has more than it shows scrolls l
 area, by the wheel, a finger and its fling, and has a scroll bar of its own, though the text
 has no `ScrollPosition` ([`text_field.md`](../modules/text_field.md#several-lines)).
 
-Bevy's text input acts on the press, so a `TextField` whose finger drag would scroll an area
-(`PansAround`) holds the press until it lifts as a tap
+Bevy's text input acts on the press, so a `TextField` whose finger drag would scroll an area, or
+with a flinging area around it (`PansAround`), holds the press until it lifts as a tap
 ([`text_field.md`](../modules/text_field.md#a-finger-on-a-field-in-a-scroll-area)).
 
 ## A scroll area scrolls what the keys focus into view

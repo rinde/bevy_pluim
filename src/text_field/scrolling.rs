@@ -135,8 +135,8 @@ fn sync_scroll_bars(
     }
 }
 
-/// A finger's press on a field whose drag scrolls its text or an area around it, kept from
-/// focusing the field and placing the caret until it lifts as a tap.
+/// A finger's press on a field whose drag scrolls its text or an area around it, or that stops
+/// a fling, kept from focusing the field and placing the caret until it lifts as a tap.
 #[derive(Component, Debug)]
 pub(super) struct HeldPress {
     pointer: PointerId,
@@ -192,7 +192,9 @@ fn hold_finger_presses(
                 let through_bar = std::iter::once(hit)
                     .chain(parents.iter_ancestors(hit))
                     .any(|part| Some(part) == refs.scroll_bar);
-                if through_bar || !(texts.overflows(entity) || around.scrolls(entity)) {
+                let holds =
+                    texts.overflows(entity) || around.scrolls(entity) || around.flinging(entity);
+                if through_bar || !holds {
                     break;
                 }
                 let Ok(&TabIndex(tab_index)) = tab_indices.get(refs.input) else {
@@ -361,6 +363,7 @@ pub(super) fn keep_finger_drags_from_selecting(
     mut drags: MessageReader<PointerDrag>,
     mut inputs: Query<(&TextFieldInput, &mut EditableText, &TextLayoutInfo)>,
     fields: Query<&TextField>,
+    held_presses: Query<&HeldPress>,
     around: PansAround,
 ) {
     let finger = |pointer, button| {
@@ -370,20 +373,29 @@ pub(super) fn keep_finger_drags_from_selecting(
     let moved = drags
         .read()
         .filter(|drag| finger(drag.pointer.id, drag.button))
-        .map(|drag| drag.entity);
+        .map(|drag| (drag.pointer.id, drag.entity));
     // A finger at rest past an edge still autoscrolls.
     let held = pointers
         .pointer_buttons
         .iter()
         .filter(|&(&(pointer, button), _)| finger(pointer, button))
-        .flat_map(|(_, state)| state.dragging.keys().copied());
-    for dragged in moved.chain(held) {
+        .flat_map(|(&(pointer, _), state)| {
+            state
+                .dragging
+                .keys()
+                .map(move |&dragged| (pointer, dragged))
+        });
+    for (pointer, dragged) in moved.chain(held) {
         let Ok((input, mut editable, layout)) = inputs.get_mut(dragged) else {
             continue;
         };
         let overflows = fields.get(input.field).is_ok_and(TextField::multiline)
             && max_offset(&editable, layout) > 0.0;
-        if !overflows && !around.scrolls(input.field) {
+        // A press that stopped a fling stays held, with nothing left flinging or to scroll.
+        let held_press = held_presses
+            .get(input.field)
+            .is_ok_and(|press| press.pointer == pointer);
+        if !overflows && !held_press && !around.scrolls(input.field) {
             continue;
         }
         let selects = |edit: &TextEdit| {

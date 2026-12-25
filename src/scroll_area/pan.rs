@@ -818,7 +818,7 @@ fn find_pan_target(
     found.map_or(PanTarget::Nothing, PanTarget::Area)
 }
 
-/// Whether a finger's pan from a node would scroll an area around it.
+/// What a finger's press on a node would do to the areas around it.
 #[derive(SystemParam)]
 pub(crate) struct PansAround<'w, 's> {
     nodes: Query<
@@ -829,6 +829,7 @@ pub(crate) struct PansAround<'w, 's> {
             Option<(&'static Node, &'static ComputedNode)>,
             Has<FixedNode>,
             Has<OwnsTouchDrag>,
+            Has<Fling>,
         ),
     >,
 }
@@ -840,7 +841,7 @@ impl PansAround<'_, '_> {
         let mut current = Some(entity);
         let mut sideways_row = false;
         while let Some(entity) = current {
-            let Ok((parent, node, fixed, own_drag)) = self.nodes.get(entity) else {
+            let Ok((parent, node, fixed, own_drag, _)) = self.nodes.get(entity) else {
                 break;
             };
             if own_drag && !sideways_row {
@@ -863,6 +864,21 @@ impl PansAround<'_, '_> {
                     }
                     sideways_row = true;
                 }
+            }
+            current = parent.filter(|_| !fixed).map(ChildOf::parent);
+        }
+        false
+    }
+
+    /// Whether `entity` or an area around it is flinging, as [`flinging_around`] finds them.
+    pub(crate) fn flinging(&self, entity: Entity) -> bool {
+        let mut current = Some(entity);
+        while let Some(entity) = current {
+            let Ok((parent, _, fixed, _, flinging)) = self.nodes.get(entity) else {
+                break;
+            };
+            if flinging {
+                return true;
             }
             current = parent.filter(|_| !fixed).map(ChildOf::parent);
         }

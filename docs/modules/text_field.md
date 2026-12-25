@@ -63,12 +63,12 @@ A line break is a character like any other to the [limits](#limits): it counts t
 
 ## A finger on a field in a scroll area
 
-This holds for a field of one line or of several. When the [scroll area](scroll_area.md) a pan from the field goes to (for a sideways row, also the vertical area around it) has something to scroll, or the field's own text does ([several lines](#several-lines)):
+This holds for a field of one line or of several. When the [scroll area](scroll_area.md) a pan from the field goes to (for a sideways row, also the vertical area around it) has something to scroll, the field's own text does ([several lines](#several-lines)), or an area around the field is flinging:
 
 - the field takes the focus and places the caret only when the finger lifts as a tap. A pan, a long press on a `Tooltip` or a touch that stops a fling leaves focus, caret and selection as they were, so no other field commits;
 - a finger's drag selects nothing, also in a focused field, and does not scroll a text of one line sideways. A double tap still selects a word.
 
-A mouse press acts at once. A field with no area around it, or whose area has nothing to scroll, acts on a finger's press and drag-selects by finger, as Bevy's input does.
+A mouse press acts at once. A field with no area around it, or whose area has nothing to scroll and no fling around it, acts on a finger's press and drag-selects by finger, as Bevy's input does.
 
 ## Widths
 
@@ -117,7 +117,7 @@ A mouse press acts at once. A field with no area around it, or whose area has no
 - `a_text_field_from_a_scene_keeps_its_default_widths` in `tests/scenarios/text_field.rs`.
 - Where a long value shows: `a_long_text_field_value_*` in `tests/scenarios/text_field.rs`.
 - Pasted line breaks in one line: `a_paste_into_a_field_of_one_line_*` in `tests/headless/text_field.rs`, and in `tests/scenarios/text_field.rs` for one after a copy.
-- A finger on a field in a scroll area: `a_finger_that_pans_the_area_from_a_field_*`, `a_finger_that_drags_a_focused_field_*`, `a_finger_that_taps_a_field_of_one_line_*` and `a_finger_drag_selects_in_a_field_with_nothing_to_pan` in `tests/scenarios/text_field.rs`.
+- A finger on a field in a scroll area: `a_finger_that_pans_the_area_from_a_field_*`, `a_finger_that_drags_a_focused_field_*`, `a_finger_that_taps_a_field_of_one_line_*`, `a_touch_that_stops_an_outer_fling_*`, `a_finger_that_stops_an_outer_fling_*` and `a_finger_drag_selects_in_a_field_with_nothing_to_pan` in `tests/scenarios/text_field.rs`.
 - Several lines: `*_of_several_lines*`, `control_or_command_enter_*`, `pasted_line_breaks_*` and `the_lines_of_a_text_field_*` in `tests/headless/text_field.rs`; with a laid-out text, `a_text_field_of_three_lines_*`, `the_wheel_over_a_text_field_*`, `a_finger_*`, `a_swipe_over_a_text_field_*`, `a_touch_stops_the_fling_*`, `the_wheel_stops_the_fling_*`, `the_scroll_bar_of_a_text_field_*`, `a_mouse_press_still_focuses_*`, `the_caret_keys_*`, `a_long_line_wraps_*` and `a_long_placeholder_*` in `tests/scenarios/text_field.rs`.
 - `text_field_accessible_text_input.ron`, `text_field_border_click_focuses.ron`, `text_field_touch_border_tap_focuses.ron`, `text_field_touch_tap_elsewhere_commits.ron`.
 - `an_ime_*` in `tests/scenarios/text_field.rs` (compositions over a selection against the limits), `a_canceled_ime_composition_leaves_the_selection_removed_until_escape` there; `an_ime_commit_of_a_control_character_*` and `an_ime_commit_of_a_line_break_is_inserted` there.
