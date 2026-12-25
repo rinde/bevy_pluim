@@ -34,7 +34,7 @@ Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.m
 
 - `restyle_sliders` visits only sliders whose hover, value, drag, pressed or disabled state changed.
 - Bevy's headless slider clears `Pressed` and the drag only on release, so `end_canceled_presses` does it for the sliders a canceled finger holds.
-- A finger that pans a scroll area in front of the slider changes nothing: the slider drops the drag, releases the pointer capture and returns to its value from before the press, with a final `ValueChange`. A disabled slider and one another finger holds are left alone ([`scrolling.md`](../design/scrolling.md#a-scroll-areas-scroll-position-is-kept-in-range)).
+- A finger that pans a scroll area in front of the slider, or whose touch stops the [fling](scroll_area.md#fling) of a scroll area around it or in front of it, changes nothing: the slider drops the drag, releases the pointer capture and returns to its value from before the press, with a final `ValueChange`. A disabled slider and one another finger holds are left alone ([`scrolling.md`](../design/scrolling.md#a-scroll-areas-scroll-position-is-kept-in-range)).
 
 ## Tests and benchmarks
 
