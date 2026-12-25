@@ -487,7 +487,8 @@ pub enum NoteTone {
 /// items around it. The row is no `ListItem`: arrow keys, Home and End skip it, a click or Enter
 /// never picks it, and it never shows as selected or hovered. A
 /// [`FilterCombo`](crate::filter_combo::FilterCombo) hides it while a query is typed. A list with
-/// an [`ItemViewCreator`] shows it the same way and does not run the creator for it. The flag is a
+/// an [`ItemViewCreator`] shows it the same way and does not run the creator for it. A header
+/// without an [`Item<String>`] has no row. The flag is a
 /// field so that one array of items, which has one bundle type, can hold headers and options:
 /// `(Item::new("Ordinary"), ItemHeader(false))` next to `(Item::new("Switches"), ItemHeader(true))`.
 /// Changing it on an item that already has a row does not change that row. A selection never picks a
@@ -1646,6 +1647,7 @@ fn sync_item_views(
         (With<List>, Without<NoDefaultItems>, Without<ListDormant>),
     >,
     item_views: Query<(Entity, &ItemView)>,
+    header_rows: Query<(), With<HeaderRow>>,
     selections: SelectionParam,
 ) {
     let list_ref = &list_ref.0;
@@ -1663,11 +1665,27 @@ fn sync_item_views(
             .collect::<Vec<_>>()
     });
 
-    let buildable = |item: &Entity| creator.is_some() || items_query.contains(*item);
+    // A header row is drawn from the string; the creator draws the other rows without one.
+    let keeps = |view: Entity, item: Entity| {
+        items_query.contains(item) || (creator.is_some() && !header_rows.contains(view))
+    };
+    let builds = |item: Entity| {
+        items_query.contains(item)
+            || (creator.is_some() && !headers.get(item).is_ok_and(|header| header.0))
+    };
+    let kept: HashSet<Entity> = existing
+        .iter()
+        .filter(|(view_ref, view)| keeps(*view_ref, view.item_ref))
+        .map(|(_, view)| view.item_ref)
+        .collect();
+    let buildable = |item: &Entity| kept.contains(item) || builds(*item);
     if existing
         .iter()
-        .map(|(_, view)| view.item_ref)
-        .eq(items.iter().copied().filter(buildable))
+        .all(|(view_ref, view)| keeps(*view_ref, view.item_ref))
+        && existing
+            .iter()
+            .map(|(_, view)| view.item_ref)
+            .eq(items.iter().copied().filter(buildable))
     {
         return;
     }
@@ -1676,17 +1694,17 @@ fn sync_item_views(
     let wanted: HashSet<Entity> = items.iter().copied().filter(buildable).collect();
     let mut shown = HashSet::with_capacity(existing.len());
     for (view_ref, ItemView { item_ref, .. }) in existing {
-        if !wanted.contains(item_ref) || !shown.insert(*item_ref) {
+        if !keeps(view_ref, *item_ref) || !wanted.contains(item_ref) || !shown.insert(*item_ref) {
             // a view without a buildable item, or a second view of one
             commands.entity(view_ref).despawn();
         }
     }
 
     for &item_ref in items.iter().filter(|item_ref| !shown.contains(*item_ref)) {
-        let item = items_query.get(item_ref).ok();
-        if item.is_none() && creator.is_none() {
+        if !builds(item_ref) {
             continue;
         }
+        let item = items_query.get(item_ref).ok();
         let is_selected = selection.is_some_and(|selection| selection.is_selected(item_ref));
         commands.entity(*list_ref).with_children(|spawner| {
             let mut view = spawner.spawn((

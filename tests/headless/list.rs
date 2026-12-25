@@ -1531,6 +1531,49 @@ fn a_list_over_items_that_are_gone_shows_nothing_and_recovers() {
 }
 
 #[test]
+fn a_header_row_of_a_custom_view_list_goes_when_its_item_loses_its_string() {
+    let mut app = headless_app();
+    app.init_resource::<CreatedViews>();
+    let create = app.world_mut().register_system(spawn_row);
+    let list = app
+        .world_mut()
+        .spawn((
+            Node::default(),
+            List,
+            ItemViewCreator::new(create),
+            Selection::builder().one().build_with_items([
+                (Item::new("h"), ItemHeader(true)),
+                (Item::new("x"), ItemHeader(false)),
+            ]),
+        ))
+        .id();
+    settle_frames(&mut app);
+    let views = children_of(&app, list);
+    let items: Vec<Entity> = views
+        .iter()
+        .map(|view| app.world().get::<ItemView>(*view).unwrap().item())
+        .collect();
+    let created = |app: &App| app.world().get_resource::<CreatedViews>().unwrap().0.len();
+    assert_eq!(created(&app), 1, "the creator does not run for a header");
+
+    for &item in &items {
+        app.world_mut().entity_mut(item).remove::<Item<String>>();
+    }
+    settle_frames(&mut app);
+    assert_eq!(children_of(&app, list), [views[1]], "a custom row stays");
+    assert_eq!(created(&app), 1);
+
+    app.world_mut().entity_mut(items[0]).insert(Item::new("i"));
+    settle_frames(&mut app);
+    let rows = children_of(&app, list);
+    assert_eq!(rows.len(), 2);
+    assert_eq!(row_text(&app, rows[0]), "i");
+    assert!(!app.world().entity(rows[0]).contains::<ListItem>());
+    assert_eq!(rows[1], views[1]);
+    assert_eq!(created(&app), 1);
+}
+
+#[test]
 fn a_header_item_is_a_heading_row_that_keys_and_clicks_skip_and_that_follows_the_theme() {
     let mut app = headless_app();
     app.world_mut().spawn((Window::default(), PrimaryWindow));
