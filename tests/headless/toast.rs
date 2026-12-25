@@ -1684,6 +1684,48 @@ fn a_toast_that_goes_in_a_modal_opened_from_it_passes_on_its_way_back() {
 }
 
 #[test]
+fn a_modal_opened_from_a_button_that_a_new_toast_takes_away_returns_where_the_toast_led() {
+    for tab_back in [false, true] {
+        for keep_close in [false, true] {
+            let (mut d, modal, toast, action) = modal_from_a_toast();
+            if tab_back {
+                assert_eq!(tabs(&mut d.app, 2), [d.stops[0], action]);
+            }
+            let new = Toast::new("Restored").with_duration(60.0);
+            let new = if keep_close { new.dismissible() } else { new };
+            d.app.world_mut().entity_mut(toast).insert(new);
+            settle(&mut d.app);
+            assert!(!alive(&d.app, action));
+            close_modal(&mut d, modal);
+            assert_eq!(
+                focused(&d.app),
+                Some(d.behind),
+                "tab back: {tab_back}, keep close: {keep_close}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_modal_returns_where_the_toast_led_when_its_button_goes_with_the_focused_one() {
+    let mut d = dialog(1);
+    let opened = d.modal;
+    close_modal(&mut d, opened);
+    let (toast, action, close) = answerable(&mut d);
+    focus_on(&mut d.app, d.behind);
+    focus_on(&mut d.app, close);
+    let (modal, _, stops) = open_modal(&mut d.app, d.root, 1);
+    assert_eq!(tabs(&mut d.app, 2), [stops[0], action]);
+    d.app
+        .world_mut()
+        .entity_mut(toast)
+        .insert(Toast::new("Restored"));
+    settle(&mut d.app);
+    close_modal(&mut d, modal);
+    assert_eq!(focused(&d.app), Some(d.behind));
+}
+
+#[test]
 fn a_modal_opened_by_a_toast_action_returns_the_focus_to_where_the_toast_led() {
     let mut d = dialog(1);
     let opened = d.modal;
