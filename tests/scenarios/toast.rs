@@ -362,3 +362,89 @@ fn a_toast_is_no_wider_than_a_narrow_parent_and_wraps_its_message() {
         }
     }
 }
+
+#[test]
+fn a_long_action_goes_below_the_message_in_a_narrow_parent() {
+    let label = "Show the saved file in its containing folder now";
+    let cases = [
+        ("Saved", ToastTone::Problem, true),
+        (LONG_MESSAGE, ToastTone::Problem, true),
+        (LONG_MESSAGE, ToastTone::Neutral, false),
+    ];
+    for (message, tone, dismissible) in cases {
+        let mut app = widgets_app();
+        let root = spawn_camera_and_root(app.world_mut());
+        let node = Node {
+            width: px(800),
+            height: px(600),
+            ..default()
+        };
+        let parent = app.world_mut().spawn((node, ChildOf(root))).id();
+        let mut toast = Toast::new(message).with_tone(tone).with_action(label);
+        toast.dismissible = dismissible;
+        let toast = app.world_mut().spawn((toast, ChildOf(parent))).id();
+        // Narrow, narrower, and wide again.
+        for (width, below) in [(800.0, false), (320.0, true), (200.0, true), (800.0, false)] {
+            app.world_mut().get_mut::<Node>(parent).unwrap().width = px(width);
+            for _ in 0..6 {
+                app.update();
+            }
+            let refs = *app.world().get::<ToastRefs>(toast).unwrap();
+            let outer = laid_out(&app, parent);
+            let bounds = laid_out(&app, toast);
+            let text = laid_out(&app, refs.text());
+            let action = laid_out(&app, refs.action().unwrap());
+            let close = refs.close().map(|close| laid_out(&app, close));
+            assert!(
+                bounds.min.x >= outer.min.x - 0.5 && bounds.max.x <= outer.max.x + 0.5,
+                "{bounds:?} in {outer:?}"
+            );
+            for part in [Some(text), Some(action), close].into_iter().flatten() {
+                assert!(
+                    bounds.contains(part.min) && bounds.contains(part.max),
+                    "{part:?} leaves {bounds:?}"
+                );
+            }
+            assert_eq!(
+                action.min.y >= text.max.y,
+                below,
+                "action {action:?}, message {text:?} at {width}"
+            );
+            if let Some(close) = close {
+                assert!(
+                    close.min.x >= text.max.x && (!below || close.max.y <= action.min.y),
+                    "{close:?} beside {text:?} and {action:?}"
+                );
+            }
+            if message == LONG_MESSAGE {
+                let least = if width < 300.0 { 90.0 } else { 150.0 };
+                assert!(text.width() >= least, "message is {} wide", text.width());
+            }
+            action_holding_its_label(&app, toast);
+        }
+    }
+}
+
+#[test]
+fn a_short_action_stays_beside_the_message_at_320() {
+    let mut app = widgets_app();
+    let root = spawn_camera_and_root(app.world_mut());
+    let node = Node {
+        width: px(320),
+        height: px(400),
+        ..default()
+    };
+    let parent = app.world_mut().spawn((node, ChildOf(root))).id();
+    let toast = Toast::new(LONG_MESSAGE)
+        .with_tone(ToastTone::Problem)
+        .with_action("Undo")
+        .dismissible();
+    let toast = app.world_mut().spawn((toast, ChildOf(parent))).id();
+    for _ in 0..6 {
+        app.update();
+    }
+    let refs = *app.world().get::<ToastRefs>(toast).unwrap();
+    let text = laid_out(&app, refs.text());
+    let action = laid_out(&app, refs.action().unwrap());
+    assert!(action.min.x >= text.max.x, "{action:?} below {text:?}");
+}
