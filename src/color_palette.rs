@@ -18,8 +18,8 @@ use crate::list::{
     order_item_views, sync_multi_select, sync_selected,
 };
 use crate::select::{
-    ChangedItems, ChangedRows, Item, NoData, Selection, SelectionParam, SelectionValue,
-    StructureChanges, items_change,
+    ChangedItems, ChangedRows, Item, Selection, SelectionParam, SelectionValue, StructureChanges,
+    items_change,
 };
 use crate::tailwind::color_name;
 use crate::theme::{Theme, one_or_all};
@@ -113,7 +113,7 @@ pub(crate) fn sleep(
 }
 
 fn sync_palette_views(
-    mut changes: StructureChanges<ColorPalette, NoData>,
+    mut changes: StructureChanges<ColorPalette, Color>,
     selections: SelectionParam,
     mut commands: Commands,
 ) {
@@ -157,7 +157,11 @@ fn sync_swatches(
         return;
     }
 
-    let wanted: HashSet<Entity> = items.iter().copied().collect();
+    let wanted: HashSet<Entity> = items
+        .iter()
+        .copied()
+        .filter(|item| items_query.contains(*item))
+        .collect();
     let mut shown = HashSet::with_capacity(existing.len());
     for (view_ref, view) in existing {
         if !wanted.contains(&view.item()) || !shown.insert(view.item()) {

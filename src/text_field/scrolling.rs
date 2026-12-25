@@ -1,4 +1,4 @@
-//! Scrolling a [`TextField`] of several lines (its scroll bar, the wheel and a finger), and a
+//! Scrolling a [`TextField`]'s text (the scroll bar and wheel of several lines, a finger), and a
 //! finger's drag over a field that scrolls something.
 
 #![expect(
@@ -14,7 +14,10 @@ use bevy::picking::events::{PointerDrag, PointerState, pointer_events};
 use bevy::picking::hover::{HoverMap, update_interactions};
 use bevy::picking::pointer::{PointerAction, PointerButton, PointerId, PointerInput};
 use bevy::prelude::*;
-use bevy::text::{EditableText, EditableTextSystems, TextEdit, TextLayoutInfo, apply_text_edits};
+use bevy::text::{
+    EditableText, EditableTextSystems, TextEdit, TextLayoutInfo, apply_text_edits,
+    scrollable_text_layout_width,
+};
 use bevy::ui::{InteractionDisabled, UiSystems};
 
 use super::{TextField, TextFieldInput, TextFieldRefs};
@@ -298,7 +301,7 @@ fn finish_taps(
     }
 }
 
-/// Scrolls the text of the multi-line fields whose text is longer than they show.
+/// Scrolls the text of a field: down where it has several lines, sideways where it has one.
 #[derive(SystemParam)]
 pub(crate) struct TextScroller<'w, 's> {
     fields: Query<'w, 's, (&'static TextField, &'static TextFieldRefs)>,
@@ -311,6 +314,7 @@ pub(crate) struct TextScroller<'w, 's> {
             &'static ComputedNode,
         ),
     >,
+    focus: Option<Res<'w, InputFocus>>,
 }
 
 impl TextScroller<'_, '_> {
@@ -325,30 +329,72 @@ impl TextScroller<'_, '_> {
         })
     }
 
-    /// Scrolls the text of `field` down by `distance` logical pixels, as far as the text goes.
-    pub(crate) fn scroll(&mut self, field: Entity, distance: f32) {
-        let Ok((_, refs)) = self.fields.get(field) else {
+    /// Whether `field` is a focused field of one line with a text longer than it shows.
+    pub(crate) fn overflows_sideways(&self, field: Entity) -> bool {
+        self.fields.get(field).is_ok_and(|(text_field, refs)| {
+            !text_field.multiline()
+                && self
+                    .focus
+                    .as_ref()
+                    .is_some_and(|focus| focus.get() == Some(refs.input))
+                && self
+                    .inputs
+                    .get(refs.input)
+                    .is_ok_and(|(editable, layout, _)| {
+                        layout.size.x - editable.viewport.size.x >= 1.0
+                    })
+        })
+    }
+
+    /// The axis the text of `field` scrolls along; `None` when it is no field.
+    pub(crate) fn axis(&self, field: Entity) -> Option<Vec2> {
+        let (text_field, _) = self.fields.get(field).ok()?;
+        Some(if text_field.multiline() {
+            Vec2::Y
+        } else {
+            Vec2::X
+        })
+    }
+
+    /// Scrolls the text of `field` by `distance` logical pixels along its [`axis`](Self::axis),
+    /// as far as the text goes.
+    pub(crate) fn scroll(&mut self, field: Entity, distance: Vec2) {
+        let Ok((text_field, refs)) = self.fields.get(field) else {
             return;
         };
         let Ok((mut editable, layout, node)) = self.inputs.get_mut(refs.input) else {
             return;
         };
-        let max = max_offset(&editable, layout);
-        let offset = editable.viewport.offset.y;
-        let moved = (offset + distance / node.inverse_scale_factor()).clamp(0.0, max);
-        if moved.to_bits() != offset.to_bits() {
-            editable.viewport.offset.y = moved;
+        let scale = node.inverse_scale_factor();
+        let offset = editable.viewport.offset;
+        let mut moved = offset;
+        if text_field.multiline() {
+            let max = max_offset(&editable, layout);
+            moved.y = (offset.y + distance.y / scale).clamp(0.0, max);
+        } else {
+            let max = max_sideways_offset(&editable, layout);
+            moved.x = (offset.x + distance.x / scale).clamp(0.0, max);
+        }
+        if moved != offset {
+            editable.viewport.offset = moved;
         }
     }
 
-    /// How far down the text of the multi-line `field` is scrolled, in logical pixels.
-    pub(crate) fn offset(&self, field: Entity) -> Option<f32> {
-        let (text_field, refs) = self.fields.get(field).ok()?;
+    /// How far the text of `field` is scrolled along its [`axis`](Self::axis), in logical pixels.
+    pub(crate) fn offset(&self, field: Entity) -> Option<Vec2> {
+        let axis = self.axis(field)?;
+        let (_, refs) = self.fields.get(field).ok()?;
         let (editable, _, node) = self.inputs.get(refs.input).ok()?;
-        text_field
-            .multiline()
-            .then(|| editable.viewport.offset.y * node.inverse_scale_factor())
+        Some(editable.viewport.offset * axis * node.inverse_scale_factor())
     }
+}
+
+/// [`max_offset`] for the text of one line, with room for a caret at its end.
+fn max_sideways_offset(editable: &EditableText, layout: &TextLayoutInfo) -> f32 {
+    let view = editable.viewport.size.x;
+    let caret = layout.cursor.map(|(_, rect)| rect);
+    let width = scrollable_text_layout_width(LineBreak::NoWrap, layout.size.x, view, caret);
+    (width - view).max(0.0)
 }
 
 /// How far the text can scroll, in physical pixels; less than one is rounding.

@@ -714,7 +714,7 @@ pub(crate) fn update_scroll_position(
                 if flinging.contains(*entity) {
                     commands.entity(*entity).try_remove::<Fling>();
                 }
-                texts.scroll(*entity, -dy);
+                texts.scroll(*entity, Vec2::new(0.0, -dy));
                 continue;
             }
             let Ok((mut scroll_position, computed, node)) = scrolled_node_query.get_mut(*entity)
