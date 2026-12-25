@@ -332,3 +332,18 @@ fn a_tab_group_of_the_app_inside_a_modal_is_not_reached_by_tab() {
         assert_eq!(visited.last(), Some(&Some(panel)), "{visited:?}");
     }
 }
+
+#[test]
+fn a_tab_group_of_the_app_beside_the_panel_of_a_modal_is_visited_and_then_left() {
+    let (mut app, panel, [b1, b2]) = modal_with_wrapped_buttons(Some(TabGroup::new(0)));
+    let wrapper = app.world().get::<ChildOf>(b1).unwrap().parent();
+    let modal = app.world().get::<ChildOf>(panel).unwrap().parent();
+    app.world_mut().entity_mut(wrapper).insert(ChildOf(modal));
+    settle(&mut app);
+    assert_eq!(focus_of(&app), Some(panel));
+
+    // Past `b2` Tab leaves the modal, which takes the focus back.
+    for expected in [b1, b2, panel, b1] {
+        assert_eq!(tab(&mut app), Some(expected));
+    }
+}
