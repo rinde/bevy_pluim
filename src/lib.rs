@@ -597,16 +597,7 @@ fn end_press(
 ) {
     let mut entity = pressed;
     loop {
-        commands.entity(entity).try_remove::<Pressed>();
-        primary_press::mute(commands, entity);
-        commands.trigger(MouseEvent {
-            entity,
-            kind: MouseKind::Cancel(CancelCause::Widget),
-            pointer,
-            press_hit: None,
-            position: Vec2::ZERO,
-            rejected: false,
-        });
+        end_press_on(commands, pointer, entity);
         if entity == last {
             break;
         }
@@ -615,6 +606,20 @@ fn end_press(
         };
         entity = parent;
     }
+}
+
+/// [`end_press`] for the one node `entity`.
+fn end_press_on(commands: &mut Commands, pointer: PointerId, entity: Entity) {
+    commands.entity(entity).try_remove::<Pressed>();
+    primary_press::mute(commands, entity);
+    commands.trigger(MouseEvent {
+        entity,
+        kind: MouseKind::Cancel(CancelCause::Widget),
+        pointer,
+        press_hit: None,
+        position: Vec2::ZERO,
+        rejected: false,
+    });
 }
 
 #[cfg(test)]

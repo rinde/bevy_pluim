@@ -3,21 +3,25 @@
 use std::time::Duration;
 
 use crate::helpers::{
-    headless_app, lay_out, press_key_on, selected_items, settle, spawn_tab_bar, tabs_of,
+    bar_behind, finger_down, finger_moves, finger_up, give_width, hold_still, is_dragged, lay_out,
+    numbered_finger, press_key_on, scroll_of, selected_items, settle, spawn_tab_bar, tabs_of,
+    touch_slider, value_of_slider, wheel_app,
 };
 use bevy::camera::NormalizedRenderTarget;
+use bevy::input::touch::TouchPhase;
 use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::picking::backend::HitData;
 use bevy::picking::events::{Pointer, PointerClick, PointerDrag, PointerPress, PointerRelease};
-use bevy::picking::pointer::{Location, PointerButton, PointerId};
+use bevy::picking::pointer::{Location, PointerAction, PointerButton, PointerId};
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
-use bevy::ui::{InteractionDisabled, UiGlobalTransform};
-use bevy::ui_widgets::{Activate, ActiveDescendant};
+use bevy::ui::{ComputedNode, InteractionDisabled, Pressed, UiGlobalTransform};
+use bevy::ui_widgets::{Activate, ActiveDescendant, ScrollbarDragState, ValueChange};
 use bevy::window::{PrimaryWindow, Window};
 use bevy_pluim::context_menu::{ContextMenu, ContextTarget};
 use bevy_pluim::list::{ItemView, List};
 use bevy_pluim::menu::{Menu, MenuEntry};
+use bevy_pluim::numeric_stepper::{NumericStepper, Value};
 use bevy_pluim::popover::{Popover, PopoverState};
 use bevy_pluim::push_button::PushButton;
 use bevy_pluim::select::{Item, ItemValues, Selection};
@@ -39,7 +43,7 @@ struct Screen {
 
 /// An app with one closed popover holding a menu; a frame lasts a tenth of a second.
 fn screen() -> Screen {
-    let mut app = headless_app();
+    let mut app = wheel_app();
     app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
         100,
     )));
@@ -667,4 +671,189 @@ fn a_long_press_that_opens_the_menu_activates_no_button_beside_its_node() {
         let taps = screen.app.world().get_resource::<Activations>().unwrap().0;
         assert_eq!(taps, 0, "reversed: {reversed}");
     }
+}
+
+fn assert_menu_took_the_slider(screen: &Screen, slider: Entity, case: &str) {
+    assert_eq!(screen.state(), PopoverState::Open, "{case}");
+    assert_eq!(value_of_slider(&screen.app, slider).to_bits(), 0, "{case}");
+    assert!(!is_dragged(&screen.app, slider), "{case}");
+    assert!(
+        !screen.app.world().entity(slider).contains::<Pressed>(),
+        "{case}"
+    );
+}
+
+#[test]
+fn a_menu_opened_by_a_long_press_takes_the_drag_of_a_slider_on_or_in_its_node() {
+    for on_node in [false, true] {
+        for on_thumb in [false, true] {
+            for wobble in [0.0, 3.0] {
+                let case = format!("on: {on_node}, thumb: {on_thumb}, wobble: {wobble}");
+                let mut screen = screen();
+                let parent = if on_node {
+                    screen.root
+                } else {
+                    screen.plain_node()
+                };
+                let (slider, thumb) = touch_slider(&mut screen.app, ChildOf(parent));
+                if on_node {
+                    let menu = ContextMenu::new(screen.menu);
+                    screen.app.world_mut().entity_mut(slider).insert(menu);
+                }
+                screen.app.init_resource::<Changes>();
+                screen.app.world_mut().entity_mut(slider).observe(
+                    |change: On<ValueChange<f32>>, mut changes: ResMut<Changes>| {
+                        changes.0.push((change.value, change.is_final));
+                    },
+                );
+                let under = [if on_thumb { thumb } else { slider }];
+                let at = Vec2::new(40.0, 0.0);
+                finger_down(&mut screen.app, &under, at);
+                let moved = at + Vec2::new(wobble, 0.0);
+                if wobble > 0.0 {
+                    finger_moves(&mut screen.app, &under, at, moved);
+                }
+                hold_still(&mut screen.app);
+                assert_menu_took_the_slider(&screen, slider, &case);
+                let changes = &screen.app.world().get_resource::<Changes>().unwrap().0;
+                if let Some(&last) = changes.last() {
+                    assert_eq!(last, (0.0, true), "{case}: {changes:?}");
+                } else {
+                    assert!(on_thumb && wobble == 0.0, "{case}");
+                }
+
+                let to = Vec2::new(-60.0, 0.0);
+                finger_moves(&mut screen.app, &under, moved, to);
+                finger_moves(&mut screen.app, &under, to, at);
+                assert_menu_took_the_slider(&screen, slider, &case);
+                finger_up(&mut screen.app, &under, at);
+
+                screen.close();
+                finger_down(&mut screen.app, &under, at);
+                finger_moves(&mut screen.app, &under, at, to);
+                assert!(is_dragged(&screen.app, slider), "{case}: a new press");
+            }
+        }
+    }
+}
+
+#[derive(Resource, Default)]
+struct Changes(Vec<(f32, bool)>);
+
+#[test]
+fn a_menu_opened_by_a_long_press_takes_the_scrub_of_a_stepper_on_or_in_its_node() {
+    for on_node in [false, true] {
+        let case = format!("on the node: {on_node}");
+        let mut screen = screen();
+        let parent = if on_node {
+            screen.root
+        } else {
+            screen.plain_node()
+        };
+        let stepper = screen
+            .app
+            .world_mut()
+            .spawn((
+                NumericStepper::default(),
+                Value::new_u8(1, 0, 9, 1).unwrap(),
+                ChildOf(parent),
+            ))
+            .id();
+        settle(&mut screen.app);
+        if on_node {
+            let menu = ContextMenu::new(screen.menu);
+            screen.app.world_mut().entity_mut(stepper).insert(menu);
+        }
+        // Narrow, so a wobble that does not end the long press scrubs.
+        give_width(&mut screen.app, stepper);
+        screen
+            .app
+            .world_mut()
+            .get_mut::<ComputedNode>(stepper)
+            .unwrap()
+            .size
+            .x = 10.0;
+        let children = screen.app.world().get::<Children>(stepper).unwrap();
+        let label = children
+            .iter()
+            .find(|&child| screen.app.world().get::<Text>(child).is_some())
+            .unwrap();
+        let number = |app: &App| app.world().get::<Value>(stepper).unwrap().as_u8();
+
+        finger_down(&mut screen.app, &[label], Vec2::ZERO);
+        let wobble = Vec2::new(3.0, 0.0);
+        finger_moves(&mut screen.app, &[label], Vec2::ZERO, wobble);
+        assert_eq!(number(&screen.app), Some(4), "{case}");
+        hold_still(&mut screen.app);
+        assert_eq!(screen.state(), PopoverState::Open, "{case}");
+        assert_eq!(number(&screen.app), Some(1), "{case}");
+        finger_moves(&mut screen.app, &[label], wobble, Vec2::new(8.0, 0.0));
+        assert_eq!(number(&screen.app), Some(1), "{case}");
+    }
+}
+
+#[test]
+fn a_menu_opened_by_a_long_press_takes_the_drag_of_a_scroll_bar_in_its_node() {
+    for on_thumb in [false, true] {
+        let case = format!("on the thumb: {on_thumb}");
+        let mut screen = screen();
+        let node = screen.plain_node();
+        let (bar, thumb, contents, owner) = bar_behind(&mut screen.app);
+        screen
+            .app
+            .world_mut()
+            .entity_mut(owner)
+            .insert(ChildOf(node));
+        let under = [if on_thumb { thumb } else { bar }];
+        let at = Vec2::new(0.0, 40.0);
+        finger_down(&mut screen.app, &under, at);
+        hold_still(&mut screen.app);
+        assert_eq!(screen.state(), PopoverState::Open, "{case}");
+        assert_eq!(scroll_of(&screen.app, contents).y, 100.0, "{case}");
+
+        let to = Vec2::new(0.0, -10.0);
+        finger_moves(&mut screen.app, &under, at, to);
+        finger_moves(&mut screen.app, &under, to, Vec2::new(0.0, -40.0));
+        assert_eq!(scroll_of(&screen.app, contents).y, 100.0, "{case}");
+        let drag = screen.app.world().get::<ScrollbarDragState>(thumb).unwrap();
+        assert!(!drag.dragging, "{case}");
+        finger_up(&mut screen.app, &under, Vec2::new(0.0, -40.0));
+
+        screen.close();
+        let thumb_under = [thumb];
+        finger_down(&mut screen.app, &thumb_under, at);
+        finger_moves(&mut screen.app, &thumb_under, at, to);
+        assert!(
+            scroll_of(&screen.app, contents).y < 100.0,
+            "{case}: a new press"
+        );
+    }
+}
+
+#[test]
+fn a_second_finger_that_long_presses_a_held_scroll_thumb_leaves_its_drag_to_the_first() {
+    let mut screen = screen();
+    let node = screen.plain_node();
+    let (_, thumb, contents, owner) = bar_behind(&mut screen.app);
+    screen
+        .app
+        .world_mut()
+        .entity_mut(owner)
+        .insert(ChildOf(node));
+    let at = |y| Vec2::new(0.0, y);
+    finger_down(&mut screen.app, &[thumb], at(0.0));
+    finger_moves(&mut screen.app, &[thumb], at(0.0), at(5.0));
+    let dragged_to = scroll_of(&screen.app, contents).y;
+
+    let second = |app: &mut App, y, phase, action| {
+        numbered_finger(app, 2, &[thumb], at(y), phase, action);
+    };
+    let press = PointerAction::Press(PointerButton::Primary);
+    second(&mut screen.app, 5.0, TouchPhase::Started, press);
+    hold_still(&mut screen.app);
+    let action = PointerAction::Move { delta: at(1.0) };
+    second(&mut screen.app, 6.0, TouchPhase::Moved, action);
+
+    finger_moves(&mut screen.app, &[thumb], at(5.0), at(15.0));
+    assert!(scroll_of(&screen.app, contents).y > dragged_to);
 }

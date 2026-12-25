@@ -1,6 +1,6 @@
 //! Lets only a primary button or a finger drive Bevy's headless buttons, checkboxes, sliders and
 //! scroll bars, keeps the focus off a disabled checkbox and other pointers off a held widget or
-//! scroll thumb.
+//! scroll thumb, and keeps a taken drag from starting.
 
 #![expect(clippy::redundant_pub_crate, reason = "pub would trip unreachable_pub")]
 
@@ -20,6 +20,8 @@ use bevy::ui_widgets::{
     SliderValue, TrackClick, ValueChange,
 };
 
+use crate::scroll_area::{OwnsTouchDrag, TouchPans};
+
 /// Guards the headless widgets, which take any pointer button.
 #[derive(Debug, Copy, Clone)]
 pub(crate) struct PrimaryPressPlugin;
@@ -32,6 +34,7 @@ impl Plugin for PrimaryPressPlugin {
             .add_observer(reject_other_presses)
             .add_observer(drop_rejected_press)
             .add_observer(end_other_drags)
+            .add_observer(end_taken_drags)
             .add_observer(unmute_on_release)
             .add_observer(stop_muted_click)
             .add_systems(
@@ -525,6 +528,30 @@ fn end_other_drags(
         )
     });
     commands.queue(move |world: &mut World| end_drag(world, entity, pointer, ends_primary));
+}
+
+// A drag taken before the finger first moved: Bevy's observers start it all the same.
+fn end_taken_drags(
+    start: On<PointerDragStart>,
+    draggables: Query<(), Or<(With<SliderDragState>, With<ScrollbarDragState>)>>,
+    widgets: Query<(), With<OwnsTouchDrag>>,
+    pans: Option<Res<TouchPans>>,
+    parents: Query<&ChildOf>,
+    mut commands: Commands,
+) {
+    let (entity, pointer) = (start.entity, start.pointer.id);
+    if !draggables.contains(entity) {
+        return;
+    }
+    // A scroll bar's drag is on its thumb.
+    let widget = std::iter::once(entity)
+        .chain(parents.iter_ancestors(entity))
+        .find(|&node| widgets.contains(node));
+    if let Some(pans) = pans
+        && widget.is_some_and(|widget| pans.took(pointer, widget))
+    {
+        commands.queue(move |world: &mut World| end_drag(world, entity, pointer, false));
+    }
 }
 
 fn end_drag(world: &mut World, entity: Entity, pointer: PointerId, ends_primary: bool) {

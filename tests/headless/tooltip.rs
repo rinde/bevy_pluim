@@ -1,11 +1,12 @@
 //! `tooltip` tests.
 
 use crate::helpers::{
-    NodeWrites, access_of, click_with, give_width, headless_app, headless_app_with, is_hovered,
+    NodeWrites, access_of, click_with, finger_down, finger_moves, finger_up, give_width,
+    headless_app, headless_app_with, hold_still, is_dragged, is_hovered, long_press_app,
     node_writes, pointer_location, press_and_drag, press_key_on, press_with, record_node_writes,
     reset_accessibility_node, scrub_stepper_app, segments_of, selected_items, set_render_target,
     settle, spawn_segmented_control, spawn_tab_bar, spawn_toolbar, tabs_of, tick, toolbar_buttons,
-    tooltip_app,
+    tooltip_app, touch_slider, value_of_slider,
 };
 use bevy::a11y::AccessibilityNode;
 use bevy::input::touch::{TouchInput, TouchPhase};
@@ -1366,4 +1367,167 @@ fn a_long_press_that_shows_a_tooltip_takes_the_scrub_of_a_stepper_behind_it() {
     app.update();
     let value = app.world().get::<Value>(stepper).unwrap();
     assert_eq!(value.as_u8(), Some(1));
+}
+
+const FINGER: PointerId = PointerId::Touch(1);
+
+/// Holds a finger on `under` until the popup shows.
+fn long_press(app: &mut App, under: &[Entity], at: Vec2) {
+    finger_down(app, under, at);
+    hold_still(app);
+    assert_eq!(tooltip_popups(app), ["tip"]);
+}
+
+fn number(app: &App, stepper: Entity) -> Option<u8> {
+    app.world().get::<Value>(stepper).unwrap().as_u8()
+}
+
+fn editors(app: &mut App) -> usize {
+    let mut fields = app.world_mut().query::<&TextField>();
+    fields.iter(app.world()).count()
+}
+
+#[test]
+fn a_slider_with_a_tooltip_on_or_around_it_is_dragged_after_a_long_press() {
+    for around in [false, true] {
+        for on_thumb in [false, true] {
+            let case = format!("around: {around}, on the thumb: {on_thumb}");
+            let mut app = long_press_app();
+            let root = app.world_mut().spawn(Node::default()).id();
+            let (slider, thumb) = touch_slider(&mut app, ChildOf(root));
+            let tipped = if around { root } else { slider };
+            app.world_mut()
+                .entity_mut(tipped)
+                .insert(Tooltip::new("tip"));
+            let under = [if on_thumb { thumb } else { slider }];
+            let at = Vec2::new(-40.0, 0.0);
+            long_press(&mut app, &under, at);
+            let held = value_of_slider(&app, slider);
+            assert_eq!(held > 0.0, !on_thumb, "{case}: a track jump stands");
+            let pressed = app.world().entity(slider).contains::<Pressed>();
+            assert_eq!(pressed, !on_thumb, "{case}");
+
+            let to = at + Vec2::new(60.0, 0.0);
+            finger_moves(&mut app, &under, at, to);
+            assert!(value_of_slider(&app, slider) > held, "{case}");
+            assert!(is_dragged(&app, slider), "{case}");
+            finger_up(&mut app, &under, to);
+            assert!(!is_dragged(&app, slider), "{case}");
+        }
+    }
+}
+
+#[test]
+fn a_stepper_with_a_tooltip_is_scrubbed_after_a_long_press_and_a_lift_opens_no_editor() {
+    for scrub in [false, true] {
+        let case = format!("scrub: {scrub}");
+        let mut app = long_press_app();
+        let stepper = app
+            .world_mut()
+            .spawn((
+                NumericStepper::default(),
+                Value::new_u8(1, 0, 9, 1).unwrap(),
+                Tooltip::new("tip"),
+            ))
+            .id();
+        settle(&mut app);
+        give_width(&mut app, stepper);
+        let children = app.world().get::<Children>(stepper).unwrap();
+        let label = children
+            .iter()
+            .find(|&child| app.world().get::<Text>(child).is_some())
+            .unwrap();
+        long_press(&mut app, &[label], Vec2::ZERO);
+        let mut end = Vec2::ZERO;
+        if scrub {
+            end = Vec2::new(50.0, 0.0);
+            finger_moves(&mut app, &[label], Vec2::ZERO, end);
+        }
+        finger_up(&mut app, &[label], end);
+        settle(&mut app);
+        assert_eq!(
+            number(&app, stepper),
+            Some(if scrub { 6 } else { 1 }),
+            "{case}"
+        );
+        assert_eq!(editors(&mut app), 0, "{case}");
+    }
+}
+
+#[test]
+fn a_slider_beside_another_node_in_a_tooltip_keeps_its_drag_in_either_press_order() {
+    for sibling_first in [false, true] {
+        let case = format!("sibling first: {sibling_first}");
+        let mut app = long_press_app();
+        let tipped = app
+            .world_mut()
+            .spawn((Node::default(), Tooltip::new("tip")))
+            .id();
+        let (slider, _) = touch_slider(&mut app, ChildOf(tipped));
+        let sibling = app
+            .world_mut()
+            .spawn((Node::default(), ChildOf(tipped)))
+            .id();
+        app.update();
+        // Picking sends a press to each node under the finger, in no fixed order.
+        let press_sibling = |app: &mut App| {
+            app.world_mut().trigger(PointerPress {
+                entity: sibling,
+                pointer: Pointer::new(FINGER, pointer_location()),
+                count: 1,
+                button: PointerButton::Primary,
+                hit: HitData::new(Entity::PLACEHOLDER, 0.0, None, None),
+            });
+        };
+        let at = Vec2::new(40.0, 0.0);
+        if sibling_first {
+            press_sibling(&mut app);
+        }
+        finger_down(&mut app, &[slider], at);
+        if !sibling_first {
+            press_sibling(&mut app);
+        }
+        hold_still(&mut app);
+        assert_eq!(tooltip_popups(&mut app), ["tip"], "{case}");
+        let held = value_of_slider(&app, slider);
+        assert!(held > 0.0, "{case}");
+        assert!(app.world().entity(slider).contains::<Pressed>(), "{case}");
+
+        finger_moves(&mut app, &[slider], at, Vec2::new(-60.0, 0.0));
+        assert!(value_of_slider(&app, slider) < held, "{case}");
+    }
+}
+
+#[test]
+fn a_long_press_that_shows_a_tooltip_takes_the_drag_of_a_slider_behind_it() {
+    for wobble in [0.0, 2.0] {
+        let case = format!("wobble: {wobble}");
+        let mut app = long_press_app();
+        let tipped = app
+            .world_mut()
+            .spawn((Node::default(), Tooltip::new("tip")))
+            .id();
+        let (slider, _) = touch_slider(&mut app, ());
+        let under = [tipped, slider];
+        let at = Vec2::new(40.0, 0.0);
+        finger_down(&mut app, &under, at);
+        let moved = at + Vec2::new(wobble, 0.0);
+        if wobble > 0.0 {
+            finger_moves(&mut app, &under, at, moved);
+        }
+        hold_still(&mut app);
+        assert_eq!(tooltip_popups(&mut app), ["tip"], "{case}");
+        assert_eq!(value_of_slider(&app, slider).to_bits(), 0, "{case}");
+
+        let to = Vec2::new(-20.0, 0.0);
+        finger_moves(&mut app, &under, moved, to);
+        finger_moves(&mut app, &under, to, at);
+        assert_eq!(value_of_slider(&app, slider).to_bits(), 0, "{case}");
+        assert!(!is_dragged(&app, slider), "{case}");
+        finger_up(&mut app, &under, at);
+
+        finger_down(&mut app, &[slider], at);
+        finger_moves(&mut app, &[slider], at, to);
+        assert!(is_dragged(&app, slider), "{case}: a new press drags");
+    }
 }

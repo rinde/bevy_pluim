@@ -1,9 +1,10 @@
 //! `scroll_area` tests.
 
 use crate::helpers::{
-    background, give_width, headless_app, hold, hover, item_views, lay_out, pointer_location,
-    press, press_key_on, press_with, real_input, release_with, selected_items, settle_frames,
-    tabs_of, tick, views_of_list, wheel_app,
+    background, bar_behind, finger_down, finger_moves, finger_up, give_width, headless_app, hold,
+    hold_still, hover, is_dragged, item_views, lay_out, numbered_finger, pointer_location, press,
+    press_key_on, press_with, real_input, release_with, scroll_of, selected_items, settle_frames,
+    tabs_of, thumb_of, tick, touch_slider, value_of_slider, views_of_list, wheel_app,
 };
 use bevy::MinimalPlugins;
 use bevy::asset::AssetPlugin;
@@ -11,7 +12,7 @@ use bevy::camera::ClearColor;
 use bevy::ecs::event::PropagateEntityTrigger;
 use bevy::input::InputPlugin;
 use bevy::input::mouse::MouseScrollPixelsPerLine;
-use bevy::input::touch::{TouchInput, TouchPhase};
+use bevy::input::touch::TouchPhase;
 use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::picking::DefaultPickingPlugins;
 use bevy::picking::backend::HitData;
@@ -38,6 +39,7 @@ use bevy_pluim::select::{Item, Selection};
 use bevy_pluim::slider::{Slider, SliderRefs};
 use bevy_pluim::tab_bar::TabBar;
 use bevy_pluim::theme::{Theme, ThemeMode};
+use bevy_pluim::tooltip::{Tooltip, TooltipPopup};
 use bevy_pluim::virtual_list::{RowHeight, VirtualList, VirtualListRow};
 
 #[test]
@@ -448,10 +450,6 @@ fn target_at(app: &mut App, parent: Option<Entity>, visible: Vec2, scale: f32) -
 fn scroll_to(app: &mut App, entity: Entity) {
     app.world_mut().trigger(ScrollIntoView { entity });
     tick(app);
-}
-
-fn scroll_of(app: &App, area: Entity) -> Vec2 {
-    app.world().get::<ScrollPosition>(area).unwrap().0
 }
 
 const SCROLL_BOTH: Overflow = Overflow::scroll();
@@ -1974,7 +1972,7 @@ fn a_finger_on_a_scroll_bar_stops_the_fling_of_its_area_and_keeps_the_drag() {
     for nested in [false, true] {
         let case = format!("nested: {nested}");
         let (mut app, outer, row) = fling_app();
-        let (_, thumb, contents) = bar_behind(&mut app);
+        let (_, thumb, contents, _) = bar_behind(&mut app);
         // Its own contents fling, or those of an area around the whole scroll area.
         let (flinging, row) = if nested {
             let owner = app.world().get::<ChildOf>(contents).unwrap().parent();
@@ -2007,7 +2005,7 @@ fn a_finger_on_a_scroll_bar_stops_the_fling_of_its_area_and_keeps_the_drag() {
 #[test]
 fn a_finger_on_a_scroll_bar_outside_a_flinging_area_leaves_it_running() {
     let (mut app, area, row) = fling_app();
-    let (_, thumb, _) = bar_behind(&mut app);
+    let (_, thumb, _, _) = bar_behind(&mut app);
     fling_gesture(
         &mut app,
         row,
@@ -2499,16 +2497,6 @@ fn a_held_scroll_thumb_follows_only_the_pointer_that_started_the_drag() {
 /// Ten thousand rows of 28 px.
 const LONG_LIST_LENGTH: f32 = 280_000.0;
 
-fn thumb_of(app: &App, bar: Entity) -> Entity {
-    let world = app.world();
-    world
-        .get::<Children>(bar)
-        .unwrap()
-        .iter()
-        .find(|child| world.get::<ScrollbarThumb>(*child).is_some())
-        .unwrap()
-}
-
 fn thumb_size(app: &App, bar: Entity) -> Vec2 {
     app.world()
         .get::<ComputedNode>(thumb_of(app, bar))
@@ -2849,53 +2837,6 @@ fn a_wheel_line_is_bevys_default_in_an_app_without_pixels_per_line() {
 
 const FINGER: PointerId = PointerId::Touch(1);
 
-/// One frame of a real finger over the nodes in `under`, front to back.
-fn finger(app: &mut App, under: &[Entity], at: Vec2, phase: TouchPhase, action: PointerAction) {
-    numbered_finger(app, 1, under, at, phase, action);
-}
-
-fn numbered_finger(
-    app: &mut App,
-    id: u64,
-    under: &[Entity],
-    at: Vec2,
-    phase: TouchPhase,
-    action: PointerAction,
-) {
-    let pointer = PointerId::Touch(id);
-    app.world_mut().write_message(TouchInput {
-        phase,
-        position: at,
-        window: Entity::PLACEHOLDER,
-        force: None,
-        id,
-    });
-    let under: Vec<_> = under.iter().map(|&entity| (pointer, entity)).collect();
-    hover(app, &under);
-    let mut location = pointer_location();
-    location.position = at;
-    app.world_mut()
-        .write_message(bevy::picking::pointer::PointerInput::new(
-            pointer, location, action,
-        ));
-    app.update();
-}
-
-fn finger_down(app: &mut App, under: &[Entity], at: Vec2) {
-    let press = PointerAction::Press(PointerButton::Primary);
-    finger(app, under, at, TouchPhase::Started, press);
-}
-
-fn finger_moves(app: &mut App, under: &[Entity], from: Vec2, to: Vec2) {
-    let action = PointerAction::Move { delta: to - from };
-    finger(app, under, to, TouchPhase::Moved, action);
-}
-
-fn finger_up(app: &mut App, under: &[Entity], at: Vec2) {
-    let release = PointerAction::Release(PointerButton::Primary);
-    finger(app, under, at, TouchPhase::Ended, release);
-}
-
 #[derive(Resource, Default)]
 struct SliderChanges(Vec<(f32, bool)>);
 
@@ -3194,40 +3135,6 @@ fn a_second_finger_on_a_button_of_a_held_stepper_steps_nothing() {
     }
 }
 
-/// The vertical bar of an area outside [`fling_app`]'s, its thumb and its contents, at 100 of 300.
-fn bar_behind(app: &mut App) -> (Entity, Entity, Entity) {
-    let root = app.world_mut().spawn(Node::default()).id();
-    let owner = app
-        .world_mut()
-        .spawn((
-            Node::default(),
-            ScrollArea::bundle(|_: &mut ChildSpawner| {}, true, false),
-            ChildOf(root),
-        ))
-        .id();
-    app.update();
-    let (bar, contents) = app
-        .world_mut()
-        .query::<(Entity, &Scrollbar, &ChildOf)>()
-        .iter(app.world())
-        .find(|(_, _, parent)| parent.parent() == owner)
-        .map(|(entity, bar, _)| (entity, bar.target))
-        .unwrap();
-    let thumb = thumb_of(app, bar);
-    lay_out(app, bar, Vec2::new(10.0, 100.0), Vec2::ZERO);
-    lay_out(
-        app,
-        contents,
-        Vec2::new(100.0, 100.0),
-        Vec2::new(100.0, 400.0),
-    );
-    app.world_mut()
-        .get_mut::<ScrollPosition>(contents)
-        .unwrap()
-        .y = 100.0;
-    (bar, thumb, contents)
-}
-
 fn assert_bar_at_rest(app: &App, thumb: Entity, case: &str) {
     let entity = app.world().entity(thumb);
     assert!(!entity.contains::<Pressed>(), "{case}");
@@ -3251,7 +3158,7 @@ fn a_finger_that_pans_an_area_puts_back_the_target_of_a_scroll_bar_seen_through_
         for first in [Vec2::new(0.0, 2.0), Vec2::new(0.0, -40.0)] {
             let case = format!("on the thumb: {on_thumb}, first move: {first}");
             let (mut app, area, row) = fling_app();
-            let (bar, thumb, contents) = bar_behind(&mut app);
+            let (bar, thumb, contents, _) = bar_behind(&mut app);
             let under = [row, if on_thumb { thumb } else { bar }];
             finger_down(&mut app, &under, start);
             finger_moves(&mut app, &under, start, start + first);
@@ -3272,7 +3179,7 @@ fn a_finger_that_pans_an_area_puts_back_the_target_of_a_scroll_bar_seen_through_
 #[test]
 fn a_finger_that_taps_an_area_still_pages_a_scroll_bar_seen_through_it() {
     let (mut app, _, row) = fling_app();
-    let (bar, _, contents) = bar_behind(&mut app);
+    let (bar, _, contents, _) = bar_behind(&mut app);
     let at = Vec2::new(0.0, 40.0);
     finger_down(&mut app, &[row, bar], at);
     finger_up(&mut app, &[row, bar], at);
@@ -3285,7 +3192,7 @@ fn a_finger_that_stops_a_fling_leaves_a_scroll_bar_seen_through_it() {
         for wobble in [Vec2::ZERO, Vec2::new(0.0, 2.0), Vec2::new(0.0, 30.0)] {
             let case = format!("on the thumb: {on_thumb}, wobble: {wobble}");
             let (mut app, _, row) = fling_app();
-            let (bar, thumb, contents) = bar_behind(&mut app);
+            let (bar, thumb, contents, _) = bar_behind(&mut app);
             fling_gesture(
                 &mut app,
                 row,
@@ -3309,7 +3216,7 @@ fn a_finger_that_stops_a_fling_leaves_a_scroll_bar_seen_through_it() {
 #[test]
 fn a_second_finger_that_pans_an_area_leaves_the_drag_of_a_scroll_thumb_to_the_first() {
     let (mut app, area, row) = fling_app();
-    let (bar, thumb, contents) = bar_behind(&mut app);
+    let (bar, thumb, contents, _) = bar_behind(&mut app);
     let start = Vec2::ZERO;
     let held = Vec2::new(0.0, 10.0);
     finger_down(&mut app, &[thumb], start);
@@ -3337,7 +3244,7 @@ fn a_second_finger_that_pans_an_area_leaves_the_drag_of_a_scroll_thumb_to_the_fi
 #[test]
 fn a_second_finger_pages_no_track_of_a_bar_until_its_thumb_is_let_go() {
     let (mut app, _, row) = fling_app();
-    let (bar, thumb, contents) = bar_behind(&mut app);
+    let (bar, thumb, contents, _) = bar_behind(&mut app);
     let held = Vec2::new(0.0, 10.0);
     finger_down(&mut app, &[thumb], Vec2::ZERO);
     finger_moves(&mut app, &[thumb], Vec2::ZERO, held);
@@ -3354,4 +3261,40 @@ fn a_second_finger_pages_no_track_of_a_bar_until_its_thumb_is_let_go() {
     finger_up(&mut app, &[thumb], held);
     numbered_finger(&mut app, 9, &under, at, TouchPhase::Started, press);
     assert!(scroll_of(&app, contents).y > before);
+}
+
+#[test]
+fn a_slider_taken_by_a_fling_catch_stays_taken_after_a_tooltips_long_press() {
+    for held in [false, true] {
+        let case = format!("held for the tooltip: {held}");
+        let (mut app, _, row) = fling_app();
+        let (slider, _) = touch_slider(&mut app, Tooltip::new("tip"));
+        fling_gesture(
+            &mut app,
+            row,
+            &steady_moves(5, Vec2::new(0.0, -5.0)),
+            1,
+            0.2,
+        );
+        app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            std::time::Duration::from_millis(100),
+        ));
+        let under = [row, slider];
+        let at = Vec2::new(50.0, 0.0);
+        finger_down(&mut app, &under, at);
+        if held {
+            hold_still(&mut app);
+            assert_eq!(
+                app.world_mut()
+                    .query::<&TooltipPopup>()
+                    .iter(app.world())
+                    .count(),
+                1
+            );
+        }
+        let to = Vec2::new(-50.0, 0.0);
+        finger_moves(&mut app, &under, at, to);
+        assert_eq!(value_of_slider(&app, slider).to_bits(), 0, "{case}");
+        assert!(!is_dragged(&app, slider), "{case}");
+    }
 }

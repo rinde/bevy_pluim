@@ -17,6 +17,7 @@ Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.m
 - One tab stop; left / right move by `step` (a hundredth of the range without one), Home / End to the ends. Those keys do not bubble; up and down do.
 - A tap or press on the track jumps the thumb, a drag moves it. A secondary or middle button does neither ([`primary_press.rs`](primary_press.md)).
 - Fields are read at insert, and parts are rebuilt by a queued command, so two inserts in one batch leave one set.
+- A finger's drag is taken by a pan of a scroll area it is seen through, by a fling catch of one it is seen through or in, and by a [context menu](context_menu.md)'s or a [tooltip](tooltip.md)'s long press (a tooltip on, in or around the slider leaves it): the value goes back to the one before the press, with a final `ValueChange`, and that finger drags it no more until it lifts.
 - The pointer that goes down on a slider holds it until it lifts or is canceled, also once a scroll area has taken its drag. Any other finger or the mouse changes nothing on it: the slider is hidden from picking while their presses, lifts and cancels are sent, so app pointer observers on the slider get none of those either.
 - `SliderRefs` (`track()`, `fill()`, `travel()`, `thumb()`, `label()`) names the parts.
 - Accessibility: `Role::Slider` with value, bounds and step; `value` is the formatted text, the label `name`.

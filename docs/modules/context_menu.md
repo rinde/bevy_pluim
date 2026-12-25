@@ -28,6 +28,7 @@ Cross-cutting design: [pointer and buttons](../design/pointer-and-buttons.md#tou
 - Picking sends an event to every node under the pointer (a row and its non-blocking `List`); the front-most one counts, so a click is noted and opened in `Update`.
 - A `Tooltip` at or inside the node gets no long press, and its popup goes when the menu opens.
 - A long press on a `TabBar` tab does not select it.
+- A long press that opens the menu takes the drag of every `Slider`, `NumericStepper` and scroll bar under the finger, also one that is, is in or is around the node: each goes back to its value from before the press (`DragTaken`, see [`scrolling.md`](../design/scrolling.md)) and that finger drags nothing until it lifts. Steps already made by holding a stepper's - or + stay.
 - A secondary click on a `List` row does not pick it. A header row of a `List` or `VirtualList` (one of its [`VirtualListHeaders`](virtual_list.md#header-rows)), and the background of a list, give no item.
 - A virtual list's active row that is scrolled out of view still gives its item; the menu then opens at the list's corner.
 - On a row of a combo popup, the menu draws above the popup and a press in it keeps the combo open.
@@ -35,5 +36,5 @@ Cross-cutting design: [pointer and buttons](../design/pointer-and-buttons.md#tou
 
 ## Tests
 
-- `tests/headless/context_menu.rs`: a plain node, `List` and scrolled `VirtualList` rows, `VirtualList` header rows, a `Tooltip` node, taps and moving fingers, a button beside the node under the finger, the keys.
+- `tests/headless/context_menu.rs`: a plain node, `List` and scrolled `VirtualList` rows, `VirtualList` header rows, a `Tooltip` node, taps and moving fingers, a button beside the node under the finger, the drag of a slider, stepper and scroll bar, the keys.
 - `WidgetsSetup::ContextMenu` and `tests/ron/context_menu_*.ron`: pointer, finger and keyboard.
