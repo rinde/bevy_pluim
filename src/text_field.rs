@@ -773,7 +773,14 @@ fn keep_selection_from_refused_commits(
                         .max_characters
                         .is_some_and(|max| over.kept_characters() + text.chars().count() > max)
             };
+            // winit's X11 backend commits the control character of a key that ends a composition.
+            let stray_key = text.chars().all(|c| c.is_control() && c != '\n');
             match input.composed_over.take() {
+                _ if stray_key => {
+                    editable
+                        .pending_edits
+                        .splice(index..=index, [TextEdit::clear_ime_compose()]);
+                }
                 Some(over) if refused(&over) => {
                     editable.pending_edits.drain(..=index);
                     let mut driver = editable
