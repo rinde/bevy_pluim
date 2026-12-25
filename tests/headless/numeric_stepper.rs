@@ -2029,6 +2029,41 @@ fn disabling_a_scrubbed_stepper_shows_hover_under_the_mouse() {
     assert_eq!(background(&app), hovered);
 }
 
+#[test]
+fn an_idle_frame_with_a_resting_mouse_restores_no_hover() {
+    let (mut app, _, _, _) = scrub_stepper_app(0);
+    app.init_resource::<FakeHover>().add_systems(
+        PreUpdate,
+        write_fake_hover
+            .after(bevy::picking::hover::generate_hovermap)
+            .before(bevy::picking::hover::update_interactions),
+    );
+    let button = app
+        .world_mut()
+        .spawn(PushButton::from_label("Under the mouse"))
+        .id();
+    app.world_mut().get_resource_mut::<FakeHover>().unwrap().0 = vec![(PointerId::Mouse, button)];
+    app.update();
+    app.update();
+    assert!(is_hovered(&app, button));
+    // A restored `Over` would repaint the hover color over this.
+    let painted = BackgroundColor(Color::BLACK);
+    app.world_mut().entity_mut(button).insert(painted);
+    let hovered_at = |app: &App| {
+        app.world()
+            .entity(button)
+            .get_ref::<Hovered>()
+            .unwrap()
+            .last_changed()
+    };
+    let before = hovered_at(&app);
+    for _ in 0..3 {
+        app.update();
+    }
+    assert_eq!(app.world().get::<BackgroundColor>(button), Some(&painted));
+    assert_eq!(hovered_at(&app), before);
+}
+
 #[derive(Resource, Default)]
 struct KeyChanges(Vec<String>);
 
