@@ -823,7 +823,7 @@ mod tests {
             press_hit: None,
             position: Vec2::ZERO,
             rejected: false,
-            held_by_another: false,
+            other_pointer_holds: false,
         });
         app.world_mut().flush();
     }
@@ -896,7 +896,7 @@ mod tests {
             press_hit: None,
             position: Vec2::ZERO,
             rejected: false,
-            held_by_another: false,
+            other_pointer_holds: false,
         });
         for _ in 0..4 {
             tick(&mut app);

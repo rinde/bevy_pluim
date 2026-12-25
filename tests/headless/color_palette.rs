@@ -549,17 +549,28 @@ fn swatch_look(app: &App, swatch: Entity) -> [BorderColor; 2] {
     [swatch, square].map(|node| *app.world().get::<BorderColor>(node).unwrap())
 }
 
+fn mouse_buttons(app: &mut App) -> Mut<'_, ButtonInput<MouseButton>> {
+    app.world_mut()
+        .get_resource_mut::<ButtonInput<MouseButton>>()
+        .unwrap()
+}
+
 #[test]
 fn a_held_swatch_keeps_its_pressed_look_when_another_pointer_comes_and_leaves() {
     let primary = PointerButton::Primary;
     let finger = PointerId::Touch(1);
     let mut app = pointers_app();
     let (_, swatches, _) = spawn_palette(&mut app, Selection::builder().zero_or_more());
-    // A release picks a swatch, so each holder takes its own.
+    // A release picks a swatch, so each holder takes its own. Not red: its `Selected` and
+    // `SelectedHover` borders are the same.
     let holders = [(PointerId::Mouse, finger), (finger, PointerId::Mouse)];
-    for ((holder, other), swatch) in holders.into_iter().zip(swatches) {
+    for ((holder, other), swatch) in holders.into_iter().zip(swatches.into_iter().skip(1)) {
         let rest = swatch_look(&app, swatch);
         let press = PointerAction::Press(primary);
+        if holder == PointerId::Mouse {
+            // Without it the app sends the resting mouse an `Over` every frame, which repaints.
+            mouse_buttons(&mut app).press(MouseButton::Left);
+        }
         real_input(&mut app, holder, swatch, Vec2::ZERO, press);
         let held = swatch_look(&app, swatch);
         assert_ne!(held, rest, "{holder:?}");
@@ -575,6 +586,7 @@ fn a_held_swatch_keeps_its_pressed_look_when_another_pointer_comes_and_leaves() 
         assert_eq!(swatch_look(&app, swatch), held, "{holder:?}");
 
         let release = PointerAction::Release(primary);
+        mouse_buttons(&mut app).release_all();
         real_input(&mut app, holder, swatch, Vec2::ZERO, release);
         hover(&mut app, &[]);
         app.update();
