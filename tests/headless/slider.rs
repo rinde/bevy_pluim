@@ -7,7 +7,9 @@ use bevy::a11y::AccessibilityNode;
 use bevy::input::touch::{TouchInput, TouchPhase};
 use bevy::input_focus::InputFocus;
 use bevy::picking::events::{PointerEnter, PointerLeave, PointerOut, PointerOver, PointerRelease};
-use bevy::picking::pointer::{PointerAction, PointerButton, PointerId, PointerInput};
+use bevy::picking::pointer::{
+    PointerAction, PointerButton, PointerId, PointerInput, PointerLocation,
+};
 use bevy::prelude::*;
 use bevy::ui::{InteractionDisabled, Pressed};
 use bevy::ui_widgets::{
@@ -975,13 +977,13 @@ fn a_mouse_that_leaves_for_a_held_slider_keeps_their_ancestors_entered() {
         let beside = app.world_mut().spawn((Node::default(), ChildOf(root))).id();
         app.world_mut()
             .entity_mut(root)
-            .observe(|enter: On<PointerEnter>, mut seen: ResMut<Hovers>| {
-                if enter.entity == enter.observer() {
+            .observe(move |enter: On<PointerEnter>, mut seen: ResMut<Hovers>| {
+                if enter.original_event_target() == root {
                     seen.0.push("root enter");
                 }
             })
-            .observe(|leave: On<PointerLeave>, mut seen: ResMut<Hovers>| {
-                if leave.entity == leave.observer() {
+            .observe(move |leave: On<PointerLeave>, mut seen: ResMut<Hovers>| {
+                if leave.original_event_target() == root {
                     seen.0.push("root leave");
                 }
             });
@@ -1016,8 +1018,8 @@ fn a_mouse_that_leaves_a_held_thumb_for_its_slider_with_a_press_stays_entered() 
     let (mut app, slider, thumb) = pointed_slider();
     app.init_resource::<Hovers>();
     app.world_mut().entity_mut(slider).observe(
-        |enter: On<PointerEnter>, mut seen: ResMut<Hovers>| {
-            if enter.entity == enter.observer() {
+        move |enter: On<PointerEnter>, mut seen: ResMut<Hovers>| {
+            if enter.original_event_target() == slider {
                 seen.0.push("enter");
             }
         },
@@ -1058,6 +1060,55 @@ fn a_mouse_that_jumps_onto_a_held_slider_with_a_press_and_release_releases_what_
     hover(&mut app, &[(PointerId::Mouse, slider)]);
     app.update();
     assert_eq!(take_hovers(&mut app), ["release"]);
+}
+
+#[test]
+fn a_finger_canceled_as_it_jumps_onto_a_held_slider_leaves_what_it_was_on() {
+    let press = PointerAction::Press(PointerButton::Primary);
+    let (mut app, slider, _) = pointed_slider();
+    app.init_resource::<Hovers>();
+    let beside = app.world_mut().spawn(Node::default()).id();
+    app.world_mut()
+        .entity_mut(beside)
+        .observe(|_: On<PointerOut>, mut seen: ResMut<Hovers>| seen.0.push("out"))
+        .observe(|_: On<PointerLeave>, mut seen: ResMut<Hovers>| seen.0.push("leave"));
+    // Picking sends a finger no `Out` without its pointer entity.
+    app.world_mut().spawn((
+        PointerId::Touch(8),
+        PointerLocation::new(pointer_location()),
+    ));
+    pointer_input(&mut app, PointerId::Touch(7), slider, 0.0, press);
+    pointer_input(&mut app, PointerId::Touch(8), beside, 300.0, press);
+    take_hovers(&mut app);
+
+    let cancel = PointerAction::Cancel;
+    pointer_input(&mut app, PointerId::Touch(8), slider, 20.0, cancel);
+    assert_eq!(take_hovers(&mut app), ["out", "leave"]);
+}
+
+#[test]
+fn ancestors_stay_entered_when_what_a_mouse_left_for_a_held_slider_is_despawned() {
+    let press = PointerAction::Press(PointerButton::Primary);
+    let rest = PointerAction::Move { delta: Vec2::ZERO };
+    let (mut app, slider, _) = pointed_slider();
+    app.init_resource::<Hovers>();
+    let root = app.world().get::<ChildOf>(slider).unwrap().parent();
+    let beside = app.world_mut().spawn((Node::default(), ChildOf(root))).id();
+    app.world_mut().entity_mut(root).observe(
+        move |enter: On<PointerEnter>, mut seen: ResMut<Hovers>| {
+            if enter.original_event_target() == root {
+                seen.0.push("enter");
+            }
+        },
+    );
+    pointer_input(&mut app, PointerId::Touch(7), slider, 0.0, press);
+    pointer_input(&mut app, PointerId::Mouse, beside, 300.0, rest);
+    take_hovers(&mut app);
+
+    pointer_input(&mut app, PointerId::Mouse, slider, 20.0, press);
+    app.world_mut().entity_mut(beside).despawn();
+    pointer_input(&mut app, PointerId::Mouse, slider, 20.0, rest);
+    assert!(take_hovers(&mut app).is_empty());
 }
 
 #[test]

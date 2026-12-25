@@ -110,7 +110,7 @@ pub(crate) struct SetAside {
     /// The hits held back before picking could send `Over` for them.
     unseen: Vec<(PointerId, Entity)>,
     /// What a pointer left for an unseen hit, until picking may know.
-    departed: Vec<(PointerId, Entity, HitData)>,
+    departed: Vec<(PointerId, Entity, HitData, EntityHashSet)>,
 }
 
 impl SetAside {
@@ -144,10 +144,13 @@ impl SetAside {
     }
 }
 
-fn releasing(inputs: &mut MessageReader<PointerInput>) -> Vec<PointerId> {
+fn pointers_with(
+    inputs: &mut MessageReader<PointerInput>,
+    wanted: fn(&PointerAction) -> bool,
+) -> Vec<PointerId> {
     inputs
         .read()
-        .filter(|input| matches!(input.action, PointerAction::Release(_)))
+        .filter(|input| wanted(&input.action))
         .map(|input| input.pointer_id)
         .collect()
 }
@@ -157,17 +160,18 @@ fn catch_up(
     mut inputs: MessageReader<PointerInput>,
     previous: Option<ResMut<PreviousHoverMap>>,
     pointers: Option<ResMut<PointerState>>,
-    parents: Query<&ChildOf>,
     mut aside: ResMut<SetAside>,
 ) {
-    let released = releasing(&mut inputs);
+    let released = pointers_with(&mut inputs, |action| {
+        matches!(action, PointerAction::Release(_))
+    });
     let (Some(mut previous), Some(mut pointers)) = (previous, pointers) else {
         return;
     };
     for (pointer, hit) in std::mem::take(&mut aside.unseen) {
         aside.take_previous(pointer, hit, &mut previous);
     }
-    aside.departed.retain(|(pointer, hit, data)| {
+    aside.departed.retain(|(pointer, hit, data, ancestors)| {
         // A release goes to the previous hits, which the pointer is no longer on.
         if released.contains(pointer) {
             return true;
@@ -176,7 +180,7 @@ fn catch_up(
         pointers
             .hovered_entity_ancestors
             .entry(*hit)
-            .or_insert_with(|| parents.iter_ancestors(*hit).collect());
+            .or_insert_with(|| ancestors.clone());
         previous
             .entry(*pointer)
             .or_default()
@@ -186,16 +190,28 @@ fn catch_up(
 }
 
 // Picking must not see a pointer leave for a hit it cannot see yet, or it sends `Leave` to the
-// ancestors the two share. A release of this frame still has to reach what the pointer left.
+// ancestors the two share. A release of this frame still has to reach what the pointer left, and a
+// canceled finger is gone before `catch_up`.
 fn defer_departures(
     mut inputs: MessageReader<PointerInput>,
     hover_map: Option<Res<HoverMap>>,
     previous: Option<ResMut<PreviousHoverMap>>,
+    pointers: Option<Res<PointerState>>,
+    parents: Query<&ChildOf>,
     mut aside: ResMut<SetAside>,
 ) {
-    let released = releasing(&mut inputs);
-    let (Some(hover_map), Some(mut previous)) = (hover_map, previous) else {
+    let ending = pointers_with(&mut inputs, |action| {
+        matches!(action, PointerAction::Release(_) | PointerAction::Cancel)
+    });
+    let (Some(hover_map), Some(mut previous), Some(pointers)) = (hover_map, previous, pointers)
+    else {
         return;
+    };
+    // Taken now: what was left may be despawned by the time it is put back.
+    let left_behind = |pointer: PointerId, hit: Entity, data: &HitData| {
+        let ancestors = pointers.get_ancestors(&hit).cloned();
+        let ancestors = ancestors.unwrap_or_else(|| parents.iter_ancestors(hit).collect());
+        (pointer, hit, data.clone(), ancestors)
     };
     let SetAside {
         hits,
@@ -203,7 +219,7 @@ fn defer_departures(
         departed,
     } = &mut *aside;
     let arrived = |pointer: PointerId| {
-        !released.contains(&pointer) && unseen.iter().any(|&(other, _)| other == pointer)
+        !ending.contains(&pointer) && unseen.iter().any(|&(other, _)| other == pointer)
     };
     let still_on = |pointer: PointerId, entity: Entity| {
         hover_map
@@ -216,7 +232,7 @@ fn defer_departures(
     // What it left of a held widget is out of the previous map already.
     for &(pointer, from_previous, hit, ref data) in hits.iter() {
         if from_previous && arrived(pointer) && !still_on(pointer, hit) {
-            departed.push((pointer, hit, data.clone()));
+            departed.push(left_behind(pointer, hit, data));
         }
     }
     for (&pointer, left) in previous.iter_mut() {
@@ -226,7 +242,7 @@ fn defer_departures(
         left.retain(|&hit, data| {
             let keep = still_on(pointer, hit);
             if !keep {
-                departed.push((pointer, hit, data.clone()));
+                departed.push(left_behind(pointer, hit, data));
             }
             keep
         });
