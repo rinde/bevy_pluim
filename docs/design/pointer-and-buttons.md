@@ -85,10 +85,12 @@ hover: **the hover look asks `MouseEvent::hovered()`**
 (false for a touch `Over`, and for `Out` and `Cancel`), `pressed()` is true for a
 primary `Pressed`, and the shared look functions (`background_for`, `item_background`,
 `popup.rs`'s `button_look` for the combos, and the link, thumb and swatch handlers) use
-them, never a per-widget `touch` test. What a finger *does* differently (a `Tooltip`'s
+them, never a per-widget `touch` test. A finger's event must not take away the hover look of a
+mouse on the same node, so a pointer handler that paints from the event asks
+`MouseEvent::hovered_over`, which for a finger reads the node's `Hovered` through `HoverLock`. What a finger *does* differently (a `Tooltip`'s
 long press, a `RevealGroup`'s tap, a touch pan, a context menu's long press) reads
 `touch()`. So a finger down shows the pressed look, and after
-a lift, slide off or cancel no hover look stays. Picking's `Hovered` follows
+a lift, slide off or cancel no hover look of its own stays. Picking's `Hovered` follows
 `PointerId::Mouse` only, so a system that reads it never sees a finger. A tap
 activates once, a disabled button ignores it and a finger that slides off before
 lifting activates nothing (`push_button_touch_*.ron` (looks, disabled, slide-off, cancel, toggle, compact, no default hover), `icon_button_touch_tap.ron`, `icon_button_touch_looks.ron`,

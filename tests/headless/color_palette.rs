@@ -613,3 +613,23 @@ fn a_swatch_whose_holder_slid_off_looks_at_rest_after_another_pointer_leaves() {
     assert!(app.world().entity(swatch).contains::<Pressed>());
     assert_eq!(swatch_look(&app, swatch), rest);
 }
+
+#[test]
+fn a_finger_that_comes_or_goes_leaves_the_hover_look_of_a_swatch_under_the_mouse() {
+    let finger = PointerId::Touch(1);
+    let mut app = pointers_app();
+    let (_, swatches, _) = spawn_palette(&mut app, Selection::builder().zero_or_more());
+    let swatch = swatches[1];
+    let rest = swatch_look(&app, swatch);
+    hover(&mut app, &[(PointerId::Mouse, swatch)]);
+    app.update();
+    let hovered = swatch_look(&app, swatch);
+    assert_ne!(hovered, rest);
+
+    hover(&mut app, &[(PointerId::Mouse, swatch), (finger, swatch)]);
+    app.update();
+    assert_eq!(swatch_look(&app, swatch), hovered, "arrived");
+    hover(&mut app, &[(PointerId::Mouse, swatch)]);
+    app.update();
+    assert_eq!(swatch_look(&app, swatch), hovered, "left");
+}
