@@ -23,7 +23,9 @@ use bevy::picking::events::{
     PointerState,
 };
 use bevy::picking::hover::Hovered;
-use bevy::picking::pointer::{Location, PointerAction, PointerButton, PointerId};
+use bevy::picking::pointer::{
+    Location, PointerAction, PointerButton, PointerId, PointerInput, PointerLocation,
+};
 use bevy::prelude::*;
 use bevy::reflect::structs::Struct;
 use bevy::ui::{ComputedNode, ComputedUiRenderTargetInfo, Selected};
@@ -1063,9 +1065,19 @@ pub struct FakeHover(pub Vec<(PointerId, Entity)>);
 pub fn write_fake_hover(
     fake: Res<FakeHover>,
     mut hover_map: ResMut<bevy::picking::hover::HoverMap>,
+    mut inputs: MessageReader<PointerInput>,
 ) {
+    // As picking's own map, which leaves out a pointer in the frame that cancels it.
+    let canceled: Vec<_> = inputs
+        .read()
+        .filter(|input| matches!(input.action, PointerAction::Cancel))
+        .map(|input| input.pointer_id)
+        .collect();
     // Listed front to back.
     for (depth, (pointer, entity)) in (0u8..).zip(&fake.0) {
+        if canceled.contains(pointer) {
+            continue;
+        }
         hover_map.entry(*pointer).or_default().insert(
             *entity,
             HitData::new(Entity::PLACEHOLDER, f32::from(depth), None, None),
@@ -1089,6 +1101,13 @@ pub fn wheel_app() -> App {
 
 pub fn hover(app: &mut App, pointers: &[(PointerId, Entity)]) {
     app.world_mut().get_resource_mut::<FakeHover>().unwrap().0 = pointers.to_vec();
+}
+
+/// Puts `pointer` on the nodes in `under`, and leaves every other pointer where it was.
+pub fn move_hover(app: &mut App, pointer: PointerId, under: &[Entity]) {
+    let mut fake = app.world_mut().get_resource_mut::<FakeHover>().unwrap();
+    fake.0.retain(|&(other, _)| other != pointer);
+    fake.0.extend(under.iter().map(|&entity| (pointer, entity)));
 }
 
 pub fn row_text(app: &App, view: Entity) -> String {
@@ -1413,14 +1432,8 @@ pub fn real_input(
     at: Vec2,
     action: PointerAction,
 ) {
-    hover(app, &[(pointer, target)]);
-    let mut location = pointer_location();
-    location.position = at;
-    app.world_mut()
-        .write_message(bevy::picking::pointer::PointerInput::new(
-            pointer, location, action,
-        ));
-    app.update();
+    move_hover(app, pointer, &[target]);
+    pointer_action(app, pointer, at, action);
 }
 
 /// Lays out `entity` by hand, centered on the origin: the headless app has no layout.
@@ -1567,50 +1580,65 @@ pub fn check_naming_a_combo(app: &mut App, combo: Entity, button: Entity) {
 }
 
 /// One frame of a real finger over the nodes in `under`, front to back.
-pub fn finger(app: &mut App, under: &[Entity], at: Vec2, phase: TouchPhase, action: PointerAction) {
-    numbered_finger(app, 1, under, at, phase, action);
+pub fn finger(app: &mut App, under: &[Entity], at: Vec2, action: PointerAction) {
+    numbered_finger(app, 1, under, at, action);
 }
 
-pub fn numbered_finger(
-    app: &mut App,
-    id: u64,
-    under: &[Entity],
-    at: Vec2,
-    phase: TouchPhase,
-    action: PointerAction,
-) {
+pub fn numbered_finger(app: &mut App, id: u64, under: &[Entity], at: Vec2, action: PointerAction) {
     let pointer = PointerId::Touch(id);
-    app.world_mut().write_message(TouchInput {
+    move_hover(app, pointer, under);
+    pointer_action(app, pointer, at, action);
+}
+
+/// The `TouchInput` of finger `id` and, from its start, the pointer picking would spawn for it;
+/// picking despawns that pointer itself after the lift or cancel.
+pub fn touch(app: &mut App, id: u64, at: Vec2, phase: TouchPhase) {
+    let world = app.world_mut();
+    let pointer = PointerId::Touch(id);
+    let mut pointers = world.query::<&PointerId>();
+    if phase == TouchPhase::Started && pointers.iter(world).all(|&other| other != pointer) {
+        world.spawn((pointer, PointerLocation::new(pointer_location())));
+    }
+    world.write_message(TouchInput {
         phase,
         position: at,
         window: Entity::PLACEHOLDER,
         force: None,
         id,
     });
-    let under: Vec<_> = under.iter().map(|&entity| (pointer, entity)).collect();
-    hover(app, &under);
+}
+
+/// One frame of `action` from `pointer` over whatever [`hover`] holds; a finger brings its touch.
+pub fn pointer_action(app: &mut App, pointer: PointerId, at: Vec2, action: PointerAction) {
+    if let PointerId::Touch(id) = pointer {
+        let phase = match action {
+            PointerAction::Press(_) => TouchPhase::Started,
+            PointerAction::Release(_) => TouchPhase::Ended,
+            PointerAction::Cancel => TouchPhase::Canceled,
+            _ => TouchPhase::Moved,
+        };
+        touch(app, id, at, phase);
+    }
     let mut location = pointer_location();
     location.position = at;
     app.world_mut()
-        .write_message(bevy::picking::pointer::PointerInput::new(
-            pointer, location, action,
-        ));
+        .write_message(PointerInput::new(pointer, location, action));
     app.update();
 }
 
 pub fn finger_down(app: &mut App, under: &[Entity], at: Vec2) {
     let press = PointerAction::Press(PointerButton::Primary);
-    finger(app, under, at, TouchPhase::Started, press);
+    finger(app, under, at, press);
 }
 
 pub fn finger_moves(app: &mut App, under: &[Entity], from: Vec2, to: Vec2) {
     let action = PointerAction::Move { delta: to - from };
-    finger(app, under, to, TouchPhase::Moved, action);
+    finger(app, under, to, action);
 }
 
 pub fn finger_up(app: &mut App, under: &[Entity], at: Vec2) {
     let release = PointerAction::Release(PointerButton::Primary);
-    finger(app, under, at, TouchPhase::Ended, release);
+    finger(app, under, at, release);
 }
 
 /// [`wheel_app`] where a frame lasts a tenth of a second, so seven held frames are a long press.

@@ -8,7 +8,6 @@ use crate::helpers::{
     touch_slider, value_of_slider, wheel_app,
 };
 use bevy::camera::NormalizedRenderTarget;
-use bevy::input::touch::TouchPhase;
 use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::picking::backend::HitData;
 use bevy::picking::events::{Pointer, PointerClick, PointerDrag, PointerPress, PointerRelease};
@@ -845,14 +844,14 @@ fn a_second_finger_that_long_presses_a_held_scroll_thumb_leaves_its_drag_to_the_
     finger_moves(&mut screen.app, &[thumb], at(0.0), at(5.0));
     let dragged_to = scroll_of(&screen.app, contents).y;
 
-    let second = |app: &mut App, y, phase, action| {
-        numbered_finger(app, 2, &[thumb], at(y), phase, action);
+    let second = |app: &mut App, y, action| {
+        numbered_finger(app, 2, &[thumb], at(y), action);
     };
     let press = PointerAction::Press(PointerButton::Primary);
-    second(&mut screen.app, 5.0, TouchPhase::Started, press);
+    second(&mut screen.app, 5.0, press);
     hold_still(&mut screen.app);
     let action = PointerAction::Move { delta: at(1.0) };
-    second(&mut screen.app, 6.0, TouchPhase::Moved, action);
+    second(&mut screen.app, 6.0, action);
 
     finger_moves(&mut screen.app, &[thumb], at(5.0), at(15.0));
     assert!(scroll_of(&screen.app, contents).y > dragged_to);

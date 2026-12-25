@@ -1,6 +1,7 @@
 //! Lets only a primary button or a finger drive Bevy's headless buttons, checkboxes, sliders and
-//! scroll bars, keeps the focus off a disabled checkbox and other pointers off a held widget or
-//! scroll thumb, keeps a taken drag from starting, and lets go of a press whose end reached no node.
+//! scroll bars, keeps the focus off a disabled checkbox and other pointers off a held widget, item
+//! view or scroll thumb, keeps a taken drag from starting, and lets go of a press whose end reached
+//! no node.
 
 #![expect(clippy::redundant_pub_crate, reason = "pub would trip unreachable_pub")]
 
@@ -86,8 +87,12 @@ impl Plugin for PrimaryPressPlugin {
             .add_systems(
                 PreUpdate,
                 (
-                    remember_thumb_holds,
-                    set_aside_other_pointers::<ThumbHold, ()>,
+                    remember_press_holds,
+                    // A button or item view is held only while its press lasts.
+                    set_aside_other_pointers::<
+                        PressHold,
+                        Or<(With<ScrollbarDragState>, With<Pressed>)>,
+                    >,
                 )
                     .chain()
                     .in_set(HidesHits)
@@ -95,7 +100,7 @@ impl Plugin for PrimaryPressPlugin {
             )
             .add_systems(
                 Last,
-                forget_thumb_holds.run_if(resource_exists::<Messages<PointerInput>>),
+                forget_press_holds.run_if(resource_exists::<Messages<PointerInput>>),
             );
     }
 }
@@ -108,6 +113,15 @@ pub(crate) struct HidesHits;
 pub(crate) trait Holder: Component {
     fn pointer(&self) -> PointerId;
 }
+
+/// What takes a press itself, so it does not count as one on the widget around it.
+type TakesPresses = Or<(
+    With<Button>,
+    With<Checkbox>,
+    With<Slider>,
+    With<ScrollbarDragState>,
+    With<ItemView>,
+)>;
 
 /// The hits kept from picking while it sends its events.
 #[derive(Resource, Default)]
@@ -262,7 +276,8 @@ pub(crate) fn set_aside_other_pointers<H: Holder, F: QueryFilter + 'static>(
     mut inputs: MessageReader<PointerInput>,
     hover_map: Option<ResMut<HoverMap>>,
     previous: Option<ResMut<PreviousHoverMap>>,
-    held: Query<(Entity, &H), F>,
+    held: Query<&H, F>,
+    takes_presses: Query<(), TakesPresses>,
     parents: Query<&ChildOf>,
     mut aside: ResMut<SetAside>,
 ) {
@@ -278,10 +293,11 @@ pub(crate) fn set_aside_other_pointers<H: Holder, F: QueryFilter + 'static>(
         }
         let pointer = input.pointer_id;
         let on_held = |hit: Entity| {
-            held.iter().any(|(widget, holder)| {
-                holder.pointer() != pointer
-                    && (hit == widget || parents.iter_ancestors(hit).any(|a| a == widget))
-            })
+            std::iter::once(hit)
+                .chain(parents.iter_ancestors(hit))
+                .find(|&node| held.contains(node) || takes_presses.contains(node))
+                .and_then(|node| held.get(node).ok())
+                .is_some_and(|holder| holder.pointer() != pointer)
         };
         if let Some(hits) = hover_map.get_mut(&pointer) {
             hits.retain(|&hit, data| {
@@ -327,22 +343,31 @@ fn put_hits_back(
     }
 }
 
-/// The finger or mouse holding a scroll thumb, until it lifts.
+/// The finger or mouse holding a button, item view or scroll thumb, until it lifts.
 #[derive(Component, Debug, Copy, Clone)]
-struct ThumbHold(PointerId);
+struct PressHold(PointerId);
 
-impl Holder for ThumbHold {
+impl Holder for PressHold {
     fn pointer(&self) -> PointerId {
         self.0
     }
 }
 
-// Bevy's scroll bar takes a drag of any pointer, resetting or ending the one under way.
-fn remember_thumb_holds(
+// Bevy's buttons and scroll bar take any pointer, which would end the press or drag under way.
+fn remember_press_holds(
     mut inputs: MessageReader<PointerInput>,
     hover_map: Option<Res<HoverMap>>,
     parents: Query<&ChildOf>,
-    thumbs: Query<Has<ThumbHold>, With<ScrollbarDragState>>,
+    widgets: Query<
+        (
+            Has<Checkbox>,
+            Has<Slider>,
+            Has<ScrollbarDragState>,
+            Has<Pressed>,
+            Has<PressHold>,
+        ),
+        TakesPresses,
+    >,
     mut commands: Commands,
 ) {
     // The commands below are not applied yet for a second press of the same frame.
@@ -358,24 +383,28 @@ fn remember_thumb_holds(
             continue;
         };
         for &hit in hits.keys() {
-            let thumb = std::iter::once(hit)
+            let Some(widget) = std::iter::once(hit)
                 .chain(parents.iter_ancestors(hit))
-                .find(|&entity| thumbs.contains(entity));
-            if let Some(thumb) = thumb
-                && thumbs.get(thumb).is_ok_and(|held| !held)
-                && taken.insert(thumb)
-            {
+                .find(|&entity| widgets.contains(entity))
+            else {
+                continue;
+            };
+            let Ok((checkbox, slider, thumb, pressed, held)) = widgets.get(widget) else {
+                continue;
+            };
+            // A hold on a press that has ended gives way, but a thumb is held until the lift.
+            if !checkbox && !slider && (!held || !thumb && !pressed) && taken.insert(widget) {
                 commands
-                    .entity(thumb)
-                    .try_insert(ThumbHold(input.pointer_id));
+                    .entity(widget)
+                    .try_insert(PressHold(input.pointer_id));
             }
         }
     }
 }
 
-fn forget_thumb_holds(
+fn forget_press_holds(
     mut inputs: MessageReader<PointerInput>,
-    thumbs: Query<(Entity, &ThumbHold)>,
+    widgets: Query<(Entity, &PressHold)>,
     mut commands: Commands,
 ) {
     for input in inputs.read() {
@@ -385,9 +414,9 @@ fn forget_thumb_holds(
         ) {
             continue;
         }
-        for (thumb, hold) in &thumbs {
+        for (widget, hold) in &widgets {
             if hold.0 == input.pointer_id {
-                commands.entity(thumb).try_remove::<ThumbHold>();
+                commands.entity(widget).try_remove::<PressHold>();
             }
         }
     }
