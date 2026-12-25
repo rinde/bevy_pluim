@@ -679,6 +679,62 @@ fn a_press_and_a_lift_off_the_widget_in_one_frame_leave_nothing_pressed() {
     }
 }
 
+/// Writes a press and a lift of `pointer`, which picking handles in one frame.
+fn tap_in_one_frame(app: &mut App, pointer: PointerId) {
+    for action in [
+        PointerAction::Press(PointerButton::Primary),
+        PointerAction::Release(PointerButton::Primary),
+    ] {
+        let input = PointerInput::new(pointer, pointer_location(), action);
+        app.world_mut().write_message(input);
+    }
+    app.update();
+}
+
+#[test]
+fn a_tap_in_one_frame_leaves_the_look_at_rest() {
+    let (mut app, mut targets) = held_widgets();
+    let holdable = holdable_widgets(&mut app);
+    targets.extend(
+        holdable
+            .into_iter()
+            .filter(|(name, _)| ["row", "swatch"].contains(name))
+            .map(|(_, widget)| widget),
+    );
+    for (id, target) in (3..).zip(targets) {
+        let finger = PointerId::Touch(id);
+        let rest = background(&app, target);
+        hover(&mut app, &[(finger, target)]);
+        tap_in_one_frame(&mut app, finger);
+        hover(&mut app, &[]);
+        app.update();
+        assert_eq!(background(&app, target), rest, "{target}");
+    }
+}
+
+#[test]
+fn a_mouse_that_arrives_and_clicks_in_one_frame_is_left_hovering() {
+    let (mut app, targets) = held_widgets();
+    for target in targets {
+        let rest = background(&app, target);
+        hover(&mut app, &[(PointerId::Mouse, target)]);
+        app.update();
+        let hovering = background(&app, target);
+        assert_ne!(hovering, rest, "{target}");
+        hover(&mut app, &[]);
+        app.update();
+
+        hover(&mut app, &[(PointerId::Mouse, target)]);
+        tap_in_one_frame(&mut app, PointerId::Mouse);
+        app.update();
+
+        assert!(!is_pressed(&app, target), "{target}");
+        assert_eq!(background(&app, target), hovering, "{target}");
+        hover(&mut app, &[]);
+        app.update();
+    }
+}
+
 #[test]
 fn a_press_still_held_elsewhere_stays_when_another_pointer_loses_its_own() {
     let press = PointerAction::Press(PointerButton::Primary);
