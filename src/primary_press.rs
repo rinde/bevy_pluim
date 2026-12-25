@@ -5,7 +5,7 @@
 
 #![expect(clippy::redundant_pub_crate, reason = "pub would trip unreachable_pub")]
 
-use bevy::ecs::entity::EntityHashSet;
+use bevy::ecs::entity::{EntityHashMap, EntityHashSet};
 use bevy::ecs::query::QueryFilter;
 use bevy::ecs::system::SystemParam;
 use bevy::input_focus::InputFocus;
@@ -13,8 +13,8 @@ use bevy::picking::PickingSystems;
 use bevy::picking::backend::HitData;
 use bevy::picking::events::{PointerButtonState, PointerState, pointer_events};
 use bevy::picking::hover::{
-    HoverMap, PointerCaptureMap, PreviousHoverMap, update_interactions, update_is_directly_hovered,
-    update_is_hovered,
+    HoverMap, Hovered, PointerCaptureMap, PreviousHoverMap, update_interactions,
+    update_is_directly_hovered, update_is_hovered,
 };
 use bevy::picking::pointer::{PointerAction, PointerId, PointerInput};
 use bevy::prelude::*;
@@ -26,6 +26,7 @@ use bevy::ui_widgets::{
 
 use crate::list::ItemView;
 use crate::scroll_area::{OwnsTouchDrag, TouchPans};
+use crate::{HoverLock, repaint_lost_press};
 
 /// Guards the headless widgets, which take any pointer button.
 #[derive(Debug, Copy, Clone)]
@@ -515,9 +516,9 @@ fn put_presses_back(mut aside: ResMut<OutsidePresses>, pointers: Option<ResMut<P
     }
 }
 
-/// What the pointers that lift or are canceled in this frame have pressed.
+/// What the pointers that lift or are canceled in this frame have pressed, and which one.
 #[derive(Resource, Debug, Default)]
-struct EndingPresses(EntityHashSet);
+struct EndingPresses(EntityHashMap<PointerId>);
 
 fn remember_ending_presses(
     mut inputs: MessageReader<PointerInput>,
@@ -538,7 +539,9 @@ fn remember_ending_presses(
             .as_ref()
             .and_then(|pointers| pointers.get(pointer, PointerButton::Primary))
         {
-            ending.0.extend(state.pressing.keys().copied());
+            ending
+                .0
+                .extend(state.pressing.keys().map(|&node| (node, pointer)));
         }
         // Picking has not recorded a press of this same frame yet.
         let pressed_now = inputs.iter().any(|other| {
@@ -546,7 +549,7 @@ fn remember_ending_presses(
                 && matches!(other.action, PointerAction::Press(PointerButton::Primary))
         });
         if pressed_now && let Some(hits) = hover_map.as_ref().and_then(|map| map.get(&pointer)) {
-            ending.0.extend(hits.keys().copied());
+            ending.0.extend(hits.keys().map(|&node| (node, pointer)));
         }
     }
 }
@@ -564,6 +567,8 @@ fn end_lost_presses(
             Or<(With<Button>, With<Checkbox>, With<Slider>, With<ItemView>)>,
         ),
     >,
+    hovered: Query<&Hovered>,
+    hover_lock: Res<HoverLock>,
     mut commands: Commands,
 ) {
     if ending.0.is_empty() {
@@ -577,10 +582,14 @@ fn end_lost_presses(
         .flat_map(|(_, state)| state.pressing.keys())
         .flat_map(|&node| with_ancestors(node))
         .collect();
-    for node in ending.0.drain() {
+    for (node, pointer) in ending.0.drain() {
         for entity in with_ancestors(node) {
             if pressed.contains(entity) && !held.contains(&entity) {
                 commands.entity(entity).try_remove::<Pressed>();
+                let mouse_on_it = hovered
+                    .get(entity)
+                    .is_ok_and(|&hovered| hover_lock.hovered(hovered));
+                repaint_lost_press(&mut commands, pointer, entity, mouse_on_it);
             }
         }
     }

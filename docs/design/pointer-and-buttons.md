@@ -77,7 +77,8 @@ A finger is a `PointerId::Touch` pointer and sends every
 `MouseKind` a mouse does, as `PointerButton::Primary`, and `MouseEvent::touch()`
 says from the pointer that it was a finger. `MouseKind::Cancel` ends a press like a
 release away from the node: no `Click`, no `Activate`. `CancelCause::System` is
-picking's `PointerCancel` (sent to every hovered node, nothing follows it);
+picking's `PointerCancel` (sent to every hovered node, nothing follows it), or the library's for a press
+whose end reached no node ([`primary_press.rs`](../modules/primary_press.md));
 `CancelCause::Widget` is sent by `end_press` in `lib.rs` when a touch pan or a
 long press takes a press over, with the finger still down. A finger does not
 hover: **the hover look asks `MouseEvent::hovered()`**
@@ -165,7 +166,7 @@ that requires `Pickable::default()` so it blocks the pointer and gets the
 `MouseEvent`s of its hover color.
 
 A press that ends where no `Release` or `Cancel` reaches it (the pointer slid or was scrolled off)
-loses its `Pressed` all the same ([`primary_press.rs`](../modules/primary_press.md)).
+loses its `Pressed` all the same, and is repainted ([`primary_press.rs`](../modules/primary_press.md)).
 
 A button: `Pressed` while held, `Activate`
 on release over the button and on Enter / Space for a focused one, never while

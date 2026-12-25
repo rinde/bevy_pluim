@@ -577,15 +577,34 @@ fn restore_hover(
         .as_ref()
         .and_then(|map| map.get(&PointerId::Mouse));
     for &entity in under_mouse.into_iter().flat_map(|hits| hits.keys()) {
-        commands.trigger(MouseEvent {
-            entity,
-            kind: MouseKind::Over,
-            pointer: PointerId::Mouse,
-            press_hit: None,
-            position: Vec2::ZERO,
-            rejected: false,
-            other_pointer_holds: false,
-        });
+        commands.trigger(made_event(entity, MouseKind::Over, PointerId::Mouse));
+    }
+}
+
+/// A [`MouseEvent`] the library makes itself.
+const fn made_event(entity: Entity, kind: MouseKind, pointer: PointerId) -> MouseEvent {
+    MouseEvent {
+        entity,
+        kind,
+        pointer,
+        press_hit: None,
+        position: Vec2::ZERO,
+        rejected: false,
+        other_pointer_holds: false,
+    }
+}
+
+/// Repaints `entity`, whose press `pointer` ended with no event reaching it.
+fn repaint_lost_press(
+    commands: &mut Commands,
+    pointer: PointerId,
+    entity: Entity,
+    mouse_on_it: bool,
+) {
+    let cancel = MouseKind::Cancel(CancelCause::System);
+    commands.trigger(made_event(entity, cancel, pointer));
+    if mouse_on_it {
+        commands.trigger(made_event(entity, MouseKind::Over, PointerId::Mouse));
     }
 }
 
@@ -657,15 +676,8 @@ fn end_press(
 fn end_press_on(commands: &mut Commands, pointer: PointerId, entity: Entity) {
     commands.entity(entity).try_remove::<Pressed>();
     primary_press::mute(commands, entity);
-    commands.trigger(MouseEvent {
-        entity,
-        kind: MouseKind::Cancel(CancelCause::Widget),
-        pointer,
-        press_hit: None,
-        position: Vec2::ZERO,
-        rejected: false,
-        other_pointer_holds: false,
-    });
+    let cancel = MouseKind::Cancel(CancelCause::Widget);
+    commands.trigger(made_event(entity, cancel, pointer));
 }
 
 #[cfg(test)]
