@@ -10,6 +10,7 @@ use super::{
     DisabledSteppers, NumericStepper, NumericStepperLabel, Value, ValueChange, ValueRef,
     value_entity,
 };
+use crate::primary_press::Rejection;
 use crate::scroll_area::DragTaken;
 use crate::{HoverLock, MouseEvent, MouseKind, end_press};
 
@@ -22,6 +23,8 @@ pub(super) struct Scrub {
     pointer: Option<PointerId>,
     /// The value a scrub that is taken away goes back to.
     origin: Option<Value>,
+    /// The pointer whose press another button spoiled: its click opens no editor.
+    refused: Option<PointerId>,
 }
 
 impl Scrub {
@@ -65,11 +68,14 @@ pub(super) fn on_mouse(
     mut values: Query<&mut Value>,
     mut nodes: Query<&mut Node>,
     mut commands: Commands,
-    mut cursor_override: Option<ResMut<OverrideCursor>>,
-    mut hover_lock: Option<ResMut<HoverLock>>,
+    (mut cursor_override, mut hover_lock): (
+        Option<ResMut<OverrideCursor>>,
+        Option<ResMut<HoverLock>>,
+    ),
+    rejection: Rejection,
 ) {
     let event = *trigger.event();
-    let (MouseKind::Pressed(PointerButton::Primary)
+    let (MouseKind::Pressed(_)
     | MouseKind::Click(PointerButton::Primary)
     | MouseKind::Drag {
         button: PointerButton::Primary,
@@ -92,14 +98,30 @@ pub(super) fn on_mouse(
         return;
     };
     match event.kind {
-        MouseKind::Pressed(_) => {
+        MouseKind::Pressed(PointerButton::Primary) => {
             if scrub.start.is_some() && scrub.pointer != Some(event.pointer) {
                 return;
             }
             scrub.dragged = false;
             scrub.pointer = Some(event.pointer);
+            if rejection.held_by_another(event.pointer, stepper) {
+                scrub.start = None;
+                scrub.refused = Some(event.pointer);
+                return;
+            }
+            scrub.refused = None;
             scrub.origin = values.get(value_entity).ok().copied();
             scrub.start = scrub.origin.as_ref().map(Value::fraction);
+        }
+        // Another button joining the press ends it; a scrub keeps the value it reached.
+        MouseKind::Pressed(_) => {
+            if scrub.start.is_some() && scrub.pointer == Some(event.pointer) {
+                scrub.start = None;
+                scrub.refused = Some(event.pointer);
+                if scrub.dragged {
+                    release_drag(cursor_override.as_deref_mut(), hover_lock.as_deref_mut());
+                }
+            }
         }
         MouseKind::Drag { distance, .. } => {
             let Some(start) = scrub.start else {
@@ -140,7 +162,7 @@ pub(super) fn on_mouse(
             }
         }
         _ => {
-            if scrub.dragged {
+            if scrub.dragged || scrub.refused == Some(event.pointer) {
                 return;
             }
             let Ok(label) = labels.get(event.entity) else {
@@ -226,7 +248,7 @@ pub(super) fn end_scrub(
         return;
     }
     for mut scrub in &mut scrubs {
-        if scrub.start.is_some() || scrub.dragged {
+        if scrub.start.is_some() || scrub.dragged || scrub.refused.is_some() {
             *scrub = Scrub::default();
         }
     }
