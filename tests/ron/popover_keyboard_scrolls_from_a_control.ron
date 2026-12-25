@@ -1,0 +1,25 @@
+// The keys a focused button leaves scroll the tall popover around it, to the text after it.
+(
+    format_version: 3,
+    name: "the keys a control leaves scroll a tall popover",
+    setup: App(Popover),
+    steps: [
+        Wait(2),
+        MoveTo(Name("tall")),
+        Click(Left),
+        Wait(3),
+        Tap(key: Tab),
+        Wait(2),
+        Check(App(Focused(of: Name("first")))),
+        Check(Component(target: Name("tall popover"), path: "ScrollPosition.0.y", is: Eq(0.0))),
+        Tap(key: PageDown),
+        Wait(2),
+        Check(Component(target: Name("tall popover"), path: "ScrollPosition.0.y", is: Gt(100.0))),
+        Tap(key: Home),
+        Wait(2),
+        Check(Component(target: Name("tall popover"), path: "ScrollPosition.0.y", is: Eq(0.0))),
+        Check(App(Focused(of: Name("first")))),
+        Check(Component(target: Name("tall popover"), path: "PopoverState", is: Eq(Open))),
+    ],
+    expect: [],
+)

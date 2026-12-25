@@ -1,6 +1,5 @@
-//! The keyboard: the scrolling keys move a focused area, an area around the focus for the keys
-//! nothing inside keeps, and a focused popover that overflows. An area with nothing focusable
-//! inside is a tab stop.
+//! The keyboard: the scrolling keys move a focused area or overflowing popover, or one around the
+//! focus for the keys nothing inside keeps. An area with nothing focusable inside is a tab stop.
 
 use bevy::ecs::system::SystemParam;
 use bevy::input::keyboard::KeyboardInput;
@@ -146,7 +145,7 @@ impl Focused<'_, '_> {
 /// Scrolls an area or overflowing popover by the arrows, Page Up, Page Down, Home and End.
 ///
 /// A focused one keeps the keys of the axes it scrolls, also at a limit. A key that bubbles up
-/// from inside an area goes on unless it moves the area; a popover takes none.
+/// from inside goes on unless it moves the area or popover.
 pub(super) fn scroll_with_keys(
     mut input: On<FocusedInput<KeyboardInput>>,
     focus: Res<InputFocus>,
@@ -167,12 +166,11 @@ pub(super) fn scroll_with_keys(
     let own = focused == area;
     let parts: &[Entity] = match areas.get(area) {
         Ok(parts) => parts,
-        // A popover scrolls itself, and keeps the keys only while there is something to scroll.
+        // A popover scrolls itself, and takes keys only while there is something to scroll.
         Err(_)
-            if own
-                && popovers
-                    .get(area)
-                    .is_ok_and(|(computed, node)| overflows(computed, node)) =>
+            if popovers
+                .get(area)
+                .is_ok_and(|(computed, node)| overflows(computed, node)) =>
         {
             std::slice::from_ref(&area)
         }
