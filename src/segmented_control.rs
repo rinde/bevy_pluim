@@ -23,8 +23,8 @@ use crate::focus::{
 use crate::indicator::{self, Indicator};
 use crate::list::{NoteViewOf, NoteViews, sync_selected};
 use crate::select::{
-    ChangedItems, ChangedRows, Item, NoData, Selection, SelectionParam, SelectionValue,
-    StructureChanges, items_change, items_in_order,
+    ChangedItems, ChangedRows, Item, Selection, SelectionParam, SelectionValue, StructureChanges,
+    items_change, items_in_order,
 };
 use crate::theme::{Theme, ThemeColors};
 use crate::tooltip::{OwnedTooltip, Tooltip};
@@ -743,7 +743,7 @@ fn selection_change(
 }
 
 fn sync_control_views(
-    mut changes: StructureChanges<SegmentedControl, NoData>,
+    mut changes: StructureChanges<SegmentedControl, String>,
     selections: SelectionParam,
     mut commands: Commands,
 ) {
@@ -782,7 +782,11 @@ fn sync_segments(
         return;
     }
 
-    let wanted: HashSet<Entity> = items.iter().copied().collect();
+    let wanted: HashSet<Entity> = items
+        .iter()
+        .copied()
+        .filter(|item| items_query.contains(*item))
+        .collect();
     let mut shown = HashSet::new();
     for (segment_id, segment) in children
         .into_iter()

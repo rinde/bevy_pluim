@@ -619,6 +619,25 @@ fn changing_an_items_text_updates_its_segment_in_place() {
 }
 
 #[test]
+fn a_segment_goes_when_its_item_loses_its_string_and_comes_back_with_it() {
+    let mut app = headless_app();
+    let control = spawn_segmented_control(&mut app);
+    let segments = segments_of(&app, control);
+    let item = app.world().get::<Segment>(segments[0]).unwrap().item();
+
+    app.world_mut().entity_mut(item).remove::<Item<String>>();
+    settle_frames(&mut app);
+    assert_eq!(segments_of(&app, control), segments[1..]);
+
+    app.world_mut().entity_mut(item).insert(Item::new("Back"));
+    settle_frames(&mut app);
+    let back = segments_of(&app, control);
+    assert_eq!(back[1..], segments[1..]);
+    assert_eq!(segment_text(&app, back[0]), "Back");
+    assert!(app.world().entity(back[0]).contains::<Selected>());
+}
+
+#[test]
 fn an_item_inserted_in_the_middle_puts_its_segment_there() {
     let mut app = headless_app();
     let control = spawn_segmented_control(&mut app);

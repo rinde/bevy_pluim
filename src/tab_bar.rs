@@ -28,8 +28,7 @@ use crate::list::{NoteViewOf, NoteViews};
 use crate::scroll_area::TouchPans;
 use crate::segmented_control::segment_colors;
 use crate::select::{
-    ChangedItems, Item, NoData, Selection, SelectionParam, StructureChanges, items_change,
-    items_in_order,
+    ChangedItems, Item, Selection, SelectionParam, StructureChanges, items_change, items_in_order,
 };
 use crate::theme::Theme;
 
@@ -655,7 +654,7 @@ fn selection_change(
 }
 
 fn sync_bar_views(
-    mut changes: StructureChanges<TabBar, NoData>,
+    mut changes: StructureChanges<TabBar, String>,
     selections: SelectionParam,
     mut commands: Commands,
 ) {
@@ -693,7 +692,11 @@ fn sync_tabs(
         return;
     }
 
-    let wanted: HashSet<Entity> = items.iter().copied().collect();
+    let wanted: HashSet<Entity> = items
+        .iter()
+        .copied()
+        .filter(|item| items_query.contains(*item))
+        .collect();
     let mut shown = HashSet::new();
     for (tab_id, tab) in children
         .into_iter()
