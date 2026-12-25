@@ -3250,14 +3250,38 @@ fn a_second_finger_that_pans_an_area_leaves_the_drag_of_a_scroll_thumb_to_the_fi
     let under = [row, bar];
     let press = PointerAction::Press(PointerButton::Primary);
     numbered_finger(&mut app, 8, &under, held, TouchPhase::Started, press);
+    assert_eq!(scroll_of(&app, contents).y, before);
     let end = held + Vec2::new(0.0, -40.0);
     let action = PointerAction::Move { delta: end - held };
     numbered_finger(&mut app, 8, &under, end, TouchPhase::Moved, action);
     assert!(scroll_of(&app, area).y > 0.0);
+    assert_eq!(scroll_of(&app, contents).y, before);
     let drag = app.world().get::<ScrollbarDragState>(thumb).unwrap();
     assert!(drag.dragging);
     assert!(app.world().get::<Pressed>(thumb).is_some());
 
     finger_moves(&mut app, &[thumb], held, Vec2::new(0.0, 20.0));
+    assert!(scroll_of(&app, contents).y > before);
+}
+
+#[test]
+fn a_second_finger_pages_no_track_of_a_bar_until_its_thumb_is_let_go() {
+    let (mut app, _, row) = fling_app();
+    let (bar, thumb, contents) = bar_behind(&mut app);
+    let held = Vec2::new(0.0, 10.0);
+    finger_down(&mut app, &[thumb], Vec2::ZERO);
+    finger_moves(&mut app, &[thumb], Vec2::ZERO, held);
+    let before = scroll_of(&app, contents).y;
+
+    let at = Vec2::new(0.0, 40.0);
+    let under = [row, bar];
+    let press = PointerAction::Press(PointerButton::Primary);
+    let release = PointerAction::Release(PointerButton::Primary);
+    numbered_finger(&mut app, 8, &under, at, TouchPhase::Started, press);
+    numbered_finger(&mut app, 8, &under, at, TouchPhase::Ended, release);
+    assert_eq!(scroll_of(&app, contents).y, before);
+
+    finger_up(&mut app, &[thumb], held);
+    numbered_finger(&mut app, 9, &under, at, TouchPhase::Started, press);
     assert!(scroll_of(&app, contents).y > before);
 }
