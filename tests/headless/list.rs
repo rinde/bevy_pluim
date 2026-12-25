@@ -2037,27 +2037,32 @@ fn an_item_color_edit_keeps_the_pressed_look_of_a_held_swatch() {
 }
 
 #[test]
-fn disabling_the_list_of_a_held_row_or_swatch_shows_no_pressed_look() {
+fn disabling_the_list_of_a_held_row_or_swatch_ends_its_pressed_look_for_good() {
+    let finger = PointerId::Touch(1);
     let mut app = headless_app();
     for (view, target) in holdable_views(&mut app) {
         let list = app.world().get::<ItemView>(view).unwrap().list();
+        let enabled_resting = view_look(&app, view);
         app.world_mut().entity_mut(list).insert(InteractionDisabled);
         settle(&mut app);
-        let resting = view_look(&app, view);
+        let disabled_resting = view_look(&app, view);
         app.world_mut()
             .entity_mut(list)
             .remove::<InteractionDisabled>();
         settle(&mut app);
 
-        press_with(
-            &mut app,
-            target,
-            PointerButton::Primary,
-            PointerId::Touch(1),
-        );
+        press_with(&mut app, target, PointerButton::Primary, finger);
         app.world_mut().entity_mut(list).insert(InteractionDisabled);
         settle(&mut app);
-        assert_eq!(view_look(&app, view), resting, "{view}");
+        assert_eq!(view_look(&app, view), disabled_resting, "{view}");
+
+        release_with(&mut app, target, PointerButton::Primary, finger);
+        app.world_mut()
+            .entity_mut(list)
+            .remove::<InteractionDisabled>();
+        settle(&mut app);
+        assert!(!app.world().entity(view).contains::<Pressed>(), "{view}");
+        assert_eq!(view_look(&app, view), enabled_resting, "{view}");
     }
 }
 

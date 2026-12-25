@@ -77,6 +77,7 @@ impl Plugin for ListPlugin {
         app.add_systems(PostUpdate, sync_item_labels.in_set(AccessibilitySync))
             .add_observer(on_insert_selection)
             .add_observer(on_insert_list)
+            .add_observer(end_held_views_of_disabled_list)
             .add_observer(on_value_change)
             .add_observer(on_reselect_row)
             .add_observer(keep_panned_clicks_from_list)
@@ -1106,6 +1107,20 @@ pub(crate) const fn item_border(colors: &ThemeColors, style: CornerStyle, select
         (CornerStyle::Separated, false) => Color::NONE,
         (_, true) => colors.border_highlight,
         (_, false) => colors.border,
+    }
+}
+
+/// A release on a disabled list's view is ignored, so its `Pressed` would outlast the hold.
+fn end_held_views_of_disabled_list(
+    add: On<Add<InteractionDisabled>>,
+    lists: Query<&Children, With<List>>,
+    held: Query<(), (With<ItemView>, With<Pressed>)>,
+    mut commands: Commands,
+) {
+    for &view in lists.get(add.entity).into_iter().flatten() {
+        if held.contains(view) {
+            commands.entity(view).try_remove::<Pressed>();
+        }
     }
 }
 
