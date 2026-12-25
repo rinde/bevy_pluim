@@ -8,6 +8,7 @@ use bevy::ui_widgets::{ControlOrientation, Scrollbar, ScrollbarDragState};
 
 use super::{DragTaken, ScrollBar};
 use crate::end_press;
+use crate::primary_press::SetAside;
 
 /// The finger or mouse holding a bar, and where its target was along the bar's axis before the
 /// press.
@@ -27,11 +28,12 @@ const fn offset_along(position: Vec2, orientation: ControlOrientation) -> f32 {
 // Read before the press is sent: a track press pages at once.
 pub(super) fn remember_bar_presses(
     mut inputs: MessageReader<PointerInput>,
-    hover_map: Option<Res<HoverMap>>,
+    mut hover_map: Option<ResMut<HoverMap>>,
     parents: Query<&ChildOf>,
     bars: Query<(&Scrollbar, Option<&Children>, Option<&BeforeBarPress>), With<ScrollBar>>,
     thumbs: Query<(&ScrollbarDragState, Has<Pressed>)>,
     positions: Query<&ScrollPosition>,
+    mut aside: ResMut<SetAside>,
     mut commands: Commands,
 ) {
     for input in inputs.read() {
@@ -39,27 +41,37 @@ pub(super) fn remember_bar_presses(
             continue;
         }
         let Some(hits) = hover_map
-            .as_ref()
-            .and_then(|map| map.get(&input.pointer_id))
+            .as_mut()
+            .and_then(|map| map.get_mut(&input.pointer_id))
         else {
             continue;
         };
-        for &hit in hits.keys() {
-            let bar = std::iter::once(hit)
-                .chain(parents.iter_ancestors(hit))
-                .find_map(|entity| Some((entity, bars.get(entity).ok()?)));
+        hits.retain(|&hit, data| {
+            let mut chain = std::iter::once(hit).chain(parents.iter_ancestors(hit));
+            let mut on_thumb = false;
+            let bar = chain.find_map(|entity| {
+                on_thumb |= thumbs.contains(entity);
+                Some((entity, bars.get(entity).ok()?))
+            });
             let Some((entity, (scrollbar, children, before))) = bar else {
-                continue;
+                return true;
             };
             // Another pointer's while it holds the thumb.
-            let held = children.is_some_and(|children| {
-                children
-                    .iter()
-                    .filter_map(|child| thumbs.get(child).ok())
-                    .any(|(drag, pressed)| pressed || drag.dragging)
+            let holder = before.filter(|_| {
+                children.is_some_and(|children| {
+                    children
+                        .iter()
+                        .filter_map(|child| thumbs.get(child).ok())
+                        .any(|(drag, pressed)| pressed || drag.dragging)
+                })
             });
-            if before.is_some() && held {
-                continue;
+            if let Some(holder) = holder {
+                // Or the press pages under the held thumb.
+                let keep = on_thumb || holder.pointer == input.pointer_id;
+                if !keep {
+                    aside.hold_back(input.pointer_id, hit, data.clone());
+                }
+                return keep;
             }
             if let Ok(position) = positions.get(scrollbar.target) {
                 commands.entity(entity).try_insert(BeforeBarPress {
@@ -67,7 +79,8 @@ pub(super) fn remember_bar_presses(
                     offset: offset_along(position.0, scrollbar.orientation),
                 });
             }
-        }
+            true
+        });
     }
 }
 

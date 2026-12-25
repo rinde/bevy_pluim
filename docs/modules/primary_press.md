@@ -18,7 +18,7 @@ Bevy's observers run in no set order with ours, and all see the world as it was 
 - Focus: Bevy's checkbox takes it on any press, also when disabled. For a press on a disabled one the system before `pointer_events` keeps the whole `InputFocus`, and the one after puts it back, so no focus events are sent.
 - Drags: Bevy marks the `SliderDragState` or `ScrollbarDragState` as dragging at `PointerDragStart`; a queued command unmarks it before the first `PointerDrag`. A slider also loses `Pressed` and its pointer capture.
 
-A widget that one pointer holds is kept from the others: `set_aside_other_pointers` takes a `Holder` out of the hover maps for another pointer's button events and `put_hits_back` restores them after `pointer_events`. `Slider` and the - and + of a `NumericStepper` use it.
+A widget that one pointer holds is kept from the others: `set_aside_other_pointers` takes a `Holder` out of the hover maps for another pointer's button events and `put_hits_back` restores them after `pointer_events`. `Slider` and the - and + of a `NumericStepper` use it. A [`ScrollArea`](scroll_area.md) bar with a held thumb keeps only its track from other pointers, through `SetAside::hold_back`.
 
 A scroll thumb is held too, from a primary press on it until that pointer lifts or is canceled: Bevy's `Scrollbar` would let another pointer's drag reset or end the one under way.
 

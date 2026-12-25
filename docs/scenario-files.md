@@ -403,7 +403,8 @@ list"), Role(role: ListItem, label: "Row 9999"))`, and an item out of view has n
 (`Not(Exists(..))`). The list is the screen's first tab stop
 (`virtual_list_scrolls_to_the_bottom`, `virtual_list_keyboard_moves_and_selects`,
 `virtual_list_keyboard_pages`, where Page Down moves seven rows, the 200 px view of 28 px
-rows); `a_virtual_list_of_ten_thousand_rows_keeps_its_entities_bounded_at_any_scroll_position`
+rows); `virtual_list*_press_focuses_the_list.ron` click and tap rows on this screen and the two
+below and check that the list is focused; `a_virtual_list_of_ten_thousand_rows_keeps_its_entities_bounded_at_any_scroll_position`
 in `tests/scenarios/virtual_list.rs` checks that rows and entities stay the same at any scroll
 position and when an item is added, and
 `a_virtual_list_tells_a_screen_reader_where_each_row_is_among_all_its_items` the rows'
