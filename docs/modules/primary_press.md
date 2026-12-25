@@ -20,6 +20,8 @@ Bevy's observers run in no set order with ours, and all see the world as it was 
 
 A widget that one pointer holds is kept from the others: `set_aside_other_pointers` takes a `Holder` out of the hover maps for another pointer's button events and `put_hits_back` restores them after `pointer_events`. `Slider` and the - and + of a `NumericStepper` use it. A [`ScrollArea`](scroll_area.md) bar with a held thumb keeps only its track from other pointers, through `SetAside::hold_back`.
 
+A scroll thumb is held too, from a primary press on it until that pointer lifts or is canceled: Bevy's `Scrollbar` would let another pointer's drag reset or end the one under way.
+
 A rejected press does not look pressed either: `Rejection` tells the `MouseEvent` producer in `lib.rs`, so `MouseEvent::pressed` is false for it on a button, checkbox, slider or scroll thumb. Its kind stays `Pressed`.
 
 ## Edge cases
@@ -34,4 +36,4 @@ A rejected press does not look pressed either: `Rejection` tells the `MouseEvent
 - `tests/headless/button.rs`: which clicks and taps activate a button, with Bevy's observers added before and after the library's, and which presses activate an `ActivateOnPress` button.
 - `tests/headless/checkbox.rs`, `checkbox_touch.ron`: rejected buttons, pans and long presses on a checkbox.
 - `tests/headless/slider.rs`: `a_secondary_or_middle_press_or_drag_leaves_a_slider_alone` and the tests after it.
-- `tests/headless/scroll_area.rs`: `only_a_primary_press_or_a_finger_drives_a_scroll_bar` and `a_primary_press_on_a_scroll_thumb_held_by_another_button_does_not_look_pressed`.
+- `tests/headless/scroll_area.rs`: `only_a_primary_press_or_a_finger_drives_a_scroll_bar`, `a_held_scroll_thumb_follows_only_the_pointer_that_started_the_drag` and `a_primary_press_on_a_scroll_thumb_held_by_another_button_does_not_look_pressed`.

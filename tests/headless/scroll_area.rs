@@ -2426,6 +2426,45 @@ fn a_primary_press_on_a_scroll_thumb_held_by_another_button_does_not_look_presse
     }
 }
 
+#[test]
+fn a_held_scroll_thumb_follows_only_the_pointer_that_started_the_drag() {
+    let press = PointerAction::Press(PointerButton::Primary);
+    let release = PointerAction::Release(PointerButton::Primary);
+    let at = |y| Vec2::new(0.0, y);
+    let moved = |delta| PointerAction::Move { delta: at(delta) };
+    let finger = PointerId::Touch(1);
+    for (first, second) in [
+        (finger, PointerId::Mouse),
+        (finger, PointerId::Touch(2)),
+        (PointerId::Mouse, finger),
+    ] {
+        for end in [release, PointerAction::Cancel] {
+            let case = format!("first: {first:?}, second: {second:?}, ends with {end:?}");
+            let (mut app, _, thumb, contents) = pointed_bar();
+            real_input(&mut app, first, thumb, at(0.0), press);
+            real_input(&mut app, first, thumb, at(10.0), moved(10.0));
+            let held = scroll_of(&app, contents).y;
+            assert!(held > 0.0, "{case}");
+
+            real_input(&mut app, second, thumb, at(10.0), press);
+            real_input(&mut app, second, thumb, at(30.0), moved(20.0));
+            assert_eq!(scroll_of(&app, contents).y, held, "{case}");
+            real_input(&mut app, first, thumb, at(15.0), moved(5.0));
+            let further = scroll_of(&app, contents).y;
+            assert!(further > held && further < held * 2.0, "{case}");
+
+            real_input(&mut app, second, thumb, at(30.0), end);
+            real_input(&mut app, first, thumb, at(20.0), moved(5.0));
+            assert_eq!(scroll_of(&app, contents).y, held * 2.0, "{case}");
+
+            real_input(&mut app, first, thumb, at(20.0), end);
+            real_input(&mut app, second, thumb, at(0.0), press);
+            real_input(&mut app, second, thumb, at(10.0), moved(10.0));
+            assert_eq!(scroll_of(&app, contents).y, held * 3.0, "{case}");
+        }
+    }
+}
+
 /// Ten thousand rows of 28 px.
 const LONG_LIST_LENGTH: f32 = 280_000.0;
 

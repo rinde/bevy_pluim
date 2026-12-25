@@ -27,7 +27,7 @@ Cross-cutting design: [scrolling](../design/scrolling.md).
 ## Scroll bars
 
 - `ScrollBar` is a zero-sized immutable marker. The axis is the `orientation` of the `bevy_ui_widgets` `Scrollbar` on the same entity. A bar without a `Scrollbar` does nothing.
-- Its hook queues one idempotent command that reuses or spawns exactly one `ScrollThumb` (also a `ScrollbarThumb`, no `Node` of ours), so the widget sizes, places and drags it and pages on a track click. A secondary or middle button neither pages nor drags ([`primary_press.rs`](primary_press.md)).
+- Its hook queues one idempotent command that reuses or spawns exactly one `ScrollThumb` (also a `ScrollbarThumb`, no `Node` of ours), so the widget sizes, places and drags it and pages on a track click. A secondary or middle button neither pages nor drags, and another pointer leaves a held thumb alone ([`primary_press.rs`](primary_press.md)).
 - While a finger or the mouse holds a thumb, a press by another on the rest of that bar does nothing.
 - A thumb is at least 24 px long (`MIN_THUMB_LENGTH`, shared with the popup bar), or as long as a shorter track. Bevy's drag ignores the minimum, so a thumb at it falls behind the pointer by up to its own length.
 - `show_scroll_bars` hides a bar whose axis fits, looking again when the contents lay out or the `Scrollbar` changes; `refresh_changed_scroll_bars` re-places a changed bar.

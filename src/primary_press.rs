@@ -1,8 +1,10 @@
 //! Lets only a primary button or a finger drive Bevy's headless buttons, checkboxes, sliders and
-//! scroll bars, keeps the focus off a disabled checkbox and other pointers off a held widget.
+//! scroll bars, keeps the focus off a disabled checkbox and other pointers off a held widget or
+//! scroll thumb.
 
 #![expect(clippy::redundant_pub_crate, reason = "pub would trip unreachable_pub")]
 
+use bevy::ecs::entity::EntityHashSet;
 use bevy::ecs::query::QueryFilter;
 use bevy::ecs::system::SystemParam;
 use bevy::input_focus::InputFocus;
@@ -42,6 +44,22 @@ impl Plugin for PrimaryPressPlugin {
                     (restore_press_reactions, put_hits_back).after(pointer_events),
                 )
                     .in_set(PickingSystems::Hover),
+            )
+            .add_systems(
+                PreUpdate,
+                (
+                    remember_thumb_holds,
+                    set_aside_other_pointers::<ThumbHold, ()>,
+                )
+                    .chain()
+                    .after(update_interactions)
+                    .before(pointer_events)
+                    .in_set(PickingSystems::Hover)
+                    .run_if(resource_exists::<Messages<PointerInput>>),
+            )
+            .add_systems(
+                Last,
+                forget_thumb_holds.run_if(resource_exists::<Messages<PointerInput>>),
             );
     }
 }
@@ -125,6 +143,72 @@ fn put_hits_back(
             &mut **hover_map
         };
         map.entry(pointer).or_default().insert(hit, data);
+    }
+}
+
+/// The finger or mouse holding a scroll thumb, until it lifts.
+#[derive(Component, Debug, Copy, Clone)]
+struct ThumbHold(PointerId);
+
+impl Holder for ThumbHold {
+    fn pointer(&self) -> PointerId {
+        self.0
+    }
+}
+
+// Bevy's scroll bar takes a drag of any pointer, resetting or ending the one under way.
+fn remember_thumb_holds(
+    mut inputs: MessageReader<PointerInput>,
+    hover_map: Option<Res<HoverMap>>,
+    parents: Query<&ChildOf>,
+    thumbs: Query<Has<ThumbHold>, With<ScrollbarDragState>>,
+    mut commands: Commands,
+) {
+    // The commands below are not applied yet for a second press of the same frame.
+    let mut taken = EntityHashSet::default();
+    for input in inputs.read() {
+        if !matches!(input.action, PointerAction::Press(PointerButton::Primary)) {
+            continue;
+        }
+        let Some(hits) = hover_map
+            .as_ref()
+            .and_then(|map| map.get(&input.pointer_id))
+        else {
+            continue;
+        };
+        for &hit in hits.keys() {
+            let thumb = std::iter::once(hit)
+                .chain(parents.iter_ancestors(hit))
+                .find(|&entity| thumbs.contains(entity));
+            if let Some(thumb) = thumb
+                && thumbs.get(thumb).is_ok_and(|held| !held)
+                && taken.insert(thumb)
+            {
+                commands
+                    .entity(thumb)
+                    .try_insert(ThumbHold(input.pointer_id));
+            }
+        }
+    }
+}
+
+fn forget_thumb_holds(
+    mut inputs: MessageReader<PointerInput>,
+    thumbs: Query<(Entity, &ThumbHold)>,
+    mut commands: Commands,
+) {
+    for input in inputs.read() {
+        if !matches!(
+            input.action,
+            PointerAction::Release(PointerButton::Primary) | PointerAction::Cancel
+        ) {
+            continue;
+        }
+        for (thumb, hold) in &thumbs {
+            if hold.0 == input.pointer_id {
+                commands.entity(thumb).try_remove::<ThumbHold>();
+            }
+        }
     }
 }
 
