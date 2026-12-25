@@ -2,10 +2,10 @@
 
 use crate::helpers::{
     background, bar_behind, finger_down, finger_moves, finger_up, give_width, headless_app, hold,
-    hold_still, hover, is_dragged, is_hovered, item_views, lay_out, numbered_finger,
-    pointer_location, press, press_key_on, press_with, real_input, release_with, scroll_of,
-    selected_items, settle_frames, tabs_of, thumb_of, tick, touch_slider, value_of_slider,
-    views_of_list, wheel_app,
+    hold_still, hover, is_dragged, is_hovered, item_views, lay_out, move_hover, numbered_finger,
+    pointer_action, pointer_location, press, press_key_on, press_with, real_input, release_with,
+    scroll_of, selected_items, settle_frames, tabs_of, thumb_of, tick, touch_slider,
+    value_of_slider, views_of_list, wheel_app,
 };
 use bevy::MinimalPlugins;
 use bevy::asset::AssetPlugin;
@@ -22,9 +22,7 @@ use bevy::picking::events::{
     PointerPress, PointerRelease,
 };
 use bevy::picking::hover::{Hovered, PointerCaptureMap};
-use bevy::picking::pointer::{
-    PointerAction, PointerButton, PointerId, PointerInput, PointerLocation,
-};
+use bevy::picking::pointer::{PointerAction, PointerButton, PointerId, PointerInput};
 use bevy::prelude::*;
 use bevy::sprite::BorderRect;
 use bevy::ui::{ComputedNode, FixedNode, InteractionDisabled, Pressed, UiGlobalTransform};
@@ -1671,9 +1669,7 @@ fn pan_and_end_over(
     );
     // The lift goes to what the finger was over the frame before.
     app.update();
-    app.world_mut()
-        .write_message(PointerInput::new(finger, location, end));
-    app.update();
+    pointer_action(app, finger, location.position, end);
     let lifted = scroll_of(app, area).y;
     settle_frames(app);
     scroll_of(app, area).y - lifted
@@ -3225,10 +3221,10 @@ fn a_second_finger_that_pans_an_area_leaves_the_drag_of_a_slider_to_the_first() 
         finger_down(&mut app, &[slider], start);
         finger_moves(&mut app, &[slider], start, held);
         let under = [row, if on_thumb { thumb } else { slider }];
-        numbered_finger(&mut app, 8, &under, held, TouchPhase::Started, press);
+        numbered_finger(&mut app, 8, &under, held, press);
         let before = slider_value(&app, slider);
         let action = PointerAction::Move { delta: end - held };
-        numbered_finger(&mut app, 8, &under, end, TouchPhase::Moved, action);
+        numbered_finger(&mut app, 8, &under, end, action);
 
         assert!(scroll_of(&app, area).y > 0.0, "{case}");
         assert_eq!(
@@ -3268,10 +3264,10 @@ fn a_second_finger_that_pans_an_area_leaves_the_scrub_of_a_stepper_to_the_first(
 
     let under = [row, stepper];
     let press = PointerAction::Press(PointerButton::Primary);
-    numbered_finger(&mut app, 8, &under, held, TouchPhase::Started, press);
+    numbered_finger(&mut app, 8, &under, held, press);
     let end = held + Vec2::new(0.0, -40.0);
     let action = PointerAction::Move { delta: end - held };
-    numbered_finger(&mut app, 8, &under, end, TouchPhase::Moved, action);
+    numbered_finger(&mut app, 8, &under, end, action);
     assert!(scroll_of(&app, area).y > 0.0);
     assert_eq!(value(&app), before);
 
@@ -3306,16 +3302,16 @@ fn a_second_finger_on_a_button_of_a_held_stepper_steps_nothing() {
             vec![second_part]
         };
         let press = PointerAction::Press(PointerButton::Primary);
-        numbered_finger(&mut app, 8, &under, Vec2::ZERO, TouchPhase::Started, press);
+        numbered_finger(&mut app, 8, &under, Vec2::ZERO, press);
         let mut end = Vec2::ZERO;
         if pans {
             end.y = -40.0;
             let action = PointerAction::Move { delta: end };
-            numbered_finger(&mut app, 8, &under, end, TouchPhase::Moved, action);
+            numbered_finger(&mut app, 8, &under, end, action);
             assert!(scroll_of(&app, area).y > 0.0, "{case}");
         }
         let release = PointerAction::Release(PointerButton::Primary);
-        numbered_finger(&mut app, 8, &under, end, TouchPhase::Ended, release);
+        numbered_finger(&mut app, 8, &under, end, release);
         assert_eq!(value(&app), "3", "{case}");
 
         // The first finger holds on: a button goes on to repeat.
@@ -3420,11 +3416,11 @@ fn a_second_finger_that_pans_an_area_leaves_the_drag_of_a_scroll_thumb_to_the_fi
 
     let under = [row, bar];
     let press = PointerAction::Press(PointerButton::Primary);
-    numbered_finger(&mut app, 8, &under, held, TouchPhase::Started, press);
+    numbered_finger(&mut app, 8, &under, held, press);
     assert_eq!(scroll_of(&app, contents).y, before);
     let end = held + Vec2::new(0.0, -40.0);
     let action = PointerAction::Move { delta: end - held };
-    numbered_finger(&mut app, 8, &under, end, TouchPhase::Moved, action);
+    numbered_finger(&mut app, 8, &under, end, action);
     assert!(scroll_of(&app, area).y > 0.0);
     assert_eq!(scroll_of(&app, contents).y, before);
     let drag = app.world().get::<ScrollbarDragState>(thumb).unwrap();
@@ -3448,12 +3444,12 @@ fn a_second_finger_pages_no_track_of_a_bar_until_its_thumb_is_let_go() {
     let under = [row, bar];
     let press = PointerAction::Press(PointerButton::Primary);
     let release = PointerAction::Release(PointerButton::Primary);
-    numbered_finger(&mut app, 8, &under, at, TouchPhase::Started, press);
-    numbered_finger(&mut app, 8, &under, at, TouchPhase::Ended, release);
+    numbered_finger(&mut app, 8, &under, at, press);
+    numbered_finger(&mut app, 8, &under, at, release);
     assert_eq!(scroll_of(&app, contents).y, before);
 
     finger_up(&mut app, &[thumb], held);
-    numbered_finger(&mut app, 9, &under, at, TouchPhase::Started, press);
+    numbered_finger(&mut app, 9, &under, at, press);
     assert!(scroll_of(&app, contents).y > before);
 }
 
@@ -3603,7 +3599,7 @@ fn a_mouse_resting_on_the_track_of_a_held_bar_stays_on_it_through_a_press() {
     assert!(left(&app).is_empty());
     assert!(is_hovered(&app, bar));
 
-    hover(&mut app, &[]);
+    move_hover(&mut app, PointerId::Mouse, &[]);
     app.update();
     assert_eq!(left(&app), ["out", "leave"]);
 }
@@ -3619,6 +3615,12 @@ fn a_mouse_that_jumps_onto_the_track_of_a_held_bar_is_over_it_a_frame_later() {
         .observe(|_: On<PointerEnter>, mut seen: ResMut<LeftEvents>| seen.0.push("enter"));
     finger_down(&mut app, &[thumb], Vec2::ZERO);
     finger_moves(&mut app, &[thumb], Vec2::ZERO, Vec2::new(0.0, 10.0));
+    // The finger is over the bar already.
+    app.world_mut()
+        .get_resource_mut::<LeftEvents>()
+        .unwrap()
+        .0
+        .clear();
 
     let mouse = PointerId::Mouse;
     let at = Vec2::new(0.0, 40.0);
@@ -3640,22 +3642,12 @@ fn a_held_scroll_thumb_stays_pressed_when_a_second_pointer_presses_it() {
     let finger = PointerId::Touch(1);
     for second in [PointerId::Touch(2), PointerId::Mouse] {
         let (mut app, _, thumb, _) = pointed_bar();
-        // Picking sends a finger no `Over` without its pointer entity.
-        for id in [1, 2] {
-            app.world_mut().spawn((
-                PointerId::Touch(id),
-                PointerLocation::new(pointer_location()),
-            ));
-        }
-        app.update();
         let press = PointerAction::Press(PointerButton::Primary);
         let stay = PointerAction::Move { delta: Vec2::ZERO };
         let input = |app: &mut App, under: &[PointerId], pointer, action| {
             let under: Vec<_> = under.iter().map(|&under| (under, thumb)).collect();
             hover(app, &under);
-            app.world_mut()
-                .write_message(PointerInput::new(pointer, pointer_location(), action));
-            app.update();
+            pointer_action(app, pointer, Vec2::ZERO, action);
         };
         input(&mut app, &[finger], finger, press);
         let held = background(&app, thumb);

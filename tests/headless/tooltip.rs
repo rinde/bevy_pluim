@@ -6,10 +6,11 @@ use crate::helpers::{
     long_press_app, node_writes, pointer_location, press_and_drag, press_key_on, press_with,
     record_node_writes, reset_accessibility_node, scroll_of, scrub_stepper_app, segments_of,
     selected_items, set_render_target, settle, spawn_segmented_control, spawn_tab_bar,
-    spawn_toolbar, tabs_of, tick, toolbar_buttons, tooltip_app, touch_slider, value_of_slider,
+    spawn_toolbar, tabs_of, tick, toolbar_buttons, tooltip_app, touch, touch_slider,
+    value_of_slider,
 };
 use bevy::a11y::AccessibilityNode;
-use bevy::input::touch::{TouchInput, TouchPhase};
+use bevy::input::touch::TouchPhase;
 use bevy::input_focus::pointer_focus::PointerFocusPlugin;
 use bevy::input_focus::{FocusCause, InputFocus, InputFocusVisible};
 use bevy::picking::backend::HitData;
@@ -1347,13 +1348,7 @@ fn a_long_press_that_shows_a_tooltip_takes_the_scrub_of_a_stepper_behind_it() {
     settle(&mut app);
     let finger = PointerId::Touch(0);
     // Or the stepper ends a scrub that no finger is down for.
-    app.world_mut().write_message(TouchInput {
-        phase: TouchPhase::Started,
-        position: Vec2::ZERO,
-        window: Entity::PLACEHOLDER,
-        force: None,
-        id: 0,
-    });
+    touch(&mut app, 0, Vec2::ZERO, TouchPhase::Started);
     press_all(&mut app, &[tipped, label], finger);
     wait(&mut app);
     assert_eq!(tooltip_popups(&mut app), ["tip"]);

@@ -70,6 +70,11 @@ No pointer is over anything here, so `app.update` puts a hand-set
 that restyle (`run_restyle_schedules`), or drive picking with `FakeHover`
 (`wheel_app` and `hover` in `helpers.rs`).
 
+A finger needs the pointer picking spawns for it, or it gets no `Over`, `Out`,
+`Enter` or `Leave`. `real_input`, `finger_down` and the other finger helpers
+spawn it on the press; `touch` does the same for a test that triggers its events
+by hand. `real_input` moves only its own pointer, `hover` sets them all.
+
 If a widget can't be exercised headlessly because it needs a render or text
 plugin, note it in the PR rather than pulling in a window.
 
