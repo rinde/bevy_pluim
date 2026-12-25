@@ -331,7 +331,8 @@ pub(super) fn forget_pointer(
 /// Scrolls the front-most scroll area under a finger, or the innermost one nested in it, as the
 /// finger drags, once it has moved past [`DRAG_THRESHOLD`], and ends the press under the finger
 /// so the lift neither activates nor picks anything. A mostly vertical drag on a sideways row
-/// moves the vertical area around it instead ([`AxisLock`]).
+/// moves the vertical area around it instead ([`AxisLock`]), as one on a focused field of one
+/// line with more text than it shows moves the area around the field.
 ///
 /// A finger that goes down on an [`OwnsTouchDrag`] node inside that area, or in front of it,
 /// keeps its own drag and does not pan. One seen through the area gets a [`DragTaken`], as does
@@ -357,7 +358,7 @@ pub(super) fn pan_with_finger(
     }
     match event.kind {
         MouseKind::Pressed(PointerButton::Primary) => {
-            let found = around.target(event.entity, |entity| texts.overflows(entity));
+            let found = around.target(event.entity, |entity| text_pans(entity, &around, &texts));
             let (area, scrolled_by) = match found {
                 PanTarget::Area(area) => (Some(area), Some(area)),
                 PanTarget::OwnDrag(widget) => bars.get(widget).map_or_else(
@@ -408,7 +409,7 @@ pub(super) fn pan_with_finger(
             let Some(pan) = by_pointer.get_mut(&event.pointer) else {
                 return;
             };
-            let PanTarget::Area(target) = pan.target else {
+            let PanTarget::Area(mut target) = pan.target else {
                 return;
             };
             if pan.claimed {
@@ -430,6 +431,14 @@ pub(super) fn pan_with_finger(
                 pan.end_presses(&mut commands, event.pointer, |child| {
                     parent_in(&hierarchy, child)
                 });
+                // A mostly vertical drag on a field of one line is the area's around it.
+                if texts.overflows_sideways(target)
+                    && distance.y.abs() > distance.x.abs()
+                    && let Some(outer) = area_around(target, &around, &texts)
+                {
+                    target = outer;
+                    pan.target = PanTarget::Area(outer);
+                }
                 pan.lock = axis_lock(target, distance, &around, &texts);
             }
             let delta = distance - pan.applied;
@@ -438,8 +447,8 @@ pub(super) fn pan_with_finger(
                 AxisLock::Around(outer) => outer,
                 AxisLock::Unlocked | AxisLock::Row => target,
             };
-            if texts.overflows(target) {
-                texts.scroll(target, -delta.y);
+            if texts.axis(target).is_some() {
+                texts.scroll(target, -delta);
                 return;
             }
             let Ok((mut scroll_position, computed, node)) = scrolled.get_mut(target) else {
@@ -490,14 +499,15 @@ pub(super) fn fling_on_lift(
             }
             AxisLock::Around(around) => around,
         };
-        let (velocity, expected) = if let Some(offset) = texts.offset(area) {
-            (Vec2::new(0.0, -finger.y), Vec2::new(0.0, offset))
-        } else {
-            let Ok((scroll_position, node)) = scrolled.get(area) else {
-                continue;
+        let (velocity, expected) =
+            if let (Some(axis), Some(offset)) = (texts.axis(area), texts.offset(area)) {
+                (-finger * axis, offset)
+            } else {
+                let Ok((scroll_position, node)) = scrolled.get(area) else {
+                    continue;
+                };
+                (fling_velocity(finger, node), scroll_position.0)
             };
-            (fling_velocity(finger, node), scroll_position.0)
-        };
         if velocity.length() >= MIN_FLING_SPEED {
             commands
                 .entity(area)
@@ -675,23 +685,23 @@ pub(crate) fn step_flings(
 /// Moves the flinging text of the field `entity` on, from `offset`; false when the fling is over.
 fn step_text_fling(
     fling: &mut Fling,
-    offset: f32,
+    offset: Vec2,
     dt: f32,
     entity: Entity,
     texts: &mut TextScroller,
 ) -> bool {
-    if offset.to_bits() != fling.expected.y.to_bits() {
+    if offset != fling.expected {
         return false;
     }
     let (distance, velocity) = decelerate(fling.velocity, dt);
-    texts.scroll(entity, distance.y);
+    texts.scroll(entity, distance);
     let Some(moved) = texts.offset(entity) else {
         return false;
     };
     // Short of the distance, the text is at its end.
-    let stopped = (moved - offset - distance.y).abs() > 0.01;
+    let stopped = (moved - offset - distance).length() > 0.01;
     fling.velocity = velocity;
-    fling.expected = Vec2::new(0.0, moved);
+    fling.expected = moved;
     !stopped && velocity.length() >= STOP_FLING_SPEED
 }
 
@@ -746,10 +756,15 @@ fn flinging_around(
 /// The area around a slider or stepper, unless a fixed node cuts it off.
 fn area_around(widget: Entity, around: &PansAround, texts: &TextScroller) -> Option<Entity> {
     let parent = around.up(widget).nth(1)?;
-    match around.target(parent, |entity| texts.overflows(entity)) {
+    match around.target(parent, |entity| text_pans(entity, around, texts)) {
         PanTarget::Area(area) => Some(area),
         PanTarget::Nothing | PanTarget::OwnDrag(_) => None,
     }
+}
+
+/// Whether the text of the field `entity` is what a pan from it scrolls.
+fn text_pans(entity: Entity, around: &PansAround, texts: &TextScroller) -> bool {
+    texts.overflows(entity) || texts.overflows_sideways(entity) && around.scrolls(entity)
 }
 
 /// The lock of a pan on `target` that begins with the finger `travel` from its press.
