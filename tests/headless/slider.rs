@@ -1,6 +1,6 @@
 //! `slider` tests.
 
-use crate::helpers::{background, headless_app, lay_out, real_input, wheel_app};
+use crate::helpers::{background, headless_app, is_hovered, lay_out, real_input, wheel_app};
 use bevy::a11y::AccessibilityNode;
 use bevy::input::touch::{TouchInput, TouchPhase};
 use bevy::input_focus::InputFocus;
@@ -744,44 +744,84 @@ fn touch_input(
     real_input(app, PointerId::Touch(id), target, at, action);
 }
 
-/// Every pointer input a second finger can send over `target`, ending in a lift or a cancel.
-fn second_finger(app: &mut App, target: Entity, cancel: bool) {
+/// One frame of the mouse or a finger over `target`.
+fn pointer_input(app: &mut App, pointer: PointerId, target: Entity, x: f32, action: PointerAction) {
+    if let PointerId::Touch(id) = pointer {
+        let phase = match action {
+            PointerAction::Press(_) => TouchPhase::Started,
+            PointerAction::Release(_) => TouchPhase::Ended,
+            PointerAction::Cancel => TouchPhase::Canceled,
+            _ => TouchPhase::Moved,
+        };
+        touch_input(app, id, target, x, phase, action);
+    } else {
+        real_input(app, pointer, target, Vec2::new(x, 0.0), action);
+    }
+}
+
+/// Every input a second pointer can send over `target`, ending in a lift or a cancel. The
+/// hovered state of `slider` after each frame.
+fn second_pointer(
+    app: &mut App,
+    pointer: PointerId,
+    slider: Entity,
+    target: Entity,
+    cancel: bool,
+) -> Vec<bool> {
     let press = PointerAction::Press(PointerButton::Primary);
     let step = |x| PointerAction::Move {
         delta: Vec2::new(x, 0.0),
     };
-    touch_input(app, 8, target, -60.0, TouchPhase::Started, press);
-    touch_input(app, 8, target, -30.0, TouchPhase::Moved, step(30.0));
-    touch_input(app, 8, target, 90.0, TouchPhase::Moved, step(120.0));
-    let (phase, end) = if cancel {
-        (TouchPhase::Canceled, PointerAction::Cancel)
+    let end = if cancel {
+        PointerAction::Cancel
     } else {
-        let release = PointerAction::Release(PointerButton::Primary);
-        (TouchPhase::Ended, release)
+        PointerAction::Release(PointerButton::Primary)
     };
-    touch_input(app, 8, target, 90.0, phase, end);
+    [
+        (-60.0, step(0.0)),
+        (-60.0, press),
+        (-30.0, step(30.0)),
+        (90.0, step(120.0)),
+        (90.0, end),
+    ]
+    .map(|(x, action)| {
+        pointer_input(app, pointer, target, x, action);
+        is_hovered(app, slider)
+    })
+    .to_vec()
 }
 
 #[test]
-fn a_second_finger_changes_nothing_on_a_slider_another_finger_holds() {
+fn a_second_pointer_changes_nothing_on_a_held_slider() {
     let press = PointerAction::Press(PointerButton::Primary);
     let release = PointerAction::Release(PointerButton::Primary);
     let step = |x| PointerAction::Move {
         delta: Vec2::new(x, 0.0),
     };
-    // Whether the first finger holds the thumb or the track, and has moved yet.
-    for (first_on_thumb, dragging) in [(false, false), (false, true), (true, false), (true, true)] {
+    let (finger, other_finger) = (PointerId::Touch(7), PointerId::Touch(8));
+    let pairs = [
+        (finger, other_finger),
+        (finger, PointerId::Mouse),
+        (PointerId::Mouse, other_finger),
+    ];
+    // Whether the holder is on the thumb or the track, and has moved yet.
+    let holds = [(false, false), (false, true), (true, false), (true, true)];
+    for ((holder, second), (first_on_thumb, dragging)) in pairs
+        .into_iter()
+        .flat_map(|pair| holds.map(|hold| (pair, hold)))
+    {
         for second_on_thumb in [false, true] {
             for cancel in [false, true] {
                 let case = format!(
-                    "{first_on_thumb} {dragging}, second: {second_on_thumb}, cancel: {cancel}"
+                    "{holder:?} {first_on_thumb} {dragging}, \
+                     {second:?} {second_on_thumb}, cancel: {cancel}"
                 );
                 let (mut app, slider, thumb) = pointed_slider();
                 let first = if first_on_thumb { thumb } else { slider };
-                let second = if second_on_thumb { thumb } else { slider };
-                touch_input(&mut app, 7, first, 0.0, TouchPhase::Started, press);
+                let other = if second_on_thumb { thumb } else { slider };
+                pointer_input(&mut app, holder, first, 0.0, press);
                 if dragging {
-                    touch_input(&mut app, 7, first, 20.0, TouchPhase::Moved, step(20.0));
+                    pointer_input(&mut app, holder, first, 20.0, step(20.0));
                 }
                 let state = |app: &App| {
                     let entity = app.world().entity(slider);
@@ -794,12 +834,15 @@ fn a_second_finger_changes_nothing_on_a_slider_another_finger_holds() {
                 let before = state(&app);
                 let changes = value_changes(&app).len();
 
-                second_finger(&mut app, second, cancel);
+                let hovered = second_pointer(&mut app, second, slider, other, cancel);
 
                 assert_eq!(state(&app), before, "{case}");
                 assert_eq!(value_changes(&app).len(), changes, "{case}");
-                touch_input(&mut app, 7, first, 60.0, TouchPhase::Moved, step(40.0));
-                touch_input(&mut app, 7, first, 60.0, TouchPhase::Ended, release);
+                if second == PointerId::Mouse {
+                    assert_eq!(hovered, [true; 5], "{case}");
+                }
+                pointer_input(&mut app, holder, first, 60.0, step(40.0));
+                pointer_input(&mut app, holder, first, 60.0, release);
                 assert!(value_changes(&app).len() > changes, "{case}");
                 assert_ne!(state(&app).0, before.0, "{case}");
                 assert!(!state(&app).1 && !state(&app).2, "{case}");
