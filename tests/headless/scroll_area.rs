@@ -2,9 +2,10 @@
 
 use crate::helpers::{
     background, bar_behind, finger_down, finger_moves, finger_up, give_width, headless_app, hold,
-    hold_still, hover, is_dragged, item_views, lay_out, numbered_finger, pointer_location, press,
-    press_key_on, press_with, real_input, release_with, scroll_of, selected_items, settle_frames,
-    tabs_of, thumb_of, tick, touch_slider, value_of_slider, views_of_list, wheel_app,
+    hold_still, hover, is_dragged, is_hovered, item_views, lay_out, numbered_finger,
+    pointer_location, press, press_key_on, press_with, real_input, release_with, scroll_of,
+    selected_items, settle_frames, tabs_of, thumb_of, tick, touch_slider, value_of_slider,
+    views_of_list, wheel_app,
 };
 use bevy::MinimalPlugins;
 use bevy::asset::AssetPlugin;
@@ -16,8 +17,10 @@ use bevy::input::touch::TouchPhase;
 use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::picking::DefaultPickingPlugins;
 use bevy::picking::backend::HitData;
-use bevy::picking::events::{Pointer, PointerClick, PointerDrag, PointerPress, PointerRelease};
-use bevy::picking::hover::PointerCaptureMap;
+use bevy::picking::events::{
+    Pointer, PointerClick, PointerDrag, PointerLeave, PointerOut, PointerPress, PointerRelease,
+};
+use bevy::picking::hover::{Hovered, PointerCaptureMap};
 use bevy::picking::pointer::{PointerAction, PointerButton, PointerId, PointerInput};
 use bevy::prelude::*;
 use bevy::sprite::BorderRect;
@@ -2591,6 +2594,67 @@ fn a_held_scroll_thumb_follows_only_the_pointer_that_started_the_drag() {
     }
 }
 
+#[test]
+fn another_button_held_on_a_scroll_thumb_before_a_finger_took_it_leaves_the_drag_alone() {
+    let at = |y| Vec2::new(0.0, y);
+    let moved = PointerAction::Move { delta: at(10.0) };
+    let finger = PointerId::Touch(1);
+    for button in [PointerButton::Secondary, PointerButton::Middle] {
+        for moved_first in [false, true] {
+            let case = format!("{button:?}, moved first: {moved_first}");
+            let (mut app, _, thumb, contents) = pointed_bar();
+            let mouse = |app: &mut App, y, action| {
+                real_input(app, PointerId::Mouse, thumb, at(y), action);
+            };
+            mouse(&mut app, 0.0, PointerAction::Press(button));
+            if moved_first {
+                mouse(&mut app, 10.0, moved);
+            }
+            let press = PointerAction::Press(PointerButton::Primary);
+            real_input(&mut app, finger, thumb, at(0.0), press);
+            real_input(&mut app, finger, thumb, at(10.0), moved);
+            let held = scroll_of(&app, contents).y;
+            assert!(held > 0.0, "{case}");
+
+            mouse(&mut app, 30.0, moved);
+            assert_eq!(scroll_of(&app, contents).y, held, "{case}");
+            real_input(&mut app, finger, thumb, at(20.0), moved);
+            assert_eq!(scroll_of(&app, contents).y, held * 2.0, "{case}");
+            mouse(&mut app, 30.0, PointerAction::Release(button));
+            real_input(&mut app, finger, thumb, at(30.0), moved);
+            assert_eq!(scroll_of(&app, contents).y, held * 3.0, "{case}");
+        }
+    }
+}
+
+#[test]
+fn a_tap_on_a_scroll_thumb_leaves_a_button_held_before_it_rejecting_a_primary_press() {
+    let at = |y| Vec2::new(0.0, y);
+    let press = PointerAction::Press(PointerButton::Primary);
+    let release = PointerAction::Release(PointerButton::Primary);
+    let finger = PointerId::Touch(1);
+    for button in [PointerButton::Secondary, PointerButton::Middle] {
+        for moved_while_tapped in [false, true] {
+            let case = format!("{button:?}, moved while tapped: {moved_while_tapped}");
+            let (mut app, _, thumb, contents) = pointed_bar();
+            let mouse = |app: &mut App, y, action| {
+                real_input(app, PointerId::Mouse, thumb, at(y), action);
+            };
+            mouse(&mut app, 0.0, PointerAction::Press(button));
+            real_input(&mut app, finger, thumb, at(0.0), press);
+            if moved_while_tapped {
+                mouse(&mut app, 10.0, PointerAction::Move { delta: at(10.0) });
+            }
+            real_input(&mut app, finger, thumb, at(0.0), release);
+
+            mouse(&mut app, 10.0, press);
+            assert!(app.world().get::<Pressed>(thumb).is_none(), "{case}");
+            mouse(&mut app, 30.0, PointerAction::Move { delta: at(20.0) });
+            assert_eq!(scroll_of(&app, contents), Vec2::ZERO, "{case}");
+        }
+    }
+}
+
 /// Ten thousand rows of 28 px.
 const LONG_LIST_LENGTH: f32 = 280_000.0;
 
@@ -3469,4 +3533,44 @@ fn an_overflowing_area_at_its_limit_keeps_a_finger_drag() {
     press_and_pan(&mut app, &[row]);
     assert_eq!(scroll_of(&app, inner), Vec2::new(0.0, 300.0));
     assert_eq!(scroll_of(&app, outer), Vec2::ZERO);
+}
+
+#[derive(Resource, Default)]
+struct LeftEvents(Vec<&'static str>);
+
+fn left(app: &App) -> &[&'static str] {
+    &app.world().get_resource::<LeftEvents>().unwrap().0
+}
+
+#[test]
+fn a_mouse_resting_on_the_track_of_a_held_bar_stays_on_it_through_a_press() {
+    let (mut app, _, _) = fling_app();
+    let (bar, thumb, contents, _) = bar_behind(&mut app);
+    app.init_resource::<LeftEvents>();
+    app.world_mut()
+        .entity_mut(bar)
+        .insert(Hovered(false))
+        .observe(|_: On<PointerOut>, mut left: ResMut<LeftEvents>| left.0.push("out"))
+        .observe(|_: On<PointerLeave>, mut left: ResMut<LeftEvents>| left.0.push("leave"));
+    let held = Vec2::new(0.0, 10.0);
+    finger_down(&mut app, &[thumb], Vec2::ZERO);
+    finger_moves(&mut app, &[thumb], Vec2::ZERO, held);
+
+    let mouse = PointerId::Mouse;
+    let at = Vec2::new(0.0, 40.0);
+    let rest = PointerAction::Move { delta: Vec2::ZERO };
+    real_input(&mut app, mouse, bar, at, rest);
+    app.update();
+    assert!(is_hovered(&app, bar));
+    let before = scroll_of(&app, contents).y;
+
+    let press = PointerAction::Press(PointerButton::Primary);
+    real_input(&mut app, mouse, bar, at, press);
+    assert_eq!(scroll_of(&app, contents).y, before);
+    assert!(left(&app).is_empty());
+    assert!(is_hovered(&app, bar));
+
+    hover(&mut app, &[]);
+    app.update();
+    assert_eq!(left(&app), ["out", "leave"]);
 }
