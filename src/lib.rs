@@ -128,7 +128,7 @@ use crate::panel::PanelPlugin;
 use crate::pill::PillPlugin;
 use crate::popover::PopoverPlugin;
 use crate::popup::PopupPlugin;
-use crate::primary_press::{PrimaryPressPlugin, Rejection};
+use crate::primary_press::{Holders, PrimaryPressPlugin, Rejection};
 use crate::progress_bar::ProgressBarPlugin;
 use crate::push_button::PushButtonPlugin;
 use crate::reveal::RevealPlugin;
@@ -416,6 +416,8 @@ struct MouseEvent {
     position: Vec2,
     /// A press that the widget will not act on.
     rejected: bool,
+    /// Another pointer presses the widget and is still on it.
+    held_by_another: bool,
 }
 
 impl MouseEvent {
@@ -433,9 +435,14 @@ impl MouseEvent {
         self.kind.pressed() && !self.rejected
     }
 
-    /// [`Self::pressed`] for a node that is `held`, which a pointer arriving on it leaves so.
+    /// [`Self::pressed`] for a node that is `held`, which a pointer arriving on it leaves so,
+    /// as does one leaving it while the holder stays.
     const fn pressed_while(&self, held: bool) -> bool {
-        self.pressed() || held && matches!(self.kind, MouseKind::Over)
+        self.pressed()
+            || held
+                && (matches!(self.kind, MouseKind::Over)
+                    // Without the holder on it, nothing restyles the node when `Pressed` goes.
+                    || matches!(self.kind, MouseKind::Out) && self.held_by_another)
     }
 }
 
@@ -549,6 +556,7 @@ fn restore_hover(
             press_hit: None,
             position: Vec2::ZERO,
             rejected: false,
+            held_by_another: false,
         });
     }
 }
@@ -559,6 +567,7 @@ fn observer_transformer<E>(
     hover_lock: Res<HoverLock>,
     pans: Res<TouchPans>,
     rejection: Rejection,
+    holders: Holders,
     mut commands: Commands,
 ) where
     E: PointerEvent
@@ -580,6 +589,8 @@ fn observer_transformer<E>(
             kind,
             MouseKind::Pressed(button) if rejection.rejects(button, pointer, original)
         );
+        let held_by_another =
+            matches!(kind, MouseKind::Out) && holders.other_than(pointer, original);
         commands.trigger(MouseEvent {
             entity: original,
             kind,
@@ -587,6 +598,7 @@ fn observer_transformer<E>(
             press_hit: trigger.event().press_hit(),
             position: trigger.event().pointer().location().position,
             rejected,
+            held_by_another,
         });
     }
 }
@@ -624,6 +636,7 @@ fn end_press_on(commands: &mut Commands, pointer: PointerId, entity: Entity) {
         press_hit: None,
         position: Vec2::ZERO,
         rejected: false,
+        held_by_another: false,
     });
 }
 
@@ -647,6 +660,7 @@ mod tests {
             press_hit: None,
             position: Vec2::ZERO,
             rejected: false,
+            held_by_another: false,
         }
     }
 

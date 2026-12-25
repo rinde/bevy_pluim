@@ -33,7 +33,7 @@ Cross-cutting design: [popups](../design/popups.md#a-menu-is-contents-of-a-popov
 ## Look and accessibility
 
 - A column at least 180 px wide: icon, label, shortcut (`text_secondary`). If any entry has an icon, the others keep its room.
-- Hovered or pressed: `hovered_item`. A pointer that arrives on a held entry leaves it pressed. `Tone::Danger` and `Tone::Warning` write label and icon in `warning_text` (`danger_hover_text` has too little contrast on `hovered_item`); `Warning` hovers on `warning_background`. Disabled: `text_disabled`, no hover look.
+- Hovered or pressed: `hovered_item`. A pointer that arrives on a held entry leaves it pressed, as does another pointer leaving it while the holder is on it. `Tone::Danger` and `Tone::Warning` write label and icon in `warning_text` (`danger_hover_text` has too little contrast on `hovered_item`); `Warning` hovers on `warning_background`. Disabled: `text_disabled`, no hover look.
 - `Role::Menu`, named after its popover unless it has an `AccessibleLabel`. Entries are `Role::MenuItem` with the label, the disabled state and the keyboard shortcut.
 
 ## Edge cases

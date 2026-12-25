@@ -2559,6 +2559,36 @@ fn a_primary_press_on_a_scroll_thumb_held_by_another_button_does_not_look_presse
 }
 
 #[test]
+fn a_second_pointer_that_leaves_a_held_scroll_thumb_leaves_it_pressed() {
+    let press = PointerAction::Press(PointerButton::Primary);
+    let finger = PointerId::Touch(1);
+    for (holder, other) in [(PointerId::Mouse, finger), (finger, PointerId::Mouse)] {
+        let (mut app, _, thumb, _) = pointed_bar();
+        // Picking sends `Over` and `Out` only for a pointer with a location.
+        app.world_mut().spawn(finger);
+        app.update();
+        for pointer in [holder, other] {
+            let delta = Vec2::ZERO;
+            app.world_mut().write_message(PointerInput::new(
+                pointer,
+                pointer_location(),
+                PointerAction::Move { delta },
+            ));
+        }
+        app.update();
+        real_input(&mut app, holder, thumb, Vec2::ZERO, press);
+        let held = background(&app, thumb);
+
+        hover(&mut app, &[(holder, thumb), (other, thumb)]);
+        app.update();
+        hover(&mut app, &[(holder, thumb)]);
+        app.update();
+        assert!(app.world().get::<Pressed>(thumb).is_some(), "{holder:?}");
+        assert_eq!(background(&app, thumb), held, "{holder:?}");
+    }
+}
+
+#[test]
 fn a_held_scroll_thumb_follows_only_the_pointer_that_started_the_drag() {
     let press = PointerAction::Press(PointerButton::Primary);
     let release = PointerAction::Release(PointerButton::Primary);
