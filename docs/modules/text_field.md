@@ -63,14 +63,14 @@ A line break is a character like any other to the [limits](#limits): it counts t
 
 ## A finger on a field in a scroll area
 
-This holds for a field of one line or of several. When the [scroll area](scroll_area.md) a pan from the field goes to (for a sideways row, also the vertical area around it) has something to scroll, the field's own text does ([several lines](#several-lines)), or an area around the field is flinging:
+This holds for a field of one line or of several. When a pan from the field goes to a [scroll area](scroll_area.md) (one with something to scroll), the field's own text does ([several lines](#several-lines)), or an area around the field is flinging:
 
 - the field takes the focus and places the caret only when the finger lifts as a tap. A pan, a long press on a `Tooltip` or a touch that stops a fling leaves focus, caret and selection as they were, so no other field commits;
 - a finger's drag selects nothing, also in a focused field. A double tap still selects a word.
 
 A focused field of one line whose text is wider than it shows keeps a mostly sideways drag (ties included), decided as it passes `DRAG_THRESHOLD`: the finger scrolls the text, with a fling as for [several lines](#several-lines), and the area stays where it is. A mostly vertical drag pans the area as from any other field. Without the focus, or with a text that fits, the field keeps no drag.
 
-A mouse press acts at once. A field with no area around it, or whose area has nothing to scroll and no fling around it, acts on a finger's press and drag-selects by finger, as Bevy's input does.
+A mouse press acts at once. A field with no area around it that has something to scroll, and no fling around it, acts on a finger's press and drag-selects by finger, as Bevy's input does.
 
 ## Widths
 

@@ -621,8 +621,8 @@ fn scroll_rect_into_view(event: On<ScrollRectIntoView>, mut scrollers: Scrollers
 /// Scrolls the nodes under the pointer by the mouse wheel.
 ///
 /// Moves any [`ScrollPosition`] under the pointer, not only a [`ScrollContents`], and the text of
-/// a multi-line field that has more than it shows. Nested areas scroll only the innermost, even
-/// at its limit; fixed nodes stop the ancestor search.
+/// a multi-line field that has more than it shows. Nested areas scroll only the innermost with
+/// somewhere to scroll, even at its limit; fixed nodes stop the ancestor search.
 pub(crate) fn update_scroll_position(
     mut mouse_wheel_events: MessageReader<MouseWheel>,
     pixels_per_line: Option<Res<MouseScrollPixelsPerLine>>,
@@ -650,10 +650,9 @@ pub(crate) fn update_scroll_position(
             let mut current = Some(*entity);
             while let Some(entity) = current {
                 if texts.overflows(entity)
-                    || scrolled_node_query.get(entity).is_ok_and(|(_, _, node)| {
-                        node.overflow.x == OverflowAxis::Scroll
-                            || node.overflow.y == OverflowAxis::Scroll
-                    })
+                    || scrolled_node_query
+                        .get(entity)
+                        .is_ok_and(|(_, computed, node)| scroll_room(node, computed).any())
                 {
                     targets.insert(entity);
                     break;
@@ -761,6 +760,16 @@ fn scroll_by(
             scroll_position.y = y;
         }
     }
+}
+
+/// The axes `node` scrolls and has somewhere to go on. A node with none passes the wheel and
+/// a finger on to the area around it.
+fn scroll_room(node: &Node, computed: &ComputedNode) -> BVec2 {
+    let scrolls = BVec2::new(
+        node.overflow.x == OverflowAxis::Scroll,
+        node.overflow.y == OverflowAxis::Scroll,
+    );
+    scrolls & max_scroll(computed).cmpgt(Vec2::ZERO)
 }
 
 /// The largest scroll position of `computed` that layout allows, in logical pixels.

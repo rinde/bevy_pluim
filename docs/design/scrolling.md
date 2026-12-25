@@ -42,12 +42,15 @@ with no horizontal delta (`dx == 0`) as a horizontal scroll by its vertical
 delta. **Modifiers:** Shift or Ctrl with the wheel scrolls sideways, by swapping
 the event's two deltas first. Shift swaps only an event with no horizontal delta,
 because macOS turns a Shift+wheel sideways itself and a second swap would undo
-it; Ctrl always swaps. **Nested areas:** the wheel
-goes to the entities in picking's hover map, and a `ScrollContents` blocks the
-pointer for what is below it, so over a nested area only that one scrolls: the
-area around it is not hovered and gets nothing, also when the inner one is at its
-limit (nothing is passed on). The outer area scrolls where the pointer is on it
-beside the inner one (`scroll_area_wheel_nested_horizontal_in_vertical.ron`, the
+it; Ctrl always swaps. **Nothing to scroll:** an
+area whose `max` is 0 on every axis it scrolls is no scroll area to the wheel or a
+finger, which go on to the area around it (a `FixedNode` still ends the search).
+**Nested areas:** the wheel
+goes to the entities in picking's hover map and from each up its ancestors to the
+first area with something to scroll. A `ScrollContents` blocks the pointer for
+what is below it, so over a nested area that overflows only that one scrolls,
+also when it is at its limit (nothing is passed on). The outer area scrolls where
+the pointer is on it beside the inner one (`scroll_area_wheel_nested_horizontal_in_vertical.ron`, the
 `outer scroll area` of the `ScrollAreas` screen).
 A scenario reads `ScrollPosition.0.y`, the value that was set (logical
 pixels). `ComputedNode.scroll_position.y` is what the layout shows, floored,
@@ -68,8 +71,8 @@ reports.
 
 A one-finger pan (`pan_with_finger`, #800) moves the same `ScrollPosition` through
 the same `scroll_by`, so it is clamped to `[0, max]` per scrolling axis alike and writes
-only a position that moves. Each node under the finger names its nearest scrollable ancestor
-(found on the press, a `FixedNode` ending the search), the pan never goes past a limit, and
+only a position that moves. Each node under the finger names its nearest ancestor with
+something to scroll (found on the press, a `FixedNode` ending the search), the pan never goes past a limit, and
 does not start on a `Slider`, `NumericStepper` or `ScrollBar` (they require the `OwnsTouchDrag` marker). One press reaches every node under the
 finger, each with its own event and in no fixed order, so the events of a frame are merged: a
 node that scrolls nothing (a popup card) names no area, the area of the front-most hit (camera

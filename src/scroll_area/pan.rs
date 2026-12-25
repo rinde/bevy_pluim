@@ -16,7 +16,7 @@ use bevy::prelude::*;
 use bevy::ui::FixedNode;
 use bevy::ui_widgets::Scrollbar;
 
-use super::{max_scroll, scroll_by};
+use super::{max_scroll, scroll_by, scroll_room};
 use crate::text_field::TextScroller;
 use crate::{DRAG_THRESHOLD, MouseEvent, MouseKind, end_press, end_press_on};
 
@@ -796,13 +796,9 @@ pub(crate) struct PansAround<'w, 's> {
 }
 
 impl PansAround<'_, '_> {
-    /// Whether the area a pan from `entity` goes to, or the one that area hands a vertical drag
-    /// to, has somewhere to scroll. A text that overflows is for the caller to check.
+    /// Whether a pan from `entity` goes to an area, which then has somewhere to scroll. A text that overflows is for the caller to check.
     pub(crate) fn scrolls(&self, entity: Entity) -> bool {
-        match self.target(entity, |_| false) {
-            PanTarget::Area(area) => self.room(area).any() || self.vertical_around(area).is_some(),
-            PanTarget::Nothing | PanTarget::OwnDrag(_) => false,
-        }
+        matches!(self.target(entity, |_| false), PanTarget::Area(_))
     }
 
     /// `entity` and its ancestors, innermost first; a fixed node ends them, as for the wheel.
@@ -824,7 +820,7 @@ impl PansAround<'_, '_> {
             {
                 return PanTarget::OwnDrag(entity);
             }
-            if overflows(entity) || self.axes(entity).any() {
+            if overflows(entity) || self.room(entity).any() {
                 return PanTarget::Area(entity);
             }
         }
@@ -853,10 +849,10 @@ impl PansAround<'_, '_> {
 
     /// The axes `entity` scrolls and has somewhere to go on.
     fn room(&self, entity: Entity) -> BVec2 {
-        let Ok((_, Some((_, computed)), ..)) = self.nodes.get(entity) else {
+        let Ok((_, Some((node, computed)), ..)) = self.nodes.get(entity) else {
             return BVec2::FALSE;
         };
-        self.axes(entity) & max_scroll(computed).cmpgt(Vec2::ZERO)
+        scroll_room(node, computed)
     }
 
     /// Whether `entity` or an area around it is flinging.
@@ -1055,6 +1051,12 @@ mod tests {
             .id();
         let row = world
             .spawn((
+                area(Overflow::scroll_x(), Vec2::new(500.0, 100.0)),
+                ChildOf(page),
+            ))
+            .id();
+        let fitting = world
+            .spawn((
                 area(Overflow::scroll_x(), Vec2::splat(100.0)),
                 ChildOf(page),
             ))
@@ -1067,6 +1069,7 @@ mod tests {
 
         let target = |entity| around.target(entity, |_| false);
         assert_eq!(target(leaf), PanTarget::Area(row));
+        assert_eq!(target(fitting), PanTarget::Area(page));
         assert_eq!(target(drag), PanTarget::OwnDrag(drag));
         assert_eq!(target(fixed), PanTarget::Nothing);
         assert_eq!(around.vertical_around(row), Some(page));
