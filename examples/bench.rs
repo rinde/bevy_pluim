@@ -149,7 +149,7 @@ fn hold_scrub_drag(app: &mut App, index: usize) {
     });
 }
 
-/// A finger presses, pans and lifts on every scroll area, leaving each flinging.
+/// A finger of its own presses, pans and lifts on each scroll area, leaving each flinging.
 fn fling_every_area(app: &mut App, step: usize) {
     use bevy::camera::NormalizedRenderTarget;
     use bevy::picking::backend::HitData;
@@ -168,9 +168,10 @@ fn fling_every_area(app: &mut App, step: usize) {
         },
         position: Vec2::ZERO,
     };
-    let pointer = || Pointer::new(PointerId::Touch(1), location.clone());
     let hit = || HitData::new(Entity::PLACEHOLDER, 0.0, None, None);
-    for entity in targets {
+    // One finger would make one pan, and so fling one area only.
+    for (finger, entity) in (0..).map(PointerId::Touch).zip(targets) {
+        let pointer = || Pointer::new(finger, location.clone());
         match step {
             0 => world.trigger(PointerPress {
                 entity,
@@ -203,12 +204,18 @@ fn fling_every_area(app: &mut App, step: usize) {
                 });
             }
         }
+        // The fling starts from the input of the lift.
+        if step > 4 {
+            let release = PointerAction::Release(PointerButton::Primary);
+            world.write_message(PointerInput::new(finger, location.clone(), release));
+        }
     }
-    // The fling starts from the input of the lift.
-    if step > 4 {
-        let release = PointerAction::Release(PointerButton::Primary);
-        world.write_message(PointerInput::new(PointerId::Touch(1), location, release));
-    }
+}
+
+/// The vertical scroll position of every scroll area.
+fn scroll_offsets(world: &mut World) -> Vec<f32> {
+    let mut query = world.query_filtered::<&ScrollPosition, With<ScrollContents>>();
+    query.iter(world).map(|position| position.0.y).collect()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -890,6 +897,8 @@ fn measure(run: Run) -> Result<String, String> {
 
     let mut times = Vec::with_capacity(run.frames);
     let mut popups_seen = 0_usize;
+    let mut lifted_at = Vec::new();
+    let mut still_areas = 0_usize;
     for index in 0..run.frames {
         let start = Instant::now();
         frame(&mut app, run.workload, run.size, index);
@@ -899,10 +908,29 @@ fn measure(run: Run) -> Result<String, String> {
             let world = app.world_mut();
             popups_seen += world.query::<&TooltipPopup>().iter(world).count();
         }
+        if run.workload == Workload::ScrollFlingsActive {
+            // The fingers lift at frame 10, so only a fling moves an area in frame 11.
+            if index == 10 {
+                lifted_at = scroll_offsets(app.world_mut());
+            } else if index == 11 {
+                still_areas = scroll_offsets(app.world_mut())
+                    .iter()
+                    .zip(&lifted_at)
+                    .filter(|(now, then)| now <= then)
+                    .count();
+            }
+        }
     }
     if popups_seen > 0 {
         return Err(format!(
             "| {} | {} | error: {popups_seen} tooltip popups showed during the scrub drag, so the HoverLock was not on |",
+            run.workload.name(),
+            run.size
+        ));
+    }
+    if still_areas > 0 {
+        return Err(format!(
+            "| {} | {} | error: {still_areas} scroll areas did not fling |",
             run.workload.name(),
             run.size
         ));
