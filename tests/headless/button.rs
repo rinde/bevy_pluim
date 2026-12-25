@@ -2,10 +2,10 @@
 
 use crate::helpers::{
     Activations, background, click_with, headless_app, headless_app_with, hold, hover,
-    pointer_location, pointer_over_or_out, press_with, real_input, release_with, spawn_push_button,
-    wheel_app,
+    pointer_location, pointer_over_or_out, press, press_with, real_input, release_with,
+    spawn_push_button, wheel_app,
 };
-use bevy::picking::events::PointerState;
+use bevy::picking::events::{Pointer, PointerDragEnd, PointerState};
 use bevy::picking::pointer::{PointerAction, PointerButton, PointerId, PointerInput};
 use bevy::prelude::*;
 use bevy::ui::{InteractionDisabled, Pressed};
@@ -363,6 +363,25 @@ fn a_mouse_that_arrives_on_a_button_held_by_a_finger_leaves_it_pressed() {
         assert!(app.world().entity(target).contains::<Pressed>(), "{target}");
         assert_eq!(background(&app, target), held, "{target}");
     }
+}
+
+#[test]
+fn the_end_of_a_drag_that_left_a_button_does_not_bring_its_hover_look_back() {
+    let mut app = headless_app();
+    let button = spawn_push_button(&mut app);
+    let rest = background(&app, button);
+    press(&mut app, button);
+    pointer_over_or_out(&mut app, button, false);
+
+    app.world_mut().trigger(PointerDragEnd {
+        entity: button,
+        pointer: Pointer::new(PointerId::Mouse, pointer_location()),
+        button: PointerButton::Primary,
+        distance: Vec2::X * 100.0,
+    });
+    app.update();
+
+    assert_eq!(background(&app, button), rest);
 }
 
 /// One of each widget with a held look of its own, on a `wheel_app`.

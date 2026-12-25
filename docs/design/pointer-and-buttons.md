@@ -42,7 +42,7 @@ get no `UiRoot` (`the_cursor_overlays_roots_get_no_ui_root` in
 
 Global observers (registered by `WidgetsPlugin`, not on
 `UiRoot`) watch Bevy's flat pointer events `PointerOver`, `PointerPress`,
-`PointerRelease`, `PointerClick`, `PointerDrag`, `PointerOut` and `PointerCancel` (one generic
+`PointerRelease`, `PointerClick`, `PointerDrag`, `PointerDragEnd`, `PointerOut` and `PointerCancel` (one generic
 observer over the `PointerEvent` trait) and re-trigger each as a `MouseEvent`
 on the original target, on the first hop of the event only. `MouseEvent` is
 crate-private: it is how widgets inside this crate react to the pointer. They
@@ -50,11 +50,12 @@ are global because Bevy's `Button` calls `propagate(false)` on `PointerPress`,
 `PointerRelease`, `PointerClick`, `PointerDragEnd` and `PointerCancel`: an
 observer on `UiRoot` would never see those for a button. `PointerOver`,
 `PointerDrag` and `PointerOut` are not stopped. `MouseKind` says what the pointer did:
-`Over`, `Pressed(button)`, `Released(button)`, `Click(button)` and `Drag { button, distance }`, plus `Out` and `Cancel(cause)`. A widget with `Pressed` keeps its pressed look for an `Over`, and for an `Out` while another pointer presses it and is still on it (`MouseEvent::pressed_while`). Once the holder has slid off, an `Out` paints the rest look, since its lift may send the widget no event. `Drag`'s `distance` is from where the press began (logical pixels), which the `NumericStepper` scrubs by.
+`Over`, `Pressed(button)`, `Released(button)`, `Click(button)`, `Drag { button, distance }` and `DragEnd(button)`, plus `Out` and `Cancel(cause)`. A widget with `Pressed` keeps its pressed look for an `Over`, and for an `Out` while another pointer presses it and is still on it (`MouseEvent::pressed_while`). Once the holder has slid off, an `Out` paints the rest look, since its lift may send the widget no event. `Drag`'s `distance` is from where the press began (logical pixels), which the `NumericStepper` scrubs by.
 `Click` is a press and a release on the same node, which `Released` cannot
 say (it also ends a press that began elsewhere), and `Drag` is a move with a
 button held, which widgets ignore but the `NumericStepper` (the scroll thumb's drag is the
-`bevy_ui_widgets` `Scrollbar`'s). The popups' outside-click handlers
+`bevy_ui_widgets` `Scrollbar`'s). `DragEnd` ends a drag, also for a release off the node, which
+sends it no `Released`; only item views act on it ([held rows](#held-rows-and-swatches)). The popups' outside-click handlers
 read `PointerInput` releases and the hover map, not a `MouseEvent`, so a `Button` cannot
 starve them, and a tap works as a click (#796).
 
@@ -112,6 +113,14 @@ the menu wins. `MouseEvent` carries the pointer's position, which `UiViewport::u
 into the UI coordinates the menu is placed at.
 
 **Drag controls (#799).** `MouseEvent.pointer` says which pointer (the mouse or one finger) sent an event. A `NumericStepper` scrubs with the pointer that went down first (`Scrub.pointer`); a second finger's press and drag are ignored, so it neither starts another scrub nor moves or ends the first. `end_scrub` reads `Touches`, so a lift or a cancel of the last finger releases `HoverLock` and the cursor. The headless `Slider` ignores `PointerCancel`, so the library's `end_canceled_presses` clears its `Pressed` and drag state when `Touches` reports a canceled finger. It takes any pointer too, so the pointer that went down on a `Slider`, or holds a - or + of a `NumericStepper`, holds it: `set_aside_other_pointers` ([`primary_press.rs`](../modules/primary_press.md)) takes that widget out of the hover maps for other pointers' button events and `put_hits_back` restores them after `pointer_events`, as popups and toasts still read where those pointers are. A scroll thumb is held the same way by the pointer that went down on it. Scenarios: `slider_touch_*.ron`, `numeric_stepper_touch_*.ron` (scrub, tap, second finger, releases hover lock), `scroll_area_touch_thumb_*.ron`. The scenario tester's `TouchCancel` despawns the pointer (an `Out`), it sends no `PointerCancel`.
+
+### Held rows and swatches
+
+A list row or color swatch (an `ItemView`) has Bevy's `Pressed` while held, as a button does, so
+a mouse that arrives on one held by a finger (`Over`) keeps the pressed look. `track_hold` in
+`lib.rs` inserts it on an accepted primary press and removes it on a primary `Released` or
+`DragEnd` (a release off the view) or a `Cancel`. `end_press` and a disabled row drop it like any
+other `Pressed`.
 
 ## "Is the pointer on it?" is picking's `Hovered`
 

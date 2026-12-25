@@ -229,6 +229,7 @@ impl Plugin for WidgetsPlugin {
             .add_observer(observer_transformer::<PointerRelease>)
             .add_observer(observer_transformer::<PointerClick>)
             .add_observer(observer_transformer::<PointerDrag>)
+            .add_observer(observer_transformer::<PointerDragEnd>)
             .add_observer(observer_transformer::<PointerOut>)
             .add_observer(observer_transformer::<PointerCancel>);
     }
@@ -375,6 +376,8 @@ enum MouseKind {
         /// How far the pointer moved since the press, in logical pixels.
         distance: Vec2,
     },
+    /// A drag ended, also for a release off the widget, which sends it no [`Self::Released`].
+    DragEnd(PointerButton),
     Out,
     /// The press ended without a release.
     Cancel(CancelCause),
@@ -446,6 +449,20 @@ impl MouseEvent {
     }
 }
 
+/// Keeps [`Pressed`] on the item view `view` while it is held, as Bevy does on a button.
+fn track_hold(commands: &mut Commands, view: Entity, event: &MouseEvent) {
+    if event.pressed() {
+        commands.entity(view).try_insert(Pressed);
+    } else if matches!(
+        event.kind,
+        MouseKind::Released(PointerButton::Primary)
+            | MouseKind::DragEnd(PointerButton::Primary)
+            | MouseKind::Cancel(_)
+    ) {
+        commands.entity(view).try_remove::<Pressed>();
+    }
+}
+
 trait ToMouseEvent {
     fn to_mouse_kind(&self) -> MouseKind;
 
@@ -492,6 +509,12 @@ impl ToMouseEvent for PointerDrag {
             button: self.button,
             distance: self.distance,
         }
+    }
+}
+
+impl ToMouseEvent for PointerDragEnd {
+    fn to_mouse_kind(&self) -> MouseKind {
+        MouseKind::DragEnd(self.button)
     }
 }
 

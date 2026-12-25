@@ -413,7 +413,11 @@ fn handle_hover(
     mut commands: Commands,
 ) {
     let kind = trigger.event().kind;
-    if matches!(kind, MouseKind::Click(_) | MouseKind::Drag { .. }) || kind.of_another_button() {
+    if matches!(
+        kind,
+        MouseKind::Click(_) | MouseKind::Drag { .. } | MouseKind::DragEnd(_)
+    ) || kind.of_another_button()
+    {
         return;
     }
     let thumb = trigger.event().event_target();

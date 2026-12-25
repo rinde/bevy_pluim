@@ -4,19 +4,21 @@ use crate::helpers::{
     CreatedViews, Drawn, NodeWrites, RowButton, RowText, accessible_label,
     assert_views_follow_item_order, background, children_of, click_and_release, click_row,
     click_with, despawns_the_source_of_a_widget, headless_app, hold_key_on, hover_and_toggle_theme,
-    item_label, item_views, items_of, label_of, mislabel, node_writes, pointer_over_or_out,
-    points_a_live_selection_at_items_that_are_gone, press, press_key_on, press_with,
-    record_node_writes, release_with, rename, reset_accessibility_node, row_text, selected_colors,
-    selected_items, selection_labels, settle, settle_frames, spawn_drawn, spawn_item_source,
-    spawn_palette, spawn_row, toggle_theme, views_of_list,
+    item_label, item_views, items_of, label_of, mislabel, node_writes, pointer_location,
+    pointer_over_or_out, points_a_live_selection_at_items_that_are_gone, press, press_key_on,
+    press_with, record_node_writes, release_with, rename, reset_accessibility_node, row_text,
+    selected_colors, selected_items, selection_labels, settle, settle_frames, spawn_drawn,
+    spawn_item_source, spawn_palette, spawn_row, toggle_theme, views_of_list,
 };
 use bevy::a11y::AccessibilityNode;
 use bevy::ecs::system::RunSystemOnce;
 use bevy::input_focus::{FocusCause, InputFocus};
+use bevy::picking::backend::HitData;
+use bevy::picking::events::{Pointer, PointerCancel, PointerDragEnd};
 use bevy::picking::hover::Hovered;
 use bevy::picking::pointer::{PointerButton, PointerId};
 use bevy::prelude::*;
-use bevy::ui::{InteractionDisabled, Selected};
+use bevy::ui::{InteractionDisabled, Pressed, Selected};
 use bevy::ui_widgets::{ActiveDescendant, ListBox, ListBoxMultiSelect, ListItem, ValueChange};
 use bevy::window::{PrimaryWindow, Window};
 use bevy_pluim::UiRoot;
@@ -1869,6 +1871,124 @@ fn another_button_leaves_the_pressed_look_of_a_held_default_row_alone() {
         app.world().entity(row).contains::<Selected>(),
         "still picks"
     );
+}
+
+/// The mouse comes onto `target`, a row or swatch or what is in it, or leaves it.
+fn mouse_over_or_out(app: &mut App, view: Entity, target: Entity, over: bool) {
+    pointer_over_or_out(app, target, over);
+    // A custom view takes its hover look from this, which a whole frame here would reset.
+    app.world_mut().entity_mut(view).insert(Hovered(over));
+    app.world_mut().run_schedule(Update);
+}
+
+/// The background and border of a view, and the border of the square of a swatch.
+fn view_look(app: &App, view: Entity) -> (Color, Option<BorderColor>, Option<BorderColor>) {
+    let square = app.world().get::<Children>(view).and_then(|c| c.first());
+    (
+        background(app, view),
+        app.world().get::<BorderColor>(view).copied(),
+        square.and_then(|&square| app.world().get::<BorderColor>(square).copied()),
+    )
+}
+
+/// A default row, a custom row and a swatch, each with the node a press on it hits.
+fn holdable_views(app: &mut App) -> [(Entity, Entity); 3] {
+    let (_, rows, _) = spawn_list(app, Selection::builder().zero_or_more(), &["a", "b"]);
+    let (custom, _) = spawn_custom_list(app, Selection::builder().zero_or_more());
+    let (_, swatches, _) = spawn_palette(app, Selection::builder().zero_or_more());
+    let row = item_views(app, custom)[1];
+    let (text, _) = nested(app, row);
+    [(rows[1], rows[1]), (row, text), (swatches[0], swatches[0])]
+}
+
+#[test]
+fn a_mouse_that_arrives_on_a_row_or_swatch_held_by_a_finger_leaves_it_pressed() {
+    let mut app = headless_app();
+    for (view, target) in holdable_views(&mut app) {
+        press(&mut app, target);
+        mouse_over_or_out(&mut app, view, target, true);
+        let held_under_mouse = view_look(&app, view);
+        release_with(&mut app, target, PointerButton::Primary, PointerId::Mouse);
+        mouse_over_or_out(&mut app, view, target, false);
+        mouse_over_or_out(&mut app, view, target, true);
+        let hovered = view_look(&app, view);
+        assert_ne!(held_under_mouse, hovered, "{view}");
+        mouse_over_or_out(&mut app, view, target, false);
+
+        press_with(
+            &mut app,
+            target,
+            PointerButton::Primary,
+            PointerId::Touch(1),
+        );
+        mouse_over_or_out(&mut app, view, target, true);
+        assert_eq!(view_look(&app, view), held_under_mouse, "{view}");
+
+        mouse_over_or_out(&mut app, view, target, false);
+        mouse_over_or_out(&mut app, view, target, true);
+        assert_eq!(view_look(&app, view), held_under_mouse, "back: {view}");
+    }
+}
+
+#[test]
+fn a_row_or_swatch_is_held_until_a_release_a_cancel_or_the_end_of_a_drag() {
+    let finger = PointerId::Touch(1);
+    let pointer = || Pointer::new(finger, pointer_location());
+    let hit = || HitData::new(Entity::PLACEHOLDER, 0.0, None, None);
+    let mut app = headless_app();
+    for (view, target) in holdable_views(&mut app) {
+        mouse_over_or_out(&mut app, view, target, true);
+        let hovered = view_look(&app, view);
+        mouse_over_or_out(&mut app, view, target, false);
+        for end in ["release", "cancel", "drag end"] {
+            press_with(&mut app, target, PointerButton::Primary, finger);
+            assert!(app.world().entity(view).contains::<Pressed>(), "{end}");
+            match end {
+                "release" => release_with(&mut app, target, PointerButton::Primary, finger),
+                "cancel" => app.world_mut().trigger(PointerCancel {
+                    entity: target,
+                    pointer: pointer(),
+                    hit: hit(),
+                }),
+                // The finger lifts off the view, so no release reaches it.
+                _ => app.world_mut().trigger(PointerDragEnd {
+                    entity: target,
+                    pointer: pointer(),
+                    button: PointerButton::Primary,
+                    distance: Vec2::X * 100.0,
+                }),
+            }
+            app.update();
+            assert!(!app.world().entity(view).contains::<Pressed>(), "{end}");
+            // A release leaves a swatch as it was until the pointer goes.
+            mouse_over_or_out(&mut app, view, target, false);
+            mouse_over_or_out(&mut app, view, target, true);
+            assert_eq!(view_look(&app, view), hovered, "{end}: {view}");
+            mouse_over_or_out(&mut app, view, target, false);
+        }
+    }
+}
+
+#[test]
+fn a_custom_row_that_a_finger_slid_off_drops_its_pressed_look_on_the_lift() {
+    let finger = PointerId::Touch(1);
+    let mut app = headless_app();
+    let (list, _) = spawn_custom_list(&mut app, Selection::builder().zero_or_more());
+    let row = item_views(&app, list)[1];
+    let (text, _) = nested(&app, row);
+    let resting = background(&app, row);
+    press_with(&mut app, text, PointerButton::Primary, finger);
+    assert_ne!(background(&app, row), resting);
+
+    app.world_mut().trigger(PointerDragEnd {
+        entity: text,
+        pointer: Pointer::new(finger, pointer_location()),
+        button: PointerButton::Primary,
+        distance: Vec2::X * 100.0,
+    });
+    app.update();
+
+    assert_eq!(background(&app, row), resting);
 }
 
 #[test]

@@ -7,7 +7,7 @@ use bevy::ecs::entity::EntityHashSet;
 use bevy::picking::hover::Hovered;
 use bevy::platform::collections::HashSet;
 use bevy::prelude::*;
-use bevy::ui::{InteractionDisabled, Selected};
+use bevy::ui::{InteractionDisabled, Pressed, Selected};
 use bevy::ui_widgets::ListBoxMultiSelect;
 
 use crate::button::restyle_on;
@@ -23,7 +23,7 @@ use crate::select::{
 };
 use crate::tailwind::color_name;
 use crate::theme::{Theme, one_or_all};
-use crate::{HoverLock, MouseEvent, MouseKind};
+use crate::{HoverLock, MouseEvent, MouseKind, track_hold};
 
 const COLOR_SQUARE_SIZE: f32 = 35.0;
 
@@ -316,11 +316,11 @@ fn handle_mouse_events(
     t: On<MouseEvent>,
     selections: SelectionParam,
     color_items: Query<&Item<Color>>,
-    item_views: Query<&ItemView>,
+    item_views: Query<(&ItemView, Has<Pressed>)>,
     disabled: Query<(), With<InteractionDisabled>>,
     mut commands: Commands,
 ) {
-    let Ok(view) = item_views.get(t.event().event_target()) else {
+    let Ok((view, held)) = item_views.get(t.event().event_target()) else {
         return;
     };
     let (target_item_ref, target_list_ref) = (view.item(), view.list());
@@ -328,6 +328,7 @@ fn handle_mouse_events(
     if disabled.contains(t.event().event_target()) || disabled.contains(target_list_ref) {
         return;
     }
+    track_hold(&mut commands, t.event().event_target(), t.event());
     let Ok(Item { data: item_color }) = color_items.get(target_item_ref) else {
         return;
     };
@@ -342,9 +343,15 @@ fn handle_mouse_events(
             .event()
             .pressed()
             .then(|| HoverState::of(true, t.event().hovered())),
-        MouseKind::Over => Some(HoverState::of(is_selected, t.event().hovered())),
+        MouseKind::Over => Some(HoverState::of(
+            is_selected || t.event().pressed_while(held),
+            t.event().hovered(),
+        )),
         MouseKind::Out | MouseKind::Cancel(_) => Some(HoverState::of(is_selected, false)),
-        MouseKind::Click(_) | MouseKind::Drag { .. } | MouseKind::Released(_) => None,
+        MouseKind::Click(_)
+        | MouseKind::Drag { .. }
+        | MouseKind::DragEnd(_)
+        | MouseKind::Released(_) => None,
     };
 
     if let Some(hover_state) = highlight {

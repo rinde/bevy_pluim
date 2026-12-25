@@ -46,8 +46,11 @@ impl ButtonState {
 
 /// Whether a pointer event of this kind can change how a button looks.
 pub(crate) const fn changes_look(kind: MouseKind) -> bool {
-    // A `Drag` can arrive after `Out` and would bring the hover look back.
-    !matches!(kind, MouseKind::Click(_) | MouseKind::Drag { .. })
+    // A drag or its end can arrive after `Out` and would bring the hover look back.
+    !matches!(
+        kind,
+        MouseKind::Click(_) | MouseKind::Drag { .. } | MouseKind::DragEnd(_)
+    )
 }
 
 /// Runs `theme` for a `W` when an `M` is inserted on it or removed from it.
