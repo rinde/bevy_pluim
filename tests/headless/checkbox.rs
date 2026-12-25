@@ -429,3 +429,63 @@ fn a_checkbox_disabled_while_held_neither_stays_pressed_nor_toggles() {
     click(&mut app, checkbox, PRIMARY, PointerId::Mouse);
     assert_eq!(changes(&app), [true], "the next click toggles");
 }
+
+fn spawn_toggles(app: &mut App) -> [Entity; 2] {
+    let checkbox = spawn_checkbox(app);
+    let switch = app.world_mut().spawn(Switch::new("a")).id();
+    app.update();
+    record(app, switch);
+    [checkbox, switch]
+}
+
+#[test]
+fn a_second_pointer_that_taps_a_held_checkbox_or_switch_changes_nothing() {
+    let finger = PointerId::Touch(1);
+    let second = PointerId::Touch(2);
+    for (holder, other) in [
+        (finger, second),
+        (finger, PointerId::Mouse),
+        (PointerId::Mouse, finger),
+    ] {
+        let mut app = wheel_app();
+        for target in spawn_toggles(&mut app) {
+            app.world_mut()
+                .get_resource_mut::<Changes>()
+                .unwrap()
+                .0
+                .clear();
+            send(&mut app, holder, target, PointerAction::Press(PRIMARY));
+
+            send(&mut app, other, target, PointerAction::Press(PRIMARY));
+            send(&mut app, other, target, PointerAction::Release(PRIMARY));
+            app.update();
+
+            assert!(
+                app.world().entity(target).contains::<Pressed>(),
+                "{other:?}"
+            );
+            assert!(changes(&app).is_empty(), "{target}, {other:?}");
+            send(&mut app, holder, target, PointerAction::Release(PRIMARY));
+            app.update();
+            assert_eq!(changes(&app), [true], "{target}, {other:?}");
+        }
+    }
+}
+
+#[test]
+fn a_checkbox_or_switch_takes_another_pointer_once_the_press_that_held_it_is_over() {
+    let mut app = wheel_app();
+    for target in spawn_toggles(&mut app) {
+        app.world_mut()
+            .get_resource_mut::<Changes>()
+            .unwrap()
+            .0
+            .clear();
+        for pointer in [PointerId::Touch(1), PointerId::Touch(2)] {
+            send(&mut app, pointer, target, PointerAction::Press(PRIMARY));
+            send(&mut app, pointer, target, PointerAction::Release(PRIMARY));
+            app.update();
+        }
+        assert_eq!(changes(&app), [true, false], "{target}");
+    }
+}

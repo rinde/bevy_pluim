@@ -1972,6 +1972,100 @@ fn a_mouse_that_arrives_on_a_row_or_swatch_held_by_a_finger_leaves_it_pressed() 
     }
 }
 
+/// Each holdable view, its press target and a view of the same list to pick.
+fn holdable_views_with_a_neighbor(app: &mut App) -> [(Entity, Entity, Entity); 3] {
+    holdable_views(app).map(|(view, target)| {
+        let list = app.world().get::<ItemView>(view).unwrap().list();
+        let other = item_views(app, list)
+            .into_iter()
+            .find(|&other| other != view)
+            .unwrap();
+        (view, target, other)
+    })
+}
+
+/// Holds `target` with a finger, runs `change`, and checks that the restyle left `view` as a
+/// press paints it.
+fn assert_restyle_keeps_the_press(
+    app: &mut App,
+    view: Entity,
+    target: Entity,
+    what: &str,
+    change: impl FnOnce(&mut App),
+) {
+    let finger = PointerId::Touch(1);
+    press_with(app, target, PointerButton::Primary, finger);
+    change(app);
+    settle(app);
+    let restyled = view_look(app, view);
+    press_with(app, target, PointerButton::Primary, finger);
+    assert_eq!(restyled, view_look(app, view), "{what}: {view}");
+
+    release_with(app, target, PointerButton::Primary, finger);
+    mouse_over_or_out(app, view, target, false);
+    assert_ne!(restyled, view_look(app, view), "{what} rest: {view}");
+}
+
+#[test]
+fn a_theme_change_keeps_the_pressed_look_of_a_held_row_or_swatch() {
+    let mut app = headless_app();
+    for (view, target) in holdable_views(&mut app) {
+        assert_restyle_keeps_the_press(&mut app, view, target, "theme", toggle_theme);
+    }
+}
+
+#[test]
+fn a_selection_change_keeps_the_pressed_look_of_a_held_row_or_swatch() {
+    let mut app = headless_app();
+    for (view, target, other) in holdable_views_with_a_neighbor(&mut app) {
+        assert_restyle_keeps_the_press(&mut app, view, target, "selection", |app| {
+            click_row(app, other);
+            assert!(app.world().entity(other).contains::<Selected>());
+        });
+    }
+}
+
+#[test]
+fn an_item_color_edit_keeps_the_pressed_look_of_a_held_swatch() {
+    let mut app = headless_app();
+    let (_, swatches, _) = spawn_palette(&mut app, Selection::builder().zero_or_more());
+    let swatch = swatches[0];
+    let item = app.world().get::<ItemView>(swatch).unwrap().item();
+    assert_restyle_keeps_the_press(&mut app, swatch, swatch, "color", |app| {
+        app.world_mut().get_mut::<Item<Color>>(item).unwrap().data = Color::WHITE;
+    });
+}
+
+#[test]
+fn disabling_the_list_of_a_held_row_or_swatch_ends_its_pressed_look_for_good() {
+    let finger = PointerId::Touch(1);
+    let mut app = headless_app();
+    for (view, target) in holdable_views(&mut app) {
+        let list = app.world().get::<ItemView>(view).unwrap().list();
+        let enabled_resting = view_look(&app, view);
+        app.world_mut().entity_mut(list).insert(InteractionDisabled);
+        settle(&mut app);
+        let disabled_resting = view_look(&app, view);
+        app.world_mut()
+            .entity_mut(list)
+            .remove::<InteractionDisabled>();
+        settle(&mut app);
+
+        press_with(&mut app, target, PointerButton::Primary, finger);
+        app.world_mut().entity_mut(list).insert(InteractionDisabled);
+        settle(&mut app);
+        assert_eq!(view_look(&app, view), disabled_resting, "{view}");
+
+        release_with(&mut app, target, PointerButton::Primary, finger);
+        app.world_mut()
+            .entity_mut(list)
+            .remove::<InteractionDisabled>();
+        settle(&mut app);
+        assert!(!app.world().entity(view).contains::<Pressed>(), "{view}");
+        assert_eq!(view_look(&app, view), enabled_resting, "{view}");
+    }
+}
+
 #[test]
 fn a_row_or_swatch_is_held_until_a_release_a_cancel_or_the_end_of_a_drag() {
     let finger = PointerId::Touch(1);
