@@ -1,6 +1,6 @@
 //! Lets only a primary button or a finger drive Bevy's headless buttons, checkboxes, sliders and
 //! scroll bars, keeps the focus off a disabled checkbox and other pointers off a held widget or
-//! scroll thumb, and keeps a taken drag from starting.
+//! scroll thumb, keeps a taken drag from starting, and lets go of a press whose end reached no node.
 
 #![expect(clippy::redundant_pub_crate, reason = "pub would trip unreachable_pub")]
 
@@ -23,6 +23,7 @@ use bevy::ui_widgets::{
     SliderValue, TrackClick, ValueChange,
 };
 
+use crate::list::ItemView;
 use crate::scroll_area::{OwnsTouchDrag, TouchPans};
 
 /// Guards the headless widgets, which take any pointer button.
@@ -35,6 +36,7 @@ impl Plugin for PrimaryPressPlugin {
             .init_resource::<Suspended>()
             .init_resource::<SetAside>()
             .init_resource::<OutsidePresses>()
+            .init_resource::<EndingPresses>()
             .add_observer(reject_other_presses)
             .add_observer(drop_rejected_press)
             .add_observer(end_other_drags)
@@ -71,8 +73,13 @@ impl Plugin for PrimaryPressPlugin {
                         .after(suspend_press_reactions)
                         .before(pointer_events)
                         .run_if(resource_exists::<Messages<PointerInput>>),
+                    remember_ending_presses
+                        .after(update_interactions)
+                        .before(pointer_events)
+                        .run_if(resource_exists::<Messages<PointerInput>>),
                     (restore_press_reactions, put_hits_back, put_presses_back)
                         .after(pointer_events),
+                    end_lost_presses.after(put_presses_back),
                 )
                     .in_set(PickingSystems::Hover),
             )
@@ -477,6 +484,77 @@ fn put_presses_back(mut aside: ResMut<OutsidePresses>, pointers: Option<ResMut<P
         let state = pointers.get_mut(pointer, button);
         state.pressing.extend(kept.pressing);
         state.dragging.extend(kept.dragging);
+    }
+}
+
+/// What the pointers that lift or are canceled in this frame have pressed.
+#[derive(Resource, Debug, Default)]
+struct EndingPresses(EntityHashSet);
+
+fn remember_ending_presses(
+    mut inputs: MessageReader<PointerInput>,
+    hover_map: Option<Res<HoverMap>>,
+    pointers: Option<Res<PointerState>>,
+    mut ending: ResMut<EndingPresses>,
+) {
+    let inputs: Vec<_> = inputs.read().collect();
+    for input in &inputs {
+        if !matches!(
+            input.action,
+            PointerAction::Release(PointerButton::Primary) | PointerAction::Cancel
+        ) {
+            continue;
+        }
+        let pointer = input.pointer_id;
+        if let Some(state) = pointers
+            .as_ref()
+            .and_then(|pointers| pointers.get(pointer, PointerButton::Primary))
+        {
+            ending.0.extend(state.pressing.keys().copied());
+        }
+        // Picking has not recorded a press of this same frame yet.
+        let pressed_now = inputs.iter().any(|other| {
+            other.pointer_id == pointer
+                && matches!(other.action, PointerAction::Press(PointerButton::Primary))
+        });
+        if pressed_now && let Some(hits) = hover_map.as_ref().and_then(|map| map.get(&pointer)) {
+            ending.0.extend(hits.keys().copied());
+        }
+    }
+}
+
+// A release or cancel is sent to what the pointer is over, so a press it left, by sliding off or
+// by the content scrolling away, gets no end.
+fn end_lost_presses(
+    mut ending: ResMut<EndingPresses>,
+    pointers: Option<Res<PointerState>>,
+    parents: Query<&ChildOf>,
+    pressed: Query<
+        (),
+        (
+            With<Pressed>,
+            Or<(With<Button>, With<Checkbox>, With<Slider>, With<ItemView>)>,
+        ),
+    >,
+    mut commands: Commands,
+) {
+    if ending.0.is_empty() {
+        return;
+    }
+    let with_ancestors = |node: Entity| std::iter::once(node).chain(parents.iter_ancestors(node));
+    let held: EntityHashSet = pointers
+        .iter()
+        .flat_map(|pointers| &pointers.pointer_buttons)
+        .filter(|((_, button), _)| *button == PointerButton::Primary)
+        .flat_map(|(_, state)| state.pressing.keys())
+        .flat_map(|&node| with_ancestors(node))
+        .collect();
+    for node in ending.0.drain() {
+        for entity in with_ancestors(node) {
+            if pressed.contains(entity) && !held.contains(&entity) {
+                commands.entity(entity).try_remove::<Pressed>();
+            }
+        }
     }
 }
 

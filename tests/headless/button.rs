@@ -1,18 +1,19 @@
 //! Which pointer buttons activate a headless button.
 
 use crate::helpers::{
-    Activations, background, click_with, headless_app, headless_app_with, hold, hover,
+    Activations, background, click_with, headless_app, headless_app_with, hold, hover, item_views,
     pointer_location, pointer_over_or_out, press, press_with, real_input, release_with,
-    spawn_push_button, wheel_app,
+    spawn_palette, spawn_push_button, wheel_app,
 };
 use bevy::picking::events::{Pointer, PointerDragEnd, PointerState};
 use bevy::picking::pointer::{PointerAction, PointerButton, PointerId, PointerInput};
 use bevy::prelude::*;
 use bevy::ui::{InteractionDisabled, Pressed};
-use bevy::ui_widgets::{Activate, ActivateOnPress, Button, UiWidgetsPlugins};
+use bevy::ui_widgets::{Activate, ActivateOnPress, Button, Checkbox, UiWidgetsPlugins};
 use bevy_pluim::color_push_button::ColorPushButton;
 use bevy_pluim::icon_button::{IconButton, IconButtonSize};
 use bevy_pluim::link::Link;
+use bevy_pluim::list::List;
 use bevy_pluim::menu::{Menu, MenuEntry, MenuEntryView};
 use bevy_pluim::push_button::PushButton;
 use bevy_pluim::select::{Item, Selection};
@@ -545,4 +546,101 @@ fn a_second_pointer_that_lifts_from_a_held_button_ends_its_press_and_look() {
         hover(&mut app, &[]);
         app.update();
     }
+}
+
+/// A button, a checkbox, a slider, a list row and a color swatch.
+fn holdable_widgets(app: &mut App) -> Vec<(&'static str, Entity)> {
+    let button = spawn_push_button(app);
+    let checkbox = app.world_mut().spawn((Node::default(), Checkbox)).id();
+    let slider = app
+        .world_mut()
+        .spawn((Node::default(), bevy::ui_widgets::Slider::default()))
+        .id();
+    let items = Selection::builder()
+        .one()
+        .build_with_items([Item::new("a"), Item::new("b")]);
+    let selection = app.world_mut().spawn(items).id();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let list = app
+        .world_mut()
+        .spawn((List, Selection::reference(selection), ChildOf(root)))
+        .id();
+    let (_, swatches, _) = spawn_palette(app, Selection::builder().one());
+    app.update();
+    app.update();
+    let rows = item_views(app, list);
+    let mut widgets = vec![
+        ("button", button),
+        ("checkbox", checkbox),
+        ("slider", slider),
+    ];
+    widgets.extend([("row", rows[0]), ("swatch", swatches[0])]);
+    widgets
+}
+
+fn is_pressed(app: &App, entity: Entity) -> bool {
+    app.world().entity(entity).contains::<Pressed>()
+}
+
+fn send(app: &mut App, pointer: PointerId, over: Entity, action: PointerAction) {
+    real_input(app, pointer, over, Vec2::ZERO, action);
+}
+
+#[test]
+fn a_press_that_no_release_or_cancel_reaches_leaves_nothing_pressed() {
+    let press = PointerAction::Press(PointerButton::Primary);
+    let release = PointerAction::Release(PointerButton::Primary);
+    let still = PointerAction::Move { delta: Vec2::ZERO };
+    let finger = PointerId::Touch(1);
+    for (pointer, end) in [(finger, PointerAction::Cancel), (PointerId::Mouse, release)] {
+        let mut app = wheel_app();
+        let beside = app.world_mut().spawn(Node::default()).id();
+        for (name, widget) in holdable_widgets(&mut app) {
+            send(&mut app, pointer, widget, still);
+            send(&mut app, pointer, widget, press);
+            assert!(is_pressed(&app, widget), "{name}");
+            // As a scroll under a still pointer does: the hover changes and no drag starts.
+            send(&mut app, pointer, beside, still);
+            assert!(is_pressed(&app, widget), "{name} while held");
+            send(&mut app, pointer, beside, end);
+            assert!(!is_pressed(&app, widget), "{name}: {pointer:?}");
+        }
+    }
+}
+
+#[test]
+fn a_press_and_a_lift_off_the_widget_in_one_frame_leave_nothing_pressed() {
+    let mut app = wheel_app();
+    for (id, (name, widget)) in (1..).zip(holdable_widgets(&mut app)) {
+        let finger = PointerId::Touch(id);
+        hover(&mut app, &[(finger, widget)]);
+        // A new finger was over nothing the frame before, so this release reaches no node.
+        for action in [
+            PointerAction::Press(PointerButton::Primary),
+            PointerAction::Release(PointerButton::Primary),
+        ] {
+            let input = PointerInput::new(finger, pointer_location(), action);
+            app.world_mut().write_message(input);
+        }
+        app.update();
+        assert!(!is_pressed(&app, widget), "{name}");
+    }
+}
+
+#[test]
+fn a_press_still_held_elsewhere_stays_when_another_pointer_loses_its_own() {
+    let press = PointerAction::Press(PointerButton::Primary);
+    let cancel = PointerAction::Cancel;
+    let (first, second) = (PointerId::Touch(1), PointerId::Touch(2));
+    let mut app = wheel_app();
+    let beside = app.world_mut().spawn(Node::default()).id();
+    let button = spawn_push_button(&mut app);
+    app.update();
+
+    send(&mut app, first, button, press);
+    send(&mut app, second, button, press);
+    send(&mut app, second, beside, cancel);
+    assert!(is_pressed(&app, button), "the first finger holds it");
+    send(&mut app, first, beside, cancel);
+    assert!(!is_pressed(&app, button));
 }

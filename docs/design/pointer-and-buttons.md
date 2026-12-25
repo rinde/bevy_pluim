@@ -119,8 +119,9 @@ into the UI coordinates the menu is placed at.
 A list row or color swatch (an `ItemView`) has Bevy's `Pressed` while held, as a button does, so
 a mouse that arrives on one held by a finger (`Over`) keeps the pressed look. `track_hold` in
 `lib.rs` inserts it on an accepted primary press and removes it on a primary `Released` or
-`DragEnd` (a release off the view) or a `Cancel`. `end_press` and a disabled row drop it like any
-other `Pressed`.
+`DragEnd` (a release off the view) or a `Cancel`. A press that ends with none of these reaching
+the view is let go by [`primary_press.rs`](../modules/primary_press.md). `end_press` and a
+disabled row drop it like any other `Pressed`.
 
 ## "Is the pointer on it?" is picking's `Hovered`
 
@@ -154,6 +155,9 @@ headless `bevy_ui_widgets` button, and nothing uses the deprecated `bevy::ui`
 `ScrollbarThumb` without a `Node` of ours, sized and placed by its `Scrollbar`,
 that requires `Pickable::default()` so it blocks the pointer and gets the
 `MouseEvent`s of its hover color.
+
+A press that ends where no `Release` or `Cancel` reaches it (the pointer slid or was scrolled off)
+loses its `Pressed` all the same ([`primary_press.rs`](../modules/primary_press.md)).
 
 A button: `Pressed` while held, `Activate`
 on release over the button and on Enter / Space for a focused one, never while

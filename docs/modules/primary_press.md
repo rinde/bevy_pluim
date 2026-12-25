@@ -1,6 +1,6 @@
 # `primary_press.rs`
 
-Crate-private guard that lets only a primary button or a finger drive Bevy's headless `Button`, `Checkbox`, `Slider` and `Scrollbar`, the app's own too.
+Crate-private guard that lets only a primary button or a finger drive Bevy's headless `Button`, `Checkbox`, `Slider` and `Scrollbar`, the app's own too, and lets go of a press whose end reached no node.
 
 Read this before changing `src/primary_press.rs`. When the module's behavior changes, update this file in the same PR.
 
@@ -28,6 +28,8 @@ Hiding a held widget does not reach a secondary or middle button that was alread
 
 The [`NumericStepper`](numeric_stepper.md)'s own scrub handler asks `Rejection::held_by_another` for the same rule.
 
+A release goes to what the pointer is over, and so does a cancel, so a press that the pointer left gets neither: a finger slid off and was canceled, or the content scrolled away under a held mouse that never moved, and no drag ended. `remember_ending_presses` reads from `PointerState` what each lifting or canceled pointer has pressed (and from the `HoverMap`, for a press of the same frame), and `end_lost_presses` removes `Pressed` from those `Button`s, `Checkbox`es, `Slider`s and `ItemView`s and their ancestors after `pointer_events`, unless a primary press of some pointer is still on them.
+
 A rejected press does not look pressed either: `Rejection` tells the `MouseEvent` producer in `lib.rs`, so `MouseEvent::pressed` is false for it on a button, checkbox, slider or scroll thumb. Its kind stays `Pressed`.
 
 ## Edge cases
@@ -46,6 +48,7 @@ A rejected press does not look pressed either: `Rejection` tells the `MouseEvent
 - `tests/headless/slider.rs`, `scroll_area.rs`: `a_mouse_that_jumps_onto_*`.
 - `tests/headless/slider.rs`, a pointer that arrives on a held one: `a_mouse_that_only_crosses_a_held_slider_with_a_press_is_never_over_nor_out`, `a_mouse_that_leaves_for_a_held_slider_keeps_their_ancestors_entered`, `a_mouse_that_leaves_a_held_thumb_for_its_slider_with_a_press_stays_entered`, `a_finger_canceled_as_it_jumps_onto_a_held_slider_leaves_what_it_was_on` and `ancestors_stay_entered_when_what_a_mouse_left_for_a_held_slider_is_despawned`.
 - `tests/headless/button.rs`: which clicks and taps activate a button, with Bevy's observers added before and after the library's, and which presses activate an `ActivateOnPress` button, and what a second pointer that leaves or lifts from a held button does to its look.
+- `tests/headless/button.rs`: `a_press_that_no_release_or_cancel_reaches_leaves_nothing_pressed`, `a_press_and_a_lift_off_the_widget_in_one_frame_leave_nothing_pressed` and `a_press_still_held_elsewhere_stays_when_another_pointer_loses_its_own`.
 - `tests/headless/checkbox.rs`, `checkbox_touch.ron`: rejected buttons, pans and long presses on a checkbox.
 - `tests/headless/slider.rs`: `a_secondary_or_middle_press_or_drag_leaves_a_slider_alone` and the tests after it.
 - `tests/headless/scroll_area.rs`: `only_a_primary_press_or_a_finger_drives_a_scroll_bar`, `a_held_scroll_thumb_follows_only_the_pointer_that_started_the_drag`, `another_button_held_on_a_scroll_thumb_before_a_finger_took_it_leaves_the_drag_alone`, `a_tap_on_a_scroll_thumb_leaves_a_button_held_before_it_rejecting_a_primary_press` and `a_primary_press_on_a_scroll_thumb_held_by_another_button_does_not_look_pressed`.
