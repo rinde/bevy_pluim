@@ -88,7 +88,7 @@ impl Plugin for PrimaryPressPlugin {
                 PreUpdate,
                 (
                     remember_press_holds,
-                    // A button or item view is held only while its press lasts.
+                    // A button, checkbox or item view is held only while its press lasts.
                     set_aside_other_pointers::<
                         PressHold,
                         Or<(With<ScrollbarDragState>, With<Pressed>)>,
@@ -343,7 +343,7 @@ fn put_hits_back(
     }
 }
 
-/// The finger or mouse holding a button, item view or scroll thumb, until it lifts.
+/// The finger or mouse holding a button, checkbox, item view or scroll thumb, until it lifts.
 #[derive(Component, Debug, Copy, Clone)]
 struct PressHold(PointerId);
 
@@ -353,14 +353,13 @@ impl Holder for PressHold {
     }
 }
 
-// Bevy's buttons and scroll bar take any pointer, which would end the press or drag under way.
+// Bevy's buttons, checkbox and scroll bar take any pointer, which would end the press or drag under way.
 fn remember_press_holds(
     mut inputs: MessageReader<PointerInput>,
     hover_map: Option<Res<HoverMap>>,
     parents: Query<&ChildOf>,
     widgets: Query<
         (
-            Has<Checkbox>,
             Has<Slider>,
             Has<ScrollbarDragState>,
             Has<Pressed>,
@@ -389,11 +388,11 @@ fn remember_press_holds(
             else {
                 continue;
             };
-            let Ok((checkbox, slider, thumb, pressed, held)) = widgets.get(widget) else {
+            let Ok((slider, thumb, pressed, held)) = widgets.get(widget) else {
                 continue;
             };
             // A hold on a press that has ended gives way, but a thumb is held until the lift.
-            if !checkbox && !slider && (!held || !thumb && !pressed) && taken.insert(widget) {
+            if !slider && (!held || !thumb && !pressed) && taken.insert(widget) {
                 commands
                     .entity(widget)
                     .try_insert(PressHold(input.pointer_id));

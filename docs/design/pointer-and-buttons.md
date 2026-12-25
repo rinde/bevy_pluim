@@ -125,8 +125,8 @@ disabled row drop it like any other `Pressed`, and disabling a list or palette d
 held views. A restyle (theme, selection, item color or `InteractionDisabled`) reads it and keeps
 the pressed look, unless the view or its list is disabled.
 
-A button, row or swatch that is held takes no other pointer's press, release or cancel
-(#1459), as Bevy's `Button` would otherwise drop `Pressed` on any release
+A button, checkbox, switch, row or swatch that is held takes no other pointer's press, release or
+cancel (#1459, #1469), as Bevy's `Button` and `Checkbox` would otherwise drop `Pressed` on any release
 ([`primary_press.rs`](../modules/primary_press.md)).
 
 ## "Is the pointer on it?" is picking's `Hovered`
