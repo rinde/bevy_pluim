@@ -1,12 +1,12 @@
 //! `tooltip` tests.
 
 use crate::helpers::{
-    NodeWrites, access_of, click_with, finger_down, finger_moves, finger_up, give_width,
-    headless_app, headless_app_with, hold_still, is_dragged, is_hovered, long_press_app,
-    node_writes, pointer_location, press_and_drag, press_key_on, press_with, record_node_writes,
-    reset_accessibility_node, scrub_stepper_app, segments_of, selected_items, set_render_target,
-    settle, spawn_segmented_control, spawn_tab_bar, spawn_toolbar, tabs_of, tick, toolbar_buttons,
-    tooltip_app, touch_slider, value_of_slider,
+    NodeWrites, access_of, bar_behind, click_with, finger_down, finger_moves, finger_up,
+    give_width, headless_app, headless_app_with, hold_still, is_dragged, is_hovered,
+    long_press_app, node_writes, pointer_location, press_and_drag, press_key_on, press_with,
+    record_node_writes, reset_accessibility_node, scroll_of, scrub_stepper_app, segments_of,
+    selected_items, set_render_target, settle, spawn_segmented_control, spawn_tab_bar,
+    spawn_toolbar, tabs_of, tick, toolbar_buttons, tooltip_app, touch_slider, value_of_slider,
 };
 use bevy::a11y::AccessibilityNode;
 use bevy::input::touch::{TouchInput, TouchPhase};
@@ -18,7 +18,7 @@ use bevy::picking::hover::Hovered;
 use bevy::picking::pointer::{PointerButton, PointerId};
 use bevy::prelude::*;
 use bevy::ui::{ComputedNode, FixedNode, Pressed, UiGlobalTransform};
-use bevy::ui_widgets::Activate;
+use bevy::ui_widgets::{Activate, ScrollbarDragState};
 use bevy::window::{PrimaryWindow, Window};
 use bevy_pluim::UiRoot;
 use bevy_pluim::badge::Badge;
@@ -1529,5 +1529,41 @@ fn a_long_press_that_shows_a_tooltip_takes_the_drag_of_a_slider_behind_it() {
         finger_down(&mut app, &[slider], at);
         finger_moves(&mut app, &[slider], at, to);
         assert!(is_dragged(&app, slider), "{case}: a new press drags");
+    }
+}
+
+#[test]
+fn a_long_press_that_shows_a_tooltip_puts_back_the_target_of_a_scroll_bar_behind_it() {
+    for on_thumb in [false, true] {
+        let case = format!("on the thumb: {on_thumb}");
+        let mut app = long_press_app();
+        let tipped = app
+            .world_mut()
+            .spawn((Node::default(), Tooltip::new("tip")))
+            .id();
+        let (bar, thumb, contents, _) = bar_behind(&mut app);
+        let under = [tipped, if on_thumb { thumb } else { bar }];
+        let at = Vec2::new(0.0, 40.0);
+        finger_down(&mut app, &under, at);
+        // Short of a pan, but enough to drag the thumb.
+        let moved = at + Vec2::new(0.0, 2.0);
+        finger_moves(&mut app, &under, at, moved);
+        assert_ne!(scroll_of(&app, contents).y, 100.0, "{case}");
+
+        hold_still(&mut app);
+        assert_eq!(tooltip_popups(&mut app), ["tip"], "{case}");
+        assert_eq!(scroll_of(&app, contents).y, 100.0, "{case}");
+
+        let to = Vec2::new(0.0, -10.0);
+        finger_moves(&mut app, &under, moved, to);
+        finger_moves(&mut app, &under, to, Vec2::new(0.0, -40.0));
+        assert_eq!(scroll_of(&app, contents).y, 100.0, "{case}");
+        let drag = app.world().get::<ScrollbarDragState>(thumb).unwrap();
+        assert!(!drag.dragging, "{case}");
+        finger_up(&mut app, &under, Vec2::new(0.0, -40.0));
+
+        finger_down(&mut app, &[thumb], at);
+        finger_moves(&mut app, &[thumb], at, to);
+        assert!(scroll_of(&app, contents).y < 100.0, "{case}: a new press");
     }
 }
