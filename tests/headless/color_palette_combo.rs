@@ -1321,6 +1321,44 @@ fn a_palette_combo_value_returns_after_a_reset_and_follows_an_edited_color() {
 }
 
 #[test]
+fn the_square_of_a_palette_combo_follows_selected_items_that_lose_and_regain_their_color() {
+    let mut app = headless_app();
+    let combo = app
+        .world_mut()
+        .spawn((
+            ColorPaletteCombo,
+            Selection::builder()
+                .zero_or_more()
+                .build_with_items(three_colors()),
+        ))
+        .id();
+    settle_frames(&mut app);
+    let items = items_of(&app, combo);
+    let (red, blue) = (items[0], items[1]);
+    app.world_mut()
+        .run_system_once(move |mut selections: SelectionParam| {
+            selections.update_selection(combo, |s| s.set_selection([red, blue]));
+        })
+        .unwrap();
+    settle_frames(&mut app);
+    let button = single_entity_with::<ColorPushButton>(&mut app);
+    let colors = three_colors();
+    assert_eq!(combo_square(&app, button), colors[0].data);
+
+    app.world_mut().entity_mut(red).remove::<Item<Color>>();
+    settle_frames(&mut app);
+    assert_eq!(combo_square(&app, button), colors[1].data);
+
+    app.world_mut().entity_mut(blue).remove::<Item<Color>>();
+    settle_frames(&mut app);
+    assert_eq!(combo_square(&app, button), Color::Srgba(Srgba::NONE));
+
+    app.world_mut().entity_mut(red).insert(colors[0].clone());
+    settle_frames(&mut app);
+    assert_eq!(combo_square(&app, button), colors[0].data);
+}
+
+#[test]
 fn hiding_the_panel_of_an_open_palette_combo_closes_it() {
     let mut app = headless_app();
     let panel = app.world_mut().spawn(Node::default()).id();
