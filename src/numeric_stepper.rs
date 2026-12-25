@@ -15,10 +15,7 @@ use bevy::ecs::world::DeferredWorld;
 use bevy::input::ButtonState;
 use bevy::input::keyboard::KeyboardInput;
 use bevy::input_focus::{FocusedInput, InputFocus};
-use bevy::picking::PickingSystems;
 use bevy::picking::cursor::{EntityCursor, OverrideCursor};
-use bevy::picking::events::pointer_events;
-use bevy::picking::hover::update_interactions;
 use bevy::picking::pointer::PointerInput;
 use bevy::prelude::*;
 use bevy::ui::{InteractionDisabled, Pressed};
@@ -28,7 +25,7 @@ use bevy::window::SystemCursorIcon;
 use crate::focus::KeepsDisabledPress;
 use crate::glyph_images::{GLYPH_SIZE, GlyphKey, box_distance, from_distance, shared};
 use crate::icon_button::{IconButton, IconButtonSize};
-use crate::primary_press::set_aside_other_pointers;
+use crate::primary_press::{HidesHits, set_aside_other_pointers};
 use crate::scroll_area::OwnsTouchDrag;
 use crate::theme::{Theme, one_or_all};
 use crate::tooltip::NoLongPress;
@@ -66,9 +63,7 @@ impl Plugin for NumericStepperPlugin {
             .add_systems(
                 PreUpdate,
                 set_aside_other_pointers::<HoldRepeat, With<Pressed>>
-                    .after(update_interactions)
-                    .before(pointer_events)
-                    .in_set(PickingSystems::Hover)
+                    .in_set(HidesHits)
                     .run_if(resource_exists::<Messages<PointerInput>>),
             )
             .add_systems(

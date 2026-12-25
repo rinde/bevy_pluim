@@ -11,7 +11,10 @@ use bevy::input_focus::InputFocus;
 use bevy::picking::PickingSystems;
 use bevy::picking::backend::HitData;
 use bevy::picking::events::{PointerState, pointer_events};
-use bevy::picking::hover::{HoverMap, PointerCaptureMap, PreviousHoverMap, update_interactions};
+use bevy::picking::hover::{
+    HoverMap, PointerCaptureMap, PreviousHoverMap, update_interactions, update_is_directly_hovered,
+    update_is_hovered,
+};
 use bevy::picking::pointer::{PointerAction, PointerId, PointerInput};
 use bevy::prelude::*;
 use bevy::ui::{InteractionDisabled, Pressed};
@@ -37,6 +40,16 @@ impl Plugin for PrimaryPressPlugin {
             .add_observer(end_taken_drags)
             .add_observer(unmute_on_release)
             .add_observer(stop_muted_click)
+            .configure_sets(
+                PreUpdate,
+                HidesHits
+                    .after(update_interactions)
+                    // Or a hidden mouse hit drops `Hovered`.
+                    .after(update_is_hovered)
+                    .after(update_is_directly_hovered)
+                    .before(pointer_events)
+                    .in_set(PickingSystems::Hover),
+            )
             .add_systems(
                 PreUpdate,
                 (
@@ -55,9 +68,7 @@ impl Plugin for PrimaryPressPlugin {
                     set_aside_other_pointers::<ThumbHold, ()>,
                 )
                     .chain()
-                    .after(update_interactions)
-                    .before(pointer_events)
-                    .in_set(PickingSystems::Hover)
+                    .in_set(HidesHits)
                     .run_if(resource_exists::<Messages<PointerInput>>),
             )
             .add_systems(
@@ -66,6 +77,10 @@ impl Plugin for PrimaryPressPlugin {
             );
     }
 }
+
+/// The systems that take hits out of the hover maps until picking has sent its events.
+#[derive(SystemSet, Debug, Copy, Clone, PartialEq, Eq, Hash)]
+pub(crate) struct HidesHits;
 
 /// The finger or mouse holding the widget it is on, for [`set_aside_other_pointers`].
 pub(crate) trait Holder: Component {
@@ -85,7 +100,7 @@ impl SetAside {
 }
 
 // A button event of any other pointer reaches Bevy's headless widget, which takes it, so hide the
-// held widget from that pointer. Run after `update_interactions`, before `pointer_events`.
+// held widget from that pointer. Run in `HidesHits`.
 pub(crate) fn set_aside_other_pointers<H: Holder, F: QueryFilter + 'static>(
     mut inputs: MessageReader<PointerInput>,
     hover_map: Option<ResMut<HoverMap>>,
