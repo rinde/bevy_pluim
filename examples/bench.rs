@@ -341,7 +341,7 @@ enum Workload {
     WheelDeepIdle,
     /// The floor `scroll-flings-active` is read against.
     ScrollFlingsIdle,
-    /// Each area is lifted from a fast touch pan in the first frame, so every area flings.
+    /// Each area is lifted from a fast touch pan at timed frame 10, so every area flings.
     ScrollFlingsActive,
     SlidersIdle,
     /// One slider is pressed and the one before it released every frame.
