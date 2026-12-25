@@ -341,7 +341,7 @@ pub(super) fn pan_with_finger(
     t: On<MouseEvent>,
     mut pans: ResMut<TouchPans>,
     hierarchy: Query<(Option<&ChildOf>, Has<FixedNode>)>,
-    own_drag: Query<(), With<OwnsTouchDrag>>,
+    around: PansAround,
     mut scrolled: Query<(&mut ScrollPosition, &ComputedNode, &Node)>,
     flinging: Query<(), With<Fling>>,
     bars: Query<&Scrollbar>,
@@ -357,12 +357,12 @@ pub(super) fn pan_with_finger(
     }
     match event.kind {
         MouseKind::Pressed(PointerButton::Primary) => {
-            let found = find_pan_target(event.entity, &hierarchy, &own_drag, &scrolled, &texts);
+            let found = around.target(event.entity, |entity| texts.overflows(entity));
             let (area, scrolled_by) = match found {
                 PanTarget::Area(area) => (Some(area), Some(area)),
                 PanTarget::OwnDrag(widget) => bars.get(widget).map_or_else(
                     |_| {
-                        let area = area_around(widget, &hierarchy, &own_drag, &scrolled, &texts);
+                        let area = area_around(widget, &around, &texts);
                         (area, area)
                     },
                     |bar| (None, Some(bar.target)),
@@ -372,7 +372,7 @@ pub(super) fn pan_with_finger(
             let flings = Flings {
                 area,
                 flinging: scrolled_by.map_or_else(Vec::new, |scrolled| {
-                    flinging_around(scrolled, &hierarchy, &flinging)
+                    flinging_around(scrolled, &around, &flinging)
                 }),
             };
             if !flings.flinging.is_empty() {
@@ -430,12 +430,12 @@ pub(super) fn pan_with_finger(
                 pan.end_presses(&mut commands, event.pointer, |child| {
                     parent_in(&hierarchy, child)
                 });
-                pan.lock = axis_lock(target, distance, &hierarchy, &scrolled, &texts);
+                pan.lock = axis_lock(target, distance, &around, &texts);
             }
             let delta = distance - pan.applied;
             pan.applied = distance;
             let target = match pan.lock {
-                AxisLock::Around(around) => around,
+                AxisLock::Around(outer) => outer,
                 AxisLock::Unlocked | AxisLock::Row => target,
             };
             if texts.overflows(target) {
@@ -731,111 +731,40 @@ pub(super) fn catch_flings(
     }
 }
 
-/// Those of `area` and its ancestors that are flinging, innermost first; a fixed node ends the
-/// search, as for the wheel.
+/// Those of `area` and its ancestors that are flinging, innermost first.
 fn flinging_around(
     area: Entity,
-    hierarchy: &Query<(Option<&ChildOf>, Has<FixedNode>)>,
+    around: &PansAround,
     flinging: &Query<(), With<Fling>>,
 ) -> Vec<Entity> {
-    let mut found = Vec::new();
-    let mut current = Some(area);
-    while let Some(entity) = current {
-        if flinging.contains(entity) {
-            found.push(entity);
-        }
-        let Ok((parent, fixed)) = hierarchy.get(entity) else {
-            break;
-        };
-        current = parent.filter(|_| !fixed).map(ChildOf::parent);
-    }
-    found
+    around
+        .up(area)
+        .filter(|&entity| flinging.contains(entity))
+        .collect()
 }
 
 /// The area around a slider or stepper, unless a fixed node cuts it off.
-fn area_around(
-    widget: Entity,
-    hierarchy: &Query<(Option<&ChildOf>, Has<FixedNode>)>,
-    own_drag: &Query<(), With<OwnsTouchDrag>>,
-    scrolled: &Query<(&mut ScrollPosition, &ComputedNode, &Node)>,
-    texts: &TextScroller,
-) -> Option<Entity> {
-    let (parent, fixed) = hierarchy.get(widget).ok()?;
-    let parent = parent.filter(|_| !fixed)?.parent();
-    match find_pan_target(parent, hierarchy, own_drag, scrolled, texts) {
+fn area_around(widget: Entity, around: &PansAround, texts: &TextScroller) -> Option<Entity> {
+    let parent = around.up(widget).nth(1)?;
+    match around.target(parent, |entity| texts.overflows(entity)) {
         PanTarget::Area(area) => Some(area),
         PanTarget::Nothing | PanTarget::OwnDrag(_) => None,
     }
 }
 
-/// The lock of a pan on `target` that begins with the finger `travel` from its press. Only a
-/// sideways-only area with a vertical area around it that has something to scroll locks; the
-/// nearest such one is taken, a fixed node ending the search.
-fn axis_lock(
-    target: Entity,
-    travel: Vec2,
-    hierarchy: &Query<(Option<&ChildOf>, Has<FixedNode>)>,
-    scrolled: &Query<(&mut ScrollPosition, &ComputedNode, &Node)>,
-    texts: &TextScroller,
-) -> AxisLock {
-    let sideways_only = scrolled.get(target).is_ok_and(|(_, _, node)| {
-        node.overflow.x == OverflowAxis::Scroll && node.overflow.y != OverflowAxis::Scroll
-    });
-    if !sideways_only || texts.overflows(target) {
+/// The lock of a pan on `target` that begins with the finger `travel` from its press.
+fn axis_lock(target: Entity, travel: Vec2, around: &PansAround, texts: &TextScroller) -> AxisLock {
+    if texts.overflows(target) {
         return AxisLock::Unlocked;
     }
-    let mut current = target;
-    while let Ok((Some(parent), false)) = hierarchy.get(current) {
-        current = parent.parent();
-        let vertical = scrolled.get(current).is_ok_and(|(_, computed, node)| {
-            node.overflow.y == OverflowAxis::Scroll && max_scroll(computed).y > 0.0
-        });
-        if vertical {
-            return if travel.y.abs() > travel.x.abs() {
-                AxisLock::Around(current)
-            } else {
-                AxisLock::Row
-            };
-        }
+    match around.vertical_around(target) {
+        None => AxisLock::Unlocked,
+        Some(outer) if travel.y.abs() > travel.x.abs() => AxisLock::Around(outer),
+        Some(_) => AxisLock::Row,
     }
-    AxisLock::Unlocked
 }
 
-/// What a finger that went down on `entity` pans.
-fn find_pan_target(
-    entity: Entity,
-    hierarchy: &Query<(Option<&ChildOf>, Has<FixedNode>)>,
-    own_drag: &Query<(), With<OwnsTouchDrag>>,
-    scrolled: &Query<(&mut ScrollPosition, &ComputedNode, &Node)>,
-    texts: &TextScroller,
-) -> PanTarget {
-    let mut found = None;
-    let mut current = Some(entity);
-    while let Some(entity) = current {
-        if own_drag.contains(entity) {
-            return PanTarget::OwnDrag(entity);
-        }
-        if found.is_none()
-            && (texts.overflows(entity)
-                || scrolled.get(entity).is_ok_and(|(_, _, node)| {
-                    node.overflow.x == OverflowAxis::Scroll
-                        || node.overflow.y == OverflowAxis::Scroll
-                }))
-        {
-            found = Some(entity);
-        }
-        let Ok((parent, fixed)) = hierarchy.get(entity) else {
-            return PanTarget::Nothing;
-        };
-        if found.is_some() || fixed {
-            break;
-        }
-        current = parent.map(ChildOf::parent);
-    }
-    found.map_or(PanTarget::Nothing, PanTarget::Area)
-}
-
-/// Whether a finger's pan from a node would scroll an area around it.
+/// Where a finger's pan from a node goes.
 #[derive(SystemParam)]
 pub(crate) struct PansAround<'w, 's> {
     nodes: Query<
@@ -851,39 +780,63 @@ pub(crate) struct PansAround<'w, 's> {
 }
 
 impl PansAround<'_, '_> {
-    /// Whether the area a pan from `entity` goes to, as [`find_pan_target`] finds it, or the one
-    /// [`axis_lock`] gives it to, has somewhere to scroll.
+    /// Whether the area a pan from `entity` goes to, or the one that area hands a vertical drag
+    /// to, has somewhere to scroll. A text that overflows is for the caller to check.
     pub(crate) fn scrolls(&self, entity: Entity) -> bool {
-        let mut current = Some(entity);
-        let mut sideways_row = false;
-        while let Some(entity) = current {
-            let Ok((parent, node, fixed, own_drag)) = self.nodes.get(entity) else {
-                break;
-            };
-            if own_drag && !sideways_row {
-                break;
-            }
-            if let Some((node, computed)) = node {
-                let x = node.overflow.x == OverflowAxis::Scroll;
-                let y = node.overflow.y == OverflowAxis::Scroll;
-                let max = max_scroll(computed);
-                if sideways_row {
-                    if y && max.y > 0.0 {
-                        return true;
-                    }
-                } else if x || y {
-                    if x && max.x > 0.0 || y && max.y > 0.0 {
-                        return true;
-                    }
-                    if y {
-                        break;
-                    }
-                    sideways_row = true;
-                }
-            }
-            current = parent.filter(|_| !fixed).map(ChildOf::parent);
+        match self.target(entity, |_| false) {
+            PanTarget::Area(area) => self.room(area).any() || self.vertical_around(area).is_some(),
+            PanTarget::Nothing | PanTarget::OwnDrag(_) => false,
         }
-        false
+    }
+
+    /// `entity` and its ancestors, innermost first; a fixed node ends them, as for the wheel.
+    fn up(&self, entity: Entity) -> impl Iterator<Item = Entity> {
+        std::iter::successors(Some(entity), |&entity| {
+            let (parent, _, fixed, _) = self.nodes.get(entity).ok()?;
+            parent.filter(|_| !fixed).map(ChildOf::parent)
+        })
+    }
+
+    /// What a finger that went down on `entity` pans; `overflows` adds the areas that scroll
+    /// without an [`OverflowAxis::Scroll`].
+    fn target(&self, entity: Entity, overflows: impl Fn(Entity) -> bool) -> PanTarget {
+        for entity in self.up(entity) {
+            if self.nodes.get(entity).is_ok_and(|(.., own_drag)| own_drag) {
+                return PanTarget::OwnDrag(entity);
+            }
+            if overflows(entity) || self.axes(entity).any() {
+                return PanTarget::Area(entity);
+            }
+        }
+        PanTarget::Nothing
+    }
+
+    /// The area a sideways-only `area` hands a vertical drag to: the nearest around it with
+    /// somewhere to scroll vertically.
+    fn vertical_around(&self, area: Entity) -> Option<Entity> {
+        if self.axes(area) != BVec2::new(true, false) {
+            return None;
+        }
+        self.up(area).skip(1).find(|&outer| self.room(outer).y)
+    }
+
+    /// The axes `entity` scrolls.
+    fn axes(&self, entity: Entity) -> BVec2 {
+        let Ok((_, Some((node, _)), ..)) = self.nodes.get(entity) else {
+            return BVec2::FALSE;
+        };
+        BVec2::new(
+            node.overflow.x == OverflowAxis::Scroll,
+            node.overflow.y == OverflowAxis::Scroll,
+        )
+    }
+
+    /// The axes `entity` scrolls and has somewhere to go on.
+    fn room(&self, entity: Entity) -> BVec2 {
+        let Ok((_, Some((_, computed)), ..)) = self.nodes.get(entity) else {
+            return BVec2::FALSE;
+        };
+        self.axes(entity) & max_scroll(computed).cmpgt(Vec2::ZERO)
     }
 }
 
@@ -1053,5 +1006,46 @@ mod tests {
         assert!(rested.y > 50.0 && rested.x == 0.0, "{rested}");
         app.update();
         assert_eq!(app.world().get::<ScrollPosition>(area).unwrap().0, rested);
+    }
+
+    #[test]
+    fn a_pan_from_a_node_stops_at_a_drag_and_a_fixed_node_and_a_row_hands_on() {
+        let mut world = World::new();
+        let area = |overflow, content: Vec2| {
+            (
+                Node {
+                    overflow,
+                    ..default()
+                },
+                ComputedNode {
+                    size: Vec2::splat(100.0),
+                    content_size: content,
+                    ..default()
+                },
+            )
+        };
+        let page = world
+            .spawn(area(Overflow::scroll_y(), Vec2::new(100.0, 500.0)))
+            .id();
+        let row = world
+            .spawn((
+                area(Overflow::scroll_x(), Vec2::splat(100.0)),
+                ChildOf(page),
+            ))
+            .id();
+        let leaf = world.spawn((Node::default(), ChildOf(row))).id();
+        let drag = world.spawn((OwnsTouchDrag, ChildOf(row))).id();
+        let fixed = world.spawn((Node::default(), FixedNode, ChildOf(row))).id();
+        let mut state = bevy::ecs::system::SystemState::<PansAround>::new(&mut world);
+        let around = state.get(&world).unwrap();
+
+        let target = |entity| around.target(entity, |_| false);
+        assert_eq!(target(leaf), PanTarget::Area(row));
+        assert_eq!(target(drag), PanTarget::OwnDrag(drag));
+        assert_eq!(target(fixed), PanTarget::Nothing);
+        assert_eq!(around.vertical_around(row), Some(page));
+        assert_eq!(around.vertical_around(page), None);
+        assert!(around.scrolls(leaf));
+        assert!(!around.scrolls(drag) && !around.scrolls(fixed));
     }
 }
