@@ -22,6 +22,8 @@ A widget that one pointer holds is kept from the others: `set_aside_other_pointe
 
 A scroll thumb is held too, from a primary press on it until that pointer lifts or is canceled: Bevy's `Scrollbar` would let another pointer's drag reset or end the one under way.
 
+The [`NumericStepper`](numeric_stepper.md)'s own scrub handler asks `Rejection::held_by_another` for the same rule.
+
 A rejected press does not look pressed either: `Rejection` tells the `MouseEvent` producer in `lib.rs`, so `MouseEvent::pressed` is false for it on a button, checkbox, slider or scroll thumb. Its kind stays `Pressed`.
 
 ## Edge cases

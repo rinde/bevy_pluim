@@ -255,6 +255,17 @@ pub(crate) struct Rejection<'w, 's> {
 }
 
 impl Rejection<'_, '_> {
+    /// Whether another button held on `widget` keeps a primary press of `pointer` off it.
+    pub(crate) fn held_by_another(&self, pointer: PointerId, widget: Entity) -> bool {
+        is_rejected(
+            PointerButton::Primary,
+            pointer,
+            widget,
+            self.pointers.as_deref(),
+            &self.parents,
+        )
+    }
+
     pub(crate) fn rejects(
         &self,
         button: PointerButton,

@@ -3,16 +3,18 @@
 use crate::helpers::{
     FakeHover, accessibility_node_of, activate, click_and_release, focus_text_input, give_width,
     headless_app, headless_app_with, is_hovered, label_of, pointer_location, press, press_and_drag,
-    press_text_key, scrub_stepper_app, single_entity_with, tick, tools, write_fake_hover,
+    press_text_key, real_input, scrub_stepper_app, single_entity_with, tick, tools,
+    write_fake_hover,
 };
 use bevy::a11y::AccessibilityNode;
 use bevy::input::ButtonState;
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::input_focus::{FocusedInput, InputFocus};
 use bevy::picking::backend::HitData;
+use bevy::picking::cursor::OverrideCursor;
 use bevy::picking::events::{Pointer, PointerDrag, PointerPress};
 use bevy::picking::hover::Hovered;
-use bevy::picking::pointer::{PointerButton, PointerId};
+use bevy::picking::pointer::{PointerAction, PointerButton, PointerId};
 use bevy::prelude::*;
 use bevy::ui::InteractionDisabled;
 use bevy::ui_widgets::Activate;
@@ -726,6 +728,137 @@ fn a_primary_drag_scrubs_but_a_right_button_drag_does_not() {
     assert_eq!(stepper_value(&app, stepper), 0);
     press_and_drag(&mut app, label, PointerButton::Primary, 100.0);
     assert_eq!(stepper_value(&app, stepper), 9);
+}
+
+const OTHERS: [PointerButton; 2] = [PointerButton::Secondary, PointerButton::Middle];
+const PRIMARY: PointerButton = PointerButton::Primary;
+
+/// A stepper driven through picking, so that it records which buttons are held.
+fn picked_stepper_app() -> (App, Entity, Entity) {
+    let mut app = headless_app_with(|app| {
+        app.add_plugins((bevy::text::TextPlugin, bevy::ui_widgets::TextInputPlugin))
+            .init_resource::<FakeHover>()
+            .add_systems(
+                PreUpdate,
+                write_fake_hover
+                    .after(bevy::picking::hover::generate_hovermap)
+                    .before(bevy::picking::hover::update_interactions),
+            );
+    });
+    app.world_mut().spawn((Window::default(), PrimaryWindow));
+    app.world_mut().spawn(Camera2d);
+    let root = app.world_mut().spawn(Node::default()).id();
+    let value = Value::new_u8(0, 0, 9, 1).unwrap();
+    let stepper = app
+        .world_mut()
+        .spawn((NumericStepper::default(), value, ChildOf(root)))
+        .id();
+    app.update();
+    app.update();
+    give_width(&mut app, stepper);
+    let label = app.world().get::<Children>(stepper).unwrap()[2];
+    assert!(app.world().entity(label).contains::<Text>());
+    (app, stepper, label)
+}
+
+/// Presses or releases `button`, keeping the mouse input that `end_scrub` reads in step.
+fn button_at(app: &mut App, target: Entity, button: PointerButton, down: bool, x: f32) {
+    if button == PRIMARY {
+        let mut buttons = app
+            .world_mut()
+            .get_resource_mut::<ButtonInput<MouseButton>>()
+            .unwrap();
+        if down {
+            buttons.press(MouseButton::Left);
+        } else {
+            buttons.release(MouseButton::Left);
+        }
+    }
+    let action = if down {
+        PointerAction::Press(button)
+    } else {
+        PointerAction::Release(button)
+    };
+    real_input(app, PointerId::Mouse, target, Vec2::new(x, 0.0), action);
+}
+
+fn move_to(app: &mut App, target: Entity, x: f32, dx: f32) {
+    let delta = Vec2::new(dx, 0.0);
+    let action = PointerAction::Move { delta };
+    real_input(app, PointerId::Mouse, target, Vec2::new(x, 0.0), action);
+}
+
+fn assert_a_click_opens_the_editor(app: &mut App, stepper: Entity, label: Entity) {
+    button_at(app, label, PRIMARY, true, 0.0);
+    button_at(app, label, PRIMARY, false, 0.0);
+    app.update();
+    assert!(scrub_editor_input(app, stepper).is_some());
+}
+
+#[test]
+fn a_primary_press_while_another_button_is_held_on_a_stepper_does_nothing() {
+    for other in OTHERS {
+        for on_a_button in [false, true] {
+            for other_lifts_first in [false, true] {
+                let (mut app, stepper, label) = picked_stepper_app();
+                let held = if on_a_button {
+                    app.world().get::<Children>(stepper).unwrap()[1]
+                } else {
+                    label
+                };
+                button_at(&mut app, held, other, true, 0.0);
+                button_at(&mut app, label, PRIMARY, true, 0.0);
+                move_to(&mut app, label, 100.0, 100.0);
+                assert_eq!(stepper_value(&app, stepper), 0);
+                move_to(&mut app, label, 0.0, -100.0);
+                if other_lifts_first {
+                    button_at(&mut app, held, other, false, 0.0);
+                }
+                button_at(&mut app, label, PRIMARY, false, 0.0);
+                app.update();
+                assert!(scrub_editor_input(&app, stepper).is_none());
+                if !other_lifts_first {
+                    button_at(&mut app, held, other, false, 0.0);
+                }
+                assert_a_click_opens_the_editor(&mut app, stepper, label);
+            }
+        }
+    }
+}
+
+#[test]
+fn another_button_joining_a_press_on_a_stepper_opens_no_editor() {
+    for other in OTHERS {
+        let (mut app, stepper, label) = picked_stepper_app();
+        button_at(&mut app, label, PRIMARY, true, 0.0);
+        button_at(&mut app, label, other, true, 0.0);
+        button_at(&mut app, label, other, false, 0.0);
+        button_at(&mut app, label, PRIMARY, false, 0.0);
+        app.update();
+        assert!(scrub_editor_input(&app, stepper).is_none());
+        assert_a_click_opens_the_editor(&mut app, stepper, label);
+    }
+}
+
+#[test]
+fn another_button_joining_a_scrub_ends_it() {
+    for other in OTHERS {
+        let (mut app, stepper, label) = picked_stepper_app();
+        button_at(&mut app, label, PRIMARY, true, 0.0);
+        move_to(&mut app, label, 50.0, 50.0);
+        let scrubbed = stepper_value(&app, stepper);
+        assert!(scrubbed > 0);
+        button_at(&mut app, label, other, true, 50.0);
+        move_to(&mut app, label, 100.0, 50.0);
+        button_at(&mut app, label, other, false, 100.0);
+        move_to(&mut app, label, 0.0, -100.0);
+        assert_eq!(stepper_value(&app, stepper), scrubbed);
+        let cursor = app.world().get_resource::<OverrideCursor>();
+        assert!(cursor.is_none_or(|cursor| cursor.0.is_none()));
+        button_at(&mut app, label, PRIMARY, false, 0.0);
+        app.update();
+        assert!(scrub_editor_input(&app, stepper).is_none());
+    }
 }
 
 #[test]
