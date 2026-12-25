@@ -886,7 +886,6 @@ fn handle_mouse_events(
     theme: Res<Theme>,
     mut commands: Commands,
 ) {
-    // A drag can arrive after the pointer left the view, so it must not recolor it.
     let kind = t.event().kind;
     if matches!(kind, MouseKind::Click(_) | MouseKind::Drag { .. }) || kind.of_another_button() {
         return;
@@ -907,6 +906,10 @@ fn handle_mouse_events(
         return;
     }
     track_hold(&mut commands, t.event().event_target(), t.event());
+    // A drag or its end can arrive after the pointer left the view, so it must not recolor it.
+    if matches!(kind, MouseKind::DragEnd(_)) {
+        return;
+    }
     let Some(selection) = selections.get(*list_ref) else {
         return;
     };
@@ -977,7 +980,9 @@ fn handle_custom_view_mouse_events(
     if !(pressed
         || matches!(
             t.event().kind,
-            MouseKind::Released(PointerButton::Primary) | MouseKind::Cancel(_)
+            MouseKind::Released(PointerButton::Primary)
+                | MouseKind::DragEnd(PointerButton::Primary)
+                | MouseKind::Cancel(_)
         ))
     {
         return;

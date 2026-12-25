@@ -120,7 +120,7 @@ use crate::label::LabelPlugin;
 use crate::light_dark_toggle::LightDarkTogglePlugin;
 use crate::line_badge::LineBadgePlugin;
 use crate::link::LinkPlugin;
-use crate::list::{ItemView, ListPlugin};
+use crate::list::ListPlugin;
 use crate::menu::MenuPlugin;
 use crate::modal::ModalPlugin;
 use crate::numeric_stepper::NumericStepperPlugin;
@@ -224,12 +224,12 @@ impl Plugin for WidgetsPlugin {
             .add_observer(add_ui_root_when_detached)
             .add_observer(drop_ui_root_when_parented)
             .add_observer(drop_ui_root_without_node)
-            .add_observer(end_hold_on_drag_end)
             .add_observer(observer_transformer::<PointerOver>)
             .add_observer(observer_transformer::<PointerPress>)
             .add_observer(observer_transformer::<PointerRelease>)
             .add_observer(observer_transformer::<PointerClick>)
             .add_observer(observer_transformer::<PointerDrag>)
+            .add_observer(observer_transformer::<PointerDragEnd>)
             .add_observer(observer_transformer::<PointerOut>)
             .add_observer(observer_transformer::<PointerCancel>);
     }
@@ -376,6 +376,8 @@ enum MouseKind {
         /// How far the pointer moved since the press, in logical pixels.
         distance: Vec2,
     },
+    /// A drag ended, also for a release off the widget, which sends it no [`Self::Released`].
+    DragEnd(PointerButton),
     Out,
     /// The press ended without a release.
     Cancel(CancelCause),
@@ -446,20 +448,11 @@ fn track_hold(commands: &mut Commands, view: Entity, event: &MouseEvent) {
         commands.entity(view).try_insert(Pressed);
     } else if matches!(
         event.kind,
-        MouseKind::Released(PointerButton::Primary) | MouseKind::Cancel(_)
+        MouseKind::Released(PointerButton::Primary)
+            | MouseKind::DragEnd(PointerButton::Primary)
+            | MouseKind::Cancel(_)
     ) {
         commands.entity(view).try_remove::<Pressed>();
-    }
-}
-
-// A release off the view is not sent to it.
-fn end_hold_on_drag_end(
-    drag_end: On<PointerDragEnd>,
-    views: Query<(), With<ItemView>>,
-    mut commands: Commands,
-) {
-    if drag_end.button == PointerButton::Primary && views.contains(drag_end.entity) {
-        commands.entity(drag_end.entity).try_remove::<Pressed>();
     }
 }
 
@@ -509,6 +502,12 @@ impl ToMouseEvent for PointerDrag {
             button: self.button,
             distance: self.distance,
         }
+    }
+}
+
+impl ToMouseEvent for PointerDragEnd {
+    fn to_mouse_kind(&self) -> MouseKind {
+        MouseKind::DragEnd(self.button)
     }
 }
 

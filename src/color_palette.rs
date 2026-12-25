@@ -348,7 +348,10 @@ fn handle_mouse_events(
             t.event().hovered(),
         )),
         MouseKind::Out | MouseKind::Cancel(_) => Some(HoverState::of(is_selected, false)),
-        MouseKind::Click(_) | MouseKind::Drag { .. } | MouseKind::Released(_) => None,
+        MouseKind::Click(_)
+        | MouseKind::Drag { .. }
+        | MouseKind::DragEnd(_)
+        | MouseKind::Released(_) => None,
     };
 
     if let Some(hover_state) = highlight {

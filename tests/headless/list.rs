@@ -1970,6 +1970,28 @@ fn a_row_or_swatch_is_held_until_a_release_a_cancel_or_the_end_of_a_drag() {
 }
 
 #[test]
+fn a_custom_row_that_a_finger_slid_off_drops_its_pressed_look_on_the_lift() {
+    let finger = PointerId::Touch(1);
+    let mut app = headless_app();
+    let (list, _) = spawn_custom_list(&mut app, Selection::builder().zero_or_more());
+    let row = item_views(&app, list)[1];
+    let (text, _) = nested(&app, row);
+    let resting = background(&app, row);
+    press_with(&mut app, text, PointerButton::Primary, finger);
+    assert_ne!(background(&app, row), resting);
+
+    app.world_mut().trigger(PointerDragEnd {
+        entity: text,
+        pointer: Pointer::new(finger, pointer_location()),
+        button: PointerButton::Primary,
+        distance: Vec2::X * 100.0,
+    });
+    app.update();
+
+    assert_eq!(background(&app, row), resting);
+}
+
+#[test]
 fn list_row_labels_follow_the_item_and_note_and_idle_frames_do_not_visit_them() {
     let mut app = headless_app();
     let (_, views, selection) = spawn_list(&mut app, Selection::builder().one(), &["a", "b"]);
