@@ -120,7 +120,7 @@ use crate::label::LabelPlugin;
 use crate::light_dark_toggle::LightDarkTogglePlugin;
 use crate::line_badge::LineBadgePlugin;
 use crate::link::LinkPlugin;
-use crate::list::ListPlugin;
+use crate::list::{ItemView, ListPlugin};
 use crate::menu::MenuPlugin;
 use crate::modal::ModalPlugin;
 use crate::numeric_stepper::NumericStepperPlugin;
@@ -224,6 +224,7 @@ impl Plugin for WidgetsPlugin {
             .add_observer(add_ui_root_when_detached)
             .add_observer(drop_ui_root_when_parented)
             .add_observer(drop_ui_root_without_node)
+            .add_observer(end_hold_on_drag_end)
             .add_observer(observer_transformer::<PointerOver>)
             .add_observer(observer_transformer::<PointerPress>)
             .add_observer(observer_transformer::<PointerRelease>)
@@ -436,6 +437,29 @@ impl MouseEvent {
     /// [`Self::pressed`] for a node that is `held`, which a pointer arriving on it leaves so.
     const fn pressed_while(&self, held: bool) -> bool {
         self.pressed() || held && matches!(self.kind, MouseKind::Over)
+    }
+}
+
+/// Keeps [`Pressed`] on the item view `view` while it is held, as Bevy does on a button.
+fn track_hold(commands: &mut Commands, view: Entity, event: &MouseEvent) {
+    if event.pressed() {
+        commands.entity(view).try_insert(Pressed);
+    } else if matches!(
+        event.kind,
+        MouseKind::Released(PointerButton::Primary) | MouseKind::Cancel(_)
+    ) {
+        commands.entity(view).try_remove::<Pressed>();
+    }
+}
+
+// A release off the view is not sent to it.
+fn end_hold_on_drag_end(
+    drag_end: On<PointerDragEnd>,
+    views: Query<(), With<ItemView>>,
+    mut commands: Commands,
+) {
+    if drag_end.button == PointerButton::Primary && views.contains(drag_end.entity) {
+        commands.entity(drag_end.entity).try_remove::<Pressed>();
     }
 }
 

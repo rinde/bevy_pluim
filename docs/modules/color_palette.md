@@ -18,6 +18,7 @@ Cross-cutting design: [lists and selection](../design/lists-and-selection.md).
 - Editing an item's color in place (`sync_item_colors`, change-driven) rewrites the square, highlight and hover state of only those swatches, and the name follows.
 - `theme_items` writes a swatch's `Node`s only when they differ, so a new item leaves the other swatches' layout alone.
 - Look when disabled (see [disabled](disabled.md#look)): a disabled swatch, and every swatch of a disabled palette, draws its color at 40% opacity and has no hover or pressed look; the ring of a selected one stays solid. `InteractionDisabled` coming or going on one swatch restyles only that swatch.
+- A swatch has Bevy's `Pressed` while held ([held rows](../design/pointer-and-buttons.md#held-rows-and-swatches)), so a mouse that moves onto a swatch held by a finger leaves it pressed.
 - A swatch the user picks or lets go triggers [`SelectionPicked`](../design/lists-and-selection.md#the-users-picks).
 
 ## Edge cases
@@ -27,6 +28,7 @@ Cross-cutting design: [lists and selection](../design/lists-and-selection.md).
 ## Tests and benchmarks
 
 - `palette_swatches_follow_the_order_of_their_items`, `a_swatch_goes_when_its_item_loses_its_color_and_comes_back_with_it`, `a_list_or_color_palette_puts_no_observer_on_shared_items`, `editing_an_item_color_in_place_updates_its_swatch_highlight_combo_preview_and_name`, `a_new_swatch_leaves_the_node_of_the_other_swatches_unchanged`, `a_color_palette_clears_and_refills_as_its_source_is_replaced_emptied_and_restored`, `a_dormant_palette_woken_over_an_empty_source_has_no_swatches_until_its_first_item`, `a_swatch_and_the_combo_button_use_the_name_of_an_item_and_follow_its_changes`, `swatch_names_return_after_a_reset_and_idle_frames_do_not_visit_them`, `a_secondary_or_middle_press_shows_no_custom_row_or_swatch_pressed`.
+- `a_mouse_that_arrives_on_a_row_or_swatch_held_by_a_finger_leaves_it_pressed` and `a_row_or_swatch_is_held_until_a_release_a_cancel_or_the_end_of_a_drag` (in `tests/headless/list.rs`).
 - `disabling_one_row_or_swatch_restyles_no_other` (in `tests/headless/disabled_look.rs`).
 - `a_disabled_list_or_color_palette_changes_no_selection_until_it_is_enabled_again` (in `tests/headless/list.rs`).
 - `down_moves_a_row_in_the_popup_of_a_palette_combo_and_tab_still_leads_to_the_default_entry` (in `tests/headless/color_palette_combo.rs`).

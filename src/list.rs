@@ -15,7 +15,7 @@ use bevy::picking::events::PointerClick;
 use bevy::picking::hover::Hovered;
 use bevy::platform::collections::HashSet;
 use bevy::prelude::*;
-use bevy::ui::{InteractionDisabled, Selectable, Selected};
+use bevy::ui::{InteractionDisabled, Pressed, Selectable, Selected};
 use bevy::ui_widgets::{
     ActiveDescendant, Button, Checkbox as HeadlessCheckbox, ListBox, ListBoxMultiSelect, ListItem,
     ReselectListRow, ScrollIntoView, ValueChange,
@@ -33,7 +33,7 @@ use crate::select::{
 };
 use crate::theme::{Theme, ThemeColors, contrast_ratio, one_or_all};
 use crate::virtual_list::{VirtualList, VirtualListRow};
-use crate::{HoverLock, MouseEvent, MouseKind};
+use crate::{HoverLock, MouseEvent, MouseKind, track_hold};
 
 /// Padding around a [`CornerStyle::Separated`] list.
 pub(crate) const SEPARATED_LIST_PADDING: Val = Val::Px(6.0);
@@ -880,10 +880,11 @@ struct DefaultRow;
 fn handle_mouse_events(
     t: On<MouseEvent>,
     selections: SelectionParam,
-    mut item_views: Query<(&ItemView, &mut BackgroundColor), With<DefaultRow>>,
+    mut item_views: Query<(&ItemView, &mut BackgroundColor, Has<Pressed>), With<DefaultRow>>,
     disabled: Query<(), With<InteractionDisabled>>,
     styles: Query<&CornerStyle>,
     theme: Res<Theme>,
+    mut commands: Commands,
 ) {
     // A drag can arrive after the pointer left the view, so it must not recolor it.
     let kind = t.event().kind;
@@ -896,6 +897,7 @@ fn handle_mouse_events(
             list_ref,
         },
         mut background_color,
+        held,
     )) = item_views.get_mut(t.event().event_target())
     else {
         return;
@@ -904,13 +906,14 @@ fn handle_mouse_events(
     if disabled.contains(t.event().event_target()) || disabled.contains(*list_ref) {
         return;
     }
+    track_hold(&mut commands, t.event().event_target(), t.event());
     let Some(selection) = selections.get(*list_ref) else {
         return;
     };
     let is_selected = selection.is_selected(*target_item_entity);
 
     let hovered = t.event().hovered();
-    let pressed = t.event().pressed();
+    let pressed = t.event().pressed_while(held);
     let style = styles.get(*list_ref).copied().unwrap_or(CornerStyle::None);
     background_color.0 = item_background(theme.colors(), style, is_selected || pressed, hovered);
 }
@@ -968,6 +971,7 @@ fn handle_custom_view_mouse_events(
     styles: Query<&CornerStyle>,
     theme: Res<Theme>,
     hover_lock: Res<HoverLock>,
+    mut commands: Commands,
 ) {
     let pressed = t.event().pressed();
     if !(pressed
@@ -988,6 +992,7 @@ fn handle_custom_view_mouse_events(
     if disabled.contains(view) || disabled.contains(item_view.list_ref) {
         return;
     }
+    track_hold(&mut commands, view, t.event());
     let Some(is_selected) = selections
         .get(item_view.list_ref)
         .map(|selection| selection.is_selected(item_view.item_ref))
@@ -1014,7 +1019,13 @@ fn handle_custom_view_mouse_events(
 /// Colors a custom view when the pointer enters or leaves it or anything inside it.
 fn custom_view_hover(
     mut item_views: Query<
-        (Entity, &ItemView, &Hovered, &mut BackgroundColor),
+        (
+            Entity,
+            &ItemView,
+            &Hovered,
+            &mut BackgroundColor,
+            Has<Pressed>,
+        ),
         (With<CustomView>, Changed<Hovered>),
     >,
     disabled: Query<(), With<InteractionDisabled>>,
@@ -1023,7 +1034,7 @@ fn custom_view_hover(
     theme: Res<Theme>,
     hover_lock: Res<HoverLock>,
 ) {
-    for (row, item_view, hovered, mut background_color) in &mut item_views {
+    for (row, item_view, hovered, mut background_color, held) in &mut item_views {
         let style = styles
             .get(item_view.list_ref)
             .copied()
@@ -1031,11 +1042,12 @@ fn custom_view_hover(
         let is_selected = selections
             .get(item_view.list_ref)
             .is_some_and(|selection| selection.is_selected(item_view.item_ref));
+        let hovered = hover_lock.hovered(*hovered);
         background_color.0 = row_background(
             theme.colors(),
             style,
-            is_selected,
-            hover_lock.hovered(*hovered),
+            is_selected || held && hovered,
+            hovered,
             disabled.contains(row) || disabled.contains(item_view.list_ref),
         );
     }
