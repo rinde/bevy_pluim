@@ -422,10 +422,7 @@ fn handle_hover(
     };
     let hovered = trigger.event().hovered();
     let dragging = drag.is_some_and(|drag| drag.dragging);
-    // A pointer that arrives on a held thumb leaves it pressed.
-    let pressed = trigger.event().pressed()
-        || (dragging && hovered)
-        || (held && matches!(kind, MouseKind::Over));
+    let pressed = trigger.event().pressed_while(held) || (dragging && hovered);
     if pressed {
         commands.entity(thumb).insert(Pressed);
     } else {
