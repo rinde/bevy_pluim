@@ -56,6 +56,13 @@ pub(crate) trait Holder: Component {
 #[derive(Resource, Default)]
 pub(crate) struct SetAside(Vec<(PointerId, bool, Entity, HitData)>);
 
+impl SetAside {
+    /// Keeps a hit of the current hover map that the caller removed, until the events are sent.
+    pub(crate) fn hold_back(&mut self, pointer: PointerId, hit: Entity, data: HitData) {
+        self.0.push((pointer, false, hit, data));
+    }
+}
+
 // A button event of any other pointer reaches Bevy's headless widget, which takes it, so hide the
 // held widget from that pointer. Run after `update_interactions`, before `pointer_events`.
 pub(crate) fn set_aside_other_pointers<H: Holder, F: QueryFilter + 'static>(
