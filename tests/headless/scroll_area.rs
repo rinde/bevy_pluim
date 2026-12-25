@@ -18,7 +18,7 @@ use bevy::picking::DefaultPickingPlugins;
 use bevy::picking::backend::HitData;
 use bevy::picking::events::{Pointer, PointerClick, PointerDrag, PointerPress, PointerRelease};
 use bevy::picking::hover::PointerCaptureMap;
-use bevy::picking::pointer::{PointerAction, PointerButton, PointerId};
+use bevy::picking::pointer::{PointerAction, PointerButton, PointerId, PointerInput};
 use bevy::prelude::*;
 use bevy::sprite::BorderRect;
 use bevy::ui::{ComputedNode, FixedNode, InteractionDisabled, Pressed, UiGlobalTransform};
@@ -1267,7 +1267,16 @@ fn fling_gesture(app: &mut App, target: Entity, moves: &[Vec2], frames_per_move:
         button: PointerButton::Primary,
         hit: hit(),
     });
+    // The fling starts from the input of the lift.
+    let release = PointerAction::Release(PointerButton::Primary);
+    let lift = PointerInput::new(PointerId::Touch(1), pointer_location(), release);
+    app.world_mut().write_message(lift);
+    // No time passes until the lift is read, so the finger does not rest before it.
+    app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+        std::time::Duration::ZERO,
+    ));
     app.update();
+    app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(frame));
     for _ in 0..(settle * 60.0 * frames_per_move as f32) as u32 {
         app.update();
     }
@@ -1625,6 +1634,89 @@ fn a_pan_that_rests_before_the_finger_lifts_does_not_fling() {
     moves.extend([Vec2::new(0.0, -50.0); 8]);
     fling_gesture(&mut app, target, &moves, 1, 2.0);
     assert_eq!(scroll_of(&app, area), Vec2::new(0.0, 50.0));
+}
+
+/// Pans `area` from `row` and ends the finger over `end_over`, or over nothing, with `end`.
+/// Returns how far the area scrolled on after that.
+fn pan_and_end_over(
+    app: &mut App,
+    area: Entity,
+    row: Entity,
+    end_over: Option<Entity>,
+    end: PointerAction,
+) -> f32 {
+    let finger = PointerId::Touch(8);
+    let at = |y| Vec2::new(0.0, y);
+    let press = PointerAction::Press(PointerButton::Primary);
+    real_input(app, finger, row, at(0.0), press);
+    for y in [-20.0, -40.0, -60.0, -80.0] {
+        let delta = at(-20.0);
+        let target = end_over.unwrap_or(row);
+        real_input(app, finger, target, at(y), PointerAction::Move { delta });
+    }
+    let mut location = pointer_location();
+    location.position = at(-80.0);
+    hover(
+        app,
+        &end_over
+            .map(|over| (finger, over))
+            .into_iter()
+            .collect::<Vec<_>>(),
+    );
+    // The lift goes to what the finger was over the frame before.
+    app.update();
+    app.world_mut()
+        .write_message(PointerInput::new(finger, location, end));
+    app.update();
+    let lifted = scroll_of(app, area).y;
+    settle_frames(app);
+    scroll_of(app, area).y - lifted
+}
+
+#[test]
+fn a_pan_flings_wherever_the_finger_lifts() {
+    let release = PointerAction::Release(PointerButton::Primary);
+    let mut distances = Vec::new();
+    for (over_slider, held) in [(true, false), (true, true), (false, false)] {
+        for end in [release, PointerAction::Cancel] {
+            let case = format!("over slider: {over_slider}, held: {held}, {end:?}");
+            let (mut app, area, row) = fling_app();
+            let slider = app
+                .world_mut()
+                .spawn(Slider::new(0.0, 0.0, 1.0).unwrap())
+                .id();
+            app.update();
+            lay_out(&mut app, slider, Vec2::new(200.0, 20.0), Vec2::ZERO);
+            if held {
+                let press = PointerAction::Press(PointerButton::Primary);
+                real_input(&mut app, PointerId::Touch(7), slider, Vec2::ZERO, press);
+                assert!(app.world().entity(slider).contains::<Pressed>(), "{case}");
+            }
+            let value = app.world().get::<SliderValue>(slider).unwrap().0;
+
+            let flung = pan_and_end_over(&mut app, area, row, over_slider.then_some(slider), end);
+
+            if matches!(end, PointerAction::Release(_)) {
+                assert!(flung > 30.0, "{case}: {flung}");
+                distances.push(flung);
+            } else {
+                assert!(flung.abs() < f32::EPSILON, "{case}: {flung}");
+            }
+            let after = app.world().get::<SliderValue>(slider).unwrap().0;
+            assert_eq!(after.to_bits(), value.to_bits(), "{case}");
+            assert_eq!(
+                app.world().entity(slider).contains::<Pressed>(),
+                held,
+                "{case}"
+            );
+        }
+    }
+    assert!(
+        distances
+            .iter()
+            .all(|&flung| (flung - distances[0]).abs() < 0.1),
+        "{distances:?}"
+    );
 }
 
 #[test]

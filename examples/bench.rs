@@ -154,25 +154,21 @@ fn fling_every_area(app: &mut App, step: usize) {
     use bevy::camera::NormalizedRenderTarget;
     use bevy::picking::backend::HitData;
     use bevy::picking::events::{PointerClick, PointerDrag, PointerPress, PointerRelease};
-    use bevy::picking::pointer::{Location, PointerButton, PointerId};
+    use bevy::picking::pointer::{Location, PointerAction, PointerButton, PointerId, PointerInput};
     let world = app.world_mut();
     let mut query = world.query_filtered::<&Children, With<ScrollContents>>();
     let targets: Vec<Entity> = query
         .iter(world)
         .filter_map(|children| children.first().copied())
         .collect();
-    let pointer = || {
-        Pointer::new(
-            PointerId::Touch(1),
-            Location {
-                target: NormalizedRenderTarget::None {
-                    width: 1,
-                    height: 1,
-                },
-                position: Vec2::ZERO,
-            },
-        )
+    let location = Location {
+        target: NormalizedRenderTarget::None {
+            width: 1,
+            height: 1,
+        },
+        position: Vec2::ZERO,
     };
+    let pointer = || Pointer::new(PointerId::Touch(1), location.clone());
     let hit = || HitData::new(Entity::PLACEHOLDER, 0.0, None, None);
     for entity in targets {
         match step {
@@ -207,6 +203,11 @@ fn fling_every_area(app: &mut App, step: usize) {
                 });
             }
         }
+    }
+    // The fling starts from the input of the lift.
+    if step > 4 {
+        let release = PointerAction::Release(PointerButton::Primary);
+        world.write_message(PointerInput::new(PointerId::Touch(1), location, release));
     }
 }
 
