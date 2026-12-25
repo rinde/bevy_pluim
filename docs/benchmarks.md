@@ -877,7 +877,7 @@ in `lists-items-changing`. `lists-selection-changing` with 500 lists is about
 items.
 
 Idle frames: the four widgets' reconcile systems run only while such a widget
-exists, and do not look at item data (`NoData`), so their cost grows with the
+exists, and did not look at item data when measured, so their cost grew with the
 widgets and sources, not with the items. Median us per frame over 100 000 items,
 1 000 frames, alternated runs; `before` is the observers, `item scan` an earlier
 form of this change whose systems also checked `Changed<Item<T>>`:
