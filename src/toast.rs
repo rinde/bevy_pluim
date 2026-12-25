@@ -35,6 +35,8 @@ const MAX_WIDTH: f32 = 480.0;
 const GAP: f32 = 8.0;
 /// A wider action label wraps, to leave the message room.
 const MAX_ACTION_WIDTH: f32 = 200.0;
+/// An action that would leave the message less than this goes below it.
+const MIN_MESSAGE_WIDTH: f32 = 120.0;
 const DEFAULT_LIMIT: usize = 5;
 const ICON_SIZE: f32 = 16.0;
 
@@ -58,6 +60,7 @@ impl Plugin for ToastPlugin {
                 (
                     keep_action_words_whole.before(UiSystems::Content),
                     break_long_action_words.after(UiSystems::PostLayout),
+                    stack_squeezing_actions.after(UiSystems::PostLayout),
                 ),
             )
             .add_systems(
@@ -579,6 +582,8 @@ fn sync_action(
         .id();
     if let Some(mut node) = world.get_mut::<Node>(button) {
         node.max_width = px(MAX_ACTION_WIDTH);
+        // Unlike a flex button, a grid one that is not stretched is held to its column.
+        node.display = Display::Grid;
     }
     if let Some(label) = world
         .get::<PushButtonRefs>(button)
@@ -616,6 +621,85 @@ fn break_long_action_words(
             && label.size.x > button.content_box().width() + 0.5
         {
             layout.linebreak = LineBreak::WordOrCharacter;
+        }
+    }
+}
+
+/// Puts the action on a row of its own when beside the message it would squeeze it.
+fn stack_squeezing_actions(
+    toasts: Query<(Ref<ComputedNode>, Ref<ToastRefs>, &Node, &ChildOf), With<Toast>>,
+    stacks: Query<&ChildOf, With<ToastStack>>,
+    computed: Query<Ref<ComputedNode>>,
+    mut parts: Query<&mut Node, Without<Toast>>,
+) {
+    for (toast, refs, node, in_stack) in &toasts {
+        let Some(action) = refs.action else {
+            continue;
+        };
+        let Ok(button) = computed.get(action) else {
+            continue;
+        };
+        let Ok(parent) = stacks
+            .get(in_stack.parent())
+            .and_then(|stack| computed.get(stack.parent()))
+        else {
+            continue;
+        };
+        let changed =
+            toast.is_changed() || refs.is_changed() || button.is_changed() || parent.is_changed();
+        // Not laid out, such as while waiting.
+        if !changed || toast.size.x <= 0.0 {
+            continue;
+        }
+        let physical = |val| match val {
+            Val::Px(px) => Some(px / toast.inverse_scale_factor),
+            _ => None,
+        };
+        let gap = physical(node.column_gap).unwrap_or_default();
+        let width = physical(node.max_width).map_or(parent.size.x, |max| max.min(parent.size.x));
+        let part_width = |part: Option<Entity>| {
+            part.and_then(|part| computed.get(part).ok())
+                .map_or(0.0, |part| part.size.x + gap)
+        };
+        let close = part_width(refs.close);
+        let chrome = toast.size.x - toast.content_box().width();
+        let column = width - chrome - part_width(refs.icon) - close;
+        let stacked = column - gap - button.size.x < MIN_MESSAGE_WIDTH / toast.inverse_scale_factor;
+        // Rows are set on every part: column flow would otherwise fill the second row.
+        let first_row = if stacked {
+            GridPlacement::start(1)
+        } else {
+            GridPlacement::default()
+        };
+        for part in [refs.icon, Some(refs.text), refs.close]
+            .into_iter()
+            .flatten()
+        {
+            if let Ok(mut node) = parts.get_mut(part)
+                && node.grid_row != first_row
+            {
+                node.grid_row = first_row;
+            }
+        }
+        let (row, grid_column, justify, top) = if stacked {
+            let first = if refs.icon.is_some() { 2 } else { 1 };
+            let span = if refs.close.is_some() { 2 } else { 1 };
+            (
+                GridPlacement::start(2),
+                GridPlacement::start_span(first, span),
+                JustifySelf::End,
+                px(GAP),
+            )
+        } else {
+            (default(), default(), default(), Val::ZERO)
+        };
+        if let Ok(mut node) = parts.get_mut(action)
+            && (node.grid_row != row || node.grid_column != grid_column)
+        {
+            node.grid_row = row;
+            node.grid_column = grid_column;
+            node.justify_self = justify;
+            node.margin.top = top;
         }
     }
 }
