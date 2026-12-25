@@ -3,6 +3,7 @@
 use std::f32::consts::FRAC_1_SQRT_2;
 
 use bevy::a11y::AccessibilityNode;
+use bevy::ecs::entity::EntityHashSet;
 use bevy::ecs::lifecycle::HookContext;
 use bevy::ecs::world::DeferredWorld;
 use bevy::picking::hover::Hovered;
@@ -222,17 +223,19 @@ fn selection_change(
 
 fn item_text_change(
     renamed: ChangedItems<String>,
+    mut removed: RemovedComponents<Item<String>>,
     combos: Query<Entity, (With<Combo>, Without<NoDefaultItems>)>,
     selections: SelectionParam,
     mut commands: Commands,
 ) {
-    let renamed: Vec<Entity> = renamed.iter().map(|(item, _)| item).collect();
-    if renamed.is_empty() {
+    let mut changed: EntityHashSet = renamed.iter().map(|(item, _)| item).collect();
+    changed.extend(removed.read());
+    if changed.is_empty() {
         return;
     }
     for combo in &combos {
         if let Some(selection) = selections.get(combo)
-            && selection.iter().any(|item| renamed.contains(&item))
+            && selection.iter().any(|item| changed.contains(&item))
         {
             commands.run_system_cached_with(update_selection, combo);
         }
@@ -283,7 +286,7 @@ fn update_selection(
 pub(crate) fn selected_text(selection: &SelectionValue, items: &Query<&Item<String>>) -> String {
     selection
         .iter()
-        .map(|item| items.get(item).map_or("", |item| item.data.as_str()))
+        .filter_map(|item| items.get(item).ok().map(|item| item.data.as_str()))
         .join(", ")
 }
 
