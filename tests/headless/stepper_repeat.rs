@@ -3,15 +3,17 @@
 use std::time::Duration;
 
 use crate::helpers::{
-    click_and_release, give_width, headless_app, pointer_location, press, press_and_drag,
-    press_with, scrub_stepper_app,
+    background, click_and_release, give_width, headless_app, hover, pointer_location, press,
+    press_and_drag, press_with, scrub_stepper_app, wheel_app,
 };
 use bevy::input::touch::{TouchInput, TouchPhase};
 use bevy::picking::backend::HitData;
 use bevy::picking::events::{
     Pointer, PointerCancel, PointerClick, PointerDrag, PointerOut, PointerRelease,
 };
-use bevy::picking::pointer::{PointerButton, PointerId};
+use bevy::picking::pointer::{
+    PointerAction, PointerButton, PointerId, PointerInput, PointerLocation,
+};
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
 use bevy::ui::{InteractionDisabled, Pressed};
@@ -388,4 +390,62 @@ fn a_long_frame_is_one_step_and_no_burst_follows() {
         )));
     frames(&mut held.app, 10);
     assert_eq!(held.value(), 17);
+}
+
+#[test]
+fn a_held_button_stays_pressed_when_a_second_pointer_presses_it() {
+    for second in [PointerId::Touch(8), PointerId::Mouse] {
+        let mut app = wheel_app();
+        let root = app.world_mut().spawn(Node::default()).id();
+        let stepper = app
+            .world_mut()
+            .spawn((
+                NumericStepper::default(),
+                Value::new_u8(10, 0, 100, 1).unwrap(),
+                ChildOf(root),
+            ))
+            .id();
+        app.update();
+        // Picking sends a finger no `Over` without its pointer entity.
+        for id in [7, 8] {
+            app.world_mut().spawn((
+                PointerId::Touch(id),
+                PointerLocation::new(pointer_location()),
+            ));
+        }
+        app.update();
+        let increase = app.world().get::<Children>(stepper).unwrap()[3];
+        let rest = background(&app, increase);
+        let press = PointerAction::Press(PointerButton::Primary);
+        let stay = PointerAction::Move { delta: Vec2::ZERO };
+        let input = |app: &mut App, under: &[PointerId], pointer, action| {
+            if let PointerId::Touch(id) = pointer {
+                let phase = match action {
+                    PointerAction::Press(_) => TouchPhase::Started,
+                    _ => TouchPhase::Moved,
+                };
+                app.world_mut().write_message(TouchInput {
+                    phase,
+                    position: Vec2::ZERO,
+                    window: Entity::PLACEHOLDER,
+                    force: None,
+                    id,
+                });
+            }
+            let under: Vec<_> = under.iter().map(|&under| (under, increase)).collect();
+            hover(app, &under);
+            app.world_mut()
+                .write_message(PointerInput::new(pointer, pointer_location(), action));
+            app.update();
+        };
+        let first = PointerId::Touch(7);
+        input(&mut app, &[first], first, press);
+        let held = background(&app, increase);
+        assert_ne!(held, rest, "{second:?}");
+
+        input(&mut app, &[first, second], second, press);
+        input(&mut app, &[first, second], second, stay);
+        assert_eq!(background(&app, increase), held, "{second:?}");
+        assert!(app.world().get::<Pressed>(increase).is_some(), "{second:?}");
+    }
 }

@@ -404,7 +404,11 @@ const fn thumb_background(colors: &ThemeColors, hovered: bool, pressed: bool) ->
 
 fn handle_hover(
     trigger: On<MouseEvent>,
-    mut query: Query<(&mut BackgroundColor, Option<&ScrollbarDragState>)>,
+    mut query: Query<(
+        &mut BackgroundColor,
+        Option<&ScrollbarDragState>,
+        Has<Pressed>,
+    )>,
     theme: Res<Theme>,
     mut commands: Commands,
 ) {
@@ -413,12 +417,15 @@ fn handle_hover(
         return;
     }
     let thumb = trigger.event().event_target();
-    let Ok((mut background, drag)) = query.get_mut(thumb) else {
+    let Ok((mut background, drag, held)) = query.get_mut(thumb) else {
         return;
     };
     let hovered = trigger.event().hovered();
     let dragging = drag.is_some_and(|drag| drag.dragging);
-    let pressed = trigger.event().pressed() || (dragging && hovered);
+    // A pointer that arrives on a held thumb leaves it pressed.
+    let pressed = trigger.event().pressed()
+        || (dragging && hovered)
+        || (held && matches!(kind, MouseKind::Over));
     if pressed {
         commands.entity(thumb).insert(Pressed);
     } else {

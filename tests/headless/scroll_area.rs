@@ -22,7 +22,9 @@ use bevy::picking::events::{
     PointerPress, PointerRelease,
 };
 use bevy::picking::hover::{Hovered, PointerCaptureMap};
-use bevy::picking::pointer::{PointerAction, PointerButton, PointerId, PointerInput};
+use bevy::picking::pointer::{
+    PointerAction, PointerButton, PointerId, PointerInput, PointerLocation,
+};
 use bevy::prelude::*;
 use bevy::sprite::BorderRect;
 use bevy::ui::{ComputedNode, FixedNode, InteractionDisabled, Pressed, UiGlobalTransform};
@@ -3601,4 +3603,36 @@ fn a_mouse_that_jumps_onto_the_track_of_a_held_bar_is_over_it_a_frame_later() {
     assert!(left(&app).is_empty());
     app.update();
     assert_eq!(left(&app), ["enter", "over"]);
+}
+
+#[test]
+fn a_held_scroll_thumb_stays_pressed_when_a_second_pointer_presses_it() {
+    let finger = PointerId::Touch(1);
+    for second in [PointerId::Touch(2), PointerId::Mouse] {
+        let (mut app, _, thumb, _) = pointed_bar();
+        // Picking sends a finger no `Over` without its pointer entity.
+        for id in [1, 2] {
+            app.world_mut().spawn((
+                PointerId::Touch(id),
+                PointerLocation::new(pointer_location()),
+            ));
+        }
+        app.update();
+        let press = PointerAction::Press(PointerButton::Primary);
+        let stay = PointerAction::Move { delta: Vec2::ZERO };
+        let input = |app: &mut App, under: &[PointerId], pointer, action| {
+            let under: Vec<_> = under.iter().map(|&under| (under, thumb)).collect();
+            hover(app, &under);
+            app.world_mut()
+                .write_message(PointerInput::new(pointer, pointer_location(), action));
+            app.update();
+        };
+        input(&mut app, &[finger], finger, press);
+        let held = background(&app, thumb);
+
+        input(&mut app, &[finger, second], second, press);
+        input(&mut app, &[finger, second], second, stay);
+        assert_eq!(background(&app, thumb), held, "{second:?}");
+        assert!(app.world().get::<Pressed>(thumb).is_some(), "{second:?}");
+    }
 }
