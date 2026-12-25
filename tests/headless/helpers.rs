@@ -1110,12 +1110,11 @@ pub fn pointers_app() -> App {
     app.update();
     for pointer in pointers {
         let delta = Vec2::ZERO;
-        app.world_mut()
-            .write_message(bevy::picking::pointer::PointerInput::new(
-                pointer,
-                pointer_location(),
-                PointerAction::Move { delta },
-            ));
+        app.world_mut().write_message(PointerInput::new(
+            pointer,
+            pointer_location(),
+            PointerAction::Move { delta },
+        ));
     }
     app.update();
     app
