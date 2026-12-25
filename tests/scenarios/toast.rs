@@ -245,6 +245,51 @@ fn a_long_word_as_action_label_breaks_inside_its_button() {
         }
         let size = action_holding_its_label(&app, toast);
         assert!(size.x <= 200.5, "button is {} wide", size.x);
+
+        // So does one in a new font.
+        app.world_mut()
+            .get_resource_mut::<Theme>()
+            .unwrap()
+            .font_size_small *= 1.5;
+        for _ in 0..4 {
+            app.update();
+        }
+        action_holding_its_label(&app, toast);
+    }
+}
+
+#[test]
+fn a_short_action_label_stays_on_one_line_in_a_narrow_parent() {
+    for parent_width in [120.0, 160.0, 200.0, 240.0] {
+        for label in ["Undo", "Reconfigure"] {
+            for message in ["Saved", LONG_MESSAGE] {
+                let mut app = widgets_app();
+                let root = spawn_camera_and_root(app.world_mut());
+                let node = Node {
+                    width: px(parent_width),
+                    height: px(400),
+                    ..default()
+                };
+                let parent = app.world_mut().spawn((node, ChildOf(root))).id();
+                let toast = Toast::new(message)
+                    .with_tone(ToastTone::Problem)
+                    .with_action(label)
+                    .dismissible();
+                let toast = app.world_mut().spawn((toast, ChildOf(parent))).id();
+                for _ in 0..4 {
+                    app.update();
+                }
+                let refs = *app.world().get::<ToastRefs>(toast).unwrap();
+                let button = refs.action().unwrap();
+                let text = app.world().get::<PushButtonRefs>(button).unwrap().label();
+                let height = laid_out(&app, text).height();
+                assert!(
+                    height < 20.0,
+                    "{label} is {height} tall in {parent_width} beside {message}"
+                );
+                action_holding_its_label(&app, toast);
+            }
+        }
     }
 }
 

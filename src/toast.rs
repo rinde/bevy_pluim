@@ -15,6 +15,7 @@ use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::text::LineBreak;
+use bevy::ui::UiSystems;
 use bevy::ui_widgets::Activate;
 
 use crate::card::Card;
@@ -52,6 +53,13 @@ impl Plugin for ToastPlugin {
             .add_observer(keep_way_back_past_toast)
             .add_observer(pass_on_layout)
             .add_observer(reset_layout)
+            .add_systems(
+                PostUpdate,
+                (
+                    keep_action_words_whole.before(UiSystems::Content),
+                    break_long_action_words.after(UiSystems::PostLayout),
+                ),
+            )
             .add_systems(
                 Update,
                 (
@@ -267,6 +275,10 @@ pub struct Toast {
     pub close_name: String,
 }
 
+/// Marks the label of a toast's action button.
+#[derive(Component, Clone, Copy, Debug)]
+struct ActionLabel;
+
 /// Marks a [`Toast`] with a button.
 #[derive(Component, Clone, Copy, Debug)]
 struct Answerable;
@@ -413,7 +425,7 @@ impl Toast {
     }
 }
 
-/// The action label's layout, and the message's while the toast has no [`TextLayout`].
+/// The message's layout while the toast has no [`TextLayout`].
 fn message_layout() -> TextLayout {
     TextLayout::linebreak(LineBreak::WordOrCharacter)
 }
@@ -560,9 +572,39 @@ fn sync_action(
         .map(PushButtonRefs::label)
         && let Ok(mut entity) = world.get_entity_mut(label)
     {
-        entity.insert(message_layout());
+        entity.insert(ActionLabel);
     }
     Some(button)
+}
+
+/// A new label or font may fit whole.
+fn keep_action_words_whole(
+    mut labels: Query<&mut TextLayout, (With<ActionLabel>, Or<(Changed<Text>, Changed<TextFont>)>)>,
+) {
+    for mut layout in &mut labels {
+        if layout.linebreak != LineBreak::WordBoundary {
+            layout.linebreak = LineBreak::WordBoundary;
+        }
+    }
+}
+
+/// Breaks between characters only once a word is wider than the button: `WordOrCharacter` from
+/// the start lets a narrow parent squeeze the button and split short words.
+fn break_long_action_words(
+    mut labels: Query<
+        (&ComputedNode, &ChildOf, &mut TextLayout),
+        (With<ActionLabel>, Changed<ComputedNode>),
+    >,
+    buttons: Query<&ComputedNode>,
+) {
+    for (label, child_of, mut layout) in &mut labels {
+        if layout.linebreak == LineBreak::WordBoundary
+            && let Ok(button) = buttons.get(child_of.parent())
+            && label.size.x > button.content_box().width() + 0.5
+        {
+            layout.linebreak = LineBreak::WordOrCharacter;
+        }
+    }
 }
 
 /// `name` is `None` for a toast without a close button.
