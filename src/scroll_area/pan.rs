@@ -11,7 +11,7 @@ use std::collections::{HashMap, VecDeque};
 use bevy::camera::Camera;
 use bevy::ecs::system::SystemParam;
 use bevy::math::FloatOrd;
-use bevy::picking::pointer::{PointerButton, PointerId};
+use bevy::picking::pointer::{PointerAction, PointerButton, PointerId, PointerInput};
 use bevy::prelude::*;
 use bevy::ui::FixedNode;
 use bevy::ui_widgets::Scrollbar;
@@ -454,38 +454,55 @@ pub(super) fn pan_with_finger(
             };
             scroll_by(&mut scroll_position, computed, node, dx, delta.y);
         }
-        MouseKind::Released(PointerButton::Primary) => {
-            let Some(pan) = pans.pans.get_mut(&event.pointer) else {
-                return;
-            };
-            let samples = std::mem::take(&mut pan.samples);
-            let (PanTarget::Area(target), true) = (pan.target, pan.panning) else {
-                return;
-            };
-            let mut finger = release_velocity(&samples, now);
-            let area = match pan.lock {
-                AxisLock::Unlocked => target,
-                AxisLock::Row => {
-                    finger.y = 0.0;
-                    target
-                }
-                AxisLock::Around(around) => around,
-            };
-            let (velocity, expected) = if let Some(offset) = texts.offset(area) {
-                (Vec2::new(0.0, -finger.y), Vec2::new(0.0, offset))
-            } else {
-                let Ok((scroll_position, _, node)) = scrolled.get(area) else {
-                    return;
-                };
-                (fling_velocity(finger, node), scroll_position.0)
-            };
-            if velocity.length() >= MIN_FLING_SPEED {
-                commands
-                    .entity(area)
-                    .try_insert(Fling { velocity, expected });
-            }
-        }
         _ => {}
+    }
+}
+
+/// Lets the panned area fling on as its finger lifts. Reads the input, as a lift over nothing, or
+/// over a slider another finger holds, sends no [`MouseKind::Released`].
+pub(super) fn fling_on_lift(
+    mut inputs: MessageReader<PointerInput>,
+    mut pans: ResMut<TouchPans>,
+    scrolled: Query<(&ScrollPosition, &Node)>,
+    time: Res<Time>,
+    texts: TextScroller,
+    mut commands: Commands,
+) {
+    let now = time.elapsed_secs();
+    for input in inputs.read() {
+        if !matches!(input.action, PointerAction::Release(PointerButton::Primary)) {
+            continue;
+        }
+        // Only a finger's press is in `pans`.
+        let Some(pan) = pans.pans.get_mut(&input.pointer_id) else {
+            continue;
+        };
+        let samples = std::mem::take(&mut pan.samples);
+        let (PanTarget::Area(target), true) = (pan.target, pan.panning) else {
+            continue;
+        };
+        let mut finger = release_velocity(&samples, now);
+        let area = match pan.lock {
+            AxisLock::Unlocked => target,
+            AxisLock::Row => {
+                finger.y = 0.0;
+                target
+            }
+            AxisLock::Around(around) => around,
+        };
+        let (velocity, expected) = if let Some(offset) = texts.offset(area) {
+            (Vec2::new(0.0, -finger.y), Vec2::new(0.0, offset))
+        } else {
+            let Ok((scroll_position, node)) = scrolled.get(area) else {
+                continue;
+            };
+            (fling_velocity(finger, node), scroll_position.0)
+        };
+        if velocity.length() >= MIN_FLING_SPEED {
+            commands
+                .entity(area)
+                .try_insert(Fling { velocity, expected });
+        }
     }
 }
 

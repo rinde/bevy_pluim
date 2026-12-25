@@ -99,10 +99,12 @@ a pan whose content moved with the finger, so `list.rs` stops that click at the 
 (`list_touch_pan_picks_nothing.ron`, `combo_touch_slow_pan_picks_nothing.ron`,
 `filter_combo_touch_slow_pan_picks_nothing.ron`).
 
-A pan that lifts while moving flings (#801): the velocity of the last 100 ms per axis, if at
-least 100 px a second, becomes a crate-private `Fling` on the area, and `step_flings` decays it
-by 0.998 per millisecond of elapsed time (exact integration, so the distance does not depend on
-the frame rate) until it is under 30 px a second, clamping per axis through `scroll_by`. A new
+A pan that lifts while moving flings (#801), wherever it lifts (the lift is read from
+`PointerInput`, so one that sends no `MouseKind::Released` flings too): the velocity of the
+last 100 ms per axis, if at least 100 px a second, becomes a crate-private `Fling` on the area,
+and `step_flings` decays it by 0.998 per millisecond of elapsed time (exact integration, so the
+distance does not depend on the frame rate) until it is under 30 px a second, clamping per axis
+through `scroll_by`. A new
 touch, a wheel turn, a scroll-bar drag or any other change of the `ScrollPosition` stops it; a
 touch stops only the flings of the area its press resolves to and of the areas around that one,
 and is then not a tap. A slider or

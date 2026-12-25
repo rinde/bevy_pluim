@@ -39,7 +39,9 @@ use bar_drag::{drop_taken_bar_drag, forget_bar_presses, remember_bar_presses};
 use keys::{scroll_with_keys, sync_scroll_stops};
 
 pub(crate) use pan::{DragTaken, Fling, OwnsTouchDrag, PansAround, TouchPans, step_flings};
-use pan::{catch_flings, close_presses, forget_pointer, pan_with_finger, send_taken_drags};
+use pan::{
+    catch_flings, close_presses, fling_on_lift, forget_pointer, pan_with_finger, send_taken_drags,
+};
 pub(crate) use popup_bar::{PopupScrollBar, overlay_scroll_bar, popup_scroll_bar, scroll_stand_in};
 use popup_bar::{
     place_popup_scroll_bars, theme_new_overlay_scroll_bars, theme_overlay_scroll_bars,
@@ -74,7 +76,10 @@ impl Plugin for ScrollAreaPlugin {
             )
             .add_systems(
                 PreUpdate,
-                send_taken_drags
+                (
+                    send_taken_drags,
+                    fling_on_lift.run_if(resource_exists::<Messages<PointerInput>>),
+                )
                     .after(pointer_events)
                     .in_set(PickingSystems::Hover),
             )
