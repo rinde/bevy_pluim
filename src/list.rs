@@ -13,6 +13,7 @@ use bevy::input::keyboard::KeyboardInput;
 use bevy::input_focus::{FocusedInput, InputFocus, InputFocusVisible};
 use bevy::picking::events::PointerClick;
 use bevy::picking::hover::Hovered;
+use bevy::picking::pointer::PointerId;
 use bevy::platform::collections::HashSet;
 use bevy::prelude::*;
 use bevy::ui::{InteractionDisabled, Pressed, Selectable, Selected};
@@ -26,6 +27,7 @@ use crate::button::restyle_on;
 use crate::disabled::restyle_entry_on;
 use crate::float::UiViewport;
 use crate::focus::{AccessibilitySync, KeepsDisabledPress, TabStop, sync_label, sync_role};
+use crate::primary_press::Holders;
 use crate::scroll_area::TouchPans;
 use crate::select::{
     ChangedItems, ChangedRows, Item, Selection, SelectionParam, SelectionValue, StructureChanges,
@@ -1038,6 +1040,7 @@ fn custom_view_hover(
     styles: Query<&CornerStyle>,
     theme: Res<Theme>,
     hover_lock: Res<HoverLock>,
+    holders: Holders,
 ) {
     for (row, item_view, hovered, mut background_color, held) in &mut item_views {
         let style = styles
@@ -1048,12 +1051,15 @@ fn custom_view_hover(
             .get(item_view.list_ref)
             .is_some_and(|selection| selection.is_selected(item_view.item_ref));
         let hovered = hover_lock.hovered(*hovered);
+        let disabled = disabled.contains(row) || disabled.contains(item_view.list_ref);
+        // `Hovered` is the mouse's, so another pointer can still hold a row it has left.
+        let pressed = held && !disabled && (hovered || holders.other_than(PointerId::Mouse, row));
         background_color.0 = row_background(
             theme.colors(),
             style,
-            is_selected || held && hovered,
+            is_selected || pressed,
             hovered,
-            disabled.contains(row) || disabled.contains(item_view.list_ref),
+            disabled,
         );
     }
 }
