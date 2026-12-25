@@ -228,6 +228,27 @@ fn a_long_action_label_wraps_in_its_button_and_leaves_the_message_room() {
 }
 
 #[test]
+fn a_long_word_as_action_label_breaks_inside_its_button() {
+    for message in ["Saved", LONG_MESSAGE] {
+        let (mut app, toast) = answerable_toast(message, &"x".repeat(60));
+        let size = action_holding_its_label(&app, toast);
+        assert!(size.x <= 200.5, "button is {} wide", size.x);
+
+        // A replaced label breaks too.
+        app.world_mut().entity_mut(toast).insert(
+            Toast::new(message)
+                .with_action("y".repeat(80))
+                .dismissible(),
+        );
+        for _ in 0..4 {
+            app.update();
+        }
+        let size = action_holding_its_label(&app, toast);
+        assert!(size.x <= 200.5, "button is {} wide", size.x);
+    }
+}
+
+#[test]
 fn a_toast_is_no_wider_than_a_narrow_parent_and_wraps_its_message() {
     let words = "a long message of ordinary words ".repeat(8);
     let answerable = |text: &str| {

@@ -24,7 +24,7 @@ use crate::icon::{Icon, IconColor};
 use crate::icon_button::{IconButton, IconButtonSize};
 use crate::modal::Modal;
 use crate::popup::FocusReturn;
-use crate::push_button::{ButtonSize, GrowsWithLabel, PushButton};
+use crate::push_button::{ButtonSize, GrowsWithLabel, PushButton, PushButtonRefs};
 use crate::theme::{Theme, ThemeColors, one_or_all};
 
 const DEFAULT_DURATION_SECS: f32 = 3.0;
@@ -413,7 +413,7 @@ impl Toast {
     }
 }
 
-/// The message's layout while the toast has no [`TextLayout`].
+/// The action label's layout, and the message's while the toast has no [`TextLayout`].
 fn message_layout() -> TextLayout {
     TextLayout::linebreak(LineBreak::WordOrCharacter)
 }
@@ -554,6 +554,13 @@ fn sync_action(
         .id();
     if let Some(mut node) = world.get_mut::<Node>(button) {
         node.max_width = px(MAX_ACTION_WIDTH);
+    }
+    if let Some(label) = world
+        .get::<PushButtonRefs>(button)
+        .map(PushButtonRefs::label)
+        && let Ok(mut entity) = world.get_entity_mut(label)
+    {
+        entity.insert(message_layout());
     }
     Some(button)
 }
