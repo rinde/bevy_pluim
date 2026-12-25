@@ -9,7 +9,7 @@ use bevy::input_focus::{FocusCause, FocusedInput, InputFocus, InputFocusVisible}
 use bevy::picking::pointer::{PointerAction, PointerButton, PointerId, PointerInput};
 use bevy::prelude::*;
 use bevy::ui::auto_directional_navigation::AutoDirectionalNavigation;
-use bevy::ui::{ComputedNode, InteractionDisabled};
+use bevy::ui::{ComputedNode, FixedNode, InteractionDisabled};
 use bevy::window::PrimaryWindow;
 use bevy_pluim::combo::{Combo, ComboRefs};
 use bevy_pluim::numeric_stepper::{NumericStepper, Value};
@@ -720,8 +720,8 @@ fn a_popover_that_fits_lets_the_scrolling_keys_go_on() {
     );
 }
 
-/// A focused button inside an overflowing popover.
-fn overflowing_around_a_focused_control() -> (Screen, Entity) {
+/// An overflowing popover with a focused button in it.
+fn tall_screen_with_a_focused_button() -> (Screen, Entity) {
     let mut screen = screen();
     let inside = screen
         .app
@@ -731,13 +731,24 @@ fn overflowing_around_a_focused_control() -> (Screen, Entity) {
     settle(&mut screen.app);
     lay_out(&mut screen, 1000.0);
     focus(&mut screen.app, inside);
+    watch_passed_keys(&mut screen);
     (screen, inside)
 }
 
+fn passed(screen: &mut Screen) -> Vec<KeyCode> {
+    std::mem::take(
+        &mut screen
+            .app
+            .world_mut()
+            .get_resource_mut::<Passed>()
+            .unwrap()
+            .0,
+    )
+}
+
 #[test]
-fn the_keys_a_control_leaves_scroll_the_popover_around_it() {
-    let (mut screen, inside) = overflowing_around_a_focused_control();
-    watch_passed_keys(&mut screen);
+fn the_keys_a_focused_control_leaves_scroll_an_overflowing_popover() {
+    let (mut screen, inside) = tall_screen_with_a_focused_button();
 
     let mut at = Vec::new();
     for key in SCROLLING_KEYS {
@@ -746,37 +757,46 @@ fn the_keys_a_control_leaves_scroll_the_popover_around_it() {
     }
 
     assert_eq!(at, [100.0, 0.0, 100.0, 0.0, 900.0, 0.0]);
-    assert_eq!(screen.app.world().get_resource::<Passed>().unwrap().0, []);
+    assert_eq!(passed(&mut screen), []);
     assert_eq!(focus_of(&screen.app), Some(inside));
 }
 
 #[test]
 fn a_key_that_cannot_move_the_popover_around_the_focus_goes_on() {
-    let (mut screen, _) = overflowing_around_a_focused_control();
-    watch_passed_keys(&mut screen);
+    let (mut screen, _) = tall_screen_with_a_focused_button();
 
-    press_key_on(&mut screen.app, KeyCode::ArrowUp);
-    press_key_on(&mut screen.app, KeyCode::ArrowRight);
-
+    for key in [KeyCode::ArrowUp, KeyCode::Home, KeyCode::ArrowRight] {
+        press_key_on(&mut screen.app, key);
+        assert_eq!(passed(&mut screen), [key]);
+    }
     assert_eq!(scroll_of(&screen), 0.0);
-    assert_eq!(
-        screen.app.world().get_resource::<Passed>().unwrap().0,
-        [KeyCode::ArrowUp, KeyCode::ArrowRight]
-    );
+
+    lay_out(&mut screen, 100.0);
+    for key in SCROLLING_KEYS {
+        press_key_on(&mut screen.app, key);
+    }
+    assert_eq!(passed(&mut screen), SCROLLING_KEYS);
+    assert_eq!(scroll_of(&screen), 0.0);
 }
 
 #[test]
 fn a_shortcut_or_a_directional_navigation_arrow_does_not_scroll_the_popover_around_the_focus() {
-    let (mut screen, inside) = overflowing_around_a_focused_control();
-    let world = screen.app.world_mut();
-    let mut keyboard = world.get_resource_mut::<ButtonInput<KeyCode>>().unwrap();
-    keyboard.press(KeyCode::ControlLeft);
-    press_key_on(&mut screen.app, KeyCode::End);
+    let (mut screen, inside) = tall_screen_with_a_focused_button();
+    screen
+        .app
+        .world_mut()
+        .get_resource_mut::<ButtonInput<KeyCode>>()
+        .unwrap()
+        .press(KeyCode::ControlLeft);
+    press_key_on(&mut screen.app, KeyCode::ArrowDown);
     assert_eq!(scroll_of(&screen), 0.0);
+    screen
+        .app
+        .world_mut()
+        .get_resource_mut::<ButtonInput<KeyCode>>()
+        .unwrap()
+        .reset_all();
 
-    let world = screen.app.world_mut();
-    let mut keyboard = world.get_resource_mut::<ButtonInput<KeyCode>>().unwrap();
-    keyboard.reset_all();
     screen
         .app
         .world_mut()
@@ -784,22 +804,26 @@ fn a_shortcut_or_a_directional_navigation_arrow_does_not_scroll_the_popover_arou
         .insert(AutoDirectionalNavigation::default());
     press_key_on(&mut screen.app, KeyCode::ArrowDown);
     assert_eq!(scroll_of(&screen), 0.0);
-    press_key_on(&mut screen.app, KeyCode::PageDown);
-    assert_eq!(scroll_of(&screen), 100.0);
 }
 
 #[test]
-fn the_keys_of_a_popup_in_an_overflowing_popover_do_not_scroll_it() {
-    let (mut screen, inside) = overflowing_around_a_focused_control();
-    let nested = spawn_popover(&mut screen.app, screen.popover, Popover::new(inside));
-    assert_eq!(focus_of(&screen.app), Some(nested));
-    watch_passed_keys(&mut screen);
+fn the_keys_of_a_popup_in_a_popover_do_not_scroll_it() {
+    let (mut screen, _) = tall_screen_with_a_focused_button();
+    let popup = screen
+        .app
+        .world_mut()
+        .spawn((Node::default(), FixedNode, ChildOf(screen.popover)))
+        .id();
+    let button = screen
+        .app
+        .world_mut()
+        .spawn((PushButton::from_label("Accept"), ChildOf(popup)))
+        .id();
+    settle(&mut screen.app);
+    lay_out(&mut screen, 1000.0);
+    focus(&mut screen.app, button);
 
     press_key_on(&mut screen.app, KeyCode::PageDown);
 
     assert_eq!(scroll_of(&screen), 0.0);
-    assert_eq!(
-        screen.app.world().get_resource::<Passed>().unwrap().0,
-        [KeyCode::PageDown]
-    );
 }

@@ -13,7 +13,7 @@ Cross-cutting design: [popups](../design/popups.md). The controller it shares wi
 - It never despawns itself, also when its anchor is despawned. An app that builds one per use despawns it on `PopoverClosed`.
 - `Popover` is immutable: a new one moves it to another anchor or renames it and keeps the contents.
 - It opens 4 px below the anchor, centered on it, or above it (`fit_vertically`), 10 px inside the window, at most as wide as the window less those margins. Placing it writes `Node::max_width` and `max_height`, so limit the width on the contents, not on the popover. It is placed after layout, so it shows one frame after opening, and follows the anchor and its own size.
-- Contents higher than the room scroll, by the wheel, a finger's pan, Tab (`ScrollIntoView`) and the [scrolling keys](scroll_area.md#keyboard), also those a control inside leaves, with a popup scroll bar. Each opening starts at the top.
+- Contents higher than the room scroll, by the wheel, a finger's pan, Tab (`ScrollIntoView`) and the [scrolling keys](scroll_area.md#keyboard), from the popover itself or those a focused control in it leaves, with a popup scroll bar. Each opening starts at the top.
 - It owns these fields of its `Node`, also when the app brings the `Node`: `flex_direction`, `padding`, `row_gap` and `overflow`. A value the app gave one at spawn is kept; every other field is the app's.
 
 ## Closing

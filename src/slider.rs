@@ -8,9 +8,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::ecs::world::DeferredWorld;
 use bevy::input::keyboard::KeyboardInput;
 use bevy::input_focus::{FocusedInput, InputFocus};
-use bevy::picking::PickingSystems;
-use bevy::picking::events::pointer_events;
-use bevy::picking::hover::{HoverMap, Hovered, PointerCaptureMap, update_interactions};
+use bevy::picking::hover::{HoverMap, Hovered, PointerCaptureMap};
 use bevy::picking::pointer::{PointerAction, PointerId, PointerInput};
 use bevy::prelude::*;
 use bevy::ui::{InteractionDisabled, Pressed};
@@ -22,7 +20,7 @@ use bevy::ui_widgets::{
 use crate::focus::{
     AccessibilitySync, TabStop, clear_label, clear_value, sync_label, sync_role, sync_value,
 };
-use crate::primary_press::{Holder, set_aside_other_pointers};
+use crate::primary_press::{HidesHits, Holder, set_aside_other_pointers};
 use crate::scroll_area::{DragTaken, OwnsTouchDrag};
 use crate::step_range::{RangeError, StepRange};
 use crate::theme::{Theme, ThemeColors, one_or_all};
@@ -46,9 +44,7 @@ impl Plugin for SliderPlugin {
                     set_aside_other_pointers::<BeforePress, ()>,
                 )
                     .chain()
-                    .after(update_interactions)
-                    .before(pointer_events)
-                    .in_set(PickingSystems::Hover)
+                    .in_set(HidesHits)
                     .run_if(resource_exists::<Messages<PointerInput>>),
             )
             .add_systems(

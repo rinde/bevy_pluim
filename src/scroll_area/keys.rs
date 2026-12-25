@@ -1,5 +1,6 @@
-//! The keyboard: the scrolling keys move a focused area or overflowing popover, or one around the
-//! focus for the keys nothing inside keeps. An area with nothing focusable inside is a tab stop.
+//! The keyboard: the scrolling keys move a focused area or overflowing popover, and one around
+//! the focus for the keys nothing inside keeps. An area with nothing focusable inside is a tab
+//! stop.
 
 use bevy::ecs::system::SystemParam;
 use bevy::input::keyboard::KeyboardInput;
@@ -166,11 +167,11 @@ pub(super) fn scroll_with_keys(
     let own = focused == area;
     let parts: &[Entity] = match areas.get(area) {
         Ok(parts) => parts,
-        // A popover scrolls itself, and takes keys only while there is something to scroll.
+        // A popover scrolls itself; a focused one keeps the keys only if it overflows.
         Err(_)
             if popovers
                 .get(area)
-                .is_ok_and(|(computed, node)| overflows(computed, node)) =>
+                .is_ok_and(|(computed, node)| !own || overflows(computed, node)) =>
         {
             std::slice::from_ref(&area)
         }

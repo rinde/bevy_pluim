@@ -20,7 +20,11 @@ Bevy's observers run in no set order with ours, and all see the world as it was 
 
 A widget that one pointer holds is kept from the others: `set_aside_other_pointers` takes a `Holder` out of the hover maps for another pointer's button events and `put_hits_back` restores them after `pointer_events`. `Slider` and the - and + of a `NumericStepper` use it. A [`ScrollArea`](scroll_area.md) bar with a held thumb keeps only its track from other pointers, through `SetAside::hold_back`.
 
+Every system that takes hits out of the hover maps runs in the `HidesHits` set: after picking has read them for `Interaction`, `Hovered` and `DirectlyHovered`, so a hidden mouse hit drops no hover state, and before `pointer_events`.
+
 A scroll thumb is held too, from a primary press on it until that pointer lifts or is canceled: Bevy's `Scrollbar` would let another pointer's drag reset or end the one under way.
+
+The [`NumericStepper`](numeric_stepper.md)'s own scrub handler asks `Rejection::held_by_another` for the same rule.
 
 A rejected press does not look pressed either: `Rejection` tells the `MouseEvent` producer in `lib.rs`, so `MouseEvent::pressed` is false for it on a button, checkbox, slider or scroll thumb. Its kind stays `Pressed`.
 

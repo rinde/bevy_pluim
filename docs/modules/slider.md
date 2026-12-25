@@ -34,12 +34,12 @@ Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.m
 
 - `restyle_sliders` visits only sliders whose hover, value, drag, pressed or disabled state changed.
 - Bevy's headless slider clears `Pressed` and the drag only on release, so `end_canceled_presses` does it for the sliders a canceled finger holds.
-- A finger that pans a scroll area in front of the slider changes nothing: the slider drops the drag, releases the pointer capture and returns to its value from before the press, with a final `ValueChange`. A disabled slider and one another finger holds are left alone ([`scrolling.md`](../design/scrolling.md#a-scroll-areas-scroll-position-is-kept-in-range)).
+- A finger that pans a scroll area in front of the slider, or whose touch stops the [fling](scroll_area.md#fling) of a scroll area around it or in front of it, changes nothing: the slider drops the drag, releases the pointer capture and returns to its value from before the press, with a final `ValueChange`. A disabled slider and one another finger holds are left alone ([`scrolling.md`](../design/scrolling.md#a-scroll-areas-scroll-position-is-kept-in-range)).
 
 ## Tests and benchmarks
 
 - `two_inserts_of_a_slider_in_one_command_batch_build_one_set_of_parts_and_the_last_wins`, `two_inserts_of_a_slider_value_in_one_batch_end_on_the_last`, `the_configured_value_wins_over_a_slider_value_spawned_beside_the_slider`, `an_inserted_slider_value_is_brought_into_the_range_and_onto_a_step`, `an_inserted_slider_value_stays_where_the_step_reaches_the_f32_spacing`, `a_slider_is_a_slider_node_with_its_value_bounds_and_step`.
 - Restyle: `a_slider_released_away_from_the_control_goes_back_to_rest`, `a_slider_follows_being_disabled_and_enabled_again`, `a_slider_follows_a_drag_and_a_value_change`, `a_slider_pressed_and_enabled_in_the_same_frame_ends_up_resting_and_enabled`, `a_theme_change_restyles_a_pressed_slider_and_idle_frames_leave_it_alone`.
-- `a_second_finger_changes_nothing_on_a_slider_another_finger_holds`, `a_finger_drives_a_slider_once_the_finger_that_held_it_is_gone`.
+- `a_second_pointer_changes_nothing_on_a_held_slider`, `a_finger_drives_a_slider_once_the_finger_that_held_it_is_gone`.
 - `slider_touch_tap_and_drag.ron`, `slider_touch_looks.ron`.
 - Workloads `sliders-idle`, `sliders-pressing`.

@@ -11,7 +11,7 @@ Cross-cutting design: [scrolling](../design/scrolling.md).
 - `scroll_area.rs`: the widget: the plugin, `ScrollArea`, its bars and thumbs, scroll-into-view, the wheel and theming.
 - `scroll_area/pan.rs`: a finger's pan (`TouchPans`, `OwnsTouchDrag`) and fling (`Fling`, `step_flings`).
 - `scroll_area/bar_drag.rs`: a scroll bar gives up a finger on `DragTaken`.
-- `scroll_area/keys.rs`: the tab stop of an area with nothing focusable inside, the keys that scroll an area and the same for a popover.
+- `scroll_area/keys.rs`: the tab stop of an area with nothing focusable inside, the keys that scroll an area and a popover's.
 - `scroll_area/popup_bar.rs`: `PopupScrollBar`, the bar of a popup that scrolls itself, and `OverlayScrollBar`, what it shares with a multi-line text field's bar.
 
 ## Building
@@ -54,7 +54,8 @@ Cross-cutting design: [scrolling](../design/scrolling.md).
 - A descendant's key is left alone when it comes through a `FixedNode` below the area (a popup, a modal), while Control, Alt or Super is held, and, for the arrows, when the focused node has `AutoDirectionalNavigation` or an edge that way in the `DirectionalNavigationMap` ([directional navigation](../design/keyboard-focus.md#directional-navigation-is-the-apps)). Page Up, Page Down, Home and End still scroll then.
 - A key that moves the area ends its fling, as any other move of the `ScrollPosition` does.
 - A press in such an area (text, a scroll bar) focuses it, as for any tab stop.
-- A [`Popover`](popover.md) that overflows behaves as an area for these keys, both while it has the focus itself and for those bubbling up from inside. One that fits lets them go on.
+- A [`Popover`](popover.md) that overflows takes the same keys while it has the focus itself, with or without something focusable inside. One that fits lets them go on.
+- The keys a focused descendant of a popover leaves scroll it under the same rules as an area's descendant: only if it moves, and not through a `FixedNode` below it (a combo popup, an inner popover).
 
 ## Rounded corners
 

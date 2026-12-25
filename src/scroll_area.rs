@@ -20,7 +20,7 @@ use bevy::ecs::world::DeferredWorld;
 use bevy::input::mouse::{MouseScrollPixelsPerLine, MouseScrollUnit, MouseWheel};
 use bevy::picking::PickingSystems;
 use bevy::picking::events::pointer_events;
-use bevy::picking::hover::{HoverMap, Hovered, update_interactions};
+use bevy::picking::hover::{HoverMap, Hovered};
 use bevy::picking::pointer::PointerInput;
 use bevy::prelude::*;
 use bevy::scene::EmptySceneEffect;
@@ -30,6 +30,7 @@ use bevy::ui_widgets::{
 };
 
 use crate::focus::{FOCUS_RING_REACH, HiddenDirty};
+use crate::primary_press::HidesHits;
 use crate::text_field::TextScroller;
 use crate::theme::{Theme, ThemeColors, one_or_all};
 use crate::{HoverLock, MouseEvent, MouseKind};
@@ -64,9 +65,7 @@ impl Plugin for ScrollAreaPlugin {
             .add_systems(
                 PreUpdate,
                 remember_bar_presses
-                    .after(update_interactions)
-                    .before(pointer_events)
-                    .in_set(PickingSystems::Hover)
+                    .in_set(HidesHits)
                     .run_if(resource_exists::<Messages<PointerInput>>),
             )
             .add_systems(
