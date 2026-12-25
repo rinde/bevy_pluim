@@ -123,8 +123,8 @@ a mouse that arrives on one held by a finger (`Over`) keeps the pressed look. `t
 the view is let go by [`primary_press.rs`](../modules/primary_press.md). `end_press` and a
 disabled row drop it like any other `Pressed`.
 
-A button, row or swatch that is held takes no other pointer's press, release or cancel
-(#1459), as Bevy's `Button` would otherwise drop `Pressed` on any release
+A button, checkbox, switch, row or swatch that is held takes no other pointer's press, release or
+cancel (#1459, #1469), as Bevy's `Button` and `Checkbox` would otherwise drop `Pressed` on any release
 ([`primary_press.rs`](../modules/primary_press.md)).
 
 ## "Is the pointer on it?" is picking's `Hovered`
