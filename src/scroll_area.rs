@@ -37,7 +37,7 @@ use crate::{HoverLock, MouseEvent, MouseKind};
 use bar_drag::{drop_taken_bar_drag, forget_bar_presses, remember_bar_presses};
 use keys::{scroll_with_keys, sync_scroll_stops};
 
-pub(crate) use pan::{DragTaken, Fling, OwnsTouchDrag, TouchPans, step_flings};
+pub(crate) use pan::{DragTaken, Fling, OwnsTouchDrag, PansAround, TouchPans, step_flings};
 use pan::{catch_flings, close_presses, forget_pointer, pan_with_finger, send_taken_drags};
 pub(crate) use popup_bar::{PopupScrollBar, overlay_scroll_bar, popup_scroll_bar, scroll_stand_in};
 use popup_bar::{

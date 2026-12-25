@@ -1571,6 +1571,186 @@ fn a_finger_that_taps_a_text_field_twice_selects_a_word() {
     assert!(selected.is_some_and(|word| !word.is_empty()));
 }
 
+/// The notes app with `field` as its second field, and that field's middle.
+fn notes_with_short(field: TextField) -> (App, Vec2) {
+    let (mut app, _) = notes_at_the_start();
+    let short = entity_named(&mut app, "short");
+    app.world_mut().entity_mut(short).insert(field);
+    for _ in 0..3 {
+        app.update();
+    }
+    let center = center_of(&app, short);
+    (app, center)
+}
+
+fn selected_text(app: &App, input: Entity) -> Option<String> {
+    app.world()
+        .get::<EditableText>(input)
+        .unwrap()
+        .editor
+        .selected_text()
+        .map(str::to_owned)
+}
+
+#[test]
+fn a_finger_that_pans_the_area_from_a_field_that_fits_neither_focuses_it_nor_commits() {
+    for lines in [1, 3] {
+        let (mut app, center) = notes_with_short(TextField::new("short").with_lines(lines));
+        let notes = notes_input(&mut app, "notes");
+        app.world_mut()
+            .get_resource_mut::<InputFocus>()
+            .unwrap()
+            .set(notes, FocusCause::Navigated);
+        app.update();
+        let caret = caret_of(&mut app, "short");
+
+        run_notes(&mut app, swipe_up(center));
+        run_notes(&mut app, [Step::wait(200)]);
+
+        assert!(area_offset(&mut app) > 0.0, "{lines} lines");
+        assert_eq!(focused(&app), Some(notes), "{lines} lines");
+        assert_eq!(caret_of(&mut app, "short"), caret, "{lines} lines");
+        assert!(
+            app.world()
+                .get_resource::<NotesCommits>()
+                .unwrap()
+                .0
+                .is_empty()
+        );
+    }
+}
+
+#[test]
+fn a_finger_that_drags_a_focused_field_in_a_scroll_area_selects_nothing() {
+    let (mut app, center) = notes_with_short(TextField::new("Amsterdam Centraal"));
+    let input = notes_input(&mut app, "short");
+    run_notes(&mut app, tap_at(center));
+    assert_eq!(focused(&app), Some(input));
+    let caret = caret_of(&mut app, "short");
+
+    run_notes(
+        &mut app,
+        [
+            Step::touch_drag(
+                Target::screen(center),
+                Target::screen(center - Vec2::new(150.0, 30.0)),
+                6,
+            ),
+            Step::wait(3),
+        ],
+    );
+
+    assert!(area_offset(&mut app) > 0.0);
+    assert_eq!(caret_of(&mut app, "short"), caret);
+    assert_eq!(selected_text(&app, input), None);
+}
+
+#[test]
+fn a_finger_that_taps_a_field_of_one_line_in_a_scroll_area_focuses_it_on_the_lift() {
+    let (mut app, center) = notes_with_short(TextField::new("short"));
+    let input = notes_input(&mut app, "short");
+    let before = focused(&app);
+    run_notes(
+        &mut app,
+        [Step::touch_down(Target::screen(center)), Step::wait(3)],
+    );
+    assert_eq!(focused(&app), before, "not before the lift");
+    lift_finger(&mut app);
+    assert_eq!(focused(&app), Some(input));
+    assert!(app.world().get::<TabIndex>(input).is_some());
+}
+
+#[test]
+fn a_finger_that_pans_the_area_around_a_sideways_row_from_its_field_does_not_focus_it() {
+    let (mut app, _) = notes_with_short(TextField::new("short"));
+    let short = entity_named(&mut app, "short");
+    let column = app.world().get::<ChildOf>(short).unwrap().parent();
+    let row = app
+        .world_mut()
+        .spawn(Node {
+            overflow: Overflow::scroll_x(),
+            flex_shrink: 0.0,
+            ..default()
+        })
+        .id();
+    app.world_mut().entity_mut(column).insert_child(1, row);
+    app.world_mut().entity_mut(short).insert(ChildOf(row));
+    for _ in 0..3 {
+        app.update();
+    }
+    let center = center_of(&app, short);
+    let before = focused(&app);
+
+    run_notes(&mut app, swipe_up(center));
+    run_notes(&mut app, [Step::wait(200)]);
+
+    assert!(area_offset(&mut app) > 0.0);
+    assert_eq!(focused(&app), before);
+}
+
+#[test]
+fn a_finger_drag_selects_in_a_field_with_nothing_to_pan() {
+    // Outside any area, and in an area whose contents fit.
+    for in_area in [false, true] {
+        let (mut app, _) = notes_with_short(TextField::new("Amsterdam Centraal"));
+        let (input, center) = if in_area {
+            let world = app.world_mut();
+            let filler = world
+                .query::<(Entity, &Node)>()
+                .iter(world)
+                .find(|(_, node)| node.height == px(300))
+                .unwrap()
+                .0;
+            world.despawn(filler);
+            let notes = entity_named(&mut app, "notes");
+            app.world_mut().despawn(notes);
+            for _ in 0..3 {
+                app.update();
+            }
+            let short = entity_named(&mut app, "short");
+            let center = center_of(&app, short);
+            (notes_input(&mut app, "short"), center)
+        } else {
+            // Below the frame that holds the area.
+            let root = app
+                .world_mut()
+                .spawn(Node {
+                    position_type: PositionType::Absolute,
+                    top: px(400),
+                    ..default()
+                })
+                .id();
+            let field = app
+                .world_mut()
+                .spawn((TextField::new("Amsterdam Centraal"), ChildOf(root)))
+                .id();
+            for _ in 0..6 {
+                app.update();
+            }
+            let input = app.world().get::<TextFieldRefs>(field).unwrap().input();
+            (input, center_of(&app, field))
+        };
+
+        run_notes(
+            &mut app,
+            [
+                Step::touch_drag(
+                    Target::screen(center),
+                    Target::screen(center - Vec2::new(150.0, 0.0)),
+                    6,
+                ),
+                Step::wait(3),
+            ],
+        );
+
+        assert_eq!(focused(&app), Some(input), "in an area: {in_area}");
+        assert!(
+            selected_text(&app, input).is_some_and(|text| !text.is_empty()),
+            "in an area: {in_area}"
+        );
+    }
+}
+
 #[test]
 fn a_mouse_press_still_focuses_a_text_field_at_once() {
     let (mut app, center) = notes_at_the_start();
