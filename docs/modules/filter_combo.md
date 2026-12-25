@@ -22,7 +22,7 @@ Cross-cutting design: [popups](../design/popups.md), [keyboard focus and navigat
 - The active row (`ActiveOption`, drawn with a focus-ring `Outline`) stays if it still matches, else the first selected match right after opening, else the first match, else none.
 - Opening resets the query and focuses the search input. Closing moves the focus to the button only if it was on the input or list.
 - A tap on the button opens with the focus in the search input; a tap on an option picks.
-- A rename of a selected item updates the button text.
+- A rename of a selected item, or the removal of its `Item<String>`, updates the button text and the accessible value, which name only the selected items that have text.
 - A pick in the popup triggers [`SelectionPicked`](../design/lists-and-selection.md#the-users-picks) on the combo.
 
 ## Keyboard
@@ -61,7 +61,7 @@ The button is a `Role::ComboBox` (label the name, none without one; value the se
 - Page keys: `page_keys_move_the_active_option_of_a_filter_combo_by_the_rows_in_view` (`tests/scenarios/filter_combo.rs`).
 - `a_filter_combo_shows_the_english_texts_without_a_setting`, `a_filter_combo_shows_the_apps_texts_and_follows_their_change`, `the_name_of_a_filter_combo_wins_over_its_search_name` (also a new name from a new `FilterCombo`).
 - `a_filter_combo_takes_its_accessible_name_from_its_accessible_label`, `an_accessible_label_wins_over_the_name_of_a_filter_combo_and_keeps_its_query`.
-- `renaming_an_item_updates_a_filter_combos_button_rows_and_matches`, `renaming_an_item_of_another_source_does_not_rematch_an_open_filter_combo`, `a_filter_combo_never_activates_or_picks_a_header_and_hides_it_while_typing`, `a_filter_combo_with_a_view_creator_draws_its_options_and_its_button_through_it`, `filter_combo_nodes_follow_renames_and_resets_and_idle_frames_do_not_visit_them`.
+- `renaming_an_item_updates_a_filter_combos_button_rows_and_matches`, `a_combo_names_only_the_selected_items_that_still_have_text` (in `tests/headless/combo.rs`), `renaming_an_item_of_another_source_does_not_rematch_an_open_filter_combo`, `a_filter_combo_never_activates_or_picks_a_header_and_hides_it_while_typing`, `a_filter_combo_with_a_view_creator_draws_its_options_and_its_button_through_it`, `filter_combo_nodes_follow_renames_and_resets_and_idle_frames_do_not_visit_them`.
 - `a_long_filter_combo_first_shows_every_option_with_the_selected_one_in_view`, `a_character_typed_right_after_opening_a_long_filter_combo_filters_it`, `arrow_up_right_after_opening_a_long_filter_combo_does_not_scroll_it` (guards `keep_active_in_view` running before the popup is placed).
 - `filter_combo_scroll_closes.ron`, `filter_combo_follows_a_rename.ron` (the `FilterCombos` screen has a "Rename Delft" button, absolute and spawned last), `filter_combo_drag_out_keeps_popup_open.ron`, `filter_combo_keyboard_press_slid_off_keeps_escape.ron`, `filter_combo_touch_types.ron`.
 - Workloads `filter-combos-idle` (3 options) and `long-filter-combos-idle` (200).

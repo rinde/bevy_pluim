@@ -24,7 +24,7 @@ use bevy_pluim::filter_combo::{FilterCombo, FilterComboRefs};
 use bevy_pluim::icon::Icon;
 use bevy_pluim::list::{ItemHeader, ItemNote, ItemView, ItemViewCreator, ItemViewSpawner};
 use bevy_pluim::push_button::PushButtonRefs;
-use bevy_pluim::select::{Item, Selection, SelectionParam, SelectionValue};
+use bevy_pluim::select::{Item, ItemValues, Selection, SelectionParam, SelectionValue};
 use bevy_pluim::theme::{DEFAULT_DARK_THEME_COLORS, DEFAULT_LIGHT_THEME_COLORS, Theme, ThemeMode};
 
 #[test]
@@ -362,6 +362,60 @@ fn real_click(app: &mut App, target: Entity) {
         app.update();
     }
     settle_frames(app);
+}
+
+#[test]
+fn a_combo_names_only_the_selected_items_that_still_have_text() {
+    for kind in [ComboKind::Plain, ComboKind::Filter] {
+        let mut app = headless_app();
+        let source = app
+            .world_mut()
+            .spawn(
+                Selection::builder()
+                    .zero_or_more()
+                    .build_with_items(["a", "b"].map(Item::new)),
+            )
+            .id();
+        app.update();
+        let items = app.world().get::<ItemValues>(source).unwrap().to_vec();
+        app.world_mut()
+            .entity_mut(source)
+            .insert(Selection::Value(SelectionValue::ZeroOrMore(
+                items.clone().into(),
+            )));
+        let mut combo = app.world_mut().spawn(Selection::reference(source));
+        match kind {
+            ComboKind::Plain => combo.insert(Combo),
+            _ => combo.insert(FilterCombo::default()),
+        };
+        let combo = combo.id();
+        settle_frames(&mut app);
+        let button = match kind {
+            ComboKind::Plain => app.world().get::<ComboRefs>(combo).unwrap().button(),
+            _ => app.world().get::<FilterComboRefs>(combo).unwrap().button(),
+        };
+        let shown = |app: &App| (combo_label(app, button), accessible_value(app, button));
+        let both = |text: &str| (text.to_string(), Some(text.to_string()));
+        assert_eq!(shown(&app), both("a, b"), "{kind:?}");
+
+        app.world_mut()
+            .entity_mut(items[0])
+            .remove::<Item<String>>();
+        settle_frames(&mut app);
+        assert_eq!(shown(&app), both("b"), "{kind:?}");
+
+        app.world_mut()
+            .entity_mut(items[1])
+            .remove::<Item<String>>();
+        settle_frames(&mut app);
+        assert_eq!(shown(&app), both(""), "{kind:?}");
+
+        app.world_mut()
+            .entity_mut(items[0])
+            .insert(Item::new("again".to_string()));
+        settle_frames(&mut app);
+        assert_eq!(shown(&app), both("again"), "{kind:?}");
+    }
 }
 
 #[test]

@@ -984,19 +984,21 @@ fn selection_change(
     fresh: Query<Entity, Added<FilterComboRefs>>,
     placeholders: Query<Entity, Changed<ComboPlaceholder>>,
     renamed: ChangedItems<String>,
+    mut removed: RemovedComponents<Item<String>>,
     combos: Query<(Entity, &Selection), With<FilterCombo>>,
     selections: SelectionParam,
     mut commands: Commands,
 ) {
-    let renamed: EntityHashSet = renamed.iter().map(|(item, _)| item).collect();
+    let mut retexted: EntityHashSet = renamed.iter().map(|(item, _)| item).collect();
+    retexted.extend(removed.read());
     for (combo, selection) in &combos {
-        let renamed_selected = !renamed.is_empty()
+        let retexted_selected = !retexted.is_empty()
             && selections
                 .get(combo)
-                .is_some_and(|value| value.iter().any(|item| renamed.contains(&item)));
+                .is_some_and(|value| value.iter().any(|item| retexted.contains(&item)));
         let selection_changed = selection.is_changed(combo, |e| changed.contains(e));
         if selection_changed
-            || renamed_selected
+            || retexted_selected
             || fresh.contains(combo)
             || placeholders.contains(combo)
         {
