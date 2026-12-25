@@ -55,6 +55,7 @@ Cross-cutting design: [scrolling](../design/scrolling.md).
 - A key that moves the area ends its fling, as any other move of the `ScrollPosition` does.
 - A press in such an area (text, a scroll bar) focuses it, as for any tab stop.
 - A [`Popover`](popover.md) that overflows takes the same keys while it has the focus itself, with or without something focusable inside. One that fits lets them go on.
+- The keys a focused descendant of a popover leaves scroll it under the same rules as an area's descendant: only if it moves, and not through a `FixedNode` below it (a combo popup, an inner popover).
 
 ## Rounded corners
 
