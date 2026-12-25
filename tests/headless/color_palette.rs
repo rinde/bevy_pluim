@@ -2,16 +2,18 @@
 
 use crate::helpers::{
     BLUE, GREEN, NodeWrites, RED, assert_views_follow_item_order, background, click, click_row,
-    combo_square, combo_value, despawns_the_source_of_a_widget, headless_app,
-    hover_and_toggle_theme, item_views, items_of, label_of, mislabel, node_writes,
-    points_a_live_selection_at_items_that_are_gone, record_node_writes,
+    combo_square, combo_value, despawns_the_source_of_a_widget, headless_app, hover,
+    hover_and_toggle_theme, item_views, items_of, label_of, mislabel, node_writes, pointers_app,
+    points_a_live_selection_at_items_that_are_gone, real_input, record_node_writes,
     replaces_a_source_by_an_empty_one, reset_accessibility_node, selected_colors, selection_colors,
     settle, settle_frames, single_entity_with, spawn_palette, spawn_palette_on, swatch_color,
     three_colors, toggle_theme,
 };
 use bevy::a11y::AccessibilityNode;
 use bevy::picking::hover::Hovered;
+use bevy::picking::pointer::{PointerAction, PointerButton, PointerId};
 use bevy::prelude::*;
+use bevy::ui::Pressed;
 use bevy::ui_widgets::{ListBox, ListBoxMultiSelect, ListItem};
 use bevy::window::{PrimaryWindow, Window};
 use bevy_pluim::color_palette::ColorPalette;
@@ -539,4 +541,63 @@ fn swatch_names_return_after_a_reset_and_idle_frames_do_not_visit_them() {
     reset_accessibility_node(&mut app, swatches[0]);
     app.update();
     assert_eq!(label_of(&app, swatches[0]), Some(name.as_str()));
+}
+
+/// The borders of a swatch and of its square, which show its state.
+fn swatch_look(app: &App, swatch: Entity) -> [BorderColor; 2] {
+    let square = app.world().get::<Children>(swatch).unwrap()[0];
+    [swatch, square].map(|node| *app.world().get::<BorderColor>(node).unwrap())
+}
+
+#[test]
+fn a_held_swatch_keeps_its_pressed_look_when_another_pointer_comes_and_leaves() {
+    let primary = PointerButton::Primary;
+    let finger = PointerId::Touch(1);
+    let mut app = pointers_app();
+    let (_, swatches, _) = spawn_palette(&mut app, Selection::builder().zero_or_more());
+    // A release picks a swatch, so each holder takes its own.
+    let holders = [(PointerId::Mouse, finger), (finger, PointerId::Mouse)];
+    for ((holder, other), swatch) in holders.into_iter().zip(swatches) {
+        let rest = swatch_look(&app, swatch);
+        let press = PointerAction::Press(primary);
+        real_input(&mut app, holder, swatch, Vec2::ZERO, press);
+        let held = swatch_look(&app, swatch);
+        assert_ne!(held, rest, "{holder:?}");
+
+        hover(&mut app, &[(holder, swatch), (other, swatch)]);
+        app.update();
+        if holder == PointerId::Mouse {
+            assert_eq!(swatch_look(&app, swatch), held, "arrived");
+        }
+        hover(&mut app, &[(holder, swatch)]);
+        app.update();
+        assert!(app.world().entity(swatch).contains::<Pressed>());
+        assert_eq!(swatch_look(&app, swatch), held, "{holder:?}");
+
+        let release = PointerAction::Release(primary);
+        real_input(&mut app, holder, swatch, Vec2::ZERO, release);
+        hover(&mut app, &[]);
+        app.update();
+    }
+}
+
+#[test]
+fn a_swatch_whose_holder_slid_off_looks_at_rest_after_another_pointer_leaves() {
+    let primary = PointerButton::Primary;
+    let finger = PointerId::Touch(1);
+    let mut app = pointers_app();
+    let (_, swatches, _) = spawn_palette(&mut app, Selection::builder().zero_or_more());
+    let swatch = swatches[0];
+    let rest = swatch_look(&app, swatch);
+    let press = PointerAction::Press(primary);
+    real_input(&mut app, finger, swatch, Vec2::ZERO, press);
+    hover(&mut app, &[]);
+    app.update();
+    hover(&mut app, &[(PointerId::Mouse, swatch)]);
+    app.update();
+    hover(&mut app, &[]);
+    app.update();
+
+    assert!(app.world().entity(swatch).contains::<Pressed>());
+    assert_eq!(swatch_look(&app, swatch), rest);
 }

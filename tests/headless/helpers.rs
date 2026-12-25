@@ -1099,6 +1099,28 @@ pub fn wheel_app() -> App {
     app
 }
 
+/// A [`wheel_app`] with a mouse and the fingers 1 and 2 to hover and press with.
+pub fn pointers_app() -> App {
+    let mut app = wheel_app();
+    // Picking sends `Over` and `Out` only for a pointer with a location.
+    let pointers = [PointerId::Mouse, PointerId::Touch(1), PointerId::Touch(2)];
+    for pointer in &pointers[1..] {
+        app.world_mut().spawn(*pointer);
+    }
+    app.update();
+    for pointer in pointers {
+        let delta = Vec2::ZERO;
+        app.world_mut()
+            .write_message(bevy::picking::pointer::PointerInput::new(
+                pointer,
+                pointer_location(),
+                PointerAction::Move { delta },
+            ));
+    }
+    app.update();
+    app
+}
+
 pub fn hover(app: &mut App, pointers: &[(PointerId, Entity)]) {
     app.world_mut().get_resource_mut::<FakeHover>().unwrap().0 = pointers.to_vec();
 }
