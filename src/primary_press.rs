@@ -10,7 +10,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::input_focus::InputFocus;
 use bevy::picking::PickingSystems;
 use bevy::picking::backend::HitData;
-use bevy::picking::events::{PointerState, pointer_events};
+use bevy::picking::events::{PointerButtonState, PointerState, pointer_events};
 use bevy::picking::hover::{
     HoverMap, PointerCaptureMap, PreviousHoverMap, update_interactions, update_is_directly_hovered,
     update_is_hovered,
@@ -34,6 +34,7 @@ impl Plugin for PrimaryPressPlugin {
         app.init_resource::<RejectedPress>()
             .init_resource::<Suspended>()
             .init_resource::<SetAside>()
+            .init_resource::<OutsidePresses>()
             .add_observer(reject_other_presses)
             .add_observer(drop_rejected_press)
             .add_observer(end_other_drags)
@@ -57,10 +58,12 @@ impl Plugin for PrimaryPressPlugin {
                         .after(update_interactions)
                         .before(pointer_events)
                         .run_if(resource_exists::<Messages<PointerInput>>),
-                    forget_outside_drags
+                    set_aside_outside_presses
+                        .after(suspend_press_reactions)
                         .before(pointer_events)
-                        .run_if(resource_exists::<PointerState>),
-                    (restore_press_reactions, put_hits_back).after(pointer_events),
+                        .run_if(resource_exists::<Messages<PointerInput>>),
+                    (restore_press_reactions, put_hits_back, put_presses_back)
+                        .after(pointer_events),
                 )
                     .in_set(PickingSystems::Hover),
             )
@@ -233,13 +236,23 @@ fn forget_thumb_holds(
     }
 }
 
+/// The presses and drags kept from picking while it sends its events.
+#[derive(Resource, Debug, Default)]
+struct OutsidePresses(Vec<(PointerId, PointerButton, PointerButtonState)>);
+
 // Bevy's drags take any pointer, so a press made before another pointer took the widget would
-// still move or end that pointer's drag. Ending it at `DragStart` is too late.
-fn forget_outside_drags(
-    mut pointers: ResMut<PointerState>,
+// still move or end that pointer's drag. Put it back afterwards: `is_rejected` reads it.
+fn set_aside_outside_presses(
+    mut inputs: MessageReader<PointerInput>,
+    pointers: Option<ResMut<PointerState>>,
     draggables: Query<(), Or<(With<SliderDragState>, With<ScrollbarDragState>)>>,
     parents: Query<&ChildOf>,
+    mut aside: ResMut<OutsidePresses>,
 ) {
+    let inputs: Vec<_> = inputs.read().collect();
+    let Some(mut pointers) = pointers else {
+        return;
+    };
     let draggable = |held: Entity| {
         std::iter::once(held)
             .chain(parents.iter_ancestors(held))
@@ -258,7 +271,16 @@ fn forget_outside_drags(
         .collect();
     let mut outside = Vec::new();
     for (&(pointer, button), state) in &pointers.pointer_buttons {
-        if button == PointerButton::Primary {
+        // Only a move or a release sends drag events; a press needs the record left in place.
+        if button == PointerButton::Primary
+            || !inputs.iter().any(|input| {
+                input.pointer_id == pointer
+                    && matches!(
+                        input.action,
+                        PointerAction::Move { .. } | PointerAction::Release(_)
+                    )
+            })
+        {
             continue;
         }
         for &held in state.pressing.keys() {
@@ -273,8 +295,38 @@ fn forget_outside_drags(
     }
     for (pointer, button, held) in outside {
         let state = pointers.get_mut(pointer, button);
-        state.pressing.remove(&held);
-        state.dragging.remove(&held);
+        let mut kept = PointerButtonState::default();
+        if let Some(press) = state.pressing.remove(&held) {
+            kept.pressing.insert(held, press);
+        }
+        if let Some(drag) = state.dragging.remove(&held) {
+            kept.dragging.insert(held, drag);
+        }
+        let let_go = inputs.iter().any(|input| {
+            input.pointer_id == pointer
+                && match input.action {
+                    PointerAction::Release(released) => released == button,
+                    PointerAction::Cancel => true,
+                    _ => false,
+                }
+        });
+        if !let_go {
+            aside.0.push((pointer, button, kept));
+        }
+    }
+}
+
+fn put_presses_back(mut aside: ResMut<OutsidePresses>, pointers: Option<ResMut<PointerState>>) {
+    if aside.0.is_empty() {
+        return;
+    }
+    let Some(mut pointers) = pointers else {
+        return;
+    };
+    for (pointer, button, kept) in aside.0.drain(..) {
+        let state = pointers.get_mut(pointer, button);
+        state.pressing.extend(kept.pressing);
+        state.dragging.extend(kept.dragging);
     }
 }
 
