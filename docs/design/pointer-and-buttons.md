@@ -183,5 +183,6 @@ for a primary press on a widget while another button is held on it, and another 
 starts to drag during a primary drag ends that drag. A button whose press another button ends looks
 released, and a primary press while another button is held does not look pressed, on a scroll
 thumb too. A list row and a scroll thumb stay held: another button's press or release leaves their
-pressed look. The `NumericStepper`'s [scrub handler](../modules/numeric_stepper.md#scrubbing) follows
-the same rule, and there the other button's press alone ends a primary scrub.
+pressed look. A secondary or middle button already down on a slider or scroll thumb when another
+pointer takes it moves and ends nothing of that pointer's drag. The `NumericStepper`'s
+[scrub handler](../modules/numeric_stepper.md#scrubbing) follows the same rule, and there the other button's press alone ends a primary scrub.

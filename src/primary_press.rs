@@ -57,6 +57,9 @@ impl Plugin for PrimaryPressPlugin {
                         .after(update_interactions)
                         .before(pointer_events)
                         .run_if(resource_exists::<Messages<PointerInput>>),
+                    forget_outside_drags
+                        .before(pointer_events)
+                        .run_if(resource_exists::<PointerState>),
                     (restore_press_reactions, put_hits_back).after(pointer_events),
                 )
                     .in_set(PickingSystems::Hover),
@@ -227,6 +230,51 @@ fn forget_thumb_holds(
                 commands.entity(thumb).try_remove::<ThumbHold>();
             }
         }
+    }
+}
+
+// Bevy's drags take any pointer, so a press made before another pointer took the widget would
+// still move or end that pointer's drag. Ending it at `DragStart` is too late.
+fn forget_outside_drags(
+    mut pointers: ResMut<PointerState>,
+    draggables: Query<(), Or<(With<SliderDragState>, With<ScrollbarDragState>)>>,
+    parents: Query<&ChildOf>,
+) {
+    let draggable = |held: Entity| {
+        std::iter::once(held)
+            .chain(parents.iter_ancestors(held))
+            .find(|&node| draggables.contains(node))
+    };
+    let taken: Vec<(PointerId, Entity)> = pointers
+        .pointer_buttons
+        .iter()
+        .filter(|((_, button), _)| *button == PointerButton::Primary)
+        .flat_map(|(&(pointer, _), state)| {
+            state
+                .pressing
+                .keys()
+                .filter_map(move |&held| Some((pointer, draggable(held)?)))
+        })
+        .collect();
+    let mut outside = Vec::new();
+    for (&(pointer, button), state) in &pointers.pointer_buttons {
+        if button == PointerButton::Primary {
+            continue;
+        }
+        for &held in state.pressing.keys() {
+            if let Some(widget) = draggable(held)
+                && taken
+                    .iter()
+                    .any(|&(other, taken)| other != pointer && taken == widget)
+            {
+                outside.push((pointer, button, held));
+            }
+        }
+    }
+    for (pointer, button, held) in outside {
+        let state = pointers.get_mut(pointer, button);
+        state.pressing.remove(&held);
+        state.dragging.remove(&held);
     }
 }
 
