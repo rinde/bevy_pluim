@@ -1,9 +1,10 @@
 //! `slider` tests.
 
-use crate::helpers::{background, headless_app, is_hovered, lay_out, real_input, wheel_app};
+use crate::helpers::{background, headless_app, hover, is_hovered, lay_out, real_input, wheel_app};
 use bevy::a11y::AccessibilityNode;
 use bevy::input::touch::{TouchInput, TouchPhase};
 use bevy::input_focus::InputFocus;
+use bevy::picking::events::{PointerEnter, PointerLeave, PointerOut, PointerOver};
 use bevy::picking::pointer::{PointerAction, PointerButton, PointerId};
 use bevy::prelude::*;
 use bevy::ui::{InteractionDisabled, Pressed};
@@ -916,6 +917,65 @@ fn a_second_pointer_changes_nothing_on_a_held_slider() {
             }
         }
     }
+}
+
+#[derive(Resource, Default)]
+struct Hovers(Vec<&'static str>);
+
+fn take_hovers(app: &mut App) -> Vec<&'static str> {
+    std::mem::take(&mut app.world_mut().get_resource_mut::<Hovers>().unwrap().0)
+}
+
+#[test]
+fn a_mouse_that_jumps_onto_a_held_slider_and_presses_is_over_it_a_frame_later() {
+    let press = PointerAction::Press(PointerButton::Primary);
+    let release = PointerAction::Release(PointerButton::Primary);
+    let rest = PointerAction::Move { delta: Vec2::ZERO };
+    // What the mouse does in the frames after its press, before it rests.
+    for then in [&[][..], &[press][..], &[release][..]] {
+        let (mut app, slider, _) = pointed_slider();
+        app.init_resource::<Hovers>();
+        app.world_mut()
+            .entity_mut(slider)
+            .observe(|_: On<PointerOver>, mut seen: ResMut<Hovers>| seen.0.push("over"))
+            .observe(|_: On<PointerEnter>, mut seen: ResMut<Hovers>| seen.0.push("enter"))
+            .observe(|_: On<PointerOut>, mut seen: ResMut<Hovers>| seen.0.push("out"))
+            .observe(|_: On<PointerLeave>, mut seen: ResMut<Hovers>| seen.0.push("leave"));
+        pointer_input(&mut app, PointerId::Touch(7), slider, 0.0, press);
+        take_hovers(&mut app);
+
+        let mouse = PointerId::Mouse;
+        pointer_input(&mut app, mouse, slider, 20.0, press);
+        for &action in then {
+            pointer_input(&mut app, mouse, slider, 20.0, action);
+        }
+        assert!(take_hovers(&mut app).is_empty(), "{then:?}");
+        pointer_input(&mut app, mouse, slider, 20.0, rest);
+        assert_eq!(take_hovers(&mut app), ["enter", "over"], "{then:?}");
+        pointer_input(&mut app, mouse, slider, 20.0, rest);
+        assert!(take_hovers(&mut app).is_empty(), "{then:?}");
+        hover(&mut app, &[]);
+        app.update();
+        assert_eq!(take_hovers(&mut app), ["out", "leave"], "{then:?}");
+    }
+}
+
+#[test]
+fn a_mouse_that_only_crosses_a_held_slider_with_a_press_is_never_over_nor_out() {
+    let (mut app, slider, _) = pointed_slider();
+    app.init_resource::<Hovers>();
+    app.world_mut()
+        .entity_mut(slider)
+        .observe(|_: On<PointerOver>, mut seen: ResMut<Hovers>| seen.0.push("over"))
+        .observe(|_: On<PointerOut>, mut seen: ResMut<Hovers>| seen.0.push("out"));
+    let press = PointerAction::Press(PointerButton::Primary);
+    pointer_input(&mut app, PointerId::Touch(7), slider, 0.0, press);
+    take_hovers(&mut app);
+
+    pointer_input(&mut app, PointerId::Mouse, slider, 20.0, press);
+    hover(&mut app, &[]);
+    app.update();
+    assert!(take_hovers(&mut app).is_empty());
 }
 
 #[test]

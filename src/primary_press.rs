@@ -58,6 +58,10 @@ impl Plugin for PrimaryPressPlugin {
                         .after(update_interactions)
                         .before(pointer_events)
                         .run_if(resource_exists::<Messages<PointerInput>>),
+                    // Before `HidesHits` fills the list again.
+                    hold_back_unseen
+                        .after(update_interactions)
+                        .before(HidesHits),
                     set_aside_outside_presses
                         .after(suspend_press_reactions)
                         .before(pointer_events)
@@ -93,10 +97,14 @@ pub(crate) trait Holder: Component {
     fn pointer(&self) -> PointerId;
 }
 
-/// The hits kept from picking while it sends its events: the pointer, whether from the previous
-/// hover map, and the hit.
+/// The hits kept from picking while it sends its events.
 #[derive(Resource, Default)]
-pub(crate) struct SetAside(Vec<(PointerId, bool, Entity, HitData)>);
+pub(crate) struct SetAside {
+    /// The pointer, whether from the previous hover map, and the hit.
+    hits: Vec<(PointerId, bool, Entity, HitData)>,
+    /// The hits held back before picking could send `Over` for them.
+    unseen: Vec<(PointerId, Entity)>,
+}
 
 impl SetAside {
     /// Keeps a hit of the current hover map that the caller removed, and the previous map's,
@@ -108,14 +116,34 @@ impl SetAside {
         data: HitData,
         previous: &mut PreviousHoverMap,
     ) {
-        self.0.push((pointer, false, hit, data));
+        self.hits.push((pointer, false, hit, data));
         // Or picking sends `Out` for a hit the pointer rests on.
-        if let Some(data) = previous
-            .get_mut(&pointer)
-            .and_then(|hits| hits.remove(&hit))
-        {
-            self.0.push((pointer, true, hit, data));
+        if !self.take_previous(pointer, hit, previous) {
+            self.unseen.push((pointer, hit));
         }
+    }
+
+    fn take_previous(
+        &mut self,
+        pointer: PointerId,
+        hit: Entity,
+        previous: &mut PreviousHoverMap,
+    ) -> bool {
+        let data = previous
+            .get_mut(&pointer)
+            .and_then(|hits| hits.remove(&hit));
+        data.map(|data| self.hits.push((pointer, true, hit, data)))
+            .is_some()
+    }
+}
+
+// The hover map has moved on to the previous one, so picking would take these hits for seen.
+fn hold_back_unseen(mut aside: ResMut<SetAside>, previous: Option<ResMut<PreviousHoverMap>>) {
+    let Some(mut previous) = previous else {
+        return;
+    };
+    for (pointer, hit) in std::mem::take(&mut aside.unseen) {
+        aside.take_previous(pointer, hit, &mut previous);
     }
 }
 
@@ -146,15 +174,21 @@ pub(crate) fn set_aside_other_pointers<H: Holder, F: QueryFilter + 'static>(
                     && (hit == widget || parents.iter_ancestors(hit).any(|a| a == widget))
             })
         };
-        // A release is sent to what the pointer was over the frame before.
-        for (from_previous, map) in [(false, &mut **hover_map), (true, &mut **previous)] {
-            let Some(hits) = map.get_mut(&pointer) else {
-                continue;
-            };
+        if let Some(hits) = hover_map.get_mut(&pointer) {
             hits.retain(|&hit, data| {
                 let keep = !on_held(hit);
                 if !keep {
-                    aside.0.push((pointer, from_previous, hit, data.clone()));
+                    aside.hold_back(pointer, hit, data.clone(), &mut previous);
+                }
+                keep
+            });
+        }
+        // A release is sent to what the pointer was over the frame before.
+        if let Some(hits) = previous.get_mut(&pointer) {
+            hits.retain(|&hit, data| {
+                let keep = !on_held(hit);
+                if !keep {
+                    aside.hits.push((pointer, true, hit, data.clone()));
                 }
                 keep
             });
@@ -168,13 +202,13 @@ fn put_hits_back(
     hover_map: Option<ResMut<HoverMap>>,
     previous: Option<ResMut<PreviousHoverMap>>,
 ) {
-    if aside.0.is_empty() {
+    if aside.hits.is_empty() {
         return;
     }
     let (Some(mut hover_map), Some(mut previous)) = (hover_map, previous) else {
         return;
     };
-    for (pointer, from_previous, hit, data) in aside.0.drain(..) {
+    for (pointer, from_previous, hit, data) in aside.hits.drain(..) {
         let map = if from_previous {
             &mut **previous
         } else {
