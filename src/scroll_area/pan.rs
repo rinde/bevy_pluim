@@ -18,7 +18,7 @@ use bevy::ui_widgets::Scrollbar;
 
 use super::{max_scroll, scroll_by};
 use crate::text_field::TextScroller;
-use crate::{DRAG_THRESHOLD, MouseEvent, MouseKind, end_press};
+use crate::{DRAG_THRESHOLD, MouseEvent, MouseKind, end_press, end_press_on};
 
 /// Where each finger's last press began and whether it became a pan.
 ///
@@ -46,26 +46,47 @@ impl TouchPans {
     /// Takes over the finger's press, as a long press on `target` does: its drag pans nothing,
     /// its lift is no tap, and the press ends on every node under the finger.
     ///
-    /// A widget around `target` loses the press but keeps its value; one the finger only reached
-    /// through another node gets a [`DragTaken`].
+    /// Each [`OwnsTouchDrag`] widget under the finger gets a [`DragTaken`], unless `keeps` says
+    /// that it keeps its drag, and with it its own press.
     pub(crate) fn claim(
         &mut self,
         commands: &mut Commands,
         pointer: PointerId,
         target: Entity,
         parent_of: impl Fn(Entity) -> Option<Entity>,
+        keeps: impl Fn(Entity) -> bool,
     ) {
         let pan = self.pans.entry(pointer).or_default();
         pan.claimed = true;
-        end_press(commands, pointer, target, Entity::PLACEHOLDER, &parent_of);
-        pan.end_presses(commands, pointer, &parent_of);
-        for offer in pan.offers(pointer) {
-            let around = std::iter::successors(Some(target), |&node| parent_of(node))
-                .any(|node| node == offer.entity);
-            if !around {
-                commands.trigger(offer);
+        let starts = pan.pressed.iter().filter_map(|&node| {
+            match pan.own_drags.iter().find(|own| own.node == node) {
+                Some(own) if !keeps(own.widget) => parent_of(own.widget),
+                _ => Some(node),
+            }
+        });
+        for start in std::iter::once(target).chain(starts) {
+            for node in std::iter::successors(Some(start), |&node| parent_of(node)) {
+                // A widget ends its own press on `DragTaken`, or keeps it.
+                if !pan.own_drags.iter().any(|own| own.widget == node) {
+                    end_press_on(commands, pointer, node);
+                }
             }
         }
+        let offers: Vec<_> = pan
+            .offers(pointer)
+            .filter(|offer| !keeps(offer.entity))
+            .collect();
+        for offer in offers {
+            pan.dropped.push(offer.entity);
+            commands.trigger(offer);
+        }
+    }
+
+    /// Whether the finger's last press took the drag of the [`OwnsTouchDrag`] `widget`.
+    pub(crate) fn took(&self, pointer: PointerId, widget: Entity) -> bool {
+        self.pans
+            .get(&pointer)
+            .is_some_and(|pan| pan.dropped.contains(&widget))
     }
 }
 
@@ -102,6 +123,8 @@ struct Pan {
     under: Vec<UnderFinger>,
     /// The nodes under the finger when it went down that belong to an [`OwnsTouchDrag`] widget.
     own_drags: Vec<OwnDragNode>,
+    /// The widgets whose drag was taken from the finger.
+    dropped: Vec<Entity>,
     target: PanTarget,
     /// The press may still reach further nodes; one press sends each its own event.
     pressing: bool,
@@ -396,6 +419,8 @@ pub(super) fn pan_with_finger(
                 let starts = distance.length() > DRAG_THRESHOLD;
                 // A finger that stopped a fling is no tap, so even its wobble drags nothing.
                 if starts || pan.caught().is_some() {
+                    pan.dropped
+                        .extend(pan.own_drags.iter().map(|own| own.widget));
                     taken.extend(pan.offers(event.pointer));
                 }
                 if !starts {
@@ -538,6 +563,8 @@ pub(crate) struct OwnsTouchDrag;
 
 /// A pan or a long press took the finger from an [`OwnsTouchDrag`] widget: unless another
 /// finger holds it, the widget ends the press from `node` and goes back to its value from before.
+///
+/// A tooltip's long press takes none from a widget that is, is in or is around its node.
 #[derive(EntityEvent, Debug, Copy, Clone)]
 pub(crate) struct DragTaken {
     pub(crate) entity: Entity,
@@ -663,7 +690,7 @@ pub(super) fn catch_flings(
 ) {
     let TouchPans { pans, on_fling, .. } = &mut *pans;
     for pointer in on_fling.drain(..) {
-        let Some(pan) = pans.get(&pointer) else {
+        let Some(pan) = pans.get_mut(&pointer) else {
             continue;
         };
         // A bar seen through the panned area stops nothing of its own.
@@ -672,12 +699,14 @@ pub(super) fn catch_flings(
                 commands.entity(area).try_remove::<Fling>();
             }
         }
-        let Some(caught) = pan.caught() else {
+        let Some(caught) = pan.caught().map(<[Entity]>::to_vec) else {
             continue;
         };
-        for &area in caught {
+        for area in caught {
             commands.entity(area).try_remove::<Fling>();
         }
+        pan.dropped
+            .extend(pan.own_drags.iter().map(|own| own.widget));
         for offer in pan.offers(pointer) {
             commands.trigger(offer);
         }

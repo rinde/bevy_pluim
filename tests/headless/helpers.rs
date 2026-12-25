@@ -13,6 +13,7 @@ use bevy::camera::NormalizedRenderTarget;
 use bevy::camera::visibility::VisibilityPlugin;
 use bevy::ecs::system::RunSystemOnce;
 use bevy::input::InputPlugin;
+use bevy::input::touch::{TouchInput, TouchPhase};
 use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::mesh::MeshPlugin;
 use bevy::picking::DefaultPickingPlugins;
@@ -22,11 +23,11 @@ use bevy::picking::events::{
     PointerState,
 };
 use bevy::picking::hover::Hovered;
-use bevy::picking::pointer::{Location, PointerButton, PointerId};
+use bevy::picking::pointer::{Location, PointerAction, PointerButton, PointerId};
 use bevy::prelude::*;
 use bevy::reflect::structs::Struct;
 use bevy::ui::{ComputedNode, ComputedUiRenderTargetInfo, Selected};
-use bevy::ui_widgets::{Activate, Button};
+use bevy::ui_widgets::{Activate, Button, Scrollbar, ScrollbarThumb, SliderDragState, SliderValue};
 use bevy::window::{PrimaryWindow, Window, WindowPlugin};
 use bevy_pluim::UiRoot;
 use bevy_pluim::WidgetsPlugin;
@@ -41,11 +42,13 @@ use bevy_pluim::icon_button::{IconButton, IconButtonSize};
 use bevy_pluim::list::{ItemView, ItemViewSpawner, List};
 use bevy_pluim::numeric_stepper::{NumericStepper, Value};
 use bevy_pluim::push_button::PushButton;
+use bevy_pluim::scroll_area::ScrollArea;
 use bevy_pluim::segmented_control::{Segment, SegmentIndicator, SegmentedControl};
 use bevy_pluim::select::{
     Item, ItemOf, ItemValues, ItemsRef, Selection, SelectionBuilder, SelectionBuilderWithValue,
     SelectionParam,
 };
+use bevy_pluim::slider::{Slider, SliderRefs};
 use bevy_pluim::stack::{Stack, StackChildSpawner, StackItem};
 use bevy_pluim::tab_bar::{TabBar, TabBarTab};
 use bevy_pluim::theme::Theme;
@@ -1408,7 +1411,7 @@ pub fn real_input(
     pointer: PointerId,
     target: Entity,
     at: Vec2,
-    action: bevy::picking::pointer::PointerAction,
+    action: PointerAction,
 ) {
     hover(app, &[(pointer, target)]);
     let mut location = pointer_location();
@@ -1561,4 +1564,135 @@ pub fn check_naming_a_combo(app: &mut App, combo: Entity, button: Entity) {
         .remove::<AccessibleLabel>();
     app.update();
     assert_eq!(label_of(app, button), None);
+}
+
+/// One frame of a real finger over the nodes in `under`, front to back.
+pub fn finger(app: &mut App, under: &[Entity], at: Vec2, phase: TouchPhase, action: PointerAction) {
+    numbered_finger(app, 1, under, at, phase, action);
+}
+
+pub fn numbered_finger(
+    app: &mut App,
+    id: u64,
+    under: &[Entity],
+    at: Vec2,
+    phase: TouchPhase,
+    action: PointerAction,
+) {
+    let pointer = PointerId::Touch(id);
+    app.world_mut().write_message(TouchInput {
+        phase,
+        position: at,
+        window: Entity::PLACEHOLDER,
+        force: None,
+        id,
+    });
+    let under: Vec<_> = under.iter().map(|&entity| (pointer, entity)).collect();
+    hover(app, &under);
+    let mut location = pointer_location();
+    location.position = at;
+    app.world_mut()
+        .write_message(bevy::picking::pointer::PointerInput::new(
+            pointer, location, action,
+        ));
+    app.update();
+}
+
+pub fn finger_down(app: &mut App, under: &[Entity], at: Vec2) {
+    let press = PointerAction::Press(PointerButton::Primary);
+    finger(app, under, at, TouchPhase::Started, press);
+}
+
+pub fn finger_moves(app: &mut App, under: &[Entity], from: Vec2, to: Vec2) {
+    let action = PointerAction::Move { delta: to - from };
+    finger(app, under, to, TouchPhase::Moved, action);
+}
+
+pub fn finger_up(app: &mut App, under: &[Entity], at: Vec2) {
+    let release = PointerAction::Release(PointerButton::Primary);
+    finger(app, under, at, TouchPhase::Ended, release);
+}
+
+/// [`wheel_app`] where a frame lasts a tenth of a second, so seven held frames are a long press.
+pub fn long_press_app() -> App {
+    let mut app = wheel_app();
+    app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+        std::time::Duration::from_millis(100),
+    ));
+    app
+}
+
+pub fn hold_still(app: &mut App) {
+    for _ in 0..7 {
+        app.update();
+    }
+}
+
+/// A slider at 0 of 10, 200 px wide and centered on the origin, that applies its own changes.
+pub fn touch_slider(app: &mut App, extra: impl Bundle) -> (Entity, Entity) {
+    let slider = app
+        .world_mut()
+        .spawn((Slider::new(0.0, 0.0, 10.0).unwrap(), extra))
+        .observe(bevy::ui_widgets::slider_self_update)
+        .id();
+    app.update();
+    let thumb = app.world().get::<SliderRefs>(slider).unwrap().thumb();
+    lay_out(app, slider, Vec2::new(200.0, 20.0), Vec2::ZERO);
+    (slider, thumb)
+}
+
+pub fn value_of_slider(app: &App, slider: Entity) -> f32 {
+    app.world().get::<SliderValue>(slider).unwrap().0
+}
+
+pub fn is_dragged(app: &App, slider: Entity) -> bool {
+    app.world().get::<SliderDragState>(slider).unwrap().dragging
+}
+
+pub fn thumb_of(app: &App, bar: Entity) -> Entity {
+    let world = app.world();
+    world
+        .get::<Children>(bar)
+        .unwrap()
+        .iter()
+        .find(|child| world.get::<ScrollbarThumb>(*child).is_some())
+        .unwrap()
+}
+
+/// The vertical bar of an area in an area of its own, its thumb, its contents at 100 of 300 and the area.
+pub fn bar_behind(app: &mut App) -> (Entity, Entity, Entity, Entity) {
+    let root = app.world_mut().spawn(Node::default()).id();
+    let owner = app
+        .world_mut()
+        .spawn((
+            Node::default(),
+            ScrollArea::bundle(|_: &mut ChildSpawner| {}, true, false),
+            ChildOf(root),
+        ))
+        .id();
+    app.update();
+    let (bar, contents) = app
+        .world_mut()
+        .query::<(Entity, &Scrollbar, &ChildOf)>()
+        .iter(app.world())
+        .find(|(_, _, parent)| parent.parent() == owner)
+        .map(|(entity, bar, _)| (entity, bar.target))
+        .unwrap();
+    let thumb = thumb_of(app, bar);
+    lay_out(app, bar, Vec2::new(10.0, 100.0), Vec2::ZERO);
+    lay_out(
+        app,
+        contents,
+        Vec2::new(100.0, 100.0),
+        Vec2::new(100.0, 400.0),
+    );
+    app.world_mut()
+        .get_mut::<ScrollPosition>(contents)
+        .unwrap()
+        .y = 100.0;
+    (bar, thumb, contents, owner)
+}
+
+pub fn scroll_of(app: &App, area: Entity) -> Vec2 {
+    app.world().get::<ScrollPosition>(area).unwrap().0
 }

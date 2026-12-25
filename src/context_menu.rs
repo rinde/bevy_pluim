@@ -384,9 +384,14 @@ fn open_on_long_press(
     let Some(found) = contexts.at(under.target).filter(|_| !pans.panned(pointer)) else {
         return;
     };
-    pans.claim(&mut commands, pointer, under.target, |child| {
-        contexts.parents.get(child).ok().map(ChildOf::parent)
-    });
+    // A menu takes every drag: no value may change behind it.
+    pans.claim(
+        &mut commands,
+        pointer,
+        under.target,
+        |child| contexts.parents.get(child).ok().map(ChildOf::parent),
+        |_| false,
+    );
     let opening = Opening {
         found,
         item: rows.item_at(under.target),

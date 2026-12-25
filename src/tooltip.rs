@@ -421,9 +421,16 @@ fn update_tooltips(
                 commands.entity(entity).insert(TooltipRef(popup));
                 if let Some(touch) = clock.touch.filter(|_| touched) {
                     commands.entity(popup).insert(TouchPopup);
-                    pans.claim(&mut commands, touch.pointer, touch.target, |child| {
-                        parents.get(child).ok().map(ChildOf::parent)
-                    });
+                    let within = |node, outer| {
+                        node == outer || parents.iter_ancestors(node).any(|a| a == outer)
+                    };
+                    pans.claim(
+                        &mut commands,
+                        touch.pointer,
+                        touch.target,
+                        |child| parents.get(child).ok().map(ChildOf::parent),
+                        |widget| within(widget, entity) || within(entity, widget),
+                    );
                 }
             }
             (true, Some(TooltipRef(popup))) => {
