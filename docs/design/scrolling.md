@@ -86,9 +86,9 @@ fling, the pan takes the press from it (`DragTaken`): a slider and a stepper dro
 back to the value they had at the press, with a `ValueChange` (the slider's final), unless another
 finger holds them or the slider is disabled. A scroll bar drops its thumb drag and puts its
 target back where it was at the press, along its own axis; while another finger holds its thumb, its track takes no press at all.
-A context menu's long press sends `DragTaken` to every one of them under the finger, a
-tooltip's only to those that are not, not in and not around its node. A taken drag stays taken
-until the lift: Bevy starts a drag at the finger's first movement, which can come after the
+A context menu's long press sends `DragTaken` to every slider, stepper and scroll bar under the
+finger, a tooltip's only to those that are not, not in and not around its node. A taken drag
+stays taken until the lift: Bevy starts a drag at the finger's first movement, which can come after the
 `DragTaken`, so `primary_press.rs` ends that drag at once. Until then they behave as ever, so a tap reaches them, and a slider's track press jumps and a
 scroll bar's pages before a pan undoes it. A press that moves more than
 `DRAG_THRESHOLD` becomes a pan and ends there: the buttons under the finger, inside the area or not, lose `Pressed`, a
