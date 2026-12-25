@@ -796,7 +796,8 @@ pub(crate) struct PansAround<'w, 's> {
 }
 
 impl PansAround<'_, '_> {
-    /// Whether a pan from `entity` goes to an area, which then has somewhere to scroll. A text that overflows is for the caller to check.
+    /// Whether a pan from `entity` goes to an area, which then has somewhere to scroll. A text
+    /// that overflows is for the caller to check.
     pub(crate) fn scrolls(&self, entity: Entity) -> bool {
         matches!(self.target(entity, |_| false), PanTarget::Area(_))
     }
