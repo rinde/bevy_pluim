@@ -86,7 +86,7 @@ A mouse press acts at once. A field with no area around it that has something to
 - In `bsn!`: `max_characters: {Some(6)}`, `filter: {Some::<fn(char) -> bool>(|c| c.is_ascii_digit())}`.
 - `filter` is not reflected.
 - An IME composition is checked only when it commits: until then its preedit text shows and replaces a selection, with a `TextFieldChange` for the removal. A refused commit puts the text and selection back, with another `TextFieldChange`. A composition that ends without a commit, canceled in the input method say, leaves the selection removed, as in GTK and Qt fields; Escape restores the text from focus. Edits queued in the same frame ahead of a composition are not in the remembered selection, and a refused commit drops them.
-- An IME commit of nothing but control characters, `'\n'` apart, is dropped and ends the composition as a cancel does. winit 0.30.13's X11 backend sends one (`"\u{1b}"`, `"\u{8}"`) for a key pressed while it still believes it is composing (seen with ibus). A commit that holds other text as well goes in whole.
+- An IME commit of nothing but control characters, `'\n'` apart, is dropped and ends the composition as a cancel does. winit 0.30.13's X11 backend sends one (`"\u{1b}"`, `"\u{8}"`) for a key pressed while it still believes it is composing, as after [ibus 1.5.29 leaves a composition open](#edge-cases). A commit that holds other text as well goes in whole.
 - An IME commit goes in as typing does (`TextEdit::Insert`), so the maximum is counted without the selection it replaces. `keep_selection_from_refused_commits` rewrites Bevy's `ImeCommit` for this, which does not.
 
 ## Leading icon
@@ -109,6 +109,7 @@ A mouse press acts at once. A field with no area around it that has something to
 
 - It needs `TextInputPlugin` and `PointerFocusPlugin` from `UiWidgetsPlugins`; `WidgetsPlugin` does not add them. It adds `ScrollbarPlugin`, which the scroll bar needs.
 - No on-screen keyboard: Bevy has no API for it.
+- With ibus 1.5.29 (Ubuntu 24.04's) over XIM on X11, emptying a composition with Backspace or canceling it with Escape sends the app no `Ime` event, so the field keeps showing the preedit and cannot tell. ibus's XIM server drops the daemon's "hide preedit"; 1.5.30 handles it. On 1.5.29, starting `ibus-daemon` with `IBUS_ENABLE_SYNC_MODE=0` in its environment avoids it.
 - Caret placement by tap is untested; it is left to Bevy's `EditableText`.
 
 ## Tests
