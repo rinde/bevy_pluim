@@ -1,6 +1,6 @@
 //! A scroll bar's answer to a scroll area in front taking a finger's drag.
 
-use bevy::picking::hover::HoverMap;
+use bevy::picking::hover::{HoverMap, PreviousHoverMap};
 use bevy::picking::pointer::{PointerAction, PointerButton, PointerId, PointerInput};
 use bevy::prelude::*;
 use bevy::ui::Pressed;
@@ -28,7 +28,8 @@ const fn offset_along(position: Vec2, orientation: ControlOrientation) -> f32 {
 // Read before the press is sent: a track press pages at once.
 pub(super) fn remember_bar_presses(
     mut inputs: MessageReader<PointerInput>,
-    mut hover_map: Option<ResMut<HoverMap>>,
+    hover_map: Option<ResMut<HoverMap>>,
+    previous: Option<ResMut<PreviousHoverMap>>,
     parents: Query<&ChildOf>,
     bars: Query<(&Scrollbar, Option<&Children>, Option<&BeforeBarPress>), With<ScrollBar>>,
     thumbs: Query<(&ScrollbarDragState, Has<Pressed>)>,
@@ -36,14 +37,14 @@ pub(super) fn remember_bar_presses(
     mut aside: ResMut<SetAside>,
     mut commands: Commands,
 ) {
+    let (Some(mut hover_map), Some(mut previous)) = (hover_map, previous) else {
+        return;
+    };
     for input in inputs.read() {
         if !matches!(input.action, PointerAction::Press(PointerButton::Primary)) {
             continue;
         }
-        let Some(hits) = hover_map
-            .as_mut()
-            .and_then(|map| map.get_mut(&input.pointer_id))
-        else {
+        let Some(hits) = hover_map.get_mut(&input.pointer_id) else {
             continue;
         };
         hits.retain(|&hit, data| {
@@ -69,7 +70,7 @@ pub(super) fn remember_bar_presses(
                 // Or the press pages under the held thumb.
                 let keep = on_thumb || holder.pointer == input.pointer_id;
                 if !keep {
-                    aside.hold_back(input.pointer_id, hit, data.clone());
+                    aside.hold_back(input.pointer_id, hit, data.clone(), &mut previous);
                 }
                 return keep;
             }

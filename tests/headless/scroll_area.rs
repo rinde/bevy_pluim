@@ -2,9 +2,10 @@
 
 use crate::helpers::{
     background, bar_behind, finger_down, finger_moves, finger_up, give_width, headless_app, hold,
-    hold_still, hover, is_dragged, item_views, lay_out, numbered_finger, pointer_location, press,
-    press_key_on, press_with, real_input, release_with, scroll_of, selected_items, settle_frames,
-    tabs_of, thumb_of, tick, touch_slider, value_of_slider, views_of_list, wheel_app,
+    hold_still, hover, is_dragged, is_hovered, item_views, lay_out, numbered_finger,
+    pointer_location, press, press_key_on, press_with, real_input, release_with, scroll_of,
+    selected_items, settle_frames, tabs_of, thumb_of, tick, touch_slider, value_of_slider,
+    views_of_list, wheel_app,
 };
 use bevy::MinimalPlugins;
 use bevy::asset::AssetPlugin;
@@ -16,8 +17,10 @@ use bevy::input::touch::TouchPhase;
 use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::picking::DefaultPickingPlugins;
 use bevy::picking::backend::HitData;
-use bevy::picking::events::{Pointer, PointerClick, PointerDrag, PointerPress, PointerRelease};
-use bevy::picking::hover::PointerCaptureMap;
+use bevy::picking::events::{
+    Pointer, PointerClick, PointerDrag, PointerLeave, PointerOut, PointerPress, PointerRelease,
+};
+use bevy::picking::hover::{Hovered, PointerCaptureMap};
 use bevy::picking::pointer::{PointerAction, PointerButton, PointerId, PointerInput};
 use bevy::prelude::*;
 use bevy::sprite::BorderRect;
@@ -3394,4 +3397,44 @@ fn a_slider_taken_by_a_fling_catch_stays_taken_after_a_tooltips_long_press() {
         assert_eq!(value_of_slider(&app, slider).to_bits(), 0, "{case}");
         assert!(!is_dragged(&app, slider), "{case}");
     }
+}
+
+#[derive(Resource, Default)]
+struct LeftEvents(Vec<&'static str>);
+
+fn left(app: &App) -> &[&'static str] {
+    &app.world().get_resource::<LeftEvents>().unwrap().0
+}
+
+#[test]
+fn a_mouse_resting_on_the_track_of_a_held_bar_stays_on_it_through_a_press() {
+    let (mut app, _, _) = fling_app();
+    let (bar, thumb, contents, _) = bar_behind(&mut app);
+    app.init_resource::<LeftEvents>();
+    app.world_mut()
+        .entity_mut(bar)
+        .insert(Hovered(false))
+        .observe(|_: On<PointerOut>, mut left: ResMut<LeftEvents>| left.0.push("out"))
+        .observe(|_: On<PointerLeave>, mut left: ResMut<LeftEvents>| left.0.push("leave"));
+    let held = Vec2::new(0.0, 10.0);
+    finger_down(&mut app, &[thumb], Vec2::ZERO);
+    finger_moves(&mut app, &[thumb], Vec2::ZERO, held);
+
+    let mouse = PointerId::Mouse;
+    let at = Vec2::new(0.0, 40.0);
+    let rest = PointerAction::Move { delta: Vec2::ZERO };
+    real_input(&mut app, mouse, bar, at, rest);
+    app.update();
+    assert!(is_hovered(&app, bar));
+    let before = scroll_of(&app, contents).y;
+
+    let press = PointerAction::Press(PointerButton::Primary);
+    real_input(&mut app, mouse, bar, at, press);
+    assert_eq!(scroll_of(&app, contents).y, before);
+    assert!(left(&app).is_empty());
+    assert!(is_hovered(&app, bar));
+
+    hover(&mut app, &[]);
+    app.update();
+    assert_eq!(left(&app), ["out", "leave"]);
 }
