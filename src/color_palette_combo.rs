@@ -43,7 +43,7 @@ impl Plugin for ColorPaletteComboPlugin {
                     .pipe(theme_floats)
                     .run_if(resource_changed::<Theme>),
                 on_selection_change,
-                sync_edited_item_colors,
+                sync_item_colors,
                 sync_default_states,
             ),
         )
@@ -459,16 +459,19 @@ fn on_selection_change(
     }
 }
 
-/// Shows the edited color of a selected [`Item<Color>`] in the button's square.
-fn sync_edited_item_colors(
+/// Keeps the button's color square in step with the [`Item<Color>`]s of the selection.
+fn sync_item_colors(
     changed: ChangedItems<Color>,
+    mut removed: RemovedComponents<Item<Color>>,
     combos: Query<(Entity, &ColorPaletteComboRefs), With<ColorPaletteCombo>>,
     buttons: Query<&ColorPushButton>,
     selections: SelectionParam,
     items: Query<&Item<Color>>,
     mut commands: Commands,
 ) {
-    if changed.iter().next().is_none() {
+    // Drain the reader, or an old removal keeps every later frame busy.
+    let lost = removed.read().count();
+    if lost == 0 && changed.iter().next().is_none() {
         return;
     }
     for (combo, refs) in &combos {
