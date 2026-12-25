@@ -3,12 +3,13 @@
 use crate::helpers::{
     CreatedViews, Drawn, NodeWrites, RowButton, RowText, accessible_label,
     assert_views_follow_item_order, background, children_of, click_and_release, click_row,
-    click_with, despawns_the_source_of_a_widget, headless_app, hold_key_on, hover_and_toggle_theme,
-    item_label, item_views, items_of, label_of, mislabel, node_writes, pointer_location,
-    pointer_over_or_out, points_a_live_selection_at_items_that_are_gone, press, press_key_on,
-    press_with, record_node_writes, release_with, rename, reset_accessibility_node, row_text,
-    selected_colors, selected_items, selection_labels, settle, settle_frames, spawn_drawn,
-    spawn_item_source, spawn_palette, spawn_row, toggle_theme, views_of_list,
+    click_with, despawns_the_source_of_a_widget, headless_app, hold_key_on, hover,
+    hover_and_toggle_theme, item_label, item_views, items_of, label_of, mislabel, node_writes,
+    pointer_location, pointer_over_or_out, points_a_live_selection_at_items_that_are_gone, press,
+    press_key_on, press_with, real_input, record_node_writes, release_with, rename,
+    reset_accessibility_node, row_text, selected_colors, selected_items, selection_labels, settle,
+    settle_frames, spawn_drawn, spawn_item_source, spawn_palette, spawn_row, toggle_theme,
+    views_of_list, wheel_app,
 };
 use bevy::a11y::AccessibilityNode;
 use bevy::ecs::system::RunSystemOnce;
@@ -16,7 +17,7 @@ use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::picking::backend::HitData;
 use bevy::picking::events::{Pointer, PointerCancel, PointerDragEnd};
 use bevy::picking::hover::Hovered;
-use bevy::picking::pointer::{PointerButton, PointerId};
+use bevy::picking::pointer::{PointerAction, PointerButton, PointerId, PointerInput};
 use bevy::prelude::*;
 use bevy::ui::{InteractionDisabled, Pressed, Selected};
 use bevy::ui_widgets::{ActiveDescendant, ListBox, ListBoxMultiSelect, ListItem, ValueChange};
@@ -1879,6 +1880,47 @@ fn mouse_over_or_out(app: &mut App, view: Entity, target: Entity, over: bool) {
     // A custom view takes its hover look from this, which a whole frame here would reset.
     app.world_mut().entity_mut(view).insert(Hovered(over));
     app.world_mut().run_schedule(Update);
+}
+
+#[test]
+fn a_second_pointer_that_taps_a_held_row_neither_picks_nor_releases_it() {
+    let primary = PointerButton::Primary;
+    let finger = PointerId::Touch(1);
+    let second = PointerId::Touch(2);
+    let mut app = wheel_app();
+    let (_, views, _) = spawn_list(&mut app, Selection::builder().zero_or_more(), &["a", "b"]);
+    let row = views[1];
+    real_input(
+        &mut app,
+        finger,
+        row,
+        Vec2::ZERO,
+        PointerAction::Press(primary),
+    );
+    let held = background(&app, row);
+
+    for action in [
+        PointerAction::Press(primary),
+        PointerAction::Release(primary),
+    ] {
+        hover(&mut app, &[(finger, row), (second, row)]);
+        app.world_mut()
+            .write_message(PointerInput::new(second, pointer_location(), action));
+        app.update();
+    }
+
+    assert!(app.world().entity(row).contains::<Pressed>());
+    assert_eq!(background(&app, row), held);
+    assert!(!app.world().entity(row).contains::<Selected>());
+
+    real_input(
+        &mut app,
+        finger,
+        row,
+        Vec2::ZERO,
+        PointerAction::Release(primary),
+    );
+    assert!(app.world().entity(row).contains::<Selected>());
 }
 
 /// The background and border of a view, and the border of the square of a swatch.
