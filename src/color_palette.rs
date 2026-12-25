@@ -18,8 +18,7 @@ use crate::list::{
     order_item_views, sync_multi_select, sync_selected,
 };
 use crate::select::{
-    ChangedItems, ChangedRows, Item, Selection, SelectionParam, SelectionValue, StructureChanges,
-    items_change,
+    ChangedItems, ChangedRows, Item, Selection, SelectionParam, StructureChanges, items_change,
 };
 use crate::tailwind::color_name;
 use crate::theme::{Theme, one_or_all};
@@ -223,35 +222,18 @@ fn sync_swatches(
 /// Puts the edited color of an [`Item<Color>`] on its swatches.
 fn sync_item_colors(
     changed: ChangedItems<Color>,
-    items: Query<&Item<Color>>,
     palettes: Query<(), With<ColorPalette>>,
-    selections: SelectionParam,
-    views: Query<(Entity, &ItemView, &Hovered)>,
+    views: Query<(Entity, &ItemView)>,
     mut commands: Commands,
-    hover_lock: Res<HoverLock>,
 ) {
     let changed: HashSet<Entity> = changed.iter().map(|(item, _)| item).collect();
     if changed.is_empty() {
         return;
     }
-    for (view_id, view, hovered) in &views {
-        if !changed.contains(&view.item()) || !palettes.contains(view.list()) {
-            continue;
+    for (view_id, view) in &views {
+        if changed.contains(&view.item()) && palettes.contains(view.list()) {
+            commands.run_system_cached_with(restyle_swatch, view_id);
         }
-        let Ok(Item { data }) = items.get(view.item()) else {
-            continue;
-        };
-        let selected = selections
-            .get(view.list())
-            .is_some_and(|selection| selection.is_selected(view.item()));
-        commands.run_system_cached_with(
-            set_highlight,
-            (
-                view_id,
-                *data,
-                HoverState::of(selected, hover_lock.hovered(*hovered)),
-            ),
-        );
     }
 }
 
@@ -371,30 +353,15 @@ fn theme_items(
     list_id: In<Option<Entity>>,
     theme: Res<Theme>,
     mut color_palettes: Query<(Entity, Option<&Children>), With<ColorPalette>>,
-    selections: SelectionParam,
-    mut item_views: Query<(
-        &Children,
-        &ItemView,
-        &Hovered,
-        &mut Node,
-        &mut BackgroundColor,
-    )>,
+    mut item_views: Query<(&Children, &mut Node, &mut BackgroundColor), With<ItemView>>,
     mut color_item_views: Query<&mut Node, Without<ItemView>>,
-    color_items: Query<&Item<Color>>,
     mut commands: Commands,
-    hover_lock: Res<HoverLock>,
 ) {
-    let no_selection = SelectionValue::default();
-
-    for (color_palette_ref, children) in one_or_all(&mut color_palettes, list_id.0) {
+    for (_, children) in one_or_all(&mut color_palettes, list_id.0) {
         let Some(children) = children else { continue };
-        if (*children).is_empty() {
-            continue;
-        }
-        let selection = selections.get(color_palette_ref).unwrap_or(&no_selection);
 
         for item_view_id in children {
-            let Ok((children, view, hovered, mut outer_node, mut outer_background_color)) =
+            let Ok((children, mut outer_node, mut outer_background_color)) =
                 item_views.get_mut(*item_view_id)
             else {
                 continue;
@@ -418,42 +385,35 @@ fn theme_items(
             wanted.border_radius = BorderRadius::all(Val::Px(5.0));
             inner_node.set_if_neq(wanted);
 
-            let hover_state = HoverState::of(
-                selection.is_selected(view.item()),
-                hover_lock.hovered(*hovered),
-            );
-            let Ok(Item { data: item_color }) = color_items.get(view.item()) else {
-                continue;
-            };
-            commands
-                .run_system_cached_with(set_highlight, (*item_view_id, *item_color, hover_state));
+            commands.run_system_cached_with(restyle_swatch, *item_view_id);
         }
     }
 }
 
-/// Restyles the one `swatch` whose own [`InteractionDisabled`] came or went.
+/// Highlights `swatch` from its selection, hover and press.
 fn restyle_swatch(
     swatch: In<Entity>,
-    item_views: Query<(&ItemView, &Hovered)>,
-    palettes: Query<(), With<ColorPalette>>,
+    item_views: Query<(&ItemView, &Hovered, Has<InteractionDisabled>, Has<Pressed>)>,
+    palettes: Query<Has<InteractionDisabled>, With<ColorPalette>>,
     color_items: Query<&Item<Color>>,
     selections: SelectionParam,
     hover_lock: Res<HoverLock>,
     mut commands: Commands,
 ) {
-    let Ok((view, hovered)) = item_views.get(swatch.0) else {
+    let Ok((view, hovered, view_disabled, held)) = item_views.get(swatch.0) else {
         return;
     };
-    if !palettes.contains(view.list()) {
+    let Ok(palette_disabled) = palettes.get(view.list()) else {
         return;
-    }
+    };
     let Ok(Item { data: item_color }) = color_items.get(view.item()) else {
         return;
     };
     let selected = selections
         .get(view.list())
         .is_some_and(|selection| selection.is_selected(view.item()));
-    let hover_state = HoverState::of(selected, hover_lock.hovered(*hovered));
+    let held = held && !view_disabled && !palette_disabled;
+    let hover_state = HoverState::of(selected || held, hover_lock.hovered(*hovered));
     commands.run_system_cached_with(set_highlight, (swatch.0, *item_color, hover_state));
 }
 
@@ -461,10 +421,8 @@ fn on_selection_change(
     q: Query<Entity, Changed<Selection>>,
     selections: SelectionParam,
     color_palettes: Query<(Entity, Option<&Children>, Has<ListBoxMultiSelect>), With<ColorPalette>>,
-    item_views: Query<(&ItemView, &Hovered, Has<Selected>)>,
-    color_items: Query<&Item<Color>>,
+    item_views: Query<(&ItemView, Has<Selected>)>,
     mut commands: Commands,
-    hover_lock: Res<HoverLock>,
 ) {
     let changed: EntityHashSet = q.iter().collect();
     if changed.is_empty() {
@@ -480,7 +438,7 @@ fn on_selection_change(
         sync_multi_select(&mut commands, color_palette_ref, is_multi, selection);
 
         for item_view_id in children.map_or_default(RelationshipTarget::iter) {
-            let Ok((item_view, hovered, was_selected)) = item_views.get(item_view_id) else {
+            let Ok((item_view, was_selected)) = item_views.get(item_view_id) else {
                 continue;
             };
             sync_selected(
@@ -489,15 +447,7 @@ fn on_selection_change(
                 was_selected,
                 selection.is_selected(item_view.item()),
             );
-            let Ok(Item { data: item_color }) = color_items.get(item_view.item()) else {
-                continue;
-            };
-            let hover_state = HoverState::of(
-                selection.is_selected(item_view.item()),
-                hover_lock.hovered(*hovered),
-            );
-            commands
-                .run_system_cached_with(set_highlight, (item_view_id, *item_color, hover_state));
+            commands.run_system_cached_with(restyle_swatch, item_view_id);
         }
     }
 }
