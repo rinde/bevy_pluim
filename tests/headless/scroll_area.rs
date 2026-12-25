@@ -18,10 +18,13 @@ use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::picking::DefaultPickingPlugins;
 use bevy::picking::backend::HitData;
 use bevy::picking::events::{
-    Pointer, PointerClick, PointerDrag, PointerLeave, PointerOut, PointerPress, PointerRelease,
+    Pointer, PointerClick, PointerDrag, PointerEnter, PointerLeave, PointerOut, PointerOver,
+    PointerPress, PointerRelease,
 };
 use bevy::picking::hover::{Hovered, PointerCaptureMap};
-use bevy::picking::pointer::{PointerAction, PointerButton, PointerId, PointerInput};
+use bevy::picking::pointer::{
+    PointerAction, PointerButton, PointerId, PointerInput, PointerLocation,
+};
 use bevy::prelude::*;
 use bevy::sprite::BorderRect;
 use bevy::ui::{ComputedNode, FixedNode, InteractionDisabled, Pressed, UiGlobalTransform};
@@ -3573,4 +3576,63 @@ fn a_mouse_resting_on_the_track_of_a_held_bar_stays_on_it_through_a_press() {
     hover(&mut app, &[]);
     app.update();
     assert_eq!(left(&app), ["out", "leave"]);
+}
+
+#[test]
+fn a_mouse_that_jumps_onto_the_track_of_a_held_bar_is_over_it_a_frame_later() {
+    let (mut app, _, _) = fling_app();
+    let (bar, thumb, contents, _) = bar_behind(&mut app);
+    app.init_resource::<LeftEvents>();
+    app.world_mut()
+        .entity_mut(bar)
+        .observe(|_: On<PointerOver>, mut seen: ResMut<LeftEvents>| seen.0.push("over"))
+        .observe(|_: On<PointerEnter>, mut seen: ResMut<LeftEvents>| seen.0.push("enter"));
+    finger_down(&mut app, &[thumb], Vec2::ZERO);
+    finger_moves(&mut app, &[thumb], Vec2::ZERO, Vec2::new(0.0, 10.0));
+
+    let mouse = PointerId::Mouse;
+    let at = Vec2::new(0.0, 40.0);
+    let rest = PointerAction::Move { delta: Vec2::ZERO };
+    real_input(&mut app, mouse, contents, at, rest);
+    let mut location = pointer_location();
+    location.position = at;
+    app.world_mut()
+        .write_message(PointerInput::new(mouse, location, rest));
+    let press = PointerAction::Press(PointerButton::Primary);
+    real_input(&mut app, mouse, bar, at, press);
+    assert!(left(&app).is_empty());
+    app.update();
+    assert_eq!(left(&app), ["enter", "over"]);
+}
+
+#[test]
+fn a_held_scroll_thumb_stays_pressed_when_a_second_pointer_presses_it() {
+    let finger = PointerId::Touch(1);
+    for second in [PointerId::Touch(2), PointerId::Mouse] {
+        let (mut app, _, thumb, _) = pointed_bar();
+        // Picking sends a finger no `Over` without its pointer entity.
+        for id in [1, 2] {
+            app.world_mut().spawn((
+                PointerId::Touch(id),
+                PointerLocation::new(pointer_location()),
+            ));
+        }
+        app.update();
+        let press = PointerAction::Press(PointerButton::Primary);
+        let stay = PointerAction::Move { delta: Vec2::ZERO };
+        let input = |app: &mut App, under: &[PointerId], pointer, action| {
+            let under: Vec<_> = under.iter().map(|&under| (under, thumb)).collect();
+            hover(app, &under);
+            app.world_mut()
+                .write_message(PointerInput::new(pointer, pointer_location(), action));
+            app.update();
+        };
+        input(&mut app, &[finger], finger, press);
+        let held = background(&app, thumb);
+
+        input(&mut app, &[finger, second], second, press);
+        input(&mut app, &[finger, second], second, stay);
+        assert_eq!(background(&app, thumb), held, "{second:?}");
+        assert!(app.world().get::<Pressed>(thumb).is_some(), "{second:?}");
+    }
 }
