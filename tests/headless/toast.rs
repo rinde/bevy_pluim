@@ -1761,6 +1761,100 @@ fn a_way_back_kept_from_before_a_modal_passes_a_removed_button_of_another_toast(
     }
 }
 
+/// Two toasts, the first leading to the second one's action, the second one left leading to a
+/// button behind.
+fn toast_leading_to_another() -> (Dialog, (Entity, Entity), (Entity, Entity, Entity)) {
+    let mut d = dialog(0);
+    let opened = d.modal;
+    close_modal(&mut d, opened);
+    let (first, first_action, _) = answerable(&mut d);
+    let second = answerable(&mut d);
+    focus_on(&mut d.app, d.behind);
+    focus_on(&mut d.app, second.1);
+    let (modal, _, stops) = open_modal(&mut d.app, d.root, 1);
+    focus_on(&mut d.app, stops[0]);
+    focus_on(&mut d.app, first_action);
+    close_modal(&mut d, modal);
+    (d, (first, first_action), second)
+}
+
+#[test]
+fn toasts_whose_ways_back_would_name_each_other_still_lead_behind_them() {
+    for despawn in [false, true] {
+        let (mut d, (first, first_action), (second, second_action, _)) = toast_leading_to_another();
+        let (modal, _, stops) = open_modal(&mut d.app, d.root, 1);
+        focus_on(&mut d.app, stops[0]);
+        focus_on(&mut d.app, second_action);
+        close_modal(&mut d, modal);
+        if despawn {
+            d.app.world_mut().entity_mut(second).despawn();
+            settle(&mut d.app);
+        }
+        focus_on(&mut d.app, first_action);
+        activate(&mut d.app, first_action);
+        settle(&mut d.app);
+        assert!(!alive(&d.app, first));
+        if !despawn {
+            assert_eq!(focused(&d.app), Some(second_action));
+            activate(&mut d.app, second_action);
+            settle(&mut d.app);
+        }
+        assert_eq!(focused(&d.app), Some(d.behind), "despawn: {despawn}");
+    }
+}
+
+#[test]
+fn a_toast_that_goes_in_a_modal_of_a_toast_leading_to_it_passes_on_its_way_back() {
+    for despawn in [false, true] {
+        let (mut d, (first, first_action), (second, _, second_close)) = toast_leading_to_another();
+        let (modal, _, stops) = open_modal(&mut d.app, d.root, 1);
+        focus_on(&mut d.app, stops[0]);
+        focus_on(&mut d.app, first_action);
+        focus_on(&mut d.app, stops[0]);
+        focus_on(&mut d.app, second_close);
+        if despawn {
+            d.app.world_mut().entity_mut(second).despawn();
+        } else {
+            activate(&mut d.app, second_close);
+        }
+        settle(&mut d.app);
+        assert!(!alive(&d.app, second));
+        close_modal(&mut d, modal);
+        focus_on(&mut d.app, first_action);
+        activate(&mut d.app, first_action);
+        settle(&mut d.app);
+        assert!(!alive(&d.app, first));
+        assert_eq!(focused(&d.app), Some(d.behind), "despawn: {despawn}");
+    }
+}
+
+#[test]
+fn ways_back_through_stacked_modals_of_two_toasts_do_not_name_each_other() {
+    let mut d = dialog(0);
+    let opened = d.modal;
+    close_modal(&mut d, opened);
+    let (first, first_action, _) = answerable(&mut d);
+    let (second, second_action, _) = answerable(&mut d);
+    focus_on(&mut d.app, d.behind);
+    focus_on(&mut d.app, second_action);
+    let (lower, _, stops) = open_modal(&mut d.app, d.root, 1);
+    focus_on(&mut d.app, stops[0]);
+    focus_on(&mut d.app, first_action);
+    // Opened from the first toast while it still leads into the lower modal.
+    let (upper, _, stops) = open_modal(&mut d.app, d.root, 1);
+    focus_on(&mut d.app, stops[0]);
+    focus_on(&mut d.app, second_action);
+    close_modal(&mut d, upper);
+    close_modal(&mut d, lower);
+    for (toast, action) in [(first, first_action), (second, second_action)] {
+        focus_on(&mut d.app, action);
+        activate(&mut d.app, action);
+        settle(&mut d.app);
+        assert!(!alive(&d.app, toast));
+        assert_eq!(focused(&d.app), Some(d.behind));
+    }
+}
+
 #[test]
 fn a_modal_opened_by_a_toast_action_returns_the_focus_to_where_the_toast_led() {
     let mut d = dialog(1);

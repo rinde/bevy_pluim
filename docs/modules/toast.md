@@ -37,6 +37,7 @@ Read this before changing `src/toast.rs`. When the module's behavior changes, up
 - A modal opened from a toast, by a shortcut or by its action, does not replace that toast's way back with a stop or button that goes with the toast. Once the modal has closed the toast leads where it did before, also after Tab has returned to it, and if the toast goes while the modal is open, the modal returns there instead. A toast that goes with the focus in it while the modal is open still gives the focus back to the dialog stop it came from.
 - When a toast with the focus in it goes, the focus returns to where it was before it entered a toast; if that is gone beside an open modal, to where the modal puts a lost focus. Focus that has left stays where it is.
 - Inserting a `Toast` again adds, updates and removes the buttons. A focus on a removed button goes back as above, and a way back to it (a modal opened from it, say) leads where the toast did instead. So does a way back to another toast's button that goes, with it or by a new insert, also one kept from before a modal.
+- Two toasts never lead to each other: a toast reached from a modal opened from one that leads to it keeps its own way back from before, so both still lead to what was behind them.
 
 ## Edge cases
 
