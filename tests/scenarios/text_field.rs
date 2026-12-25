@@ -1681,6 +1681,144 @@ fn a_finger_that_drags_a_focused_field_in_a_scroll_area_selects_nothing() {
     assert_eq!(selected_text(&app, input), None);
 }
 
+/// A scroll area that scrolls, holding the field "inner" in an area of its own that fits, and
+/// the field "other" outside both.
+fn nested_app(field: TextField) -> App {
+    let mut app = widgets_app();
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+        16,
+    )));
+    let root = spawn_camera_and_root(app.world_mut());
+    let frame = app
+        .world_mut()
+        .spawn((
+            Node {
+                width: px(360),
+                height: px(300),
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+            ChildOf(root),
+        ))
+        .id();
+    app.world_mut().spawn((
+        ScrollArea::bundle(
+            |parent| {
+                parent
+                    .spawn(Node {
+                        flex_direction: FlexDirection::Column,
+                        ..default()
+                    })
+                    .with_children(|contents| {
+                        let filler = |height| Node {
+                            height: px(height),
+                            flex_shrink: 0.0,
+                            ..default()
+                        };
+                        contents.spawn(filler(150));
+                        contents
+                            .spawn(Node {
+                                height: px(100),
+                                flex_shrink: 0.0,
+                                flex_direction: FlexDirection::Column,
+                                ..default()
+                            })
+                            .with_children(|inner| {
+                                inner.spawn(ScrollArea::bundle(
+                                    |parent| {
+                                        parent.spawn((field, Name::new("inner")));
+                                    },
+                                    true,
+                                    false,
+                                ));
+                            });
+                        contents.spawn((Name::new("below"), filler(40)));
+                        contents.spawn(filler(1000));
+                    });
+            },
+            true,
+            false,
+        ),
+        ChildOf(frame),
+    ));
+    app.world_mut()
+        .spawn((TextField::new("other"), Name::new("other"), ChildOf(root)));
+    for _ in 0..6 {
+        app.update();
+    }
+    app
+}
+
+fn focus_on(app: &mut App, input: Entity) {
+    app.world_mut()
+        .get_resource_mut::<InputFocus>()
+        .unwrap()
+        .set(input, FocusCause::Navigated);
+    app.update();
+}
+
+/// Flings the outer area of [`nested_app`] from below the inner one.
+fn fling_outer(app: &mut App) {
+    let below = entity_named(app, "below");
+    let from = center_of(app, below);
+    run_notes(app, swipe_up(from));
+}
+
+#[test]
+fn a_touch_that_stops_an_outer_fling_neither_focuses_nor_places_the_caret_in_a_field_that_fits() {
+    for lines in [1, 3] {
+        let mut app = nested_app(TextField::new("short").with_lines(lines));
+        let other = notes_input(&mut app, "other");
+        let inner = notes_input(&mut app, "inner");
+        let caret = caret_of(&mut app, "inner");
+
+        fling_outer(&mut app);
+        focus_on(&mut app, other);
+        let field = entity_named(&mut app, "inner");
+        let center = center_of(&app, field);
+        run_notes(
+            &mut app,
+            [Step::touch_down(Target::screen(center)), Step::wait(3)],
+        );
+        lift_finger(&mut app);
+
+        assert_eq!(focused(&app), Some(other), "{lines} lines");
+        assert_eq!(caret_of(&mut app, "inner"), caret, "{lines} lines");
+
+        // With the fling stopped, a tap is a tap again.
+        let field = entity_named(&mut app, "inner");
+        let center = center_of(&app, field);
+        run_notes(&mut app, tap_at(center));
+        assert_eq!(focused(&app), Some(inner), "{lines} lines");
+    }
+}
+
+#[test]
+fn a_finger_that_stops_an_outer_fling_on_a_focused_field_selects_nothing() {
+    let mut app = nested_app(TextField::new("Amsterdam Centraal"));
+    let inner = notes_input(&mut app, "inner");
+    let caret = caret_of(&mut app, "inner");
+
+    fling_outer(&mut app);
+    focus_on(&mut app, inner);
+    let field = entity_named(&mut app, "inner");
+    let center = center_of(&app, field);
+    run_notes(
+        &mut app,
+        [
+            Step::touch_drag(
+                Target::screen(center),
+                Target::screen(center - Vec2::new(150.0, 0.0)),
+                6,
+            ),
+            Step::wait(3),
+        ],
+    );
+
+    assert_eq!(caret_of(&mut app, "inner"), caret);
+    assert_eq!(selected_text(&app, inner), None);
+}
+
 const LONG_VALUE: &str = "Amsterdam Centraal Amsterdam Centraal Amsterdam Centraal";
 
 /// The notes app with a focused long field of one line, its input and its middle.

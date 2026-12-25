@@ -790,6 +790,7 @@ pub(crate) struct PansAround<'w, 's> {
             Option<(&'static Node, &'static ComputedNode)>,
             Has<FixedNode>,
             Has<OwnsTouchDrag>,
+            Has<Fling>,
         ),
     >,
 }
@@ -807,7 +808,7 @@ impl PansAround<'_, '_> {
     /// `entity` and its ancestors, innermost first; a fixed node ends them, as for the wheel.
     fn up(&self, entity: Entity) -> impl Iterator<Item = Entity> {
         std::iter::successors(Some(entity), |&entity| {
-            let (parent, _, fixed, _) = self.nodes.get(entity).ok()?;
+            let (parent, _, fixed, ..) = self.nodes.get(entity).ok()?;
             parent.filter(|_| !fixed).map(ChildOf::parent)
         })
     }
@@ -816,7 +817,11 @@ impl PansAround<'_, '_> {
     /// without an [`OverflowAxis::Scroll`].
     fn target(&self, entity: Entity, overflows: impl Fn(Entity) -> bool) -> PanTarget {
         for entity in self.up(entity) {
-            if self.nodes.get(entity).is_ok_and(|(.., own_drag)| own_drag) {
+            if self
+                .nodes
+                .get(entity)
+                .is_ok_and(|(_, _, _, own_drag, _)| own_drag)
+            {
                 return PanTarget::OwnDrag(entity);
             }
             if overflows(entity) || self.axes(entity).any() {
@@ -852,6 +857,12 @@ impl PansAround<'_, '_> {
             return BVec2::FALSE;
         };
         self.axes(entity) & max_scroll(computed).cmpgt(Vec2::ZERO)
+    }
+
+    /// Whether `entity` or an area around it is flinging.
+    pub(crate) fn flinging(&self, entity: Entity) -> bool {
+        self.up(entity)
+            .any(|entity| self.nodes.get(entity).is_ok_and(|(.., flinging)| flinging))
     }
 }
 

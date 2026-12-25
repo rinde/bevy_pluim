@@ -120,8 +120,8 @@ field of one line with more text than it shows takes a mostly sideways pan the s
 leaves a mostly vertical one to the area around it
 ([`text_field.md`](../modules/text_field.md#a-finger-on-a-field-in-a-scroll-area)).
 
-Bevy's text input acts on the press, so a `TextField` whose finger drag would scroll an area
-(`PansAround`) holds the press until it lifts as a tap
+Bevy's text input acts on the press, so a `TextField` whose finger drag would scroll an area, or
+with a flinging area around it (`PansAround`), holds the press until it lifts as a tap
 ([`text_field.md`](../modules/text_field.md#a-finger-on-a-field-in-a-scroll-area)).
 
 ## A scroll area scrolls what the keys focus into view
