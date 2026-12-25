@@ -920,6 +920,7 @@ fn a_toast_brought_with_its_own_node_still_keeps_its_icon_apart_from_its_text() 
         .id();
     settle(&mut app);
     let node = app.world().get::<Node>(toast).unwrap();
+    assert_eq!(node.display, Display::Grid);
     assert_eq!(node.column_gap, Val::Px(8.0));
     assert_eq!(node.align_items, AlignItems::Center);
 }
