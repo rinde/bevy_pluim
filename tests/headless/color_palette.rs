@@ -620,8 +620,6 @@ fn a_finger_that_comes_or_goes_leaves_the_hover_look_of_a_swatch_under_the_mouse
     let mut app = pointers_app();
     let (_, swatches, _) = spawn_palette(&mut app, Selection::builder().zero_or_more());
     let swatch = swatches[1];
-    // Without it the app sends the resting mouse an `Over` every frame, which repaints.
-    mouse_buttons(&mut app).press(MouseButton::Left);
     let rest = swatch_look(&app, swatch);
     hover(&mut app, &[(PointerId::Mouse, swatch)]);
     app.update();

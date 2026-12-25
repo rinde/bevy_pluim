@@ -430,11 +430,6 @@ fn a_finger_that_comes_or_goes_leaves_the_hover_look_of_a_resting_mouse() {
     let primary = PointerButton::Primary;
     let finger = PointerId::Touch(1);
     let (mut app, targets) = held_widgets();
-    // Without it the app sends the resting mouse an `Over` every frame, which repaints.
-    app.world_mut()
-        .get_resource_mut::<ButtonInput<MouseButton>>()
-        .unwrap()
-        .press(MouseButton::Left);
     for target in targets {
         let rest = background(&app, target);
         hover(&mut app, &[(PointerId::Mouse, target)]);

@@ -119,7 +119,7 @@ pub(super) fn on_mouse(
                 scrub.start = None;
                 scrub.refused = Some(event.pointer);
                 if scrub.dragged {
-                    release_drag(cursor_override.as_deref_mut(), hover_lock.as_deref_mut());
+                    release_drag(cursor_override.as_mut(), hover_lock.as_mut());
                 }
             }
         }
@@ -206,7 +206,7 @@ pub(super) fn drop_taken_scrub(
     if scrub.start.take().is_none() || !scrub.dragged {
         return;
     }
-    release_drag(cursor_override.as_deref_mut(), hover_lock.as_deref_mut());
+    release_drag(cursor_override.as_mut(), hover_lock.as_mut());
     let value_entity = value_entity(stepper, values.contains(stepper), value_ref);
     if let Some(origin) = scrub.origin
         && let Ok(mut value) = values.get_mut(value_entity)
@@ -221,7 +221,11 @@ pub(super) fn drop_taken_scrub(
 }
 
 /// Gives back the cursor and the hover of the other controls, which a scrub owns.
-fn release_drag(cursor_override: Option<&mut OverrideCursor>, hover_lock: Option<&mut HoverLock>) {
+// Takes the `ResMut`s: `as_deref_mut` marks them changed, and `restore_hover` watches the lock.
+pub(super) fn release_drag(
+    cursor_override: Option<&mut ResMut<OverrideCursor>>,
+    hover_lock: Option<&mut ResMut<HoverLock>>,
+) {
     if let Some(cursor) = cursor_override
         && cursor.0 == Some(SCRUB_CURSOR)
     {
@@ -252,5 +256,5 @@ pub(super) fn end_scrub(
             *scrub = Scrub::default();
         }
     }
-    release_drag(cursor_override.as_deref_mut(), hover_lock.as_deref_mut());
+    release_drag(cursor_override.as_mut(), hover_lock.as_mut());
 }

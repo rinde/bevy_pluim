@@ -2600,11 +2600,6 @@ fn a_finger_on_a_scroll_thumb_under_a_resting_mouse_leaves_it_hovered_and_not_pr
             PointerAction::Move { delta },
         ));
     }
-    // Without it the app sends the resting mouse an `Over` every frame, which repaints.
-    app.world_mut()
-        .get_resource_mut::<ButtonInput<MouseButton>>()
-        .unwrap()
-        .press(MouseButton::Left);
     let rest = background(&app, thumb);
     hover(&mut app, &[(PointerId::Mouse, thumb)]);
     app.update();
