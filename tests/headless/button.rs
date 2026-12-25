@@ -2,8 +2,8 @@
 
 use crate::helpers::{
     Activations, background, click_with, headless_app, headless_app_with, hold, hover, item_views,
-    pointer_location, pointer_over_or_out, press, press_with, real_input, release_with,
-    spawn_palette, spawn_push_button, wheel_app,
+    pointer_location, pointer_over_or_out, pointers_app, press, press_with, real_input,
+    release_with, spawn_palette, spawn_push_button, wheel_app,
 };
 use bevy::picking::events::{Pointer, PointerDragEnd, PointerState};
 use bevy::picking::pointer::{PointerAction, PointerButton, PointerId, PointerInput};
@@ -385,24 +385,9 @@ fn the_end_of_a_drag_that_left_a_button_does_not_bring_its_hover_look_back() {
     assert_eq!(background(&app, button), rest);
 }
 
-/// One of each widget with a held look of its own, on a `wheel_app`.
+/// One of each widget with a held look of its own, on a `pointers_app`.
 fn held_widgets() -> (App, Vec<Entity>) {
-    let mut app = wheel_app();
-    // Picking sends `Over` and `Out` only for a pointer with a location.
-    let pointers = [PointerId::Mouse, PointerId::Touch(1), PointerId::Touch(2)];
-    for pointer in &pointers[1..] {
-        app.world_mut().spawn(*pointer);
-    }
-    app.update();
-    for pointer in pointers {
-        let delta = Vec2::ZERO;
-        app.world_mut().write_message(PointerInput::new(
-            pointer,
-            pointer_location(),
-            PointerAction::Move { delta },
-        ));
-    }
-    app.update();
+    let mut app = pointers_app();
     let root = app.world_mut().spawn(Node::default()).id();
     let child = ChildOf(root);
     let world = app.world_mut();
