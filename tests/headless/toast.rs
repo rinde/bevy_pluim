@@ -1726,6 +1726,42 @@ fn a_modal_returns_where_the_toast_led_when_its_button_goes_with_the_focused_one
 }
 
 #[test]
+fn a_way_back_kept_from_before_a_modal_passes_a_removed_button_of_another_toast() {
+    for despawn in [true, false] {
+        let mut d = dialog(0);
+        let opened = d.modal;
+        close_modal(&mut d, opened);
+        let (first, first_action, _) = answerable(&mut d);
+        let (second, second_action, _) = answerable(&mut d);
+        focus_on(&mut d.app, d.behind);
+        focus_on(&mut d.app, second_action);
+        // Leaves the first toast leading to the second one's button.
+        let (lower, _, stops) = open_modal(&mut d.app, d.root, 1);
+        focus_on(&mut d.app, stops[0]);
+        focus_on(&mut d.app, first_action);
+        close_modal(&mut d, lower);
+        // Keeps that way while the first toast leads into a modal opened from it.
+        let (upper, _, stops) = open_modal(&mut d.app, d.root, 1);
+        focus_on(&mut d.app, stops[0]);
+        focus_on(&mut d.app, first_action);
+        if despawn {
+            d.app.world_mut().entity_mut(second).despawn();
+        } else {
+            let new = Toast::new("Restored").with_duration(60.0);
+            d.app.world_mut().entity_mut(second).insert(new);
+        }
+        settle(&mut d.app);
+        assert!(!alive(&d.app, second_action));
+        close_modal(&mut d, upper);
+        focus_on(&mut d.app, first_action);
+        activate(&mut d.app, first_action);
+        settle(&mut d.app);
+        assert!(!alive(&d.app, first));
+        assert_eq!(focused(&d.app), Some(d.behind), "despawn: {despawn}");
+    }
+}
+
+#[test]
 fn a_modal_opened_by_a_toast_action_returns_the_focus_to_where_the_toast_led() {
     let mut d = dialog(1);
     let opened = d.modal;

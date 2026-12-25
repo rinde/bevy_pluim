@@ -923,6 +923,7 @@ fn keep_way_back_past_toast(
     toasts: Query<(&FocusReturn, &WayInto, Option<&EarlierWay>), With<Answerable>>,
     answerable: Query<(), With<Answerable>>,
     returns: Query<(Entity, &FocusReturn)>,
+    kept: Query<(Entity, &EarlierWay)>,
     toast_of: ToastOf,
     mut commands: Commands,
 ) {
@@ -934,6 +935,7 @@ fn keep_way_back_past_toast(
         |holder, held| holder != gone && toast_of.of(held) == Some(gone),
         leads_to(back.0, way, earlier),
         &returns,
+        &kept,
         &answerable,
         &mut commands,
     );
@@ -945,6 +947,7 @@ fn keep_way_back_past_buttons(
     toasts: Query<(&FocusReturn, &WayInto, Option<&EarlierWay>)>,
     answerable: Query<(), With<Answerable>>,
     returns: Query<(Entity, &FocusReturn)>,
+    kept: Query<(Entity, &EarlierWay)>,
     mut commands: Commands,
 ) {
     let (toast, dropped) = input.0;
@@ -955,6 +958,7 @@ fn keep_way_back_past_buttons(
         |_, held| dropped.contains(&Some(held)),
         leads_to(back.0, way, earlier),
         &returns,
+        &kept,
         &answerable,
         &mut commands,
     );
@@ -972,11 +976,12 @@ fn leads_to(
     )
 }
 
-/// Points at `to` every way back whose holder and target `leads_out` picks.
+/// Points at `to` every way back, current or earlier, whose holder and target `leads_out` picks.
 fn redirect_ways_back(
     leads_out: impl Fn(Entity, Entity) -> bool,
     (to, way): (Option<Entity>, WayInto),
     returns: &Query<(Entity, &FocusReturn)>,
+    kept: &Query<(Entity, &EarlierWay)>,
     answerable: &Query<(), With<Answerable>>,
     commands: &mut Commands,
 ) {
@@ -987,6 +992,14 @@ fn redirect_ways_back(
             if answerable.contains(holder) {
                 entity.try_insert(way.clone());
             }
+        }
+    }
+    for (holder, earlier) in kept {
+        if earlier.to.is_some_and(|held| leads_out(holder, held)) {
+            commands.entity(holder).try_insert(EarlierWay {
+                to,
+                way: way.clone(),
+            });
         }
     }
 }
