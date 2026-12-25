@@ -4,12 +4,12 @@ use crate::helpers::{
     CreatedViews, Drawn, NodeWrites, RowButton, RowText, accessible_label,
     assert_views_follow_item_order, background, children_of, click_and_release, click_row,
     click_with, despawns_the_source_of_a_widget, headless_app, hold_key_on, hover,
-    hover_and_toggle_theme, item_label, item_views, items_of, label_of, mislabel, node_writes,
-    pointer_location, pointer_over_or_out, points_a_live_selection_at_items_that_are_gone, press,
-    press_key_on, press_with, real_input, record_node_writes, release_with, rename,
-    reset_accessibility_node, row_text, selected_colors, selected_items, selection_labels, settle,
-    settle_frames, spawn_drawn, spawn_item_source, spawn_palette, spawn_row, toggle_theme,
-    views_of_list, wheel_app,
+    hover_and_toggle_theme, item_label, item_views, items_of, label_of, mislabel, move_hover,
+    node_writes, pointer_location, pointer_over_or_out,
+    points_a_live_selection_at_items_that_are_gone, press, press_key_on, press_with, real_input,
+    record_node_writes, release_with, rename, reset_accessibility_node, row_text, selected_colors,
+    selected_items, selection_labels, settle, settle_frames, spawn_drawn, spawn_item_source,
+    spawn_palette, spawn_row, toggle_theme, views_of_list, wheel_app,
 };
 use bevy::a11y::AccessibilityNode;
 use bevy::ecs::system::RunSystemOnce;
@@ -2125,6 +2125,61 @@ fn a_custom_row_that_a_finger_slid_off_drops_its_pressed_look_on_the_lift() {
     app.update();
 
     assert_eq!(background(&app, row), resting);
+}
+
+/// A finger on a custom row of a `wheel_app`, and the node in the row it is on.
+fn held_custom_row() -> (App, Entity, Entity, Color) {
+    let mut app = wheel_app();
+    let (list, _) = spawn_custom_list(&mut app, Selection::builder().zero_or_more());
+    let row = item_views(&app, list)[1];
+    let (text, _) = nested(&app, row);
+    let resting = background(&app, row);
+    real_input(
+        &mut app,
+        PointerId::Touch(1),
+        text,
+        Vec2::ZERO,
+        PointerAction::Press(PointerButton::Primary),
+    );
+    (app, row, text, resting)
+}
+
+#[test]
+fn a_mouse_that_leaves_a_custom_row_held_by_a_finger_leaves_it_pressed() {
+    let (mut app, row, text, resting) = held_custom_row();
+    let held = background(&app, row);
+    assert_ne!(held, resting);
+
+    for _ in 0..2 {
+        move_hover(&mut app, PointerId::Mouse, &[text]);
+        app.update();
+        assert_ne!(background(&app, row), held, "hover tint");
+
+        move_hover(&mut app, PointerId::Mouse, &[]);
+        app.update();
+        assert_eq!(background(&app, row), held);
+    }
+}
+
+#[test]
+fn a_mouse_that_leaves_a_custom_row_that_no_finger_is_still_on_leaves_it_at_rest() {
+    for disabled in [false, true] {
+        let (mut app, row, text, resting) = held_custom_row();
+        move_hover(&mut app, PointerId::Mouse, &[text]);
+        app.update();
+        if disabled {
+            let list = app.world().get::<ItemView>(row).unwrap().list();
+            app.world_mut().entity_mut(list).insert(InteractionDisabled);
+        } else {
+            move_hover(&mut app, PointerId::Touch(1), &[]);
+        }
+        app.update();
+
+        move_hover(&mut app, PointerId::Mouse, &[]);
+        app.update();
+
+        assert_eq!(background(&app, row), resting, "disabled: {disabled}");
+    }
 }
 
 #[test]
