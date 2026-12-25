@@ -58,10 +58,15 @@ impl Plugin for PrimaryPressPlugin {
                         .after(update_interactions)
                         .before(pointer_events)
                         .run_if(resource_exists::<Messages<PointerInput>>),
-                    // Before `HidesHits` fills the list again.
-                    hold_back_unseen
+                    // Before `HidesHits` fills the lists again.
+                    catch_up
                         .after(update_interactions)
-                        .before(HidesHits),
+                        .before(HidesHits)
+                        .run_if(resource_exists::<Messages<PointerInput>>),
+                    defer_departures
+                        .after(HidesHits)
+                        .before(pointer_events)
+                        .run_if(resource_exists::<Messages<PointerInput>>),
                     set_aside_outside_presses
                         .after(suspend_press_reactions)
                         .before(pointer_events)
@@ -104,6 +109,8 @@ pub(crate) struct SetAside {
     hits: Vec<(PointerId, bool, Entity, HitData)>,
     /// The hits held back before picking could send `Over` for them.
     unseen: Vec<(PointerId, Entity)>,
+    /// What a pointer left for an unseen hit, until picking may know.
+    departed: Vec<(PointerId, Entity, HitData, EntityHashSet)>,
 }
 
 impl SetAside {
@@ -137,13 +144,108 @@ impl SetAside {
     }
 }
 
-// The hover map has moved on to the previous one, so picking would take these hits for seen.
-fn hold_back_unseen(mut aside: ResMut<SetAside>, previous: Option<ResMut<PreviousHoverMap>>) {
-    let Some(mut previous) = previous else {
+fn pointers_with(
+    inputs: &mut MessageReader<PointerInput>,
+    wanted: fn(&PointerAction) -> bool,
+) -> Vec<PointerId> {
+    inputs
+        .read()
+        .filter(|input| wanted(&input.action))
+        .map(|input| input.pointer_id)
+        .collect()
+}
+
+// The hover map has moved on to the previous one, so picking would take the unseen hits for seen.
+fn catch_up(
+    mut inputs: MessageReader<PointerInput>,
+    previous: Option<ResMut<PreviousHoverMap>>,
+    pointers: Option<ResMut<PointerState>>,
+    mut aside: ResMut<SetAside>,
+) {
+    let released = pointers_with(&mut inputs, |action| {
+        matches!(action, PointerAction::Release(_))
+    });
+    let (Some(mut previous), Some(mut pointers)) = (previous, pointers) else {
         return;
     };
     for (pointer, hit) in std::mem::take(&mut aside.unseen) {
         aside.take_previous(pointer, hit, &mut previous);
+    }
+    aside.departed.retain(|(pointer, hit, data, ancestors)| {
+        // A release goes to the previous hits, which the pointer is no longer on.
+        if released.contains(pointer) {
+            return true;
+        }
+        // Or picking sends `Enter` to the ancestors the pointer never left.
+        pointers
+            .hovered_entity_ancestors
+            .entry(*hit)
+            .or_insert_with(|| ancestors.clone());
+        previous
+            .entry(*pointer)
+            .or_default()
+            .insert(*hit, data.clone());
+        false
+    });
+}
+
+// Picking must not see a pointer leave for a hit it cannot see yet, or it sends `Leave` to the
+// ancestors the two share. A release of this frame still has to reach what the pointer left, and a
+// canceled finger is gone before `catch_up`.
+fn defer_departures(
+    mut inputs: MessageReader<PointerInput>,
+    hover_map: Option<Res<HoverMap>>,
+    previous: Option<ResMut<PreviousHoverMap>>,
+    pointers: Option<Res<PointerState>>,
+    parents: Query<&ChildOf>,
+    mut aside: ResMut<SetAside>,
+) {
+    let ending = pointers_with(&mut inputs, |action| {
+        matches!(action, PointerAction::Release(_) | PointerAction::Cancel)
+    });
+    let (Some(hover_map), Some(mut previous), Some(pointers)) = (hover_map, previous, pointers)
+    else {
+        return;
+    };
+    // Taken now: what was left may be despawned by the time it is put back.
+    let left_behind = |pointer: PointerId, hit: Entity, data: &HitData| {
+        let ancestors = pointers.get_ancestors(&hit).cloned();
+        let ancestors = ancestors.unwrap_or_else(|| parents.iter_ancestors(hit).collect());
+        (pointer, hit, data.clone(), ancestors)
+    };
+    let SetAside {
+        hits,
+        unseen,
+        departed,
+    } = &mut *aside;
+    let arrived = |pointer: PointerId| {
+        !ending.contains(&pointer) && unseen.iter().any(|&(other, _)| other == pointer)
+    };
+    let still_on = |pointer: PointerId, entity: Entity| {
+        hover_map
+            .get(&pointer)
+            .is_some_and(|on| on.contains_key(&entity))
+            || hits.iter().any(|&(other, from_previous, hit, _)| {
+                !from_previous && other == pointer && hit == entity
+            })
+    };
+    // What it left of a held widget is out of the previous map already.
+    for &(pointer, from_previous, hit, ref data) in hits.iter() {
+        if from_previous && arrived(pointer) && !still_on(pointer, hit) {
+            departed.push(left_behind(pointer, hit, data));
+        }
+    }
+    for (&pointer, left) in previous.iter_mut() {
+        if !arrived(pointer) {
+            continue;
+        }
+        left.retain(|&hit, data| {
+            let keep = still_on(pointer, hit);
+            if !keep {
+                departed.push(left_behind(pointer, hit, data));
+            }
+            keep
+        });
     }
 }
 
