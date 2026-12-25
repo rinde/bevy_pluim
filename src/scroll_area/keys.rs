@@ -1,11 +1,17 @@
-//! The keyboard: an area that overflows with nothing focusable inside is a tab stop that the
-//! scrolling keys move, and they move a focused popover that overflows.
+//! The keyboard: the scrolling keys move a focused area, an area around the focus for the keys
+//! nothing inside keeps, and a focused popover that overflows. An area with nothing focusable
+//! inside is a tab stop.
 
+use bevy::ecs::system::SystemParam;
 use bevy::input::keyboard::KeyboardInput;
 use bevy::input::mouse::MouseScrollPixelsPerLine;
+use bevy::input_focus::directional_navigation::{DirectionalNavigationMap, NavNeighbor};
 use bevy::input_focus::tab_navigation::TabIndex;
 use bevy::input_focus::{FocusedInput, InputFocus};
+use bevy::math::CompassOctant;
 use bevy::prelude::*;
+use bevy::ui::FixedNode;
+use bevy::ui::auto_directional_navigation::AutoDirectionalNavigation;
 
 use super::{ScrollArea, ScrollContents, max_scroll, scroll_by};
 use crate::focus::{HiddenDirty, TabStop};
@@ -92,8 +98,55 @@ pub(super) fn sync_scroll_stops(
     }
 }
 
-/// Scrolls the focused area or overflowing popover by the arrows, Page Up, Page Down, Home and
-/// End, and stops those keys bubbling, also at a limit.
+/// What tells whether the keys of a focused node may scroll an area around it.
+#[derive(SystemParam)]
+pub(super) struct Focused<'w, 's> {
+    parents: Query<'w, 's, &'static ChildOf>,
+    fixed_nodes: Query<'w, 's, (), With<FixedNode>>,
+    navigated: Query<'w, 's, (), With<AutoDirectionalNavigation>>,
+    edges: Option<Res<'w, DirectionalNavigationMap>>,
+    keyboard: Res<'w, ButtonInput<KeyCode>>,
+}
+
+impl Focused<'_, '_> {
+    /// Whether `key`, pressed on `focused`, is left to scroll `area`.
+    fn leaves(&self, focused: Entity, area: Entity, key: KeyCode) -> bool {
+        // A popup is placed in the window, not in the contents of the areas around it.
+        let inside = std::iter::once(focused)
+            .chain(self.parents.iter_ancestors(focused))
+            .find(|&entity| entity == area || self.fixed_nodes.contains(entity))
+            == Some(area);
+        let shortcut = self.keyboard.any_pressed([
+            KeyCode::ControlLeft,
+            KeyCode::ControlRight,
+            KeyCode::AltLeft,
+            KeyCode::AltRight,
+            KeyCode::SuperLeft,
+            KeyCode::SuperRight,
+        ]);
+        inside && !shortcut && !self.navigates(focused, key)
+    }
+
+    /// Whether the app's directional navigation moves the focus from `focused` by `key`.
+    fn navigates(&self, focused: Entity, key: KeyCode) -> bool {
+        let towards = match key {
+            KeyCode::ArrowUp => CompassOctant::North,
+            KeyCode::ArrowDown => CompassOctant::South,
+            KeyCode::ArrowLeft => CompassOctant::West,
+            KeyCode::ArrowRight => CompassOctant::East,
+            _ => return false,
+        };
+        self.navigated.contains(focused)
+            || self.edges.as_ref().is_some_and(|edges| {
+                matches!(edges.get_neighbor(focused, towards), NavNeighbor::Set(_))
+            })
+    }
+}
+
+/// Scrolls an area or overflowing popover by the arrows, Page Up, Page Down, Home and End.
+///
+/// A focused one keeps the keys of the axes it scrolls, also at a limit. A key that bubbles up
+/// from inside an area goes on unless it moves the area; a popover takes none.
 pub(super) fn scroll_with_keys(
     mut input: On<FocusedInput<KeyboardInput>>,
     focus: Res<InputFocus>,
@@ -104,24 +157,31 @@ pub(super) fn scroll_with_keys(
         (&mut ScrollPosition, &ComputedNode, &Node),
         Or<(With<ScrollContents>, With<Popover>)>,
     >,
+    from_inside: Focused,
 ) {
-    // `focused_entity` follows the event up the tree, so the focus itself is read.
     let area = input.event_target();
-    if focus.get() != Some(area) {
+    // `focused_entity` follows the event up the tree, so the focus itself is read.
+    let Some(focused) = focus.get() else {
         return;
-    }
+    };
+    let own = focused == area;
     let parts: &[Entity] = match areas.get(area) {
         Ok(parts) => parts,
         // A popover scrolls itself, and keeps the keys only while there is something to scroll.
         Err(_)
-            if popovers
-                .get(area)
-                .is_ok_and(|(computed, node)| overflows(computed, node)) =>
+            if own
+                && popovers
+                    .get(area)
+                    .is_ok_and(|(computed, node)| overflows(computed, node)) =>
         {
             std::slice::from_ref(&area)
         }
         Err(_) => return,
     };
+    let key = input.event().input.key_code;
+    if !own && !from_inside.leaves(focused, area, key) {
+        return;
+    }
     let line = 1.0 * pixels_per_line.map_or_else(default, |pixels| *pixels);
     for &part in parts {
         let Ok((mut position, computed, node)) = contents.get_mut(part) else {
@@ -139,7 +199,7 @@ pub(super) fn scroll_with_keys(
                 Vec2::new(amount.x, 0.0)
             }
         };
-        let step = match input.event().input.key_code {
+        let step = match key {
             KeyCode::ArrowUp if scrolls_y => Vec2::new(0.0, -line),
             KeyCode::ArrowDown if scrolls_y => Vec2::new(0.0, line),
             KeyCode::ArrowLeft if scrolls_x => Vec2::new(-line, 0.0),
@@ -150,6 +210,11 @@ pub(super) fn scroll_with_keys(
             KeyCode::End if scrolls_x || scrolls_y => along(end),
             _ => continue,
         };
+        // Less than half a pixel is layout rounding, not a way left to go.
+        let moves = (position.0 + step).clamp(Vec2::ZERO, end) - position.0.clamp(Vec2::ZERO, end);
+        if !own && moves.abs().max_element() <= 0.5 {
+            continue;
+        }
         input.propagate(false);
         if input.event().input.state.is_pressed() {
             scroll_by(&mut position, computed, node, -step.x, -step.y);
