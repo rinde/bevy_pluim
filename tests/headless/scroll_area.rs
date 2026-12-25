@@ -3460,6 +3460,81 @@ fn a_slider_taken_by_a_fling_catch_stays_taken_after_a_tooltips_long_press() {
     }
 }
 
+/// A node whose contents fit, so it has nothing to scroll on any axis of `overflow`.
+fn fitting_contents(app: &mut App, parent: Entity, overflow: Overflow) -> Entity {
+    let area = scrolling_contents(app, Some(parent), overflow, Vec2::ZERO, 1.0);
+    app.world_mut()
+        .get_mut::<ComputedNode>(area)
+        .unwrap()
+        .content_size = Vec2::splat(100.0);
+    area
+}
+
+#[test]
+fn a_wheel_over_an_area_with_nothing_to_scroll_scrolls_the_area_around_it() {
+    use bevy::input::mouse::MouseScrollUnit::Pixel;
+    for overflow in [Overflow::scroll_y(), SCROLL_X, SCROLL_BOTH] {
+        let mut app = wheel_app();
+        let outer = scrolling_contents(&mut app, None, Overflow::scroll_y(), Vec2::ZERO, 1.0);
+        let inner = fitting_contents(&mut app, outer, overflow);
+        let target = target_at(&mut app, Some(inner), Vec2::ZERO, 1.0);
+        hover(&mut app, &[(PointerId::Mouse, target)]);
+        wheel(&mut app, Pixel, 0.0, -30.0);
+        app.update();
+        assert_eq!(scroll_of(&app, outer), Vec2::new(0.0, 30.0), "{overflow:?}");
+        assert_eq!(scroll_of(&app, inner), Vec2::ZERO, "{overflow:?}");
+    }
+}
+
+#[test]
+fn an_overflowing_area_at_its_limit_keeps_the_wheel() {
+    use bevy::input::mouse::MouseScrollUnit::Pixel;
+    let mut app = wheel_app();
+    let outer = scrolling_contents(&mut app, None, Overflow::scroll_y(), Vec2::ZERO, 1.0);
+    let inner = scrolling_contents(
+        &mut app,
+        Some(outer),
+        Overflow::scroll_y(),
+        Vec2::new(0.0, 300.0),
+        1.0,
+    );
+    hover(&mut app, &[(PointerId::Mouse, inner)]);
+    wheel(&mut app, Pixel, 0.0, -30.0);
+    app.update();
+    assert_eq!(scroll_of(&app, inner), Vec2::new(0.0, 300.0));
+    assert_eq!(scroll_of(&app, outer), Vec2::ZERO);
+}
+
+#[test]
+fn a_finger_drag_over_an_area_with_nothing_to_scroll_pans_the_area_around_it() {
+    for overflow in [Overflow::scroll_y(), SCROLL_X, SCROLL_BOTH] {
+        let (mut app, outer, _) = fling_app();
+        let inner = fitting_contents(&mut app, outer, overflow);
+        let row = target_at(&mut app, Some(inner), Vec2::ZERO, 1.0);
+        app.update();
+        press_and_pan(&mut app, &[row]);
+        assert_eq!(scroll_of(&app, outer), Vec2::new(0.0, 20.0), "{overflow:?}");
+        assert_eq!(scroll_of(&app, inner), Vec2::ZERO, "{overflow:?}");
+    }
+}
+
+#[test]
+fn an_overflowing_area_at_its_limit_keeps_a_finger_drag() {
+    let (mut app, outer, _) = fling_app();
+    let inner = scrolling_contents(
+        &mut app,
+        Some(outer),
+        Overflow::scroll_y(),
+        Vec2::new(0.0, 300.0),
+        1.0,
+    );
+    let row = target_at(&mut app, Some(inner), Vec2::ZERO, 1.0);
+    app.update();
+    press_and_pan(&mut app, &[row]);
+    assert_eq!(scroll_of(&app, inner), Vec2::new(0.0, 300.0));
+    assert_eq!(scroll_of(&app, outer), Vec2::ZERO);
+}
+
 #[derive(Resource, Default)]
 struct LeftEvents(Vec<&'static str>);
 
