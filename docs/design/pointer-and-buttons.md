@@ -50,7 +50,7 @@ are global because Bevy's `Button` calls `propagate(false)` on `PointerPress`,
 `PointerRelease`, `PointerClick`, `PointerDragEnd` and `PointerCancel`: an
 observer on `UiRoot` would never see those for a button. `PointerOver`,
 `PointerDrag` and `PointerOut` are not stopped. `MouseKind` says what the pointer did:
-`Over`, `Pressed(button)`, `Released(button)`, `Click(button)`, `Drag { button, distance }` and `DragEnd(button)`, plus `Out` and `Cancel(cause)`. `Drag`'s `distance` is from where the press began (logical pixels), which the `NumericStepper` scrubs by.
+`Over`, `Pressed(button)`, `Released(button)`, `Click(button)`, `Drag { button, distance }` and `DragEnd(button)`, plus `Out` and `Cancel(cause)`. A widget with `Pressed` keeps its pressed look for an `Over`, and for an `Out` while another pointer presses it and is still on it (`MouseEvent::pressed_while`). Once the holder has slid off, an `Out` paints the rest look, since its lift may send the widget no event. `Drag`'s `distance` is from where the press began (logical pixels), which the `NumericStepper` scrubs by.
 `Click` is a press and a release on the same node, which `Released` cannot
 say (it also ends a press that began elsewhere), and `Drag` is a move with a
 button held, which widgets ignore but the `NumericStepper` (the scroll thumb's drag is the
