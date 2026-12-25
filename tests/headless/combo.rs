@@ -3,9 +3,9 @@
 use crate::helpers::{
     accessibility_changed_at, accessibility_node_of, activate, background, check_naming_a_combo,
     check_that_hiding_a_panel_closes_the_combo, click, controls, expanded, headless_app,
-    headless_app_with, hover, item_views, items_of, label_of, mislabel, pointer_location,
-    pointer_over_or_out, press, press_key_on, rename, reset_accessibility_node, row_text,
-    select_by_text, selected_items, selection_labels, set_render_target, settle_frames,
+    headless_app_with, hold_key_on, hover, item_views, items_of, label_of, mislabel,
+    pointer_location, pointer_over_or_out, press, press_key_on, rename, reset_accessibility_node,
+    row_text, select_by_text, selected_items, selection_labels, set_render_target, settle_frames,
     spawn_combo, toggle_theme, views_of_list, wheel_app,
 };
 use bevy::a11y::AccessibilityNode;
@@ -16,7 +16,7 @@ use bevy::picking::hover::Hovered;
 use bevy::picking::pointer::{PointerButton, PointerId};
 use bevy::prelude::*;
 use bevy::ui::{ComputedNode, InteractionDisabled, Pressed, Selected, UiGlobalTransform};
-use bevy::ui_widgets::{ActiveDescendant, ListItem};
+use bevy::ui_widgets::{Activate, ActiveDescendant, Button, ListItem};
 use bevy::window::{PrimaryWindow, Window};
 use bevy_pluim::color_palette_combo::{ColorPaletteCombo, ColorPaletteComboRefs};
 use bevy_pluim::combo::{Combo, ComboButton, ComboList, ComboPlaceholder, ComboRefs, ComboState};
@@ -1268,6 +1268,81 @@ fn a_combo_spawned_open_while_hidden_or_disabled_ends_closed() {
                 app.world().get::<Visibility>(popup),
                 Some(&Visibility::Hidden),
                 "{kind}, disabled: {disabled}"
+            );
+        }
+    }
+}
+
+#[derive(Resource, Default)]
+struct Activations(u32);
+
+#[test]
+fn holding_enter_or_space_on_a_button_in_a_combo_row_activates_it_once_and_keeps_the_popup_open() {
+    for key in [KeyCode::Enter, KeyCode::Space] {
+        let mut app = wheel_app();
+        app.world_mut().spawn((Window::default(), PrimaryWindow));
+        let (combo, _, list) = spawn_open_combo(&mut app, "combo", Node::default(), ());
+        let view = views_of_list(&mut app, list)[0];
+        let button = app
+            .world_mut()
+            .spawn((Node::default(), Button, TabIndex(0), ChildOf(view)))
+            .id();
+        app.world_mut()
+            .entity_mut(button)
+            .observe(|_: On<Activate>, mut count: ResMut<Activations>| count.0 += 1);
+        app.init_resource::<Activations>();
+        app.world_mut()
+            .get_resource_mut::<InputFocus>()
+            .unwrap()
+            .set(button, FocusCause::Navigated);
+        app.update();
+
+        press_key_on(&mut app, key);
+        hold_key_on(&mut app, key);
+
+        assert_eq!(
+            app.world().get::<ComboState>(combo),
+            Some(&ComboState::Open),
+            "{key:?}"
+        );
+        assert_eq!(
+            app.world().get_resource::<Activations>().unwrap().0,
+            1,
+            "{key:?}"
+        );
+    }
+}
+
+#[test]
+fn holding_enter_or_space_on_a_combo_button_leaves_the_popup_open() {
+    for kind in ["combo", "palette"] {
+        for key in [KeyCode::Enter, KeyCode::Space] {
+            let mut app = wheel_app();
+            app.world_mut().spawn((Window::default(), PrimaryWindow));
+            let (combo, _, _) = spawn_open_combo(&mut app, kind, Node::default(), ());
+            app.world_mut().entity_mut(combo).insert(ComboState::Closed);
+            settle_frames(&mut app);
+            let button = if kind == "combo" {
+                app.world().get::<ComboRefs>(combo).unwrap().button()
+            } else {
+                app.world()
+                    .get::<ColorPaletteComboRefs>(combo)
+                    .unwrap()
+                    .button()
+            };
+            app.world_mut()
+                .get_resource_mut::<InputFocus>()
+                .unwrap()
+                .set(button, FocusCause::Navigated);
+            app.update();
+
+            press_key_on(&mut app, key);
+            hold_key_on(&mut app, key);
+
+            assert_eq!(
+                app.world().get::<ComboState>(combo),
+                Some(&ComboState::Open),
+                "{kind}, {key:?}"
             );
         }
     }

@@ -13,7 +13,7 @@ Opening a `Combo` or a
 it, however it was closed, moves the focus back to the button if it was still on the
 list. The observers sit on that list or the popup around it, not on the combo, because a palette
 combo's popup is a child of its root: `FocusedInput<KeyboardInput>` closes the combo on Escape, and
-on Enter / Space for a selection of one item at most (the `ListBox` picks the active
+on a first press of Enter / Space (not a key repeat) for a selection of one item at most (the `ListBox` picks the active
 row, or leaves a selected one, and the popup is done; a selection of many stays open),
 and `FocusLost` closes it when the focus leaves the list (Tab away, Shift+Tab to
 the combo's own button, a click on something else; a palette combo's `ColorPaletteDefault` entry is part of the popup, so moving

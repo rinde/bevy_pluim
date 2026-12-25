@@ -351,16 +351,17 @@ pub(crate) fn close_on_key(
     }
 }
 
-/// Whether a key pressed in an open popup closes it: Escape, or Enter and Space unless the
-/// selection allows many.
+/// Whether a key pressed in an open popup closes it: Escape, or a first press of Enter or Space
+/// unless the selection allows many.
 fn key_closes(input: &KeyboardInput, selection: Option<&SelectionValue>) -> bool {
     if !input.state.is_pressed() {
         return false;
     }
     match input.key_code {
         KeyCode::Escape => true,
+        // `Button` stops only the first press, so a held one reaches here from a control in a row.
         KeyCode::Enter | KeyCode::Space => {
-            selection.is_some_and(|selection| !selection.allow_multiple())
+            !input.repeat && selection.is_some_and(|selection| !selection.allow_multiple())
         }
         _ => false,
     }
