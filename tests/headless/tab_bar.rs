@@ -291,6 +291,31 @@ fn changing_an_items_text_updates_its_tab_in_place() {
 }
 
 #[test]
+fn a_tab_goes_when_its_item_loses_its_string_and_comes_back_with_it() {
+    let mut app = headless_app();
+    let bar = spawn_tab_bar(
+        &mut app,
+        Selection::builder()
+            .one()
+            .build_with_items(["General", "Audio"].map(Item::new)),
+    );
+    let tabs = tabs_of(&app, bar);
+    let item = app.world().get::<TabBarTab>(tabs[0]).unwrap().item();
+
+    app.world_mut().entity_mut(item).remove::<Item<String>>();
+    settle_frames(&mut app);
+    assert_eq!(tabs_of(&app, bar), tabs[1..]);
+    assert_eq!(selected_tab(&app, bar), None);
+
+    app.world_mut().entity_mut(item).insert(Item::new("Back"));
+    settle_frames(&mut app);
+    let back = tabs_of(&app, bar);
+    assert_eq!(back[1..], tabs[1..]);
+    assert_eq!(segment_text(&app, back[0]), "Back");
+    assert_eq!(selected_tab(&app, bar), Some(back[0]));
+}
+
+#[test]
 fn an_item_inserted_in_the_middle_puts_its_tab_there() {
     let mut app = headless_app();
     let bar = spawn_tab_bar(
