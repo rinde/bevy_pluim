@@ -573,6 +573,7 @@ fn restyle_row(
         &mut BackgroundColor,
         Has<HeaderRow>,
         Has<InteractionDisabled>,
+        Has<Pressed>,
     )>,
     lists: Query<(&CornerStyle, Has<NoDefaultItems>, Has<InteractionDisabled>), With<List>>,
     labels: Query<(), With<ItemLabel>>,
@@ -582,7 +583,8 @@ fn restyle_row(
     hover_lock: Res<HoverLock>,
     mut commands: Commands,
 ) {
-    let Ok((view, parts, hovered, mut background, is_header, row_disabled)) = rows.get_mut(row.0)
+    let Ok((view, parts, hovered, mut background, is_header, row_disabled, held)) =
+        rows.get_mut(row.0)
     else {
         return;
     };
@@ -600,7 +602,7 @@ fn restyle_row(
         background.set_if_neq(BackgroundColor(row_background(
             theme.colors(),
             *style,
-            selected,
+            selected || held && !disabled,
             hovered,
             disabled,
         )));
@@ -1587,6 +1589,7 @@ fn selection_change(
         Has<Selected>,
         Has<HeaderRow>,
         Has<InteractionDisabled>,
+        Has<Pressed>,
     )>,
     disabled_lists: Query<(), (With<List>, With<InteractionDisabled>)>,
     theme: Res<Theme>,
@@ -1615,6 +1618,7 @@ fn selection_change(
                 was_selected,
                 is_header,
                 row_disabled,
+                held,
             )) = item_views.get_mut(item_view_id)
             else {
                 continue;
@@ -1625,12 +1629,13 @@ fn selection_change(
 
             let is_selected = selection.is_selected(item_view.item_ref);
             sync_selected(&mut commands, item_view_id, was_selected, is_selected);
+            let disabled = row_disabled || disabled_lists.contains(list_ref);
             bg.0 = row_background(
                 theme.colors(),
                 *style,
-                is_selected,
+                is_selected || held && !disabled,
                 hover_lock.hovered(*hovered),
-                row_disabled || disabled_lists.contains(list_ref),
+                disabled,
             );
             border_color.set_all(item_border(theme.colors(), *style, is_selected));
         }
@@ -1840,6 +1845,7 @@ fn theme_items(
         &mut BorderColor,
         Has<HeaderRow>,
         Has<InteractionDisabled>,
+        Has<Pressed>,
     )>,
     disabled_lists: Query<(), (With<List>, With<InteractionDisabled>)>,
     selections: SelectionParam,
@@ -1868,6 +1874,7 @@ fn theme_items(
                 mut border_color,
                 is_header,
                 row_disabled,
+                held,
             )) = item_views.get_mut(item_view_id)
             else {
                 continue;
@@ -1881,7 +1888,7 @@ fn theme_items(
             bg.0 = row_background(
                 theme.colors(),
                 *corner_style,
-                is_selected,
+                is_selected || held && !disabled,
                 hovered,
                 disabled,
             );

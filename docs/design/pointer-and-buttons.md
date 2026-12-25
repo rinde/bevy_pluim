@@ -120,7 +120,8 @@ A list row or color swatch (an `ItemView`) has Bevy's `Pressed` while held, as a
 a mouse that arrives on one held by a finger (`Over`) keeps the pressed look. `track_hold` in
 `lib.rs` inserts it on an accepted primary press and removes it on a primary `Released` or
 `DragEnd` (a release off the view) or a `Cancel`. `end_press` and a disabled row drop it like any
-other `Pressed`.
+other `Pressed`. A restyle (theme, selection, item color or `InteractionDisabled`) reads it and
+keeps the pressed look, unless the view or its list is disabled.
 
 ## "Is the pointer on it?" is picking's `Hovered`
 
