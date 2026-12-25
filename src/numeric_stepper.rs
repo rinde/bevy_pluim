@@ -35,7 +35,7 @@ use editor::{
     on_editor_focus_lost, open_editor,
 };
 use repeat::{HoldRepeat, end_stale_holds, repeat_holds, track_holds};
-use scrub::{SCRUB_CURSOR, Scrub, ScrubFill, drop_taken_scrub, end_scrub, on_mouse};
+use scrub::{SCRUB_CURSOR, Scrub, ScrubFill, drop_taken_scrub, end_scrub, on_mouse, release_drag};
 pub use value::{FloatValue, UInt, UIntValue, Value, ValueChange, ValueError};
 
 /// The system that removes a finished editor and gives its button the focus back.
@@ -644,16 +644,7 @@ fn apply_disabled(
     // `dragged` stays, so a release over a button does not step.
     scrub.start = None;
     if scrub.dragged {
-        if let Some(cursor) = cursor_override.as_deref_mut()
-            && cursor.0 == Some(SCRUB_CURSOR)
-        {
-            cursor.0 = None;
-        }
-        if let Some(lock) = hover_lock.as_deref_mut()
-            && lock.0
-        {
-            lock.0 = false;
-        }
+        release_drag(cursor_override.as_mut(), hover_lock.as_mut());
     }
 }
 
