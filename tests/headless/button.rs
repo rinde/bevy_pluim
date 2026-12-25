@@ -1,11 +1,12 @@
 //! Which pointer buttons activate a headless button.
 
 use crate::helpers::{
-    Activations, background, click_with, headless_app, headless_app_with, hold,
-    pointer_over_or_out, press_with, real_input, release_with, spawn_push_button, wheel_app,
+    Activations, background, click_with, headless_app, headless_app_with, hold, hover,
+    pointer_location, pointer_over_or_out, press_with, real_input, release_with, spawn_push_button,
+    wheel_app,
 };
 use bevy::picking::events::PointerState;
-use bevy::picking::pointer::{PointerAction, PointerButton, PointerId};
+use bevy::picking::pointer::{PointerAction, PointerButton, PointerId, PointerInput};
 use bevy::prelude::*;
 use bevy::ui::{InteractionDisabled, Pressed};
 use bevy::ui_widgets::{Activate, ActivateOnPress, Button, UiWidgetsPlugins};
@@ -361,5 +362,168 @@ fn a_mouse_that_arrives_on_a_button_held_by_a_finger_leaves_it_pressed() {
 
         assert!(app.world().entity(target).contains::<Pressed>(), "{target}");
         assert_eq!(background(&app, target), held, "{target}");
+    }
+}
+
+/// One of each widget with a held look of its own, on a `wheel_app`.
+fn held_widgets() -> (App, Vec<Entity>) {
+    let mut app = wheel_app();
+    // Picking sends `Over` and `Out` only for a pointer with a location.
+    let pointers = [PointerId::Mouse, PointerId::Touch(1), PointerId::Touch(2)];
+    for pointer in &pointers[1..] {
+        app.world_mut().spawn(*pointer);
+    }
+    app.update();
+    for pointer in pointers {
+        let delta = Vec2::ZERO;
+        app.world_mut().write_message(PointerInput::new(
+            pointer,
+            pointer_location(),
+            PointerAction::Move { delta },
+        ));
+    }
+    app.update();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let child = ChildOf(root);
+    let world = app.world_mut();
+    let icon = IconButton::new(Handle::default(), "Pause", IconButtonSize::Regular);
+    let entry = Item {
+        data: MenuEntry::new("Rename"),
+    };
+    let menu = world
+        .spawn((
+            Menu,
+            Selection::builder().zero_or_one().build_with_items([entry]),
+            child.clone(),
+        ))
+        .id();
+    let mut targets = vec![
+        world
+            .spawn((PushButton::from_label("Go"), child.clone()))
+            .id(),
+        world.spawn((icon, child.clone())).id(),
+        world
+            .spawn((ColorPushButton::new(Color::BLACK), child.clone()))
+            .id(),
+        world.spawn((Link::new("More"), child)).id(),
+    ];
+    app.update();
+    app.update();
+    targets.push(
+        app.world()
+            .get::<Children>(menu)
+            .unwrap()
+            .iter()
+            .find(|&child| app.world().get::<MenuEntryView>(child).is_some())
+            .unwrap(),
+    );
+    (app, targets)
+}
+
+#[test]
+fn a_second_pointer_that_leaves_a_held_button_leaves_it_pressed() {
+    let primary = PointerButton::Primary;
+    let finger = PointerId::Touch(1);
+    for (holder, other) in [(PointerId::Mouse, finger), (finger, PointerId::Mouse)] {
+        let (mut app, targets) = held_widgets();
+        for target in targets {
+            let rest = background(&app, target);
+            real_input(
+                &mut app,
+                holder,
+                target,
+                Vec2::ZERO,
+                PointerAction::Press(primary),
+            );
+            let held = background(&app, target);
+            assert_ne!(held, rest, "{target}");
+            hover(&mut app, &[(holder, target), (other, target)]);
+            app.update();
+            hover(&mut app, &[(holder, target)]);
+            app.update();
+            assert!(app.world().entity(target).contains::<Pressed>(), "{target}");
+            assert_eq!(background(&app, target), held, "{target}, {holder:?}");
+
+            real_input(
+                &mut app,
+                holder,
+                target,
+                Vec2::ZERO,
+                PointerAction::Release(primary),
+            );
+            hover(&mut app, &[]);
+            app.update();
+        }
+    }
+}
+
+#[test]
+fn a_button_whose_holder_slid_off_looks_at_rest_after_another_pointer_leaves() {
+    let primary = PointerButton::Primary;
+    let finger = PointerId::Touch(1);
+    let (mut app, targets) = held_widgets();
+    for target in targets {
+        let rest = background(&app, target);
+        real_input(
+            &mut app,
+            finger,
+            target,
+            Vec2::ZERO,
+            PointerAction::Press(primary),
+        );
+        hover(&mut app, &[]);
+        app.update();
+        hover(&mut app, &[(PointerId::Mouse, target)]);
+        app.update();
+        hover(&mut app, &[]);
+        app.update();
+        assert!(app.world().entity(target).contains::<Pressed>(), "{target}");
+        assert_eq!(background(&app, target), rest, "{target}");
+
+        real_input(
+            &mut app,
+            finger,
+            target,
+            Vec2::ZERO,
+            PointerAction::Release(primary),
+        );
+        hover(&mut app, &[]);
+        app.update();
+    }
+}
+
+#[test]
+fn a_second_pointer_that_lifts_from_a_held_button_ends_its_press_and_look() {
+    let primary = PointerButton::Primary;
+    let finger = PointerId::Touch(1);
+    let (mut app, targets) = held_widgets();
+    for target in targets {
+        let rest = background(&app, target);
+        real_input(
+            &mut app,
+            finger,
+            target,
+            Vec2::ZERO,
+            PointerAction::Press(primary),
+        );
+        for action in [
+            PointerAction::Press(primary),
+            PointerAction::Release(primary),
+        ] {
+            hover(&mut app, &[(finger, target), (PointerId::Touch(2), target)]);
+            app.world_mut().write_message(PointerInput::new(
+                PointerId::Touch(2),
+                pointer_location(),
+                action,
+            ));
+            app.update();
+        }
+        assert!(
+            !app.world().entity(target).contains::<Pressed>(),
+            "{target}"
+        );
+        assert_eq!(background(&app, target), rest, "{target}");
+        hover(&mut app, &[]);
+        app.update();
     }
 }
