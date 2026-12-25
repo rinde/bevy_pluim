@@ -112,7 +112,7 @@ menu, and neither does a touch that stops a fling. A `Tooltip` under the same fi
 the menu wins. `MouseEvent` carries the pointer's position, which `UiViewport::ui_point` turns
 into the UI coordinates the menu is placed at.
 
-**Drag controls (#799).** `MouseEvent.pointer` says which pointer (the mouse or one finger) sent an event. A `NumericStepper` scrubs with the pointer that went down first (`Scrub.pointer`); a second finger's press and drag are ignored, so it neither starts another scrub nor moves or ends the first. `end_scrub` reads `Touches`, so a lift or a cancel of the last finger releases `HoverLock` and the cursor. The headless `Slider` ignores `PointerCancel`, so the library's `end_canceled_presses` clears its `Pressed` and drag state when `Touches` reports a canceled finger. It takes any pointer too, so the pointer that went down on a `Slider`, or holds a - or + of a `NumericStepper`, holds it: `set_aside_other_pointers` ([`primary_press.rs`](../modules/primary_press.md)) takes that widget out of the hover maps for other pointers' button events and `put_hits_back` restores them after `pointer_events`, as popups and toasts still read where those pointers are. A scroll thumb is held the same way by the pointer that went down on it. Scenarios: `slider_touch_*.ron`, `numeric_stepper_touch_*.ron` (scrub, tap, second finger, releases hover lock), `scroll_area_touch_thumb_*.ron`. The scenario tester's `TouchCancel` despawns the pointer (an `Out`), it sends no `PointerCancel`.
+**Drag controls (#799).** `MouseEvent.pointer` says which pointer (the mouse or one finger) sent an event. A `NumericStepper` scrubs with the pointer that went down first (`Scrub.pointer`); a second finger's press and drag are ignored, so it neither starts another scrub nor moves or ends the first. `end_scrub` reads `Touches`, so a lift or a cancel of the last finger releases `HoverLock` and the cursor. The headless `Slider` ignores `PointerCancel`, so the library's `end_canceled_presses` clears its `Pressed` and drag state when `Touches` reports a canceled finger. It takes any pointer too, so the pointer that went down on a `Slider` holds it, as one holds a [button or item view](#held-rows-and-swatches): `set_aside_other_pointers` ([`primary_press.rs`](../modules/primary_press.md)) takes that widget out of the hover maps for other pointers' button events and `put_hits_back` restores them after `pointer_events`, as popups and toasts still read where those pointers are. A scroll thumb is held the same way by the pointer that went down on it. Scenarios: `slider_touch_*.ron`, `numeric_stepper_touch_*.ron` (scrub, tap, second finger, releases hover lock), `scroll_area_touch_thumb_*.ron`. The scenario tester's `TouchCancel` despawns the pointer (an `Out`), it sends no `PointerCancel`.
 
 ### Held rows and swatches
 
@@ -121,6 +121,10 @@ a mouse that arrives on one held by a finger (`Over`) keeps the pressed look. `t
 `lib.rs` inserts it on an accepted primary press and removes it on a primary `Released` or
 `DragEnd` (a release off the view) or a `Cancel`. `end_press` and a disabled row drop it like any
 other `Pressed`.
+
+A button, row or swatch that is held takes no other pointer's press, release or cancel
+(#1459), as Bevy's `Button` would otherwise drop `Pressed` on any release
+([`primary_press.rs`](../modules/primary_press.md)).
 
 ## "Is the pointer on it?" is picking's `Hovered`
 

@@ -511,13 +511,76 @@ fn a_button_whose_holder_slid_off_looks_at_rest_after_another_pointer_leaves() {
     }
 }
 
+/// A press and a release of `pointer` on `target`, over which `holder` stays.
+fn tap_beside(app: &mut App, target: Entity, holder: PointerId, pointer: PointerId) {
+    for action in [
+        PointerAction::Press(PointerButton::Primary),
+        PointerAction::Release(PointerButton::Primary),
+    ] {
+        hover(app, &[(holder, target), (pointer, target)]);
+        app.world_mut()
+            .write_message(PointerInput::new(pointer, pointer_location(), action));
+        app.update();
+    }
+    hover(app, &[(holder, target)]);
+    app.update();
+}
+
+fn count_activations(app: &mut App, target: Entity) {
+    app.init_resource::<Activations>();
+    app.world_mut()
+        .entity_mut(target)
+        .observe(|_: On<Activate>, mut activations: ResMut<Activations>| activations.0 += 1);
+}
+
 #[test]
-fn a_second_pointer_that_lifts_from_a_held_button_ends_its_press_and_look() {
+fn a_second_pointer_that_taps_a_held_button_changes_nothing() {
     let primary = PointerButton::Primary;
     let finger = PointerId::Touch(1);
+    let second = PointerId::Touch(2);
+    for (holder, other) in [(finger, second), (finger, PointerId::Mouse)] {
+        let (mut app, targets) = held_widgets();
+        for target in targets {
+            count_activations(&mut app, target);
+            app.world_mut().get_resource_mut::<Activations>().unwrap().0 = 0;
+            real_input(
+                &mut app,
+                holder,
+                target,
+                Vec2::ZERO,
+                PointerAction::Press(primary),
+            );
+            let held = background(&app, target);
+
+            tap_beside(&mut app, target, holder, other);
+
+            assert!(app.world().entity(target).contains::<Pressed>(), "{target}");
+            assert_eq!(background(&app, target), held, "{target}, {other:?}");
+            assert_eq!(activations(&app), 0, "{target}, {other:?}");
+            real_input(
+                &mut app,
+                holder,
+                target,
+                Vec2::ZERO,
+                PointerAction::Release(primary),
+            );
+            assert_eq!(activations(&app), 1, "{target}, {other:?}");
+            hover(&mut app, &[]);
+            app.update();
+        }
+    }
+}
+
+#[test]
+fn a_button_takes_another_pointer_once_the_press_that_held_it_is_over() {
+    let primary = PointerButton::Primary;
+    let finger = PointerId::Touch(1);
+    let second = PointerId::Touch(2);
     let (mut app, targets) = held_widgets();
     for target in targets {
-        let rest = background(&app, target);
+        count_activations(&mut app, target);
+        app.world_mut().get_resource_mut::<Activations>().unwrap().0 = 0;
+        // The release reaches no node, which leaves the button `Pressed`.
         real_input(
             &mut app,
             finger,
@@ -525,24 +588,60 @@ fn a_second_pointer_that_lifts_from_a_held_button_ends_its_press_and_look() {
             Vec2::ZERO,
             PointerAction::Press(primary),
         );
+        hover(&mut app, &[]);
+        app.update();
+        app.world_mut().write_message(PointerInput::new(
+            finger,
+            pointer_location(),
+            PointerAction::Release(primary),
+        ));
+        app.update();
+
         for action in [
             PointerAction::Press(primary),
             PointerAction::Release(primary),
         ] {
-            hover(&mut app, &[(finger, target), (PointerId::Touch(2), target)]);
-            app.world_mut().write_message(PointerInput::new(
-                PointerId::Touch(2),
-                pointer_location(),
-                action,
-            ));
-            app.update();
+            real_input(&mut app, second, target, Vec2::ZERO, action);
         }
+
+        assert_eq!(activations(&app), 1, "{target}");
         assert!(
             !app.world().entity(target).contains::<Pressed>(),
             "{target}"
         );
-        assert_eq!(background(&app, target), rest, "{target}");
         hover(&mut app, &[]);
         app.update();
     }
+}
+
+#[test]
+fn a_button_inside_a_held_button_takes_another_pointer() {
+    let primary = PointerButton::Primary;
+    let finger = PointerId::Touch(1);
+    let second = PointerId::Touch(2);
+    let (mut app, targets) = held_widgets();
+    let outer = targets[0];
+    let inner = app
+        .world_mut()
+        .spawn((Node::default(), Button, ChildOf(outer)))
+        .id();
+    app.update();
+    count_activations(&mut app, inner);
+    real_input(
+        &mut app,
+        finger,
+        outer,
+        Vec2::ZERO,
+        PointerAction::Press(primary),
+    );
+
+    for action in [
+        PointerAction::Press(primary),
+        PointerAction::Release(primary),
+    ] {
+        real_input(&mut app, second, inner, Vec2::ZERO, action);
+    }
+
+    assert_eq!(activations(&app), 1);
+    assert!(app.world().entity(outer).contains::<Pressed>());
 }
