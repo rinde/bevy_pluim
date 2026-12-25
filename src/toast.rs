@@ -442,6 +442,19 @@ fn build_parts(world: &mut World, toast: Entity) {
     }) else {
         return;
     };
+    if let Some(refs) = refs {
+        let dropped = [
+            refs.action.filter(|_| config.action.is_none()),
+            refs.close.filter(|_| !config.dismissible),
+        ];
+        // Before either goes: dropping a focused one forgets where the toast leads.
+        if dropped.iter().any(Option::is_some)
+            && let Err(err) =
+                world.run_system_cached_with(keep_way_back_past_buttons, (toast, dropped))
+        {
+            error!("could not keep the way back past a toast's button: {err}");
+        }
+    }
     let text = refs.map_or_else(
         || {
             world
@@ -824,6 +837,7 @@ fn keep_way_back_past_modal(
 fn keep_way_back_past_toast(
     despawn: On<Despawn<Answerable>>,
     toasts: Query<(&FocusReturn, &WayInto, Option<&EarlierWay>), With<Answerable>>,
+    answerable: Query<(), With<Answerable>>,
     returns: Query<(Entity, &FocusReturn)>,
     toast_of: ToastOf,
     mut commands: Commands,
@@ -832,15 +846,61 @@ fn keep_way_back_past_toast(
     let Ok((back, way, earlier)) = toasts.get(gone) else {
         return;
     };
-    let (to, way) = earlier.map_or_else(
-        || (back.0, way.clone()),
-        |earlier| (earlier.to, earlier.way.clone()),
+    redirect_ways_back(
+        |holder, held| holder != gone && toast_of.of(held) == Some(gone),
+        leads_to(back.0, way, earlier),
+        &returns,
+        &answerable,
+        &mut commands,
     );
-    for (holder, held) in &returns {
-        if holder != gone && held.0.and_then(|held| toast_of.of(held)) == Some(gone) {
+}
+
+/// Sends every way back to a button that `toast` is about to drop to where the toast leads.
+fn keep_way_back_past_buttons(
+    input: In<(Entity, [Option<Entity>; 2])>,
+    toasts: Query<(&FocusReturn, &WayInto, Option<&EarlierWay>)>,
+    answerable: Query<(), With<Answerable>>,
+    returns: Query<(Entity, &FocusReturn)>,
+    mut commands: Commands,
+) {
+    let (toast, dropped) = input.0;
+    let Ok((back, way, earlier)) = toasts.get(toast) else {
+        return;
+    };
+    redirect_ways_back(
+        |_, held| dropped.contains(&Some(held)),
+        leads_to(back.0, way, earlier),
+        &returns,
+        &answerable,
+        &mut commands,
+    );
+}
+
+/// Where a toast leads once it, or the part of it that was left from, is gone.
+fn leads_to(
+    to: Option<Entity>,
+    way: &WayInto,
+    earlier: Option<&EarlierWay>,
+) -> (Option<Entity>, WayInto) {
+    earlier.map_or_else(
+        || (to, way.clone()),
+        |earlier| (earlier.to, earlier.way.clone()),
+    )
+}
+
+/// Points at `to` every way back whose holder and target `leads_out` picks.
+fn redirect_ways_back(
+    leads_out: impl Fn(Entity, Entity) -> bool,
+    (to, way): (Option<Entity>, WayInto),
+    returns: &Query<(Entity, &FocusReturn)>,
+    answerable: &Query<(), With<Answerable>>,
+    commands: &mut Commands,
+) {
+    for (holder, held) in returns {
+        if held.0.is_some_and(|held| leads_out(holder, held)) {
             let mut entity = commands.entity(holder);
             entity.try_insert(FocusReturn(to));
-            if toasts.contains(holder) {
+            if answerable.contains(holder) {
                 entity.try_insert(way.clone());
             }
         }
