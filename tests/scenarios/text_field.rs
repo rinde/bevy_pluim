@@ -1926,6 +1926,27 @@ fn a_swipe_flings_the_text_of_a_field_of_one_line_and_a_touch_stops_it() {
 }
 
 #[test]
+fn the_wheel_over_a_flinging_field_of_one_line_scrolls_the_area_and_not_the_fling() {
+    let (mut app, _, center) = focused_long_field();
+    run_notes(
+        &mut app,
+        [
+            Step::touch_down(Target::screen(center)),
+            Step::touch_move(Target::screen(center - Vec2::new(20.0, 0.0))),
+            Step::touch_move(Target::screen(center - Vec2::new(40.0, 0.0))),
+            Step::touch_up(),
+            Step::move_to(Target::screen(center)),
+            Step::wheel(0.0, -10.0),
+            Step::wait(1),
+        ],
+    );
+    let wheeled = sideways_offset(&mut app);
+    assert!(area_offset(&mut app) > 0.0);
+    run_notes(&mut app, [Step::wait(5)]);
+    assert!(sideways_offset(&mut app) > wheeled);
+}
+
+#[test]
 fn a_focused_long_field_in_a_sideways_row_keeps_sideways_drags_and_gives_up_vertical_ones() {
     let (mut app, input, _) = focused_long_field();
     let short = entity_named(&mut app, "short");
