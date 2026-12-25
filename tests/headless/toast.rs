@@ -1609,6 +1609,102 @@ fn closing_a_modal_with_the_focus_in_a_toast_returns_to_the_opener_when_it_goes(
     }
 }
 
+fn close_modal(d: &mut Dialog, modal: Entity) {
+    d.app
+        .world_mut()
+        .entity_mut(modal)
+        .insert(ModalState::Closed);
+    settle(&mut d.app);
+}
+
+/// The app with the focus on a toast's action, come from the button behind, and then in a modal
+/// opened from there.
+fn modal_from_a_toast() -> (Dialog, Entity, Entity, Entity) {
+    let mut d = dialog(1);
+    let opened = d.modal;
+    close_modal(&mut d, opened);
+    let (toast, action, _) = answerable(&mut d);
+    focus_on(&mut d.app, d.behind);
+    focus_on(&mut d.app, action);
+    let (modal, _, stops) = open_modal(&mut d.app, d.root, 1);
+    d.modal = modal;
+    d.stops = stops;
+    (d, modal, toast, action)
+}
+
+#[test]
+fn a_toast_keeps_its_way_back_past_a_modal_opened_from_it() {
+    for tab_back in [false, true] {
+        let (mut d, modal, toast, action) = modal_from_a_toast();
+        if tab_back {
+            let close = refs_of(&d.app, toast).close().unwrap();
+            let stop = d.stops[0];
+            assert_eq!(
+                tabs(&mut d.app, 6),
+                [stop, action, close, stop, action, close]
+            );
+        }
+        close_modal(&mut d, modal);
+        focus_on(&mut d.app, action);
+        activate(&mut d.app, action);
+        settle(&mut d.app);
+        assert_eq!(focused(&d.app), Some(d.behind), "tab back: {tab_back}");
+    }
+}
+
+#[test]
+fn a_toast_keeps_its_way_back_past_modals_stacked_from_it() {
+    let (mut d, lower, _, action) = modal_from_a_toast();
+    focus_on(&mut d.app, d.stops[0]);
+    let (upper, _, top) = open_modal(&mut d.app, d.root, 1);
+    focus_on(&mut d.app, top[0]);
+    assert_eq!(tabs(&mut d.app, 1), [action]);
+    close_modal(&mut d, upper);
+    close_modal(&mut d, lower);
+    activate(&mut d.app, action);
+    settle(&mut d.app);
+    assert_eq!(focused(&d.app), Some(d.behind));
+}
+
+#[test]
+fn a_toast_that_goes_in_a_modal_opened_from_it_passes_on_its_way_back() {
+    for tab_back in [false, true] {
+        let (mut d, modal, toast, action) = modal_from_a_toast();
+        if tab_back {
+            assert_eq!(tabs(&mut d.app, 2), [d.stops[0], action]);
+            activate(&mut d.app, action);
+        } else {
+            d.app.world_mut().entity_mut(toast).despawn();
+        }
+        settle(&mut d.app);
+        assert!(!alive(&d.app, toast));
+        close_modal(&mut d, modal);
+        assert_eq!(focused(&d.app), Some(d.behind), "tab back: {tab_back}");
+    }
+}
+
+#[test]
+fn a_modal_opened_by_a_toast_action_returns_the_focus_to_where_the_toast_led() {
+    let mut d = dialog(1);
+    let opened = d.modal;
+    close_modal(&mut d, opened);
+    let (toast, action, _) = answerable(&mut d);
+    let root = d.root;
+    d.app.world_mut().entity_mut(toast).observe(
+        move |_: On<ToastAction>, mut commands: Commands| {
+            commands.spawn((Modal::new(Panel::new("Undone")), ChildOf(root)));
+        },
+    );
+    focus_on(&mut d.app, d.behind);
+    focus_on(&mut d.app, action);
+    activate(&mut d.app, action);
+    settle(&mut d.app);
+    assert!(!alive(&d.app, toast));
+    press_key_on(&mut d.app, KeyCode::Escape);
+    settle(&mut d.app);
+    assert_eq!(focused(&d.app), Some(d.behind));
+}
+
 #[test]
 fn a_modal_closed_by_the_toast_action_returns_the_focus_to_the_opener() {
     for despawn in [false, true] {
