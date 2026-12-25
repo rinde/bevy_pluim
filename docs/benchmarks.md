@@ -42,7 +42,8 @@ just bench-smoke
 Runs the whole suite in the debug build with `--size 20 --frames 12`, after
 the usual warm-up, so it says nothing about speed. The `test` job of CI and
 `just ci` run it. A workload fails when its process crashes, or when it finds
-its own setup wrong (`tooltips-scrubbing` with a popup showing). The suite
+its own setup wrong (`tooltips-scrubbing` with a popup showing,
+`scroll-flings-active` with an area that does not fling). The suite
 still runs the others, then names the failed ones and exits with an error.
 
 ## Workloads
@@ -113,7 +114,7 @@ still runs the others, then names the failed ones and exits with an error.
 | `wheel-deep` | a 200-deep chain in a vertical `ScrollArea`, with a nested horizontal area in the middle | 16 `MouseWheel` messages per frame, over two pointers whose hover map holds the nested area's 8 ancestors and a leaf (the headless app has no picking backend, so the example writes the hover map); the cost of `update_scroll_position` (#682) |
 | `wheel-deep-idle` | the same | the same tree and hover map, no wheel messages: the floor `wheel-deep` is read against |
 | `scroll-flings-idle` | 200 scroll areas of 100 by 100 px with a 1 000 000 px tall child | no fling anywhere: the floor `scroll-flings-active` is read against (#801) |
-| `scroll-flings-active` | the same | a touch pan and lift (one step a frame from frame 5) on every area leaves all 200 flinging for the first ~100 frames, then slowing; the cost of `step_flings` (#801) |
+| `scroll-flings-active` | the same | a touch pan and lift (one step a frame from frame 5) on every area, each with a finger of its own, leaves all 200 flinging from timed frame 10 to 246, slowing; the cost of `step_flings` (#801) |
 | `sliders-idle` | 2000 sliders | no change: the floor `sliders-pressing` is read against (#698) |
 | `sliders-pressing` | 2000 sliders | one slider released and another pressed every frame, so `restyle_sliders` visits only those (#698) |
 | `filter-chips-restyling` | 500 rows of 3 chips | the same rows with the `Theme` marked changed every frame, so every chip is restyled with the font it has; the font is written only on a difference, so no relayout (#710): mean 28.3 ms per frame with the unconditional write, 4.0 ms without (release build, 500 rows) |
@@ -534,18 +535,21 @@ remaining cost worth it. Tests: `many_wheel_messages_in_one_frame_are_applied_an
 `step_flings` runs only while an area carries a `Fling` (`run_if(any_with_component::<Fling>)`),
 so an app that never flings pays nothing per frame beyond that run condition, and
 `scroll-flings-idle` measures that floor. `scroll-flings-active` presses, drags 4 steps and lifts
-on the content of all 200 areas, which then fling; each step moves 200 positions.
+on the content of all 200 areas with a finger each, as the drags of one finger make one pan,
+which flings one area. All 200 then fling, and each step moves 200 positions. The run fails if
+an area stands still in the frame after the lift.
 
-Measured (release build, size 200, 300 frames, median us over three alternating runs, 4 vCPU
+Measured (release build, size 200, 300 frames, median us over five alternating runs, 4 vCPU
 Intel Xeon @ 2.10 GHz, `cargo run --release --example bench -- --workload scroll-flings-active`):
 
 | workload | medians |
 | --- | --- |
-| `scroll-flings-idle` | 1681 / 2225 / 2366 |
-| `scroll-flings-active` | 1816 / 2196 / 2005 |
+| `scroll-flings-idle` | 2476 / 2568 / 2389 / 2496 / 2556 |
+| `scroll-flings-active` | 2716 / 2555 / 2434 / 2671 / 2574 |
 
-The two overlap within the run-to-run spread of this machine (about 0.6 ms), so the fling
-steps for 200 areas cost less than the noise; read the result loosely.
+The median of the active runs is 80 us above that of the idle ones (2574 against
+2496), and the two ranges overlap (idle spans 180 us, active 280 us), so read the cost of the
+fling steps for 200 areas as at most a few hundred us.
 
 ## Shared item snapshot (#681)
 
