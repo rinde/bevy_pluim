@@ -1240,6 +1240,42 @@ fn a_canceled_ime_composition_leaves_the_selection_removed_until_escape() {
     assert_eq!(changes(&app), ["", "123"]);
 }
 
+#[test]
+fn an_ime_commit_of_a_control_character_ends_the_composition_like_a_cancel() {
+    for key in ["\u{1b}", "\u{8}", "\r", "\t", "\u{7f}"] {
+        let (mut app, input, window) = selected_field(TextField::new("123"));
+        preedit(&mut app, window, "nihon");
+        app.update();
+
+        commit(&mut app, window, key);
+
+        assert_eq!(value_and_selection(&app, input), (String::new(), None));
+        assert_eq!(changes(&app), [""]);
+    }
+}
+
+#[test]
+fn an_ime_commit_of_a_control_character_keeps_a_selection_it_never_composed_over() {
+    let (mut app, input, window) = selected_field(TextField::new("123"));
+
+    commit(&mut app, window, "\u{1b}");
+
+    assert_eq!(
+        value_and_selection(&app, input),
+        ("123".into(), Some("123".into()))
+    );
+    assert!(changes(&app).is_empty());
+}
+
+#[test]
+fn an_ime_commit_of_a_line_break_is_inserted() {
+    let (mut app, input, window) = selected_field(TextField::new("123").with_lines(3));
+
+    commit(&mut app, window, "\n");
+
+    assert_eq!(value_and_selection(&app, input), ("\n".into(), None));
+}
+
 /// The window position of the middle of `entity`.
 fn center_of(app: &App, entity: Entity) -> Vec2 {
     app.world()
