@@ -576,6 +576,37 @@ fn a_spanning_target_with_an_edge_less_than_a_pixel_inside_the_view_keeps_the_sc
 }
 
 #[test]
+fn a_longer_target_partly_in_view_moves_to_its_nearest_edge_on_both_axes_and_stays_there() {
+    // A 100 px view at scroll 100; `start..end` includes the 3 px ring.
+    for (start, end, wanted) in [(-50.0, 150.0, 50.0), (150.0, 450.0, 150.0)] {
+        let mut app = headless_app();
+        let area = scrolling_contents(&mut app, None, SCROLL_BOTH, Vec2::splat(100.0), 1.0);
+        let target = target_at(&mut app, Some(area), Vec2::ZERO, 1.0);
+        let size = Vec2::splat(end - start - 6.0);
+        let center = Vec2::splat(f32::midpoint(start, end) - 100.0);
+        app.world_mut().entity_mut(target).insert((
+            ComputedNode {
+                size,
+                inverse_scale_factor: 1.0,
+                ..default()
+            },
+            UiGlobalTransform::from_translation(center),
+        ));
+        scroll_to(&mut app, target);
+        assert_eq!(scroll_of(&app, area), Vec2::splat(wanted), "{start}..{end}");
+
+        // Lay the target out where the new scroll position puts it.
+        app.world_mut()
+            .entity_mut(target)
+            .insert(UiGlobalTransform::from_translation(
+                center - Vec2::splat(wanted - 100.0),
+            ));
+        scroll_to(&mut app, target);
+        assert_eq!(scroll_of(&app, area), Vec2::splat(wanted), "{start}..{end}");
+    }
+}
+
+#[test]
 fn a_horizontal_area_scrolls_the_same_logical_distance_at_scale_factor_two() {
     let mut app = headless_app();
     let area = scrolling_contents(&mut app, None, SCROLL_X, Vec2::ZERO, 2.0);

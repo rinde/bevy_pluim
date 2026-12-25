@@ -469,9 +469,9 @@ pub(crate) fn scroll_to_show(
     let view_end = scroll + view;
     // Layout rounds to physical pixels: an edge less than one inside the view still spans it.
     if start < scroll && end < view_end - pixel {
-        Some(start)
+        Some(start.max(end - view))
     } else if start > scroll + pixel && end > view_end {
-        Some(end - view)
+        Some(start.min(end - view))
     } else {
         None
     }
@@ -893,5 +893,23 @@ fn theme_bar(
         );
         thumb.border_radius = BorderRadius::all(theme.control_radius);
         thumb_border.set_all(theme.colors().border);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::scroll_to_show;
+
+    #[test]
+    fn a_target_longer_than_the_view_is_aligned_by_its_nearest_edge() {
+        for (start, end, wanted) in [
+            (-50.0, 150.0, 50.0),
+            (150.0, 450.0, 150.0),
+            (-300.0, -100.0, -200.0),
+            (300.0, 600.0, 300.0),
+        ] {
+            let position = scroll_to_show(start, end, 100.0, 100.0, 1.0);
+            assert_eq!(position, Some(wanted), "{start}..{end}");
+        }
     }
 }

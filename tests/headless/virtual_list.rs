@@ -769,3 +769,22 @@ fn a_key_leaves_the_scroll_position_of_a_virtual_list_row_that_spans_the_view() 
     let scroll = app.world().get::<ScrollPosition>(area).unwrap().0;
     assert_eq!(scroll, Vec2::new(0.0, 50.0));
 }
+
+#[test]
+fn keys_put_the_nearest_edge_of_a_virtual_list_row_taller_than_the_view_at_that_edge() {
+    let tall = VirtualList::new(RowHeight::new(200.0).unwrap());
+    let (mut app, area, list, _) = headed_list(tall, &[], 3);
+    focus(&mut app, list);
+    // Rows are 200 px in an 84 px view, and each ring reaches 3 px past its row.
+    for (key, index, expected) in [
+        (KeyCode::ArrowDown, 1, 197.0),
+        (KeyCode::ArrowDown, 2, 397.0),
+        (KeyCode::ArrowUp, 1, 400.0 + 3.0 - 84.0),
+    ] {
+        press_key_on(&mut app, key);
+        settle_frames(&mut app);
+        assert_eq!(active_index(&app, list), Some(index));
+        let scroll = app.world().get::<ScrollPosition>(area).unwrap().0;
+        assert_eq!(scroll, Vec2::new(0.0, expected), "row {index}");
+    }
+}
