@@ -1114,12 +1114,6 @@ impl<T: Send + Sync + 'static> ChangedItems<'_, '_, T> {
     }
 }
 
-/// The item type of a [`StructureChanges`] whose widget's views ignore item data.
-///
-/// No entity has an `Item<NoData>`, so there is no scan of the items in any frame.
-#[expect(clippy::empty_enums, reason = "a type no item can have")]
-pub(crate) enum NoData {}
-
 /// What changed since the system last ran that a widget `W` over items of type `T` builds its
 /// children from, resolved to the widgets it affects.
 ///

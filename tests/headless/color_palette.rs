@@ -18,7 +18,7 @@ use bevy_pluim::color_palette::ColorPalette;
 use bevy_pluim::color_palette_combo::ColorPaletteCombo;
 use bevy_pluim::color_push_button::ColorPushButton;
 use bevy_pluim::list::ItemView;
-use bevy_pluim::select::{Item, ItemOf, Selection, SelectionValue};
+use bevy_pluim::select::{Item, ItemOf, ItemValues, Selection, SelectionValue};
 use bevy_pluim::theme::{DEFAULT_DARK_THEME_COLORS, Theme, ThemeMode};
 
 #[test]
@@ -504,6 +504,26 @@ fn palette_swatches_follow_the_order_of_their_items() {
     let new_item = app.world_mut().spawn(Item { data: Color::WHITE }).id();
 
     assert_views_follow_item_order(&mut app, palette, new_item);
+}
+
+#[test]
+fn a_swatch_goes_when_its_item_loses_its_color_and_comes_back_with_it() {
+    let mut app = headless_app();
+    let (palette, swatches, source) = spawn_palette(&mut app, Selection::builder().one());
+    let item = app.world().get::<ItemValues>(source).unwrap()[0];
+
+    app.world_mut().entity_mut(item).remove::<Item<Color>>();
+    settle_frames(&mut app);
+    assert_eq!(item_views(&app, palette), swatches[1..]);
+
+    app.world_mut()
+        .entity_mut(item)
+        .insert(Item { data: Color::WHITE });
+    settle_frames(&mut app);
+    let after = item_views(&app, palette);
+    assert_eq!(after.len(), 3);
+    assert_eq!(after[1..], swatches[1..]);
+    assert_eq!(selected_colors(&app, palette), [Color::WHITE]);
 }
 
 #[test]
