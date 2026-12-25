@@ -298,11 +298,12 @@ fn handle_mouse_events(
     t: On<MouseEvent>,
     selections: SelectionParam,
     color_items: Query<&Item<Color>>,
-    item_views: Query<(&ItemView, Has<Pressed>)>,
+    item_views: Query<(&ItemView, &Hovered, Has<Pressed>)>,
     disabled: Query<(), With<InteractionDisabled>>,
+    hover_lock: Res<HoverLock>,
     mut commands: Commands,
 ) {
-    let Ok((view, held)) = item_views.get(t.event().event_target()) else {
+    let Ok((view, &hovered, held)) = item_views.get(t.event().event_target()) else {
         return;
     };
     let (target_item_ref, target_list_ref) = (view.item(), view.list());
@@ -325,11 +326,15 @@ fn handle_mouse_events(
             .event()
             .pressed()
             .then(|| HoverState::of(true, t.event().hovered())),
-        MouseKind::Over => Some(HoverState::of(
-            is_selected || t.event().pressed_while(held),
-            t.event().hovered(),
-        )),
-        MouseKind::Out | MouseKind::Cancel(_) => Some(HoverState::of(is_selected, false)),
+        MouseKind::Over | MouseKind::Out | MouseKind::Cancel(_) => {
+            let pressed = t.event().pressed_while(held);
+            // A finger that comes or goes leaves the hover look of a mouse that holds.
+            let under_mouse = pressed && t.event().touch() && hover_lock.hovered(hovered);
+            Some(HoverState::of(
+                is_selected || pressed,
+                t.event().hovered() || under_mouse,
+            ))
+        }
         MouseKind::Click(_)
         | MouseKind::Drag { .. }
         | MouseKind::DragEnd(_)
