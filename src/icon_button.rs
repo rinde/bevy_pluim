@@ -13,7 +13,7 @@ use crate::icon::{Icon, IconColor};
 use crate::push_button::background_for;
 use crate::theme::{Theme, ThemeColors, one_or_all};
 use crate::tooltip::Tooltip;
-use crate::{HoverLock, MouseEvent, MouseKind};
+use crate::{HoverLock, MouseEvent};
 
 /// Registers the systems and observers of [`IconButton`].
 #[derive(Copy, Clone, Debug)]
@@ -337,12 +337,10 @@ fn handle_hover(
     if !changes_look(trigger.event().kind) {
         return;
     }
-    let pressed = trigger.event().pressed();
     let hovered = trigger.event().hovered();
     let target = trigger.event().event_target();
     if let Ok((button, refs, mut background, mut border, toggle, held)) = buttons.get_mut(target) {
-        // A pointer that arrives on a held button leaves it pressed.
-        let pressed = pressed || held && matches!(trigger.event().kind, MouseKind::Over);
+        let pressed = trigger.event().pressed_while(held);
         let state = ButtonState::new(false, pressed, hovered, toggle);
         let look = look(theme.colors(), button.tone, button.size, state);
         *background = BackgroundColor(look.background);

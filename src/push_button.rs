@@ -388,6 +388,7 @@ fn handle_hover(
             &mut BackgroundColor,
             &PushButtonRefs,
             Option<&ToggleState>,
+            Has<Pressed>,
         ),
         (Without<InteractionDisabled>, Without<NoDefaultHover>),
     >,
@@ -397,11 +398,11 @@ fn handle_hover(
     if !changes_look(trigger.event().kind) {
         return;
     }
-    let pressed = trigger.event().pressed();
     let hovered = trigger.event().hovered();
-    if let Ok((button, mut background, refs, toggle)) =
+    if let Ok((button, mut background, refs, toggle, held)) =
         query.get_mut(trigger.event().event_target())
     {
+        let pressed = trigger.event().pressed_while(held);
         let state = ButtonState::new(false, pressed, hovered, toggle);
         let look = look(theme.colors(), button.tone, state);
         *background = BackgroundColor(look.background);

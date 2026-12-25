@@ -475,19 +475,22 @@ const fn ink_for(tone: Tone, disabled: bool) -> IconColor {
 
 fn handle_hover(
     trigger: On<MouseEvent>,
-    mut entries: Query<(&MenuEntryView, &mut BackgroundColor), Without<InteractionDisabled>>,
+    mut entries: Query<
+        (&MenuEntryView, &mut BackgroundColor, Has<Pressed>),
+        Without<InteractionDisabled>,
+    >,
     items: Query<&Item<MenuEntry>>,
     theme: Res<Theme>,
 ) {
     if !changes_look(trigger.event().kind) {
         return;
     }
-    if let Ok((view, mut background)) = entries.get_mut(trigger.event().event_target())
+    if let Ok((view, mut background, held)) = entries.get_mut(trigger.event().event_target())
         && let Ok(item) = items.get(view.item())
     {
         let state = ButtonState::new(
             false,
-            trigger.event().pressed(),
+            trigger.event().pressed_while(held),
             trigger.event().hovered(),
             None,
         );

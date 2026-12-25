@@ -12,7 +12,9 @@ use bevy::ui_widgets::{Activate, ActivateOnPress, Button, UiWidgetsPlugins};
 use bevy_pluim::color_push_button::ColorPushButton;
 use bevy_pluim::icon_button::{IconButton, IconButtonSize};
 use bevy_pluim::link::Link;
+use bevy_pluim::menu::{Menu, MenuEntry, MenuEntryView};
 use bevy_pluim::push_button::PushButton;
+use bevy_pluim::select::{Item, Selection};
 use bevy_pluim::theme::DEFAULT_LIGHT_THEME_COLORS;
 
 const OTHERS: [PointerButton; 2] = [PointerButton::Secondary, PointerButton::Middle];
@@ -305,4 +307,59 @@ fn a_button_disabled_while_held_lets_go_of_its_press() {
         }
     }
     assert_eq!(activations(&app), 0);
+}
+
+#[test]
+fn a_mouse_that_arrives_on_a_button_held_by_a_finger_leaves_it_pressed() {
+    let mut app = headless_app();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let child = ChildOf(root);
+    let world = app.world_mut();
+    let icon = IconButton::new(Handle::default(), "Pause", IconButtonSize::Regular);
+    let entry = Item {
+        data: MenuEntry::new("Rename"),
+    };
+    let menu = world
+        .spawn((
+            Menu,
+            Selection::builder().zero_or_one().build_with_items([entry]),
+            child.clone(),
+        ))
+        .id();
+    let mut targets = vec![
+        world
+            .spawn((PushButton::from_label("Go"), child.clone()))
+            .id(),
+        world.spawn((icon, child.clone())).id(),
+        world
+            .spawn((ColorPushButton::new(Color::BLACK), child.clone()))
+            .id(),
+        world.spawn((Link::new("More"), child)).id(),
+    ];
+    app.update();
+    app.update();
+    let entry = app
+        .world()
+        .get::<Children>(menu)
+        .unwrap()
+        .iter()
+        .find(|&child| app.world().get::<MenuEntryView>(child).is_some())
+        .unwrap();
+    targets.push(entry);
+    for target in targets {
+        let rest = background(&app, target);
+        press_with(
+            &mut app,
+            target,
+            PointerButton::Primary,
+            PointerId::Touch(1),
+        );
+        let held = background(&app, target);
+        assert_ne!(held, rest, "{target}");
+
+        pointer_over_or_out(&mut app, target, true);
+
+        assert!(app.world().entity(target).contains::<Pressed>(), "{target}");
+        assert_eq!(background(&app, target), held, "{target}");
+    }
 }

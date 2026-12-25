@@ -432,6 +432,11 @@ impl MouseEvent {
     const fn pressed(&self) -> bool {
         self.kind.pressed() && !self.rejected
     }
+
+    /// [`Self::pressed`] for a node that is `held`, which a pointer arriving on it leaves so.
+    const fn pressed_while(&self, held: bool) -> bool {
+        self.pressed() || held && matches!(self.kind, MouseKind::Over)
+    }
 }
 
 trait ToMouseEvent {

@@ -13,6 +13,7 @@ Cross-cutting design: [pointer, touch and buttons](../design/pointer-and-buttons
 - `IconPlacement::{Left, Right (default), Top, Bottom}` sets the icon's side through the `Node`'s flex direction; children are not respawned.
 - Inserting a `PushButton` again changes a live button: the label text is set in place, the icon child updated, spawned or despawned (`PushButtonRefs` follows), observers registered once.
 - `NoDefaultHover` (also honored by `ColorPushButton`) may be inserted or removed at any time; the button restyles.
+- A pointer that arrives on a held button leaves it pressed.
 - Accessibility: the label is the text, not the icon (a combo's button is a combo box and has none).
 - It stays separate from `IconButton`, which takes an image `Handle`, a name and `ToggleState`.
 - It owns these fields of its `Node`, also when the app brings the `Node`: `justify_content` and `align_items`. A value the app gave one at spawn is kept; every other field is the app's.

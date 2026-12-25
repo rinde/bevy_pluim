@@ -166,7 +166,7 @@ const fn background_for(colors: &ThemeColors, state: ButtonState) -> Color {
 fn handle_hover(
     trigger: On<MouseEvent>,
     mut buttons: Query<
-        &mut BackgroundColor,
+        (&mut BackgroundColor, Has<Pressed>),
         (Without<InteractionDisabled>, Without<NoDefaultHover>),
     >,
     theme: Res<Theme>,
@@ -174,12 +174,12 @@ fn handle_hover(
     if !changes_look(trigger.event().kind) {
         return;
     }
-    if let Ok(mut background) = buttons.get_mut(trigger.event().event_target()) {
+    if let Ok((mut background, held)) = buttons.get_mut(trigger.event().event_target()) {
         background.0 = background_for(
             theme.colors(),
             ButtonState::new(
                 false,
-                trigger.event().pressed(),
+                trigger.event().pressed_while(held),
                 trigger.event().hovered(),
                 None,
             ),
