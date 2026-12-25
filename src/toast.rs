@@ -199,8 +199,12 @@ pub struct ToastAction {
     pub entity: Entity,
 }
 
+/// A grid: a flex row takes its content's width up to `max_width`, past a narrower parent.
 fn toast_node() -> Node {
     Node {
+        display: Display::Grid,
+        grid_auto_flow: GridAutoFlow::Column,
+        justify_content: JustifyContent::Start,
         padding: UiRect::axes(px(16), px(10)),
         max_width: px(MAX_WIDTH),
         column_gap: px(GAP),
@@ -354,6 +358,9 @@ impl Toast {
             world,
             context.entity,
             toast_node(),
+            display,
+            grid_auto_flow,
+            justify_content,
             padding,
             max_width,
             column_gap,
@@ -534,7 +541,6 @@ fn sync_action(
             commands.queue(move |world: &mut World| close(world, toast, true));
         })
         .id();
-    keep_size(world, button);
     if let Some(mut node) = world.get_mut::<Node>(button) {
         node.max_width = px(MAX_ACTION_WIDTH);
     }
@@ -564,21 +570,14 @@ fn sync_close(
         world.entity_mut(button).insert(config);
         return Some(button);
     }
-    let button = world
-        .spawn((config, ChildOf(toast)))
-        .observe(move |_: On<Activate>, mut commands: Commands| {
-            commands.queue(move |world: &mut World| close(world, toast, false));
-        })
-        .id();
-    keep_size(world, button);
-    Some(button)
-}
-
-/// A long message would squeeze a button smaller than its label or icon.
-fn keep_size(world: &mut World, button: Entity) {
-    if let Some(mut node) = world.get_mut::<Node>(button) {
-        node.flex_shrink = 0.0;
-    }
+    Some(
+        world
+            .spawn((config, ChildOf(toast)))
+            .observe(move |_: On<Activate>, mut commands: Commands| {
+                commands.queue(move |world: &mut World| close(world, toast, false));
+            })
+            .id(),
+    )
 }
 
 /// Despawns a button the toast no longer has, giving back a focus it held.

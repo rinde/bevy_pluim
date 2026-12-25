@@ -226,3 +226,73 @@ fn a_long_action_label_wraps_in_its_button_and_leaves_the_message_room() {
         }
     }
 }
+
+#[test]
+fn a_toast_is_no_wider_than_a_narrow_parent_and_wraps_its_message() {
+    let words = "a long message of ordinary words ".repeat(8);
+    let answerable = |text: &str| {
+        Toast::new(text)
+            .with_tone(ToastTone::Problem)
+            .with_action("Undo")
+            .dismissible()
+    };
+    let toasts = [
+        Toast::new(words.trim_end()),
+        answerable(words.trim_end()),
+        answerable(&"x".repeat(120)),
+        answerable(words.trim_end())
+            .with_action("Show the saved file in its containing folder now"),
+    ];
+    for (parent_width, width) in [(320.0, 320.0), (800.0, 480.0)] {
+        for toast in &toasts {
+            for anchored_right in [false, true] {
+                let mut app = widgets_app();
+                let root = spawn_camera_and_root(app.world_mut());
+                let node = Node {
+                    width: px(parent_width),
+                    height: px(400),
+                    ..default()
+                };
+                let parent = app.world_mut().spawn((node, ChildOf(root))).id();
+                if anchored_right {
+                    let node = Node {
+                        right: px(0),
+                        ..default()
+                    };
+                    app.world_mut().spawn((ToastStack, node, ChildOf(parent)));
+                }
+                let toast = app.world_mut().spawn((toast.clone(), ChildOf(parent))).id();
+                for _ in 0..4 {
+                    app.update();
+                }
+                let refs = *app.world().get::<ToastRefs>(toast).unwrap();
+                let outer = laid_out(&app, parent);
+                let bounds = laid_out(&app, toast);
+                assert!(
+                    (bounds.width() - width).abs() < 0.5
+                        && bounds.min.x >= outer.min.x - 0.5
+                        && bounds.max.x <= outer.max.x + 0.5,
+                    "{bounds:?} in {outer:?}"
+                );
+                let parts = [refs.icon(), Some(refs.text()), refs.action(), refs.close()];
+                for part in parts.into_iter().flatten() {
+                    let part = laid_out(&app, part);
+                    assert!(
+                        part.min.x >= bounds.min.x && part.max.x <= bounds.max.x,
+                        "{part:?} leaves {bounds:?}"
+                    );
+                }
+                let text = laid_out(&app, refs.text());
+                let glyphs = app.world().get::<TextLayoutInfo>(refs.text()).unwrap();
+                assert!(
+                    text.min.x + glyphs.size.x <= bounds.max.x && text.height() > 30.0,
+                    "glyphs {} in {text:?}",
+                    glyphs.size
+                );
+                if let Some(close) = refs.close() {
+                    assert_eq!(laid_out(&app, close).size(), Vec2::splat(30.0));
+                }
+            }
+        }
+    }
+}
