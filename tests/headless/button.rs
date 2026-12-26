@@ -969,3 +969,75 @@ fn a_selection_change_leaves_a_row_or_swatch_held_off_it_at_rest() {
         );
     }
 }
+
+// A finger hovers nothing, so the pressed look differs from the resting one on every widget.
+#[test]
+fn a_widget_restyled_while_held_on_it_keeps_its_pressed_look() {
+    let (mut app, targets) = held_widgets_rows_and_swatches();
+    let primary = PointerButton::Primary;
+    for (id, target) in (3..).zip(targets) {
+        let finger = PointerId::Touch(id);
+        let rest = look_and_borders(&app, target);
+        let press = PointerAction::Press(primary);
+        real_input(&mut app, finger, target, Vec2::ZERO, press);
+        let pressed = look_and_borders(&app, target);
+        assert_ne!(pressed, rest, "{target}");
+
+        for _ in 0..2 {
+            toggle_theme(&mut app);
+            app.update();
+        }
+        assert_eq!(look_and_borders(&app, target), pressed, "theme {target}");
+
+        if app.world().get::<ItemView>(target).is_some() {
+            let owner = app.world().get::<ChildOf>(target).unwrap().parent();
+            let first = app.world().get::<ItemView>(item_views(&app, owner)[0]);
+            let first = first.unwrap().item();
+            let selection = app.world().get::<Selection>(owner).unwrap();
+            let selection = selection.as_ref().copied().unwrap_or(owner);
+            for value in [None, Some(first)] {
+                let value = Selection::Value(SelectionValue::ZeroOrOne(value));
+                app.world_mut().entity_mut(selection).insert(value);
+                app.update();
+                app.update();
+                assert_eq!(look_and_borders(&app, target), pressed, "{target}");
+            }
+        }
+
+        let release = PointerAction::Release(primary);
+        real_input(&mut app, finger, target, Vec2::ZERO, release);
+        hover(&mut app, &[]);
+        app.update();
+    }
+}
+
+#[test]
+fn a_finger_that_lifts_off_a_button_under_a_mouse_leaves_it_hovered() {
+    let (mut app, targets) = held_widgets();
+    let primary = PointerButton::Primary;
+    let still = PointerAction::Move { delta: Vec2::ZERO };
+    let away = Vec2::X * 50.0;
+    let mouse = PointerId::Mouse;
+    // The push, icon and color push button.
+    for (id, &target) in (3..).zip(&targets[..3]) {
+        let finger = PointerId::Touch(id);
+        real_input(&mut app, mouse, target, Vec2::ZERO, still);
+        let hovered = look_and_borders(&app, target);
+        move_hover(&mut app, mouse, &[]);
+        pointer_action(&mut app, mouse, Vec2::ZERO, still);
+
+        let press = PointerAction::Press(primary);
+        real_input(&mut app, finger, target, Vec2::ZERO, press);
+        move_hover(&mut app, finger, &[]);
+        pointer_action(&mut app, finger, away, PointerAction::Move { delta: away });
+        real_input(&mut app, mouse, target, Vec2::ZERO, still);
+        assert!(app.world().entity(target).contains::<Pressed>(), "{target}");
+        assert_ne!(look_and_borders(&app, target), hovered, "{target}");
+
+        pointer_action(&mut app, finger, away, PointerAction::Release(primary));
+        app.update();
+        assert_eq!(look_and_borders(&app, target), hovered, "{target}");
+        move_hover(&mut app, mouse, &[]);
+        pointer_action(&mut app, mouse, Vec2::ZERO, still);
+    }
+}
