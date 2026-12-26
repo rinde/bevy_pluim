@@ -1,8 +1,8 @@
 //! `checkbox` tests.
 
 use crate::helpers::{
-    background, click_with, headless_app_with, move_hover, pointer_location, press_key_on,
-    press_with, real_input, release_with, wheel_app,
+    background, click_with, finger_moves, headless_app_with, hold_still, lay_out, long_press_app,
+    move_hover, pointer_location, press_key_on, press_with, real_input, release_with, wheel_app,
 };
 use bevy::a11y::AccessibilityNode;
 use bevy::input_focus::{FocusCause, InputFocus};
@@ -15,8 +15,10 @@ use bevy::ui_widgets::{
 };
 use bevy::window::{PrimaryWindow, Window};
 use bevy_pluim::checkbox::{Checkbox, CheckboxRefs};
+use bevy_pluim::scroll_area::ScrollContents;
 use bevy_pluim::switch::Switch;
 use bevy_pluim::theme::DEFAULT_LIGHT_THEME_COLORS;
+use bevy_pluim::tooltip::Tooltip;
 
 const PRIMARY: PointerButton = PointerButton::Primary;
 const OTHERS: [PointerButton; 2] = [PointerButton::Secondary, PointerButton::Middle];
@@ -526,6 +528,52 @@ fn a_press_that_was_lost_toggles_nothing_after_another_pointers_tap() {
             send(&mut app, holder, target, PointerAction::Release(PRIMARY));
             app.update();
             assert_eq!(changes(&app), [true, false], "{target}, {other:?}");
+        }
+    }
+}
+
+#[test]
+fn a_press_taken_by_a_pan_or_a_long_press_toggles_nothing_after_another_pointers_tap() {
+    let finger = PointerId::Touch(1);
+    for pan in [true, false] {
+        for other in [PointerId::Touch(2), PointerId::Mouse] {
+            let mut app = if pan { wheel_app() } else { long_press_app() };
+            for target in spawn_toggles(&mut app) {
+                if pan {
+                    let node = Node {
+                        overflow: Overflow::scroll_y(),
+                        ..default()
+                    };
+                    let area = app.world_mut().spawn((node, ScrollContents)).id();
+                    lay_out(&mut app, area, Vec2::splat(100.0), Vec2::splat(400.0));
+                    app.world_mut().entity_mut(target).insert(ChildOf(area));
+                } else {
+                    app.world_mut()
+                        .entity_mut(target)
+                        .insert(Tooltip::new("Tip"));
+                }
+                app.world_mut()
+                    .get_resource_mut::<Changes>()
+                    .unwrap()
+                    .0
+                    .clear();
+                send(&mut app, finger, target, PointerAction::Press(PRIMARY));
+                assert!(app.world().entity(target).contains::<Pressed>());
+                if pan {
+                    let to = Vec2::new(0.0, -20.0);
+                    finger_moves(&mut app, &[target], Vec2::ZERO, to);
+                } else {
+                    hold_still(&mut app);
+                }
+                assert!(!app.world().entity(target).contains::<Pressed>());
+
+                send(&mut app, other, target, PointerAction::Press(PRIMARY));
+                send(&mut app, other, target, PointerAction::Release(PRIMARY));
+                send(&mut app, finger, target, PointerAction::Release(PRIMARY));
+                app.update();
+
+                assert_eq!(changes(&app), [true], "{target}, pan: {pan}, {other:?}");
+            }
         }
     }
 }
