@@ -15,6 +15,7 @@ use bevy::ui_widgets::Activate;
 use crate::context_menu::ContextNodes;
 use crate::float::{Float, UiViewport, below_or_above, keep_in_window_x, z_above};
 use crate::focus::{AccessibilitySync, FocusNode, FocusNodeOf};
+use crate::primary_press::FingerLifted;
 use crate::scroll_area::TouchPans;
 use crate::theme::Theme;
 use crate::{CancelCause, DRAG_THRESHOLD, HoverLock, MouseEvent, MouseKind};
@@ -46,6 +47,7 @@ impl Plugin for TooltipPlugin {
             .init_resource::<TouchPans>()
             .add_observer(despawn_popup_with_owner)
             .add_observer(track_touch)
+            .add_observer(end_lifted_touch)
             .add_observer(dismiss_on_activate)
             .add_systems(
                 Update,
@@ -337,6 +339,17 @@ fn track_touch(
             _ => false,
         };
         if ends {
+            clock.touch = None;
+        }
+    }
+}
+
+fn end_lifted_touch(
+    lifted: On<FingerLifted>,
+    mut clocks: Query<&mut TooltipClock, With<TooltipActive>>,
+) {
+    for mut clock in &mut clocks {
+        if clock.touch.is_some_and(|touch| touch.pointer == lifted.0) {
             clock.touch = None;
         }
     }

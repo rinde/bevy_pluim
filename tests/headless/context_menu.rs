@@ -4,14 +4,14 @@ use std::time::Duration;
 
 use crate::helpers::{
     bar_behind, finger_down, finger_moves, finger_up, give_width, hold_still, hover, is_dragged,
-    lay_out, numbered_finger, press_key_on, scroll_of, selected_items, settle, spawn_tab_bar,
-    tabs_of, tap_in_one_frame, touch_slider, value_of_slider, wheel_app,
+    lay_out, numbered_finger, pointer_location, press_key_on, scroll_of, selected_items, settle,
+    spawn_tab_bar, tabs_of, tap_in_one_frame, touch_slider, value_of_slider, wheel_app,
 };
 use bevy::camera::NormalizedRenderTarget;
 use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::picking::backend::HitData;
 use bevy::picking::events::{Pointer, PointerClick, PointerDrag, PointerPress, PointerRelease};
-use bevy::picking::pointer::{Location, PointerAction, PointerButton, PointerId};
+use bevy::picking::pointer::{Location, PointerAction, PointerButton, PointerId, PointerInput};
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
 use bevy::ui::{ComputedNode, InteractionDisabled, Pressed, UiGlobalTransform};
@@ -652,6 +652,26 @@ fn a_press_and_a_lift_in_one_frame_leave_no_long_press_waiting() {
     tap_in_one_frame(&mut screen.app, FINGER);
     hold_still(&mut screen.app);
     assert_eq!(screen.state(), PopoverState::Closed);
+}
+
+#[test]
+fn a_tap_in_one_frame_on_a_plain_node_opens_no_menu() {
+    for end in [
+        PointerAction::Release(PointerButton::Primary),
+        PointerAction::Cancel,
+    ] {
+        let mut screen = screen();
+        let node = screen.plain_node();
+        hover(&mut screen.app, &[(FINGER, node)]);
+        for action in [PointerAction::Press(PointerButton::Primary), end] {
+            let input = PointerInput::new(FINGER, pointer_location(), action);
+            screen.app.world_mut().write_message(input);
+        }
+        screen.app.update();
+        hover(&mut screen.app, &[]);
+        hold_still(&mut screen.app);
+        assert_eq!(screen.state(), PopoverState::Closed, "{end:?}");
+    }
 }
 
 #[test]

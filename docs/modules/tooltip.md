@@ -45,7 +45,7 @@ Cross-cutting design: [popups](../design/popups.md).
 
 - A finger is not `Hovered`. `track_touch` observes `MouseEvent`: a press on the node or a descendant starts a `TouchPress`; the first finger wins.
 - After the delay, if the finger has not moved more than `DRAG_THRESHOLD` (3 px), the popup shows (`TouchPopup`), above the node when it fits, since the finger covers what is below.
-- A release, a system cancel, leaving the pressed entity or a drag past the threshold before the popup shows ends the touch and hides it.
+- A lift or cancel of the finger ends the touch and hides the popup, also when no node is told, as of a tap within one frame (`FingerLifted`, [`primary_press.rs`](primary_press.md)). So does leaving the pressed entity, and before the popup shows a drag past the threshold.
 - When the popup shows, the finger is claimed (`TouchPans::claim`): `Pressed` is removed from every node under it and their ancestors, each gets a `MouseKind::Cancel(CancelCause::Widget)`, so `Button` fires no `Activate` on the lift.
 - The popup takes no input, so a `Slider`, `NumericStepper` or scroll bar that is the `Tooltip` node, lies inside it or contains it keeps its drag and value (a kept slider also its `Pressed`, and a track jump stands). It is the `Tooltip` node that decides, not the node that heard the press. The popup stays up while a slider is dragged and goes once a stepper scrubs (`HoverLock`).
 - A `Slider`, `NumericStepper` or scroll bar only seen through another node gives up the finger (`DragTaken`), and stays given up until the lift, also when the finger first moves afterwards.
@@ -64,7 +64,7 @@ A press at or inside a [`ContextMenu`](context_menu.md) node starts no long pres
 ## Tests and benchmarks
 
 - Unit tests in `tooltip.rs`: `only_a_hovered_or_showing_tooltip_is_visited`, `an_unmarked_tooltip_is_not_visited_in_a_quiet_frame`, `a_touch_is_visited_only_while_it_is_down_or_its_popup_shows`, `a_short_tap_or_a_moving_touch_shows_no_popup`, `only_the_first_finger_counts_and_a_cancel_ends_it`.
-- `tests/headless/tooltip.rs`: `a_press_and_a_lift_in_one_frame_leave_no_long_press_waiting`.
+- `tests/headless/tooltip.rs`: `a_press_and_a_lift_in_one_frame_leave_no_long_press_waiting`, `a_tap_in_one_frame_on_a_plain_node_shows_no_tooltip`.
 - `a_tooltip_stays_hidden_while_a_numeric_stepper_is_scrubbed`, `a_resting_tooltip_marks_no_node_changed`.
 - `a_tooltip_describes_its_node_and_follows_a_changed_or_removed_tooltip`, `a_tooltip_that_repeats_the_label_describes_nothing`, `a_tooltip_that_repeats_a_text_nodes_value_describes_nothing`, `a_tooltip_that_repeats_a_value_of_another_role_still_describes_it`, `a_reset_accessibility_node_is_described_again_and_an_idle_frame_writes_none`, `a_description_the_app_set_stays_beside_a_tooltip`, `a_setting_row_keeps_its_description_beside_a_tooltip`, `a_badge_describes_its_button_before_the_tooltip_does`, `a_badge_and_an_app_description_leave_the_tooltip_text_out`.
 - `a_long_press_that_shows_a_tooltip_selects_nothing_on_the_lift`, `a_long_press_that_shows_a_tooltip_activates_no_button_outside_its_nodes`, `a_long_press_that_shows_a_tooltip_takes_the_scrub_of_a_stepper_behind_it`, `a_long_press_that_shows_a_tooltip_takes_the_drag_of_a_slider_behind_it`, `a_long_press_that_shows_a_tooltip_puts_back_the_target_of_a_scroll_bar_behind_it`, `a_slider_with_a_tooltip_*`, `a_stepper_with_a_tooltip_*`, `a_slider_beside_another_node_in_a_tooltip_*`, `a_tooltip_on_a_*_describes_its_*`, `a_text_field_error_and_a_tooltip_share_the_description_of_the_input`, in `tests/headless/tooltip.rs`.
