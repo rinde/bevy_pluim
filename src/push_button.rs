@@ -13,6 +13,7 @@ use crate::button::{
 };
 use crate::focus::{AccessibilitySync, TabStop};
 use crate::icon_button::{ToggleState, Tone, toggle_on_activate};
+use crate::primary_press::Holders;
 use crate::theme::{Theme, ThemeColors, one_or_all};
 use crate::{HoverLock, MouseEvent};
 
@@ -441,6 +442,7 @@ fn theme_push_button(
     button_id: In<Option<Entity>>,
     theme: Res<Theme>,
     mut buttons: Query<(
+        Entity,
         &PushButton,
         &mut BackgroundColor,
         &mut BorderColor,
@@ -465,8 +467,10 @@ fn theme_push_button(
         (With<PushButtonIcon>, Without<PushButtonLabel>),
     >,
     hover_lock: Res<HoverLock>,
+    holders: Holders,
 ) {
     for (
+        entity,
         button,
         mut background_color,
         mut border_color,
@@ -485,7 +489,7 @@ fn theme_push_button(
     {
         let state = ButtonState::new(
             disabled,
-            pressed && !no_default_hover,
+            holders.shows_press(entity, pressed) && !no_default_hover,
             hover_lock.hovered(*hovered) && !no_default_hover,
             toggle,
         );

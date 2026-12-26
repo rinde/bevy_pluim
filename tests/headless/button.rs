@@ -14,10 +14,10 @@ use bevy::ui_widgets::{Activate, ActivateOnPress, Button, Checkbox, UiWidgetsPlu
 use bevy_pluim::color_push_button::ColorPushButton;
 use bevy_pluim::icon_button::{IconButton, IconButtonSize};
 use bevy_pluim::link::Link;
-use bevy_pluim::list::List;
+use bevy_pluim::list::{ItemView, List};
 use bevy_pluim::menu::{Menu, MenuEntry, MenuEntryView};
 use bevy_pluim::push_button::{NoDefaultHover, PushButton};
-use bevy_pluim::select::{Item, Selection};
+use bevy_pluim::select::{Item, Selection, SelectionValue};
 use bevy_pluim::theme::DEFAULT_LIGHT_THEME_COLORS;
 
 const OTHERS: [PointerButton; 2] = [PointerButton::Secondary, PointerButton::Middle];
@@ -835,7 +835,12 @@ fn look_and_borders(app: &App, widget: Entity) -> (Color, Vec<Color>, Vec<Option
 }
 
 /// Presses `target` with the mouse, drags off it, changes the theme and back, and releases.
-fn restyle_while_held_off(app: &mut App, target: Entity) {
+///
+/// Returns the look after the theme changes, while still held.
+fn restyle_while_held_off(
+    app: &mut App,
+    target: Entity,
+) -> (Color, Vec<Color>, Vec<Option<BorderColor>>) {
     let primary = PointerButton::Primary;
     let away = Vec2::X * 50.0;
     let mouse = PointerId::Mouse;
@@ -853,6 +858,7 @@ fn restyle_while_held_off(app: &mut App, target: Entity) {
         app.update();
     }
     assert!(app.world().entity(target).contains::<Pressed>(), "{target}");
+    let held = look_and_borders(app, target);
     pointer_action(app, mouse, away, PointerAction::Release(primary));
     app.update();
     assert!(
@@ -860,10 +866,11 @@ fn restyle_while_held_off(app: &mut App, target: Entity) {
         "{target}"
     );
     pointer_action(app, mouse, Vec2::ZERO, PointerAction::Move { delta: -away });
+    held
 }
 
 #[test]
-fn a_widget_restyled_while_held_off_it_looks_at_rest_once_released() {
+fn a_widget_restyled_while_held_off_it_looks_at_rest() {
     let (mut app, mut targets) = held_widgets();
     let (_, swatches, _) = spawn_palette(&mut app, Selection::builder().zero_or_one());
     let root = app.world_mut().spawn(Node::default()).id();
@@ -885,8 +892,9 @@ fn a_widget_restyled_while_held_off_it_looks_at_rest_once_released() {
 
     for target in targets {
         let rest = look_and_borders(&app, target);
-        restyle_while_held_off(&mut app, target);
-        assert_eq!(look_and_borders(&app, target), rest, "{target}");
+        let held = restyle_while_held_off(&mut app, target);
+        assert_eq!(held, rest, "held {target}");
+        assert_eq!(look_and_borders(&app, target), rest, "released {target}");
     }
 }
 
@@ -922,5 +930,114 @@ fn a_release_off_a_button_with_no_default_hover_keeps_its_owners_color() {
             real_input(&mut app, PointerId::Mouse, target, Vec2::ZERO, action);
         }
         assert_eq!(background(&app, target), owners, "{target}");
+    }
+}
+
+#[test]
+fn a_selection_change_leaves_a_row_or_swatch_held_off_it_at_rest() {
+    let (mut app, targets) = held_widgets_rows_and_swatches();
+    let away = Vec2::X * 50.0;
+    let mouse = PointerId::Mouse;
+    for target in targets {
+        if app.world().get::<ItemView>(target).is_none() {
+            continue;
+        }
+        let owner = app.world().get::<ChildOf>(target).unwrap().parent();
+        let first = app.world().get::<ItemView>(item_views(&app, owner)[0]);
+        let first = first.unwrap().item();
+        let selection = app.world().get::<Selection>(owner).unwrap();
+        let selection = selection.as_ref().copied().unwrap_or(owner);
+        let rest = look_and_borders(&app, target);
+        let primary = PointerButton::Primary;
+        let press = PointerAction::Press(primary);
+        real_input(&mut app, mouse, target, Vec2::ZERO, press);
+        move_hover(&mut app, mouse, &[]);
+        pointer_action(&mut app, mouse, away, PointerAction::Move { delta: away });
+        for value in [None, Some(first)] {
+            let value = Selection::Value(SelectionValue::ZeroOrOne(value));
+            app.world_mut().entity_mut(selection).insert(value);
+            app.update();
+            app.update();
+            assert_eq!(look_and_borders(&app, target), rest, "{target}");
+        }
+        pointer_action(&mut app, mouse, away, PointerAction::Release(primary));
+        pointer_action(
+            &mut app,
+            mouse,
+            Vec2::ZERO,
+            PointerAction::Move { delta: -away },
+        );
+    }
+}
+
+// A finger hovers nothing, so the pressed look differs from the resting one on every widget.
+#[test]
+fn a_widget_restyled_while_held_on_it_keeps_its_pressed_look() {
+    let (mut app, targets) = held_widgets_rows_and_swatches();
+    let primary = PointerButton::Primary;
+    for (id, target) in (3..).zip(targets) {
+        let finger = PointerId::Touch(id);
+        let rest = look_and_borders(&app, target);
+        let press = PointerAction::Press(primary);
+        real_input(&mut app, finger, target, Vec2::ZERO, press);
+        let pressed = look_and_borders(&app, target);
+        assert_ne!(pressed, rest, "{target}");
+
+        for _ in 0..2 {
+            toggle_theme(&mut app);
+            app.update();
+        }
+        assert_eq!(look_and_borders(&app, target), pressed, "theme {target}");
+
+        if app.world().get::<ItemView>(target).is_some() {
+            let owner = app.world().get::<ChildOf>(target).unwrap().parent();
+            let first = app.world().get::<ItemView>(item_views(&app, owner)[0]);
+            let first = first.unwrap().item();
+            let selection = app.world().get::<Selection>(owner).unwrap();
+            let selection = selection.as_ref().copied().unwrap_or(owner);
+            for value in [None, Some(first)] {
+                let value = Selection::Value(SelectionValue::ZeroOrOne(value));
+                app.world_mut().entity_mut(selection).insert(value);
+                app.update();
+                app.update();
+                assert_eq!(look_and_borders(&app, target), pressed, "{target}");
+            }
+        }
+
+        let release = PointerAction::Release(primary);
+        real_input(&mut app, finger, target, Vec2::ZERO, release);
+        hover(&mut app, &[]);
+        app.update();
+    }
+}
+
+#[test]
+fn a_finger_that_lifts_off_a_button_under_a_mouse_leaves_it_hovered() {
+    let (mut app, targets) = held_widgets();
+    let primary = PointerButton::Primary;
+    let still = PointerAction::Move { delta: Vec2::ZERO };
+    let away = Vec2::X * 50.0;
+    let mouse = PointerId::Mouse;
+    // The push, icon and color push button.
+    for (id, &target) in (3..).zip(&targets[..3]) {
+        let finger = PointerId::Touch(id);
+        real_input(&mut app, mouse, target, Vec2::ZERO, still);
+        let hovered = look_and_borders(&app, target);
+        move_hover(&mut app, mouse, &[]);
+        pointer_action(&mut app, mouse, Vec2::ZERO, still);
+
+        let press = PointerAction::Press(primary);
+        real_input(&mut app, finger, target, Vec2::ZERO, press);
+        move_hover(&mut app, finger, &[]);
+        pointer_action(&mut app, finger, away, PointerAction::Move { delta: away });
+        real_input(&mut app, mouse, target, Vec2::ZERO, still);
+        assert!(app.world().entity(target).contains::<Pressed>(), "{target}");
+        assert_ne!(look_and_borders(&app, target), hovered, "{target}");
+
+        pointer_action(&mut app, finger, away, PointerAction::Release(primary));
+        app.update();
+        assert_eq!(look_and_borders(&app, target), hovered, "{target}");
+        move_hover(&mut app, mouse, &[]);
+        pointer_action(&mut app, mouse, Vec2::ZERO, still);
     }
 }
