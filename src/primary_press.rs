@@ -695,13 +695,22 @@ impl Holders<'_, '_> {
     /// Whether a pointer other than `pointer` has its primary button or finger down on `widget`
     /// and is over it.
     pub(crate) fn other_than(&self, pointer: PointerId, widget: Entity) -> bool {
+        self.holds(Some(pointer), widget)
+    }
+
+    /// Whether any pointer has its primary button or finger down on `widget` and is over it.
+    pub(crate) fn any(&self, widget: Entity) -> bool {
+        self.holds(None, widget)
+    }
+
+    fn holds(&self, except: Option<PointerId>, widget: Entity) -> bool {
         let (Some(pointers), Some(hover_map)) = (&self.pointers, &self.hover_map) else {
             return false;
         };
         let inside =
             |node: Entity| node == widget || self.parents.iter_ancestors(node).any(|a| a == widget);
         hover_map.iter().any(|(&other, hits)| {
-            other != pointer
+            Some(other) != except
                 && hits.keys().any(|&hit| inside(hit))
                 && pointers
                     .get(other, PointerButton::Primary)
