@@ -11,7 +11,7 @@ use bevy::prelude::*;
 use bevy::ui::{InteractionDisabled, Pressed, UiSystems};
 use bevy::ui_widgets::{Activate, Button, ScrollIntoView};
 
-use crate::button::{ButtonState, changes_look};
+use crate::button::{ButtonState, changes_look, restyle_on_release};
 use crate::divider::Divider;
 use crate::focus::{
     AccessibilitySync, RovingGroup, RovingItem, TabStop, clear_label, collect_hidden_changes,
@@ -64,6 +64,9 @@ impl Plugin for MenuPlugin {
             .add_observer(on_activate)
             .add_observer(restyle_on_disabled)
             .add_observer(restyle_on_enabled);
+        restyle_on_release::<With<MenuEntryView>>(app, |commands, entry| {
+            commands.run_system_cached_with(theme_menu_entries, Some(entry));
+        });
     }
 }
 

@@ -4,7 +4,7 @@ use crate::helpers::{
     Activations, background, click_with, headless_app, headless_app_with, hold, hover, item_views,
     move_hover, pointer_action, pointer_location, pointer_over_or_out, press, press_with,
     real_input, release_with, slide_off, slide_on, slide_over, spawn_palette, spawn_push_button,
-    tap_in_one_frame, wheel_app,
+    tap_in_one_frame, toggle_theme, wheel_app,
 };
 use bevy::picking::events::{Pointer, PointerDragEnd, PointerState};
 use bevy::picking::pointer::{PointerAction, PointerButton, PointerId, PointerInput};
@@ -16,7 +16,7 @@ use bevy_pluim::icon_button::{IconButton, IconButtonSize};
 use bevy_pluim::link::Link;
 use bevy_pluim::list::List;
 use bevy_pluim::menu::{Menu, MenuEntry, MenuEntryView};
-use bevy_pluim::push_button::PushButton;
+use bevy_pluim::push_button::{NoDefaultHover, PushButton};
 use bevy_pluim::select::{Item, Selection};
 use bevy_pluim::theme::DEFAULT_LIGHT_THEME_COLORS;
 
@@ -78,8 +78,12 @@ fn only_a_primary_click_or_a_tap_activates_a_button() {
 
 #[test]
 fn a_secondary_press_does_not_show_a_push_button_pressed() {
-    let (mut app, [push, _]) = buttons(true);
+    let mut app = wheel_app();
+    let push = spawn_push_button(&mut app);
     let colors = DEFAULT_LIGHT_THEME_COLORS;
+    pointer_over_or_out(&mut app, push, true);
+    hover(&mut app, &[(PointerId::Mouse, push)]);
+    app.update();
     press_with(&mut app, push, PointerButton::Secondary, PointerId::Mouse);
     assert_ne!(background(&app, push), colors.pressed_background);
     assert_eq!(background(&app, push), colors.hovered_item);
@@ -156,7 +160,7 @@ fn a_button_whose_press_another_button_ends_looks_released_and_does_not_activate
 
 #[test]
 fn a_primary_press_while_another_button_is_held_does_not_look_pressed() {
-    let mut app = headless_app();
+    let mut app = wheel_app();
     let root = app.world_mut().spawn(Node::default()).id();
     let world = app.world_mut();
     let targets = [
@@ -179,6 +183,7 @@ fn a_primary_press_while_another_button_is_held_does_not_look_pressed() {
 
     for target in targets {
         for button in OTHERS {
+            hover(&mut app, &[(PointerId::Mouse, target)]);
             pointer_over_or_out(&mut app, target, true);
             app.update();
             let hovered = look(&app, target);
@@ -816,4 +821,106 @@ fn a_button_inside_a_held_button_takes_another_pointer() {
 
     assert_eq!(activations(&app), 1);
     assert!(app.world().entity(outer).contains::<Pressed>());
+}
+
+/// [`look`], with the border colors of the widget and its children.
+fn look_and_borders(app: &App, widget: Entity) -> (Color, Vec<Color>, Vec<Option<BorderColor>>) {
+    let children = app.world().get::<Children>(widget).into_iter().flatten();
+    let borders = std::iter::once(&widget)
+        .chain(children)
+        .map(|&entity| app.world().get::<BorderColor>(entity).copied())
+        .collect();
+    let (background, inks) = look(app, widget);
+    (background, inks, borders)
+}
+
+/// Presses `target` with the mouse, drags off it, changes the theme and back, and releases.
+fn restyle_while_held_off(app: &mut App, target: Entity) {
+    let primary = PointerButton::Primary;
+    let away = Vec2::X * 50.0;
+    let mouse = PointerId::Mouse;
+    real_input(
+        app,
+        mouse,
+        target,
+        Vec2::ZERO,
+        PointerAction::Press(primary),
+    );
+    move_hover(app, mouse, &[]);
+    pointer_action(app, mouse, away, PointerAction::Move { delta: away });
+    for _ in 0..2 {
+        toggle_theme(app);
+        app.update();
+    }
+    assert!(app.world().entity(target).contains::<Pressed>(), "{target}");
+    pointer_action(app, mouse, away, PointerAction::Release(primary));
+    app.update();
+    assert!(
+        !app.world().entity(target).contains::<Pressed>(),
+        "{target}"
+    );
+    pointer_action(app, mouse, Vec2::ZERO, PointerAction::Move { delta: -away });
+}
+
+#[test]
+fn a_widget_restyled_while_held_off_it_looks_at_rest_once_released() {
+    let (mut app, mut targets) = held_widgets();
+    let (_, swatches, _) = spawn_palette(&mut app, Selection::builder().zero_or_one());
+    let root = app.world_mut().spawn(Node::default()).id();
+    let items = [Item {
+        data: "a".to_string(),
+    }];
+    let list = app
+        .world_mut()
+        .spawn((
+            List,
+            Selection::builder().zero_or_one().build_with_items(items),
+            ChildOf(root),
+        ))
+        .id();
+    app.update();
+    app.update();
+    targets.push(item_views(&app, list)[0]);
+    targets.push(swatches[0]);
+
+    for target in targets {
+        let rest = look_and_borders(&app, target);
+        restyle_while_held_off(&mut app, target);
+        assert_eq!(look_and_borders(&app, target), rest, "{target}");
+    }
+}
+
+#[test]
+fn a_release_off_a_button_with_no_default_hover_keeps_its_owners_color() {
+    let mut app = wheel_app();
+    let root = app.world_mut().spawn(Node::default()).id();
+    let world = app.world_mut();
+    let targets = [
+        world
+            .spawn((PushButton::from_label("Go"), NoDefaultHover, ChildOf(root)))
+            .id(),
+        world
+            .spawn((
+                ColorPushButton::new(Color::BLACK),
+                NoDefaultHover,
+                ChildOf(root),
+            ))
+            .id(),
+    ];
+    app.update();
+    app.update();
+    let owners = Color::srgb(1.0, 0.0, 1.0);
+    for target in targets {
+        let primary = PointerButton::Primary;
+        app.world_mut()
+            .entity_mut(target)
+            .insert(BackgroundColor(owners));
+        for action in [
+            PointerAction::Press(primary),
+            PointerAction::Release(primary),
+        ] {
+            real_input(&mut app, PointerId::Mouse, target, Vec2::ZERO, action);
+        }
+        assert_eq!(background(&app, target), owners, "{target}");
+    }
 }

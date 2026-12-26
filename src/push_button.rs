@@ -8,7 +8,8 @@ use bevy::ui::{InteractionDisabled, Pressed};
 use bevy::ui_widgets::Button;
 
 use crate::button::{
-    ButtonName, ButtonState, OwnsAccessibility, changes_look, restyle_on, sync_toggle_buttons,
+    ButtonName, ButtonState, OwnsAccessibility, changes_look, restyle_on, restyle_on_release,
+    sync_toggle_buttons,
 };
 use crate::focus::{AccessibilitySync, TabStop};
 use crate::icon_button::{ToggleState, Tone, toggle_on_activate};
@@ -37,6 +38,10 @@ impl Plugin for PushButtonPlugin {
         restyle_on::<PushButton, InteractionDisabled, _>(app, theme_push_button);
         restyle_on::<PushButton, NoDefaultHover, _>(app, theme_push_button);
         restyle_on::<PushButton, ToggleState, _>(app, theme_push_button);
+        restyle_on_release::<(With<PushButton>, Without<NoDefaultHover>)>(
+            app,
+            |commands, button| commands.run_system_cached_with(theme_push_button, Some(button)),
+        );
     }
 }
 

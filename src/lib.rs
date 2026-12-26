@@ -449,7 +449,7 @@ impl MouseEvent {
         self.pressed()
             || held
                 && (matches!(self.kind, MouseKind::Over)
-                    // Without the holder on it, nothing restyles the node when `Pressed` goes.
+                    // A node its holder slid off looks at rest.
                     || matches!(self.kind, MouseKind::Out) && self.other_pointer_holds)
     }
 }

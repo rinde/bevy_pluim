@@ -10,7 +10,7 @@ use bevy::prelude::*;
 use bevy::ui::{InteractionDisabled, Pressed, Selected};
 use bevy::ui_widgets::ListBoxMultiSelect;
 
-use crate::button::restyle_on;
+use crate::button::{restyle_on, restyle_on_release};
 use crate::disabled::{faded, restyle_entry_on};
 use crate::focus::{AccessibilitySync, sync_label};
 use crate::list::{
@@ -34,6 +34,9 @@ impl Plugin for ColorPalettePlugin {
     fn build(&self, app: &mut App) {
         restyle_on::<ColorPalette, InteractionDisabled, _>(app, theme_items);
         restyle_entry_on::<ItemView, _>(app, restyle_swatch);
+        restyle_on_release::<With<ItemView>>(app, |commands, swatch| {
+            commands.run_system_cached_with(restyle_swatch, swatch);
+        });
         app.add_systems(
             Update,
             (

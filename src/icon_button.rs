@@ -7,7 +7,9 @@ use bevy::prelude::*;
 use bevy::ui::{InteractionDisabled, Pressed};
 use bevy::ui_widgets::{Activate, Button};
 
-use crate::button::{ButtonName, ButtonState, changes_look, restyle_on, sync_toggle_buttons};
+use crate::button::{
+    ButtonName, ButtonState, changes_look, restyle_on, restyle_on_release, sync_toggle_buttons,
+};
 use crate::focus::{AccessibilitySync, TabStop};
 use crate::icon::{Icon, IconColor};
 use crate::push_button::background_for;
@@ -34,6 +36,9 @@ impl Plugin for IconButtonPlugin {
         );
         restyle_on::<IconButton, InteractionDisabled, _>(app, theme_icon_buttons);
         restyle_on::<IconButton, ToggleState, _>(app, theme_icon_buttons);
+        restyle_on_release::<With<IconButton>>(app, |commands, button| {
+            commands.run_system_cached_with(theme_icon_buttons, Some(button));
+        });
     }
 }
 

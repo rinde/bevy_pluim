@@ -1,9 +1,10 @@
 //! `color_push_button` tests.
 
 use crate::helpers::{
-    Activations, background, click_and_release, headless_app, hover_and_toggle_theme, label,
-    pointer_over_or_out, press,
+    Activations, background, click_and_release, headless_app, hover, hover_and_toggle_theme, label,
+    pointer_over_or_out, press, wheel_app,
 };
+use bevy::picking::pointer::PointerId;
 use bevy::prelude::*;
 use bevy::ui::InteractionDisabled;
 use bevy::ui_widgets::Activate;
@@ -110,17 +111,19 @@ fn two_inserts_of_a_color_push_button_in_one_command_batch_build_one_square() {
 
 #[test]
 fn a_color_push_button_is_colored_while_hovered_and_pressed() {
-    let mut app = headless_app();
+    let mut app = wheel_app();
     let button = spawn_color_button(&mut app, Color::BLACK);
     let colors = *app.world().get_resource::<Theme>().unwrap().colors();
     assert_eq!(background(&app, button), colors.background_primary);
 
+    hover(&mut app, &[(PointerId::Mouse, button)]);
     pointer_over_or_out(&mut app, button, true);
     assert_eq!(background(&app, button), colors.hovered_item);
     press(&mut app, button);
     assert_eq!(background(&app, button), colors.pressed_background);
     click_and_release(&mut app, button);
     assert_eq!(background(&app, button), colors.hovered_item);
+    hover(&mut app, &[]);
     pointer_over_or_out(&mut app, button, false);
     assert_eq!(background(&app, button), colors.background_primary);
 }
