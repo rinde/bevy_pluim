@@ -775,15 +775,22 @@ fn a_press_still_held_elsewhere_stays_when_another_pointer_loses_its_own() {
     let (first, second) = (PointerId::Touch(1), PointerId::Touch(2));
     let mut app = wheel_app();
     let beside = app.world_mut().spawn(Node::default()).id();
-    let button = spawn_push_button(&mut app);
+    let outer = spawn_push_button(&mut app);
+    // A held button takes no second press, but a button inside it does.
+    let inner = app
+        .world_mut()
+        .spawn((Node::default(), Button, ChildOf(outer)))
+        .id();
     app.update();
 
-    send(&mut app, first, button, press);
-    send(&mut app, second, button, press);
+    send(&mut app, first, outer, press);
+    send(&mut app, second, inner, press);
+    assert!(is_pressed(&app, inner), "the second finger holds it");
     send(&mut app, second, beside, cancel);
-    assert!(is_pressed(&app, button), "the first finger holds it");
+    assert!(!is_pressed(&app, inner));
+    assert!(is_pressed(&app, outer), "the first finger holds it");
     send(&mut app, first, beside, cancel);
-    assert!(!is_pressed(&app, button));
+    assert!(!is_pressed(&app, outer));
 }
 
 #[test]
