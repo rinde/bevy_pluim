@@ -88,6 +88,7 @@ impl Plugin for ListPlugin {
             .add_observer(move_by_repeat_or_page)
             .add_observer(pass_first_presses_from_descendants)
             .add_observer(handle_custom_view_mouse_events)
+            .add_observer(repaint_held_custom_rows)
             .add_observer(handle_mouse_events)
             .register_type::<ItemView>()
             .register_type::<ItemNote>()
@@ -1029,6 +1030,51 @@ fn handle_custom_view_mouse_events(
         is_selected,
         hover_lock.hovered(*hovered),
     );
+}
+
+/// A finger changes no `Hovered`, so its moves repaint the held custom rows here.
+fn repaint_held_custom_rows(
+    t: On<MouseEvent>,
+    parents: Query<&ChildOf>,
+    mut item_views: Query<
+        (&ItemView, &Hovered, &mut BackgroundColor),
+        (With<CustomView>, With<Pressed>),
+    >,
+    disabled: Query<(), With<InteractionDisabled>>,
+    selections: SelectionParam,
+    styles: Query<&CornerStyle>,
+    theme: Res<Theme>,
+    hover_lock: Res<HoverLock>,
+    holders: Holders,
+) {
+    if t.event().pointer == PointerId::Mouse
+        || !matches!(t.event().kind, MouseKind::Over | MouseKind::Out)
+    {
+        return;
+    }
+    // Not `custom_view_of`: a held row is also left from a widget nested in it.
+    let target = t.event().event_target();
+    for row in std::iter::once(target).chain(parents.iter_ancestors(target)) {
+        let Ok((item_view, hovered, mut background_color)) = item_views.get_mut(row) else {
+            continue;
+        };
+        if disabled.contains(row) || disabled.contains(item_view.list_ref) {
+            continue;
+        }
+        let style = styles
+            .get(item_view.list_ref)
+            .copied()
+            .unwrap_or(CornerStyle::None);
+        let is_selected = selections
+            .get(item_view.list_ref)
+            .is_some_and(|selection| selection.is_selected(item_view.item_ref));
+        background_color.0 = item_background(
+            theme.colors(),
+            style,
+            is_selected || holders.any(row),
+            hover_lock.hovered(*hovered),
+        );
+    }
 }
 
 /// Colors a custom view when the pointer enters or leaves it or anything inside it.

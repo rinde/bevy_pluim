@@ -5,7 +5,7 @@ use crate::helpers::{
     assert_views_follow_item_order, background, children_of, click_and_release, click_row,
     click_with, despawns_the_source_of_a_widget, headless_app, hold_key_on, hover,
     hover_and_toggle_theme, item_label, item_views, items_of, label_of, mislabel, move_hover,
-    node_writes, pointer_location, pointer_over_or_out,
+    node_writes, pointer_action, pointer_location, pointer_over_or_out,
     points_a_live_selection_at_items_that_are_gone, press, press_key_on, press_with, real_input,
     record_node_writes, release_with, rename, reset_accessibility_node, row_text, selected_colors,
     selected_items, selection_labels, settle, settle_frames, slide_off, slide_on, spawn_drawn,
@@ -2212,6 +2212,68 @@ fn a_mouse_that_leaves_a_custom_row_that_no_finger_is_still_on_leaves_it_at_rest
 
         assert_eq!(background(&app, row), resting, "disabled: {disabled}");
     }
+}
+
+#[test]
+fn a_finger_that_slides_off_a_held_custom_row_leaves_it_at_rest_until_it_returns() {
+    for cancel in [false, true] {
+        let (mut app, row, text, resting) = held_custom_row();
+        let held = background(&app, row);
+
+        move_hover(&mut app, PointerId::Touch(1), &[]);
+        app.update();
+        assert_eq!(background(&app, row), resting);
+
+        move_hover(&mut app, PointerId::Touch(1), &[text]);
+        app.update();
+        assert_eq!(background(&app, row), held);
+
+        move_hover(&mut app, PointerId::Touch(1), &[]);
+        app.update();
+        let end = if cancel {
+            PointerAction::Cancel
+        } else {
+            PointerAction::Release(PointerButton::Primary)
+        };
+        pointer_action(&mut app, PointerId::Touch(1), Vec2::ZERO, end);
+        app.update();
+        assert!(!app.world().entity(row).contains::<Pressed>());
+        assert_eq!(background(&app, row), resting, "cancel: {cancel}");
+    }
+}
+
+#[test]
+fn a_finger_holding_a_custom_row_keeps_it_pressed_over_its_children_and_not_past_them() {
+    let (mut app, row, _, resting) = held_custom_row();
+    let held = background(&app, row);
+    let (text, button) = nested(&app, row);
+
+    for under in [button, row, text, button] {
+        move_hover(&mut app, PointerId::Touch(1), &[under]);
+        app.update();
+        assert_eq!(background(&app, row), held, "{under}");
+    }
+
+    move_hover(&mut app, PointerId::Touch(1), &[]);
+    app.update();
+    assert_eq!(background(&app, row), resting);
+}
+
+#[test]
+fn a_finger_that_slides_off_a_custom_row_after_the_mouse_left_it_leaves_it_at_rest() {
+    let (mut app, row, text, resting) = held_custom_row();
+    move_hover(&mut app, PointerId::Mouse, &[text]);
+    app.update();
+    let hovered_and_held = background(&app, row);
+
+    move_hover(&mut app, PointerId::Touch(1), &[]);
+    app.update();
+    assert_ne!(background(&app, row), hovered_and_held, "the mouse's hover");
+    assert_ne!(background(&app, row), resting, "the mouse's hover");
+
+    move_hover(&mut app, PointerId::Mouse, &[]);
+    app.update();
+    assert_eq!(background(&app, row), resting);
 }
 
 #[test]
