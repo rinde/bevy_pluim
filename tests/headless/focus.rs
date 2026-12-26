@@ -4,7 +4,7 @@ use crate::helpers::{headless_app, headless_app_with, press_with, spawn_push_but
 use bevy::a11y::AccessibilityNode;
 use bevy::input_focus::pointer_focus::PointerFocusPlugin;
 use bevy::input_focus::tab_navigation::TabIndex;
-use bevy::input_focus::{AcquireFocus, InputFocus, InputFocusVisible};
+use bevy::input_focus::{AcquireFocus, FocusCause, InputFocus, InputFocusVisible};
 use bevy::picking::backend::HitData;
 use bevy::picking::hover::HoverMap;
 use bevy::picking::pointer::{PointerButton, PointerId};
@@ -338,4 +338,17 @@ fn a_focus_request_the_app_triggers_is_not_held_back_by_a_resting_pointer() {
     app.update();
 
     assert_eq!(focus_of(&app), None);
+}
+
+#[test]
+fn a_focus_the_app_set_at_startup_is_kept() {
+    let mut app = headless_app();
+    app.world_mut().spawn((Window::default(), PrimaryWindow));
+    let target = app.world_mut().spawn((Node::default(), TabIndex(0))).id();
+    app.add_systems(Startup, move |mut focus: ResMut<InputFocus>| {
+        focus.set(target, FocusCause::Navigated);
+    });
+    app.update();
+    app.update();
+    assert_eq!(focus_of(&app), Some(target));
 }

@@ -11,11 +11,17 @@ mod common;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use bevy::ecs::schedule::ScheduleLabel;
+use bevy::input::ButtonState;
+use bevy::input::keyboard::{Key, KeyboardInput, NativeKey};
+use bevy::input_focus::InputFocus;
+use bevy::log::LogPlugin;
 use bevy::log::tracing::{self, Level, field::Visit};
 use bevy::log::tracing_subscriber::{self, layer::SubscriberExt};
 use bevy::prelude::*;
+use bevy::window::PrimaryWindow;
 use bevy_pluim::combo::Combo;
 use bevy_pluim::numeric_stepper::{NumericStepper, ValueRef};
+use bevy_pluim::push_button::PushButton;
 use bevy_pluim::select::{Item, Selection, SelectionValue};
 use bevy_pluim::text_field::TextField;
 use bevy_pluim::theme::Theme;
@@ -481,4 +487,40 @@ fn a_root_node_aimed_at_another_camera_is_not_reported() {
         update_many(app);
     });
     assert!(errors.is_empty(), "{errors:#?}");
+}
+
+#[test]
+fn the_first_tab_of_an_app_with_a_window_focuses_a_widget_and_logs_no_warning() {
+    let _alone = alone();
+    // Bevy warns through `log`, which reaches the capture only through this plugin's bridge.
+    App::new().add_plugins(LogPlugin::default());
+    let mut app = widgets_app();
+    let window = app
+        .world_mut()
+        .query_filtered::<Entity, With<PrimaryWindow>>()
+        .single(app.world())
+        .unwrap();
+    let root = spawn_camera_and_root(app.world_mut());
+    let button = app
+        .world_mut()
+        .spawn((PushButton::from_label("a"), ChildOf(root)))
+        .id();
+    let warnings = logged(&mut app, Level::WARN, |app| {
+        update_many(app);
+        app.world_mut().write_message(KeyboardInput {
+            key_code: KeyCode::Tab,
+            logical_key: Key::Unidentified(NativeKey::Unidentified),
+            state: ButtonState::Pressed,
+            text: None,
+            repeat: false,
+            window,
+        });
+        update_many(app);
+    });
+    let focus = app.world().get_resource::<InputFocus>().unwrap().get();
+    assert_eq!(focus, Some(button));
+    assert!(
+        !warnings.iter().any(|w| w.contains("Tab navigation")),
+        "{warnings:#?}"
+    );
 }
