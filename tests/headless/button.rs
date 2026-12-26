@@ -730,6 +730,55 @@ fn hover_look(app: &App, target: Entity) -> (Color, Vec<BorderColor>) {
 }
 
 #[test]
+fn a_finger_that_lifts_off_a_widget_leaves_the_hover_look_of_a_mouse_that_arrived_on_it() {
+    let primary = PointerButton::Primary;
+    let (mouse, finger) = (PointerId::Mouse, PointerId::Touch(1));
+    let away = Vec2::X * 50.0;
+    let still = PointerAction::Move { delta: Vec2::ZERO };
+    let (mut app, targets) = held_widgets_rows_and_swatches();
+    for target in targets {
+        hover(&mut app, &[(mouse, target)]);
+        app.update();
+        let hovering = hover_look(&app, target);
+        hover(&mut app, &[]);
+        app.update();
+
+        let press = PointerAction::Press(primary);
+        real_input(&mut app, finger, target, Vec2::ZERO, press);
+        move_hover(&mut app, finger, &[]);
+        pointer_action(&mut app, finger, away, PointerAction::Move { delta: away });
+        real_input(&mut app, mouse, target, Vec2::ZERO, still);
+        pointer_action(&mut app, finger, away, PointerAction::Release(primary));
+
+        assert!(!is_pressed(&app, target), "{target}");
+        assert_eq!(hover_look(&app, target), hovering, "{target}");
+        hover(&mut app, &[]);
+        app.update();
+    }
+}
+
+#[test]
+fn a_widget_whose_pressed_the_app_removes_under_a_finger_looks_at_rest() {
+    let press = PointerAction::Press(PointerButton::Primary);
+    let release = PointerAction::Release(PointerButton::Primary);
+    let finger = PointerId::Touch(1);
+    let (mut app, targets) = held_widgets_rows_and_swatches();
+    for target in targets {
+        let rest = hover_look(&app, target);
+        send(&mut app, finger, target, press);
+        assert_ne!(hover_look(&app, target), rest, "{target}");
+
+        app.world_mut().entity_mut(target).remove::<Pressed>();
+        app.update();
+
+        assert_eq!(hover_look(&app, target), rest, "{target}");
+        send(&mut app, finger, target, release);
+        hover(&mut app, &[]);
+        app.update();
+    }
+}
+
+#[test]
 fn a_tap_in_one_frame_leaves_the_look_at_rest() {
     let (mut app, targets) = held_widgets_rows_and_swatches();
     for (id, target) in (3..).zip(targets) {

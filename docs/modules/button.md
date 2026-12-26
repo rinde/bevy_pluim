@@ -22,6 +22,7 @@ Used by `PushButton`, `IconButton`, `Link` and `ColorPushButton`. Each keeps its
 
 - A pressed toggle looks pressed whether it is on or not: `PushButton` and a `Neutral` `IconButton` both show `pressed_background`.
 - A `Warning` button and an on `Danger` button keep the fill of their tone.
+- A release off a held widget sends it no event, even if a mouse has since arrived on it, and neither does an app removing `Pressed`: only `restyle_on_release` repaints it then.
 
 ## Tests
 
@@ -29,3 +30,4 @@ Used by `PushButton`, `IconButton`, `Link` and `ColorPushButton`. Each keeps its
 - `a_pressed_toggle_that_is_on_looks_pressed_on_both_buttons` in `tests/headless/icon_button.rs`.
 - `a_button_whose_press_another_button_ends_looks_released_and_does_not_activate` in `tests/headless/button.rs`.
 - `the_end_of_a_drag_that_left_a_button_does_not_bring_its_hover_look_back` and `a_finger_that_comes_or_goes_leaves_the_hover_look_of_a_resting_mouse` in `tests/headless/button.rs`.
+- `a_finger_that_lifts_off_a_widget_leaves_the_hover_look_of_a_mouse_that_arrived_on_it` and `a_widget_whose_pressed_the_app_removes_under_a_finger_looks_at_rest` in `tests/headless/button.rs`.
