@@ -605,6 +605,7 @@ fn a_lost_press_toggles_nothing_when_it_lifts_in_the_frame_of_another_pointers_p
             .write_message(PointerInput::new(pointer, location.clone(), action));
     }
     app.update();
+    assert!(changes(&app).is_empty());
     send(
         &mut app,
         PointerId::Mouse,
