@@ -9,7 +9,7 @@ use bevy::prelude::*;
 use bevy::ui::{InteractionDisabled, Pressed};
 use bevy::ui_widgets::Button;
 
-use crate::button::{ButtonState, changes_look, restyle_on, sync_button};
+use crate::button::{ButtonState, changes_look, restyle_on, restyle_on_release, sync_button};
 use crate::focus::{AccessibilitySync, TabStop, sync_role};
 use crate::theme::{Theme, ThemeColors, one_or_all};
 use crate::{HoverLock, MouseEvent};
@@ -28,6 +28,9 @@ impl Plugin for LinkPlugin {
         )
         .add_systems(PostUpdate, sync_accessibility.in_set(AccessibilitySync));
         restyle_on::<Link, InteractionDisabled, _>(app, theme_link);
+        restyle_on_release::<With<Link>>(app, |commands, link| {
+            commands.run_system_cached_with(theme_link, Some(link));
+        });
     }
 }
 

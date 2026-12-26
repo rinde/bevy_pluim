@@ -5,6 +5,7 @@
 use bevy::a11y::AccessibilityNode;
 use bevy::ecs::query::QueryFilter;
 use bevy::prelude::*;
+use bevy::ui::Pressed;
 
 use crate::MouseKind;
 use crate::focus::{sync_label, sync_toggled};
@@ -75,6 +76,22 @@ pub(crate) fn restyle_on<W, M, S>(
             let target = remove.event().event_target();
             if widgets.contains(target) {
                 commands.run_system_cached_with(theme, Some(target));
+            }
+        },
+    );
+}
+
+/// Runs `restyle` for an entity that passes `F` when it loses `Pressed`, which a release off it
+/// does with no event that repaints it.
+pub(crate) fn restyle_on_release<F: QueryFilter + 'static>(
+    app: &mut App,
+    restyle: impl Fn(&mut Commands, Entity) + Send + Sync + 'static,
+) {
+    app.add_observer(
+        move |remove: On<Remove<Pressed>>, widgets: Query<(), F>, mut commands: Commands| {
+            let target = remove.event().event_target();
+            if widgets.contains(target) {
+                restyle(&mut commands, target);
             }
         },
     );

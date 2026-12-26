@@ -1,11 +1,13 @@
 //! `icon_button` tests.
 
 use crate::helpers::{
-    Activations, background, border_top, click_and_release, headless_app, hover_and_toggle_theme,
-    is_hovered, pointer_over_or_out, press, release, toggle_theme,
+    Activations, background, border_top, click_and_release, headless_app, hover,
+    hover_and_toggle_theme, is_hovered, pointer_over_or_out, press, release, toggle_theme,
+    wheel_app,
 };
 use bevy::a11y::AccessibilityNode;
 use bevy::picking::hover::Hovered;
+use bevy::picking::pointer::PointerId;
 use bevy::prelude::*;
 use bevy::ui::{InteractionDisabled, Pressed};
 use bevy::ui_widgets::Activate;
@@ -346,7 +348,7 @@ fn removing_the_toggle_state_of_an_icon_button_gives_it_the_look_of_one_never_to
 
 #[test]
 fn an_icon_button_shows_the_hover_color_under_the_pointer_and_the_press_color_when_held() {
-    let mut app = headless_app();
+    let mut app = wheel_app();
     let root = app.world_mut().spawn(Node::default()).id();
     let button = app
         .world_mut()
@@ -360,6 +362,7 @@ fn an_icon_button_shows_the_hover_color_under_the_pointer_and_the_press_color_wh
     let colors = DEFAULT_LIGHT_THEME_COLORS;
     assert_eq!(background(&app, button), colors.background_primary);
 
+    hover(&mut app, &[(PointerId::Mouse, button)]);
     pointer_over_or_out(&mut app, button, true);
     assert_eq!(background(&app, button), colors.hovered_item);
 
@@ -369,6 +372,7 @@ fn an_icon_button_shows_the_hover_color_under_the_pointer_and_the_press_color_wh
     click_and_release(&mut app, button);
     assert_eq!(background(&app, button), colors.hovered_item);
 
+    hover(&mut app, &[]);
     pointer_over_or_out(&mut app, button, false);
     assert_eq!(background(&app, button), colors.background_primary);
 }

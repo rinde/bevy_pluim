@@ -23,7 +23,7 @@ use bevy::ui_widgets::{
 };
 use bevy::window::PrimaryWindow;
 
-use crate::button::restyle_on;
+use crate::button::{restyle_on, restyle_on_release};
 use crate::disabled::restyle_entry_on;
 use crate::float::UiViewport;
 use crate::focus::{AccessibilitySync, KeepsDisabledPress, TabStop, sync_label, sync_role};
@@ -76,6 +76,9 @@ impl Plugin for ListPlugin {
         restyle_on::<List, InteractionDisabled, _>(app, restyle_rows);
         restyle_on::<VirtualList, InteractionDisabled, _>(app, restyle_rows);
         restyle_entry_on::<ItemView, _>(app, restyle_row);
+        restyle_on_release::<With<ItemView>>(app, |commands, row| {
+            commands.run_system_cached_with(restyle_row, row);
+        });
         app.add_systems(PostUpdate, sync_item_labels.in_set(AccessibilitySync))
             .add_observer(on_insert_selection)
             .add_observer(on_insert_list)

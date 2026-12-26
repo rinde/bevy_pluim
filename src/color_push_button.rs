@@ -8,7 +8,9 @@ use bevy::prelude::*;
 use bevy::ui::{InteractionDisabled, Pressed};
 use bevy::ui_widgets::Button;
 
-use crate::button::{ButtonState, OwnsAccessibility, changes_look, restyle_on, sync_button};
+use crate::button::{
+    ButtonState, OwnsAccessibility, changes_look, restyle_on, restyle_on_release, sync_button,
+};
 use crate::focus::{AccessibilitySync, TabStop};
 use crate::push_button::NoDefaultHover;
 use crate::tailwind::color_name;
@@ -30,6 +32,12 @@ impl Plugin for ColorPushButtonPlugin {
         .add_systems(PostUpdate, sync_accessibility.in_set(AccessibilitySync));
         restyle_on::<ColorPushButton, InteractionDisabled, _>(app, theme_color_push_buttons);
         restyle_on::<ColorPushButton, NoDefaultHover, _>(app, theme_color_push_buttons);
+        restyle_on_release::<(With<ColorPushButton>, Without<NoDefaultHover>)>(
+            app,
+            |commands, button| {
+                commands.run_system_cached_with(theme_color_push_buttons, Some(button));
+            },
+        );
     }
 }
 
