@@ -569,6 +569,7 @@ fn a_press_taken_by_a_pan_or_a_long_press_toggles_nothing_after_another_pointers
 
                 send(&mut app, other, target, PointerAction::Press(PRIMARY));
                 send(&mut app, other, target, PointerAction::Release(PRIMARY));
+                assert_eq!(changes(&app), [true], "{target}, pan: {pan}, {other:?}");
                 send(&mut app, finger, target, PointerAction::Release(PRIMARY));
                 app.update();
 
