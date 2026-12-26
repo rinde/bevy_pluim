@@ -3,11 +3,11 @@
 use crate::helpers::{
     BLUE, GREEN, NodeWrites, RED, assert_views_follow_item_order, background, click, click_row,
     combo_square, combo_value, despawns_the_source_of_a_widget, headless_app, hover,
-    hover_and_toggle_theme, item_views, items_of, label_of, mislabel, node_writes, pointers_app,
+    hover_and_toggle_theme, item_views, items_of, label_of, mislabel, node_writes,
     points_a_live_selection_at_items_that_are_gone, real_input, record_node_writes,
     replaces_a_source_by_an_empty_one, reset_accessibility_node, selected_colors, selection_colors,
-    settle, settle_frames, single_entity_with, spawn_palette, spawn_palette_on, swatch_color,
-    three_colors, toggle_theme,
+    settle, settle_frames, single_entity_with, slide_off, slide_on, slide_over, spawn_palette,
+    spawn_palette_on, swatch_color, three_colors, toggle_theme, wheel_app,
 };
 use bevy::a11y::AccessibilityNode;
 use bevy::picking::hover::Hovered;
@@ -559,7 +559,7 @@ fn mouse_buttons(app: &mut App) -> Mut<'_, ButtonInput<MouseButton>> {
 fn a_held_swatch_keeps_its_pressed_look_when_another_pointer_comes_and_leaves() {
     let primary = PointerButton::Primary;
     let finger = PointerId::Touch(1);
-    let mut app = pointers_app();
+    let mut app = wheel_app();
     let (_, swatches, _) = spawn_palette(&mut app, Selection::builder().zero_or_more());
     // A release picks a swatch, so each holder takes its own. Not red: its `Selected` and
     // `SelectedHover` borders are the same.
@@ -575,13 +575,11 @@ fn a_held_swatch_keeps_its_pressed_look_when_another_pointer_comes_and_leaves() 
         let held = swatch_look(&app, swatch);
         assert_ne!(held, rest, "{holder:?}");
 
-        hover(&mut app, &[(holder, swatch), (other, swatch)]);
-        app.update();
+        slide_on(&mut app, other, swatch);
         if holder == PointerId::Mouse {
             assert_eq!(swatch_look(&app, swatch), held, "arrived");
         }
-        hover(&mut app, &[(holder, swatch)]);
-        app.update();
+        slide_off(&mut app, other);
         assert!(app.world().entity(swatch).contains::<Pressed>());
         assert_eq!(swatch_look(&app, swatch), held, "{holder:?}");
 
@@ -597,7 +595,7 @@ fn a_held_swatch_keeps_its_pressed_look_when_another_pointer_comes_and_leaves() 
 fn a_swatch_whose_holder_slid_off_looks_at_rest_after_another_pointer_leaves() {
     let primary = PointerButton::Primary;
     let finger = PointerId::Touch(1);
-    let mut app = pointers_app();
+    let mut app = wheel_app();
     let (_, swatches, _) = spawn_palette(&mut app, Selection::builder().zero_or_more());
     let swatch = swatches[0];
     let rest = swatch_look(&app, swatch);
@@ -605,10 +603,7 @@ fn a_swatch_whose_holder_slid_off_looks_at_rest_after_another_pointer_leaves() {
     real_input(&mut app, finger, swatch, Vec2::ZERO, press);
     hover(&mut app, &[]);
     app.update();
-    hover(&mut app, &[(PointerId::Mouse, swatch)]);
-    app.update();
-    hover(&mut app, &[]);
-    app.update();
+    slide_over(&mut app, PointerId::Mouse, swatch);
 
     assert!(app.world().entity(swatch).contains::<Pressed>());
     assert_eq!(swatch_look(&app, swatch), rest);
@@ -617,19 +612,16 @@ fn a_swatch_whose_holder_slid_off_looks_at_rest_after_another_pointer_leaves() {
 #[test]
 fn a_finger_that_comes_or_goes_leaves_the_hover_look_of_a_swatch_under_the_mouse() {
     let finger = PointerId::Touch(1);
-    let mut app = pointers_app();
+    let mut app = wheel_app();
     let (_, swatches, _) = spawn_palette(&mut app, Selection::builder().zero_or_more());
     let swatch = swatches[1];
     let rest = swatch_look(&app, swatch);
-    hover(&mut app, &[(PointerId::Mouse, swatch)]);
-    app.update();
+    slide_on(&mut app, PointerId::Mouse, swatch);
     let hovered = swatch_look(&app, swatch);
     assert_ne!(hovered, rest);
 
-    hover(&mut app, &[(PointerId::Mouse, swatch), (finger, swatch)]);
-    app.update();
+    slide_on(&mut app, finger, swatch);
     assert_eq!(swatch_look(&app, swatch), hovered, "arrived");
-    hover(&mut app, &[(PointerId::Mouse, swatch)]);
-    app.update();
+    slide_off(&mut app, finger);
     assert_eq!(swatch_look(&app, swatch), hovered, "left");
 }

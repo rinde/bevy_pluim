@@ -4,8 +4,8 @@ use crate::helpers::{
     background, bar_behind, finger_down, finger_moves, finger_up, give_width, headless_app, hold,
     hold_still, hover, is_dragged, is_hovered, item_views, lay_out, move_hover, numbered_finger,
     pointer_action, pointer_location, press, press_key_on, press_with, real_input, release_with,
-    scroll_of, selected_items, settle_frames, tabs_of, thumb_of, tick, touch_slider,
-    value_of_slider, views_of_list, wheel_app,
+    scroll_of, selected_items, settle_frames, slide_off, slide_on, slide_over, tabs_of, thumb_of,
+    tick, touch_slider, value_of_slider, views_of_list, wheel_app,
 };
 use bevy::MinimalPlugins;
 use bevy::asset::AssetPlugin;
@@ -2560,25 +2560,10 @@ fn a_second_pointer_that_leaves_a_held_scroll_thumb_leaves_it_pressed() {
     let finger = PointerId::Touch(1);
     for (holder, other) in [(PointerId::Mouse, finger), (finger, PointerId::Mouse)] {
         let (mut app, _, thumb, _) = pointed_bar();
-        // Picking sends `Over` and `Out` only for a pointer with a location.
-        app.world_mut().spawn(finger);
-        app.update();
-        for pointer in [holder, other] {
-            let delta = Vec2::ZERO;
-            app.world_mut().write_message(PointerInput::new(
-                pointer,
-                pointer_location(),
-                PointerAction::Move { delta },
-            ));
-        }
-        app.update();
         real_input(&mut app, holder, thumb, Vec2::ZERO, press);
         let held = background(&app, thumb);
 
-        hover(&mut app, &[(holder, thumb), (other, thumb)]);
-        app.update();
-        hover(&mut app, &[(holder, thumb)]);
-        app.update();
+        slide_over(&mut app, other, thumb);
         assert!(app.world().get::<Pressed>(thumb).is_some(), "{holder:?}");
         assert_eq!(background(&app, thumb), held, "{holder:?}");
     }
@@ -2589,28 +2574,14 @@ fn a_finger_on_a_scroll_thumb_under_a_resting_mouse_leaves_it_hovered_and_not_pr
     let primary = PointerButton::Primary;
     let finger = PointerId::Touch(1);
     let (mut app, _, thumb, _) = pointed_bar();
-    // Picking sends `Over` and `Out` only for a pointer with a location.
-    app.world_mut().spawn(finger);
-    app.update();
-    for pointer in [PointerId::Mouse, finger] {
-        let delta = Vec2::ZERO;
-        app.world_mut().write_message(PointerInput::new(
-            pointer,
-            pointer_location(),
-            PointerAction::Move { delta },
-        ));
-    }
     let rest = background(&app, thumb);
-    hover(&mut app, &[(PointerId::Mouse, thumb)]);
-    app.update();
+    slide_on(&mut app, PointerId::Mouse, thumb);
     let hovered = background(&app, thumb);
     assert_ne!(hovered, rest);
 
-    hover(&mut app, &[(PointerId::Mouse, thumb), (finger, thumb)]);
-    app.update();
+    slide_on(&mut app, finger, thumb);
     assert_eq!(background(&app, thumb), hovered, "arrived");
-    hover(&mut app, &[(PointerId::Mouse, thumb)]);
-    app.update();
+    slide_off(&mut app, finger);
     assert_eq!(background(&app, thumb), hovered, "left");
 
     press_and_move(&mut app, thumb, primary, finger);
