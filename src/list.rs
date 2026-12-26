@@ -898,6 +898,7 @@ fn handle_mouse_events(
     styles: Query<&CornerStyle>,
     theme: Res<Theme>,
     hover_lock: Res<HoverLock>,
+    holders: Holders,
     mut commands: Commands,
 ) {
     let kind = t.event().kind;
@@ -931,7 +932,9 @@ fn handle_mouse_events(
     let is_selected = selection.is_selected(*target_item_entity);
 
     let hovered = t.event().hovered_over(&hover_lock, under_mouse);
-    let pressed = t.event().pressed_while(held);
+    let pressed = t
+        .event()
+        .pressed_while(holders.shows_press(t.event().entity, held));
     let style = styles.get(*list_ref).copied().unwrap_or(CornerStyle::None);
     background_color.0 = item_background(theme.colors(), style, is_selected || pressed, hovered);
 }
@@ -1110,8 +1113,7 @@ fn custom_view_hover(
             .is_some_and(|selection| selection.is_selected(item_view.item_ref));
         let hovered = hover_lock.hovered(*hovered);
         let disabled = disabled.contains(row) || disabled.contains(item_view.list_ref);
-        // `Hovered` is the mouse's, so another pointer can still hold a row it has left.
-        let pressed = held && !disabled && (hovered || holders.other_than(PointerId::Mouse, row));
+        let pressed = !disabled && holders.shows_press(row, held);
         background_color.0 = row_background(
             theme.colors(),
             style,

@@ -443,8 +443,8 @@ impl MouseEvent {
         self.kind.pressed() && !self.rejected
     }
 
-    /// [`Self::pressed`] for a node that is `held`, which a pointer arriving on it leaves so,
-    /// as does one leaving it while the holder stays.
+    /// [`Self::pressed`] for a node that shows its press (`held`, from [`Holders::shows_press`]),
+    /// which a pointer arriving on it leaves so, as does one leaving it while the holder stays.
     const fn pressed_while(&self, held: bool) -> bool {
         self.pressed()
             || held

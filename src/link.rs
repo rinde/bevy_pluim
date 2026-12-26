@@ -161,6 +161,7 @@ fn handle_hover(
     mut link_texts: Query<&mut TextColor, With<LinkText>>,
     theme: Res<Theme>,
     hover_lock: Res<HoverLock>,
+    holders: Holders,
 ) {
     if !changes_look(trigger.event().kind) {
         return;
@@ -174,7 +175,9 @@ fn handle_hover(
         theme.colors(),
         ButtonState::new(
             false,
-            trigger.event().pressed_while(held),
+            trigger
+                .event()
+                .pressed_while(holders.shows_press(trigger.event().entity, held)),
             trigger.event().hovered_over(&hover_lock, under_mouse),
             None,
         ),

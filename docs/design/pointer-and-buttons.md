@@ -50,7 +50,7 @@ are global because Bevy's `Button` calls `propagate(false)` on `PointerPress`,
 `PointerRelease`, `PointerClick`, `PointerDragEnd` and `PointerCancel`: an
 observer on `UiRoot` would never see those for a button. `PointerOver`,
 `PointerDrag` and `PointerOut` are not stopped. `MouseKind` says what the pointer did:
-`Over`, `Pressed(button)`, `Released(button)`, `Click(button)`, `Drag { button, distance }` and `DragEnd(button)`, plus `Out` and `Cancel(cause)`. A widget with `Pressed` keeps its pressed look for an `Over`, and for an `Out` while another pointer presses it and is still on it (`MouseEvent::pressed_while`). Once the holder has slid off, an `Out` paints the rest look, since its lift may send the widget no event. A custom list row has parts that send their own `Out`, so for a finger's `Over` and `Out` it looks instead for a pointer still holding it (`Holders::any`). `Drag`'s `distance` is from where the press began (logical pixels), which the `NumericStepper` scrubs by.
+`Over`, `Pressed(button)`, `Released(button)`, `Click(button)`, `Drag { button, distance }` and `DragEnd(button)`, plus `Out` and `Cancel(cause)`. A widget with `Pressed` keeps its pressed look for an `Over` unless every pointer pressing it has slid off (`Holders::shows_press`; the scroll thumb, held through its drag, always keeps it), and for an `Out` while another pointer presses it and is still on it (`MouseEvent::pressed_while`). Once the holder has slid off, an `Out` paints the rest look, since its lift may send the widget no event. A custom list row has parts that send their own `Out`, so for a finger's `Over` and `Out` it looks instead for a pointer still holding it (`Holders::any`). `Drag`'s `distance` is from where the press began (logical pixels), which the `NumericStepper` scrubs by.
 `Click` is a press and a release on the same node, which `Released` cannot
 say (it also ends a press that began elsewhere), and `Drag` is a move with a
 button held, which widgets ignore but the `NumericStepper` (the scroll thumb's drag is the
@@ -120,7 +120,8 @@ into the UI coordinates the menu is placed at.
 ### Held rows and swatches
 
 A list row or color swatch (an `ItemView`) has Bevy's `Pressed` while held, as a button does, so
-a mouse that arrives on one held by a finger (`Over`) keeps the pressed look. `track_hold` in
+a mouse that arrives on one held by a finger (`Over`) keeps the pressed look, or paints the hover look
+once the finger has slid off. `track_hold` in
 `lib.rs` inserts it on an accepted primary press and removes it on a primary `Released` or
 `DragEnd` (a release off the view) or a `Cancel`. A press that ends with none of these reaching
 the view is let go by [`primary_press.rs`](../modules/primary_press.md). `end_press` and a
@@ -171,8 +172,8 @@ loses its `Pressed` all the same, and is repainted ([`primary_press.rs`](../modu
 
 A restyle of a held button, checkbox, switch, combo button, menu entry, row or swatch shows it at
 rest once every pointer pressing it has slid off (`Holders::shows_press`,
-[`primary_press.rs`](../modules/primary_press.md)). A `Pressed` that no pointer is pressing still
-shows.
+[`primary_press.rs`](../modules/primary_press.md)), and a mouse arriving on a button, menu entry, row
+or swatch then only hovers it. A `Pressed` that no pointer is pressing still shows.
 
 A button: `Pressed` while held, `Activate`
 on release over the button and on Enter / Space for a focused one, never while

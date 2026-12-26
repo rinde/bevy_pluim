@@ -402,6 +402,7 @@ fn handle_hover(
     mut texts: Query<&mut TextColor, Or<(With<PushButtonLabel>, With<PushButtonIcon>)>>,
     theme: Res<Theme>,
     hover_lock: Res<HoverLock>,
+    holders: Holders,
 ) {
     if !changes_look(trigger.event().kind) {
         return;
@@ -410,7 +411,9 @@ fn handle_hover(
         query.get_mut(trigger.event().event_target())
     {
         let hovered = trigger.event().hovered_over(&hover_lock, under_mouse);
-        let pressed = trigger.event().pressed_while(held);
+        let pressed = trigger
+            .event()
+            .pressed_while(holders.shows_press(trigger.event().entity, held));
         let state = ButtonState::new(false, pressed, hovered, toggle);
         let look = look(theme.colors(), button.tone, state);
         *background = BackgroundColor(look.background);
