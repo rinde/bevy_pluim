@@ -12,6 +12,7 @@ use crate::button::{
     ButtonState, OwnsAccessibility, changes_look, restyle_on, restyle_on_release, sync_button,
 };
 use crate::focus::{AccessibilitySync, TabStop};
+use crate::primary_press::Holders;
 use crate::push_button::NoDefaultHover;
 use crate::tailwind::color_name;
 use crate::theme::{Theme, ThemeColors, one_or_all};
@@ -216,6 +217,7 @@ fn theme_color_push_buttons(
     button_id: In<Option<Entity>>,
     theme: Res<Theme>,
     mut buttons: Query<(
+        Entity,
         &ColorPushButton,
         &ColorSquareRef,
         &mut BackgroundColor,
@@ -232,8 +234,10 @@ fn theme_color_push_buttons(
         (With<ColorSquare>, Without<ColorPushButton>),
     >,
     hover_lock: Res<HoverLock>,
+    holders: Holders,
 ) {
     for (
+        entity,
         button,
         ColorSquareRef(square_ref),
         mut background_color,
@@ -250,7 +254,7 @@ fn theme_color_push_buttons(
             theme.colors(),
             ButtonState::new(
                 disabled,
-                pressed && !no_default_hover,
+                holders.shows_press(entity, pressed) && !no_default_hover,
                 hover_lock.hovered(*hovered) && !no_default_hover,
                 None,
             ),

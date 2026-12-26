@@ -17,6 +17,7 @@ use crate::list::{
     CornerStyle, ItemView, List, ListLayout, NoDefaultItems, NoteViews, ViewOrder,
     order_item_views, sync_multi_select, sync_selected,
 };
+use crate::primary_press::Holders;
 use crate::select::{
     ChangedItems, ChangedRows, Item, Selection, SelectionParam, StructureChanges, items_change,
 };
@@ -396,6 +397,7 @@ fn restyle_swatch(
     color_items: Query<&Item<Color>>,
     selections: SelectionParam,
     hover_lock: Res<HoverLock>,
+    holders: Holders,
     mut commands: Commands,
 ) {
     let Ok((view, hovered, view_disabled, held)) = item_views.get(swatch.0) else {
@@ -410,7 +412,7 @@ fn restyle_swatch(
     let selected = selections
         .get(view.list())
         .is_some_and(|selection| selection.is_selected(view.item()));
-    let held = held && !view_disabled && !palette_disabled;
+    let held = holders.shows_press(swatch.0, held) && !view_disabled && !palette_disabled;
     let hover_state = HoverState::of(selected || held, hover_lock.hovered(*hovered));
     commands.run_system_cached_with(set_highlight, (swatch.0, *item_color, hover_state));
 }

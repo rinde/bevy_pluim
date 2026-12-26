@@ -697,6 +697,24 @@ impl Holders<'_, '_> {
         self.holds(None, widget)
     }
 
+    /// Whether a node that is `pressed` shows it: not once every pointer pressing it has slid off.
+    pub(crate) fn shows_press(&self, widget: Entity, pressed: bool) -> bool {
+        pressed && (self.any(widget) || !self.pressing(widget))
+    }
+
+    fn pressing(&self, widget: Entity) -> bool {
+        self.pointers.as_ref().is_some_and(|pointers| {
+            pointers
+                .pointer_buttons
+                .iter()
+                .filter(|((_, button), _)| *button == PointerButton::Primary)
+                .flat_map(|(_, state)| state.pressing.keys())
+                .any(|&held| {
+                    held == widget || self.parents.iter_ancestors(held).any(|a| a == widget)
+                })
+        })
+    }
+
     fn holds(&self, except: Option<PointerId>, widget: Entity) -> bool {
         let (Some(pointers), Some(hover_map)) = (&self.pointers, &self.hover_map) else {
             return false;

@@ -12,6 +12,7 @@ use crate::button::{
 };
 use crate::focus::{AccessibilitySync, TabStop};
 use crate::icon::{Icon, IconColor};
+use crate::primary_press::Holders;
 use crate::push_button::background_for;
 use crate::theme::{Theme, ThemeColors, one_or_all};
 use crate::tooltip::Tooltip;
@@ -381,6 +382,7 @@ fn theme_icon_buttons(
     icons: Query<(&Icon, &ImageNode, &Node), (Without<IconButton>, Without<ToggleBar>)>,
     mut commands: Commands,
     hover_lock: Res<HoverLock>,
+    holders: Holders,
 ) {
     for (
         entity,
@@ -397,7 +399,12 @@ fn theme_icon_buttons(
         bar,
     ) in one_or_all(&mut buttons, button_id.0)
     {
-        let state = ButtonState::new(disabled, pressed, hover_lock.hovered(*hovered), toggle);
+        let state = ButtonState::new(
+            disabled,
+            holders.shows_press(entity, pressed),
+            hover_lock.hovered(*hovered),
+            toggle,
+        );
         let Look {
             background: color,
             border: border_color,

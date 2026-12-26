@@ -20,6 +20,7 @@ use crate::focus::{
 use crate::icon::{Icon, IconColor};
 use crate::icon_button::Tone;
 use crate::popover::{JustOpened, Popover, PopoverClosed, PopoverState};
+use crate::primary_press::Holders;
 use crate::select::{Item, SelectionParam, StructureChanges, order_views, plan_views};
 use crate::theme::{Theme, ThemeColors, one_or_all};
 use crate::{HoverLock, MouseEvent, stack_in_column};
@@ -508,8 +509,10 @@ fn theme_menu_entries(
     entry: In<Option<Entity>>,
     theme: Res<Theme>,
     hover_lock: Res<HoverLock>,
+    holders: Holders,
     items: Query<&Item<MenuEntry>>,
     mut entries: Query<(
+        Entity,
         &MenuEntryView,
         &MenuEntryRefs,
         &Hovered,
@@ -522,13 +525,18 @@ fn theme_menu_entries(
     icons: Query<&Icon>,
     mut commands: Commands,
 ) {
-    for (view, refs, hovered, pressed, disabled, mut background, mut node) in
+    for (entity, view, refs, hovered, pressed, disabled, mut background, mut node) in
         one_or_all(&mut entries, entry.0)
     {
         let Ok(item) = items.get(view.item()) else {
             continue;
         };
-        let state = ButtonState::new(disabled, pressed, hover_lock.hovered(*hovered), None);
+        let state = ButtonState::new(
+            disabled,
+            holders.shows_press(entity, pressed),
+            hover_lock.hovered(*hovered),
+            None,
+        );
         let color = background_for(theme.colors(), item.data.tone, state);
         background.set_if_neq(BackgroundColor(color));
         let radius = BorderRadius::all(theme.control_radius);
