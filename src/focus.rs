@@ -11,6 +11,7 @@ use bevy::input::keyboard::KeyboardInput;
 use bevy::input_focus::tab_navigation::TabIndex;
 use bevy::input_focus::{
     AcquireFocus, FocusCause, FocusedInput, InputFocus, InputFocusSystems, InputFocusVisible,
+    set_initial_focus,
 };
 use bevy::picking::events::PointerPress;
 use bevy::picking::hover::HoverMap;
@@ -18,6 +19,7 @@ use bevy::picking::pointer::PointerId;
 use bevy::prelude::*;
 use bevy::ui::{InteractionDisabled, Selected, UiSystems};
 use bevy::ui_widgets::{Activate, ActiveDescendant, ListItem, ScrollIntoView, Tab};
+use bevy::window::PrimaryWindow;
 
 use crate::scroll_area::ScrollArea;
 use crate::select::SelectionParam;
@@ -49,6 +51,7 @@ impl Plugin for FocusPlugin {
             .init_resource::<PressToFocus>()
             .add_observer(note_press)
             .add_observer(leave_focus_to_the_press_above)
+            .add_systems(PostStartup, clear_window_focus.after(set_initial_focus))
             .add_systems(PostUpdate, draw_focus_ring.in_set(DrawFocusRing))
             // After the focus events, which give a list its active row.
             .add_systems(
@@ -79,6 +82,13 @@ impl Plugin for FocusPlugin {
                     .after(UiSystems::PostLayout)
                     .before(AccessibilitySystems::Update),
             );
+    }
+}
+
+// The window is in no tab group, so Bevy warns on the first Tab from it.
+fn clear_window_focus(mut focus: ResMut<InputFocus>, windows: Query<(), With<PrimaryWindow>>) {
+    if focus.get().is_some_and(|focused| windows.contains(focused)) {
+        focus.clear();
     }
 }
 

@@ -10,6 +10,7 @@ Cross-cutting design: [keyboard focus and navigation](../design/keyboard-focus.m
 
 `FocusPlugin` is added by `WidgetsPlugin`. Design: [keyboard focus](../design/keyboard-focus.md).
 
+- `clear_window_focus` (`PostStartup`, after Bevy's `set_initial_focus`) clears a focus that rests on the primary window, which is in no tab group, so the first Tab logs no warning. Any other focus set at startup stays.
 - `TabStop` marker (requires `TabIndex`) and `sync_tab_index`; `SyncTabStops` is the set it and `sync_roving_groups` run in.
 - `RovingItem` / `RovingGroup` (the `Vertical` keys are the menu's) and `sync_roving_groups` for [composite widgets](../design/keyboard-focus.md#composite-widgets-are-one-tab-stop-with-arrow-keys).
 - A disabled `TabStop` or `RovingItem` has no `TabIndex`, and `AcquireFocus` stops at those, a disabled `RovingGroup` and a disabled `KeepsDisabledPress`, so a press on a disabled widget [leaves the focus](../design/keyboard-focus.md#a-press-leaves-the-focus-where-it-was).
@@ -34,6 +35,7 @@ The convention: [`sync_accessibility` systems look at what changed](../conventio
 
 ## Tests and benchmarks
 
+- `the_first_tab_of_an_app_with_a_window_focuses_a_widget_and_logs_no_warning` (`tests/logs.rs`), `a_focus_the_app_set_at_startup_is_kept`.
 - `a_press_leaves_the_focus_to_what_the_same_pointer_hit_inside_the_node`, `a_press_is_not_held_back_by_another_pointer_resting_inside_the_node`, `a_focus_request_the_app_triggers_is_not_held_back_by_a_resting_pointer`.
 - `overlapping_display_flips_and_a_reparent_in_one_frame_reach_every_consumer_of_a_deep_tree`, `filter_chips_leave_their_accessibility_nodes_alone_on_idle_frames_and_for_other_chips`.
 - Workloads `deep-trees-*`, `roving-groups-*`, `segmented-controls-idle`, `galleries-idle`; numbers in [benchmarks](../benchmarks.md).
