@@ -2260,7 +2260,8 @@ fn a_finger_holding_a_custom_row_keeps_it_pressed_over_its_children_and_not_past
 }
 
 #[test]
-fn a_finger_that_slides_off_a_custom_row_after_the_mouse_left_it_leaves_it_at_rest() {
+fn a_finger_that_slides_off_a_custom_row_under_the_mouse_leaves_it_hovered_until_the_mouse_leaves()
+{
     let (mut app, row, text, resting) = held_custom_row();
     move_hover(&mut app, PointerId::Mouse, &[text]);
     app.update();
@@ -2272,6 +2273,21 @@ fn a_finger_that_slides_off_a_custom_row_after_the_mouse_left_it_leaves_it_at_re
     assert_ne!(background(&app, row), resting, "the mouse's hover");
 
     move_hover(&mut app, PointerId::Mouse, &[]);
+    app.update();
+    assert_eq!(background(&app, row), resting);
+}
+
+#[test]
+fn a_finger_that_slides_off_a_custom_row_after_the_mouse_left_it_leaves_it_at_rest() {
+    let (mut app, row, text, resting) = held_custom_row();
+    let held = background(&app, row);
+    move_hover(&mut app, PointerId::Mouse, &[text]);
+    app.update();
+    move_hover(&mut app, PointerId::Mouse, &[]);
+    app.update();
+    assert_eq!(background(&app, row), held);
+
+    move_hover(&mut app, PointerId::Touch(1), &[]);
     app.update();
     assert_eq!(background(&app, row), resting);
 }
