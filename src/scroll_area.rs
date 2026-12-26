@@ -429,7 +429,8 @@ fn handle_hover(
     let hovered = trigger.event().hovered_over(&hover_lock, under_mouse);
     let dragging = drag.is_some_and(|drag| drag.dragging);
     // The event's own hover: a resting mouse must not keep a finger's thumb pressed.
-    let pressed = trigger.event().pressed_while(held) || (dragging && trigger.event().hovered());
+    let returned = dragging && matches!(kind, MouseKind::Over) && trigger.event().hovered();
+    let pressed = trigger.event().pressed_while(held) || returned;
     if pressed {
         commands.entity(thumb).insert(Pressed);
     } else {

@@ -2555,6 +2555,46 @@ fn a_primary_press_on_a_scroll_thumb_held_by_another_button_does_not_look_presse
 }
 
 #[test]
+fn a_mouse_drag_that_ends_on_a_scroll_thumb_leaves_it_hovered_and_not_pressed() {
+    for left_and_returned in [false, true] {
+        let (mut app, _, thumb, _) = pointed_bar();
+        slide_on(&mut app, PointerId::Mouse, thumb);
+        let hovered = background(&app, thumb);
+
+        let press = PointerAction::Press(PointerButton::Primary);
+        let moved = PointerAction::Move {
+            delta: Vec2::new(0.0, 10.0),
+        };
+        real_input(&mut app, PointerId::Mouse, thumb, Vec2::ZERO, press);
+        real_input(
+            &mut app,
+            PointerId::Mouse,
+            thumb,
+            Vec2::new(0.0, 10.0),
+            moved,
+        );
+        if left_and_returned {
+            slide_off(&mut app, PointerId::Mouse);
+            slide_on(&mut app, PointerId::Mouse, thumb);
+            assert!(app.world().get::<Pressed>(thumb).is_some(), "returned");
+        }
+        let release = PointerAction::Release(PointerButton::Primary);
+        real_input(
+            &mut app,
+            PointerId::Mouse,
+            thumb,
+            Vec2::new(0.0, 10.0),
+            release,
+        );
+        app.update();
+
+        let case = format!("left and returned: {left_and_returned}");
+        assert!(app.world().get::<Pressed>(thumb).is_none(), "{case}");
+        assert_eq!(background(&app, thumb), hovered, "{case}");
+    }
+}
+
+#[test]
 fn a_second_pointer_that_leaves_a_held_scroll_thumb_leaves_it_pressed() {
     let press = PointerAction::Press(PointerButton::Primary);
     let finger = PointerId::Touch(1);
