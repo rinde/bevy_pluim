@@ -340,6 +340,7 @@ fn handle_hover(
     >,
     theme: Res<Theme>,
     hover_lock: Res<HoverLock>,
+    holders: Holders,
     mut commands: Commands,
 ) {
     if !changes_look(trigger.event().kind) {
@@ -350,7 +351,9 @@ fn handle_hover(
         buttons.get_mut(target)
     {
         let hovered = trigger.event().hovered_over(&hover_lock, under_mouse);
-        let pressed = trigger.event().pressed_while(held);
+        let pressed = trigger
+            .event()
+            .pressed_while(holders.shows_press(target, held));
         let state = ButtonState::new(false, pressed, hovered, toggle);
         let look = look(theme.colors(), button.tone, button.size, state);
         *background = BackgroundColor(look.background);

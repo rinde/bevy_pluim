@@ -2286,6 +2286,28 @@ fn a_finger_that_slides_off_a_custom_row_after_the_mouse_left_it_leaves_it_at_re
 }
 
 #[test]
+fn a_mouse_that_arrives_on_a_custom_row_whose_holder_slid_off_hovers_it() {
+    let (mut app, row, text, resting) = held_custom_row();
+    move_hover(&mut app, PointerId::Touch(1), &[]);
+    app.update();
+    assert_eq!(background(&app, row), resting);
+
+    move_hover(&mut app, PointerId::Mouse, &[text]);
+    app.update();
+    let arrived = background(&app, row);
+    assert_ne!(arrived, resting);
+    for _ in 0..2 {
+        toggle_theme(&mut app);
+        app.update();
+    }
+    assert_eq!(background(&app, row), arrived);
+
+    move_hover(&mut app, PointerId::Mouse, &[]);
+    app.update();
+    assert_eq!(background(&app, row), resting);
+}
+
+#[test]
 fn list_row_labels_follow_the_item_and_note_and_idle_frames_do_not_visit_them() {
     let mut app = headless_app();
     let (_, views, selection) = spawn_list(&mut app, Selection::builder().one(), &["a", "b"]);

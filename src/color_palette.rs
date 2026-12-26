@@ -305,6 +305,7 @@ fn handle_mouse_events(
     item_views: Query<(&ItemView, &Hovered, Has<Pressed>)>,
     disabled: Query<(), With<InteractionDisabled>>,
     hover_lock: Res<HoverLock>,
+    holders: Holders,
     mut commands: Commands,
 ) {
     let Ok((view, &hovered, held)) = item_views.get(t.event().event_target()) else {
@@ -331,7 +332,9 @@ fn handle_mouse_events(
             .pressed()
             .then(|| HoverState::of(true, t.event().hovered_over(&hover_lock, hovered))),
         MouseKind::Over | MouseKind::Out | MouseKind::Cancel(_) => Some(HoverState::of(
-            is_selected || t.event().pressed_while(held),
+            is_selected
+                || t.event()
+                    .pressed_while(holders.shows_press(t.event().entity, held)),
             t.event().hovered_over(&hover_lock, hovered),
         )),
         MouseKind::Click(_)
