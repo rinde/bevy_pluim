@@ -16,7 +16,7 @@ use bevy::input_focus::{FocusCause, InputFocus, InputFocusVisible};
 use bevy::picking::backend::HitData;
 use bevy::picking::events::{Pointer, PointerDrag, PointerPress, PointerRelease};
 use bevy::picking::hover::Hovered;
-use bevy::picking::pointer::{PointerButton, PointerId};
+use bevy::picking::pointer::{PointerAction, PointerButton, PointerId, PointerInput};
 use bevy::prelude::*;
 use bevy::ui::{ComputedNode, FixedNode, Pressed, UiGlobalTransform};
 use bevy::ui_widgets::{Activate, ScrollbarDragState};
@@ -892,6 +892,32 @@ fn a_click_or_a_tap_that_focuses_a_node_shows_no_tooltip() {
             .unwrap()
             .clear();
         tick(&mut app);
+    }
+}
+
+#[test]
+fn a_tap_in_one_frame_on_a_plain_node_shows_no_tooltip() {
+    let finger = PointerId::Touch(1);
+    for end in [
+        PointerAction::Release(PointerButton::Primary),
+        PointerAction::Cancel,
+    ] {
+        let mut app = long_press_app();
+        let root = app.world_mut().spawn(Node::default()).id();
+        let node = app
+            .world_mut()
+            .spawn((Node::default(), Tooltip::new("tip"), ChildOf(root)))
+            .id();
+        app.update();
+        hover(&mut app, &[(finger, node)]);
+        for action in [PointerAction::Press(PointerButton::Primary), end] {
+            let input = PointerInput::new(finger, pointer_location(), action);
+            app.world_mut().write_message(input);
+        }
+        app.update();
+        hover(&mut app, &[]);
+        hold_still(&mut app);
+        assert!(tooltip_popups(&mut app).is_empty(), "{end:?}");
     }
 }
 

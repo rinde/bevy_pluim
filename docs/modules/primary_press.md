@@ -32,6 +32,8 @@ The [`NumericStepper`](numeric_stepper.md)'s own scrub handler asks `Rejection::
 
 A release goes to what the pointer is over, and so does a cancel, so a press that the pointer left gets neither: a finger slid off and was canceled, or the content scrolled away under a held mouse that never moved, and no drag ended. `remember_ending_presses` reads from `PointerState` what each lifting or canceled pointer has pressed (and from the `HoverMap`, for a press of the same frame), and `end_lost_presses` removes `Pressed` from those `Button`s, `Checkbox`es, `Slider`s, `ItemView`s and scroll thumbs and their ancestors after `pointer_events`, unless a primary press of some pointer is still on them. Looks painted from events would stay pressed, so each node let go gets a `Cancel(CancelCause::System)`, and an `Over` of the mouse if it rests there (a tap whose press and lift share a frame gets no `Out`).
 
+A tap within one frame on a node that gets no `Pressed` leaves nothing to let go, but a long press would still be waiting on it. So `report_lifted_fingers` triggers `FingerLifted` for every finger lifted or canceled, which the long presses of [`Tooltip`](tooltip.md) and [`ContextMenu`](context_menu.md) end on.
+
 A rejected press does not look pressed either: `Rejection` tells the `MouseEvent` producer in `lib.rs`, so `MouseEvent::pressed` is false for it on a button, checkbox, slider or scroll thumb. Its kind stays `Pressed`.
 
 ## Edge cases

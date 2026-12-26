@@ -1,7 +1,7 @@
 //! Lets only a primary button or a finger drive Bevy's headless buttons, checkboxes, sliders and
 //! scroll bars, keeps the focus off a disabled checkbox and other pointers off a held widget, item
-//! view or scroll thumb, keeps a taken drag from starting, and lets go of a press whose end reached
-//! no node.
+//! view or scroll thumb, keeps a taken drag from starting, lets go of a press whose end reached
+//! no node, and reports every lifted finger.
 
 #![expect(clippy::redundant_pub_crate, reason = "pub would trip unreachable_pub")]
 
@@ -91,6 +91,9 @@ impl Plugin for PrimaryPressPlugin {
                     )
                         .after(pointer_events),
                     end_lost_presses.after(put_presses_back),
+                    report_lifted_fingers
+                        .after(pointer_events)
+                        .run_if(resource_exists::<Messages<PointerInput>>),
                 )
                     .in_set(PickingSystems::Hover),
             )
@@ -112,6 +115,28 @@ impl Plugin for PrimaryPressPlugin {
                 Last,
                 forget_press_holds.run_if(resource_exists::<Messages<PointerInput>>),
             );
+    }
+}
+
+/// A finger that lifted or was canceled: picking tells no node of a tap within one frame.
+#[derive(Event, Debug, Copy, Clone)]
+pub(crate) struct FingerLifted(pub PointerId);
+
+fn report_lifted_fingers(mut inputs: MessageReader<PointerInput>, mut commands: Commands) {
+    let mut lifted = Vec::new();
+    for input in inputs.read() {
+        let pointer = input.pointer_id;
+        if !matches!(pointer, PointerId::Touch(_)) {
+            continue;
+        }
+        match input.action {
+            PointerAction::Press(_) => lifted.retain(|&other| other != pointer),
+            PointerAction::Release(_) | PointerAction::Cancel => lifted.push(pointer),
+            PointerAction::Move { .. } | PointerAction::Scroll { .. } => {}
+        }
+    }
+    for pointer in lifted {
+        commands.trigger(FingerLifted(pointer));
     }
 }
 

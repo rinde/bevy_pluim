@@ -16,6 +16,7 @@ use crate::list::{HeaderRow, ItemView, List};
 use crate::menu::Menu;
 use crate::popover::{Popover, PopoverState};
 use crate::popup::{AtPoint, PopupParts};
+use crate::primary_press::FingerLifted;
 use crate::scroll_area::TouchPans;
 use crate::select::SelectionParam;
 use crate::tooltip::{self, TOOLTIP_DELAY_SECS};
@@ -34,6 +35,7 @@ impl Plugin for ContextMenuPlugin {
             .init_resource::<Clicked>()
             .add_observer(note_secondary_click)
             .add_observer(track_long_press)
+            .add_observer(end_lifted_long_press)
             .add_observer(open_on_menu_key)
             .add_observer(forget_target)
             .add_systems(
@@ -358,6 +360,12 @@ fn track_long_press(
         _ => false,
     };
     if ends {
+        press.0 = None;
+    }
+}
+
+fn end_lifted_long_press(lifted: On<FingerLifted>, mut press: ResMut<LongPress>) {
+    if press.0.is_some_and(|held| held.pointer == lifted.0) {
         press.0 = None;
     }
 }
