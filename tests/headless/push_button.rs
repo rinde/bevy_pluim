@@ -1,12 +1,13 @@
 //! `push_button` tests.
 
 use crate::helpers::{
-    Activations, accessible_label, background, click_and_release, headless_app,
+    Activations, accessible_label, background, click_and_release, headless_app, hover,
     hover_and_toggle_theme, is_hovered, pointer_over_or_out, press, spawn_push_button, text_of,
-    toggle_theme,
+    toggle_theme, wheel_app,
 };
 use bevy::a11y::AccessibilityNode;
 use bevy::picking::hover::Hovered;
+use bevy::picking::pointer::PointerId;
 use bevy::prelude::*;
 use bevy::ui::{InteractionDisabled, Pressed};
 use bevy::ui_widgets::Activate;
@@ -135,9 +136,10 @@ fn an_activate_does_not_bubble_to_an_observer_on_an_ancestor() {
 
 #[test]
 fn a_held_push_button_is_pressed_and_colored_through_the_root() {
-    let mut app = headless_app();
+    let mut app = wheel_app();
     let button = spawn_push_button(&mut app);
 
+    hover(&mut app, &[(PointerId::Mouse, button)]);
     press(&mut app, button);
 
     let colors = *app.world().get_resource::<Theme>().unwrap().colors();
