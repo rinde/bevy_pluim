@@ -1,8 +1,8 @@
 //! `checkbox` tests.
 
 use crate::helpers::{
-    background, click_with, headless_app_with, pointer_location, press_key_on, press_with,
-    real_input, release_with, wheel_app,
+    background, click_with, headless_app_with, move_hover, pointer_location, press_key_on,
+    press_with, real_input, release_with, wheel_app,
 };
 use bevy::a11y::AccessibilityNode;
 use bevy::input_focus::{FocusCause, InputFocus};
@@ -488,4 +488,108 @@ fn a_checkbox_or_switch_takes_another_pointer_once_the_press_that_held_it_is_ove
         }
         assert_eq!(changes(&app), [true, false], "{target}");
     }
+}
+
+#[test]
+fn a_press_that_was_lost_toggles_nothing_after_another_pointers_tap() {
+    let finger = PointerId::Touch(1);
+    let second = PointerId::Touch(2);
+    for (holder, other) in [
+        (finger, second),
+        (finger, PointerId::Mouse),
+        (PointerId::Mouse, finger),
+    ] {
+        let mut app = wheel_app();
+        for target in spawn_toggles(&mut app) {
+            app.world_mut()
+                .get_resource_mut::<Changes>()
+                .unwrap()
+                .0
+                .clear();
+            send(&mut app, holder, target, PointerAction::Press(PRIMARY));
+            app.world_mut()
+                .entity_mut(target)
+                .insert(InteractionDisabled);
+            app.update();
+            app.world_mut()
+                .entity_mut(target)
+                .remove::<InteractionDisabled>();
+            app.update();
+
+            send(&mut app, other, target, PointerAction::Press(PRIMARY));
+            send(&mut app, other, target, PointerAction::Release(PRIMARY));
+            send(&mut app, holder, target, PointerAction::Release(PRIMARY));
+            app.update();
+
+            assert_eq!(changes(&app), [true], "{target}, {other:?}");
+            send(&mut app, holder, target, PointerAction::Press(PRIMARY));
+            send(&mut app, holder, target, PointerAction::Release(PRIMARY));
+            app.update();
+            assert_eq!(changes(&app), [true, false], "{target}, {other:?}");
+        }
+    }
+}
+
+#[test]
+fn a_lost_press_toggles_nothing_when_it_lifts_in_the_frame_of_another_pointers_press() {
+    let mut app = wheel_app();
+    let checkbox = spawn_checkbox(&mut app);
+    let finger = PointerId::Touch(1);
+    send(&mut app, finger, checkbox, PointerAction::Press(PRIMARY));
+    app.world_mut()
+        .entity_mut(checkbox)
+        .insert(InteractionDisabled);
+    app.update();
+    app.world_mut()
+        .entity_mut(checkbox)
+        .remove::<InteractionDisabled>();
+    move_hover(&mut app, PointerId::Mouse, &[checkbox]);
+    app.update();
+
+    let mut location = pointer_location();
+    location.position = Vec2::ZERO;
+    for (pointer, action) in [
+        (PointerId::Mouse, PointerAction::Press(PRIMARY)),
+        (finger, PointerAction::Release(PRIMARY)),
+    ] {
+        app.world_mut()
+            .write_message(PointerInput::new(pointer, location.clone(), action));
+    }
+    app.update();
+    send(
+        &mut app,
+        PointerId::Mouse,
+        checkbox,
+        PointerAction::Release(PRIMARY),
+    );
+    app.update();
+    assert_eq!(changes(&app), [true]);
+}
+
+#[test]
+fn a_lost_press_toggles_nothing_after_another_pointers_secondary_click() {
+    let mut app = wheel_app();
+    let checkbox = spawn_checkbox(&mut app);
+    let finger = PointerId::Touch(1);
+    send(&mut app, finger, checkbox, PointerAction::Press(PRIMARY));
+    app.world_mut()
+        .entity_mut(checkbox)
+        .insert(InteractionDisabled);
+    app.update();
+    app.world_mut()
+        .entity_mut(checkbox)
+        .remove::<InteractionDisabled>();
+    app.update();
+
+    for button in OTHERS {
+        let press = PointerAction::Press(button);
+        send(&mut app, PointerId::Mouse, checkbox, press);
+        let release = PointerAction::Release(button);
+        send(&mut app, PointerId::Mouse, checkbox, release);
+    }
+    send(&mut app, finger, checkbox, PointerAction::Release(PRIMARY));
+    app.update();
+    assert!(changes(&app).is_empty());
+    click(&mut app, checkbox, PRIMARY, PointerId::Mouse);
+    assert_eq!(changes(&app), [true], "the next click toggles");
 }

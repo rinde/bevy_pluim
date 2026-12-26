@@ -71,6 +71,10 @@ impl Plugin for PrimaryPressPlugin {
                         .after(HidesHits)
                         .before(pointer_events)
                         .run_if(resource_exists::<Messages<PointerInput>>),
+                    hide_lost_presses
+                        .after(suspend_press_reactions)
+                        .in_set(HidesHits)
+                        .run_if(resource_exists::<Messages<PointerInput>>),
                     set_aside_outside_presses
                         .after(suspend_press_reactions)
                         .before(pointer_events)
@@ -79,7 +83,12 @@ impl Plugin for PrimaryPressPlugin {
                         .after(update_interactions)
                         .before(pointer_events)
                         .run_if(resource_exists::<Messages<PointerInput>>),
-                    (restore_press_reactions, put_hits_back, put_presses_back)
+                    (
+                        restore_press_reactions,
+                        put_hits_back,
+                        put_presses_back,
+                        forget_lost_presses,
+                    )
                         .after(pointer_events),
                     end_lost_presses.after(put_presses_back),
                 )
@@ -300,25 +309,36 @@ pub(crate) fn set_aside_other_pointers<H: Holder, F: QueryFilter + 'static>(
                 .and_then(|node| held.get(node).ok())
                 .is_some_and(|holder| holder.pointer() != pointer)
         };
-        if let Some(hits) = hover_map.get_mut(&pointer) {
-            hits.retain(|&hit, data| {
-                let keep = !on_held(hit);
-                if !keep {
-                    aside.hold_back(pointer, hit, data.clone(), &mut previous);
-                }
-                keep
-            });
-        }
-        // A release is sent to what the pointer was over the frame before.
-        if let Some(hits) = previous.get_mut(&pointer) {
-            hits.retain(|&hit, data| {
-                let keep = !on_held(hit);
-                if !keep {
-                    aside.hits.push((pointer, true, hit, data.clone()));
-                }
-                keep
-            });
-        }
+        hide_hits(pointer, &mut hover_map, &mut previous, &mut aside, on_held);
+    }
+}
+
+// A button event of `pointer` goes to nothing that is `hidden`.
+fn hide_hits(
+    pointer: PointerId,
+    hover_map: &mut HoverMap,
+    previous: &mut PreviousHoverMap,
+    aside: &mut SetAside,
+    hidden: impl Fn(Entity) -> bool,
+) {
+    if let Some(hits) = hover_map.get_mut(&pointer) {
+        hits.retain(|&hit, data| {
+            let keep = !hidden(hit);
+            if !keep {
+                aside.hold_back(pointer, hit, data.clone(), previous);
+            }
+            keep
+        });
+    }
+    // A release is sent to what the pointer was over the frame before.
+    if let Some(hits) = previous.get_mut(&pointer) {
+        hits.retain(|&hit, data| {
+            let keep = !hidden(hit);
+            if !keep {
+                aside.hits.push((pointer, true, hit, data.clone()));
+            }
+            keep
+        });
     }
 }
 
@@ -707,6 +727,99 @@ pub(crate) fn mute(commands: &mut Commands, entity: Entity) {
     });
 }
 
+/// The pointers still down on a checkbox that lost their press, though it is no longer muted.
+#[derive(Component, Debug)]
+struct LostPresses(Vec<PointerId>);
+
+/// The pointers with a button or finger down on `target` or a child of it.
+fn pressing_on(
+    pointers: &PointerState,
+    target: Entity,
+    parents: &Query<&ChildOf>,
+) -> Vec<PointerId> {
+    pointers
+        .pointer_buttons
+        .iter()
+        .filter(|(_, state)| {
+            state
+                .pressing
+                .keys()
+                .any(|&held| held == target || parents.iter_ancestors(held).any(|a| a == target))
+        })
+        .map(|(&(pointer, _), _)| pointer)
+        .collect()
+}
+
+// The click of a lost press would toggle an unmuted checkbox, so remember who must not reach it.
+fn unmute(
+    commands: &mut Commands,
+    entity: Entity,
+    pressing: &PointerId,
+    pointers: Option<&PointerState>,
+    parents: &Query<&ChildOf>,
+) {
+    let mut entity_commands = commands.entity(entity);
+    entity_commands.try_remove::<(ActivateOnPress, Muted)>();
+    let mut lost =
+        pointers.map_or_else(Vec::new, |pointers| pressing_on(pointers, entity, parents));
+    lost.retain(|other| other != pressing);
+    if !lost.is_empty() {
+        entity_commands.try_insert(LostPresses(lost));
+    }
+}
+
+fn hide_lost_presses(
+    mut inputs: MessageReader<PointerInput>,
+    hover_map: Option<ResMut<HoverMap>>,
+    previous: Option<ResMut<PreviousHoverMap>>,
+    lost: Query<&LostPresses, Without<Muted>>,
+    takes_presses: Query<(), TakesPresses>,
+    parents: Query<&ChildOf>,
+    mut aside: ResMut<SetAside>,
+) {
+    let (Some(mut hover_map), Some(mut previous)) = (hover_map, previous) else {
+        return;
+    };
+    for input in inputs.read() {
+        if !matches!(input.action, PointerAction::Release(_)) {
+            continue;
+        }
+        let pointer = input.pointer_id;
+        let lost_here = |hit: Entity| {
+            std::iter::once(hit)
+                .chain(parents.iter_ancestors(hit))
+                .find(|&node| takes_presses.contains(node))
+                .and_then(|node| lost.get(node).ok())
+                .is_some_and(|lost| lost.0.contains(&pointer))
+        };
+        hide_hits(
+            pointer,
+            &mut hover_map,
+            &mut previous,
+            &mut aside,
+            lost_here,
+        );
+    }
+}
+
+fn forget_lost_presses(
+    mut lost: Query<(Entity, &mut LostPresses)>,
+    pointers: Option<Res<PointerState>>,
+    parents: Query<&ChildOf>,
+    mut commands: Commands,
+) {
+    let Some(pointers) = pointers else {
+        return;
+    };
+    for (entity, mut lost) in &mut lost {
+        let pressing = pressing_on(&pointers, entity, &parents);
+        lost.0.retain(|pointer| pressing.contains(pointer));
+        if lost.0.is_empty() {
+            commands.entity(entity).try_remove::<LostPresses>();
+        }
+    }
+}
+
 // Bevy's checkbox swallows its clicks, but not one that has an `ActivateOnPress`.
 fn stop_muted_click(mut click: On<PointerClick>, muted: Query<(), With<Muted>>) {
     if muted.contains(click.entity) {
@@ -719,12 +832,14 @@ fn unmute_on_release(
     release: On<PointerRelease>,
     muted: Query<(), With<Muted>>,
     pointers: Option<Res<PointerState>>,
+    parents: Query<&ChildOf>,
     mut commands: Commands,
 ) {
     let entity = release.entity;
     if !muted.contains(entity) {
         return;
     }
+    let pointers = pointers.as_deref();
     let held = pointers.is_some_and(|pointers| {
         [
             PointerButton::Primary,
@@ -737,9 +852,13 @@ fn unmute_on_release(
         .any(|state| state.pressing.contains_key(&entity))
     });
     if !held {
-        commands
-            .entity(entity)
-            .try_remove::<(ActivateOnPress, Muted)>();
+        unmute(
+            &mut commands,
+            entity,
+            &release.pointer.id,
+            pointers,
+            &parents,
+        );
     }
 }
 
@@ -839,9 +958,8 @@ fn suspend_press_reactions(
             for target in std::iter::once(hit).chain(parents.iter_ancestors(hit)) {
                 // Removed before the press is sent, or Bevy's checkbox would toggle on it.
                 if muted.contains(target) {
-                    commands
-                        .entity(target)
-                        .try_remove::<(ActivateOnPress, Muted)>();
+                    let pointers = pointers.as_deref();
+                    unmute(&mut commands, target, &input.pointer_id, pointers, &parents);
                 }
                 if disabled_boxes.contains(target) {
                     suspended.focus = focus.as_deref().cloned();

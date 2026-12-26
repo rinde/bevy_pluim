@@ -20,7 +20,7 @@ Cross-cutting design: [pointer, touch and buttons](../design/pointer-and-buttons
 
 ## Edge cases
 
-- Bevy's checkbox toggles on any click, `Pressed` or not. [`primary_press.rs`](primary_press.md) holds back other buttons, and a press that a touch pan or a tooltip long press took over. While one pointer holds it, another's tap does nothing to it.
+- Bevy's checkbox toggles on any click, `Pressed` or not. [`primary_press.rs`](primary_press.md) holds back other buttons, and a press that a touch pan or a tooltip long press took over. While one pointer holds it, another's tap does nothing to it. Once that press is taken over or the box disabled, another's tap toggles it and the first pointer's lift does nothing.
 - Not built: a mixed state, and a group over one `Selection`.
 
 ## Tests
