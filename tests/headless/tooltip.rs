@@ -2,12 +2,12 @@
 
 use crate::helpers::{
     NodeWrites, access_of, bar_behind, click_with, finger_down, finger_moves, finger_up,
-    give_width, headless_app, headless_app_with, hold_still, is_dragged, is_hovered,
+    give_width, headless_app, headless_app_with, hold_still, hover, is_dragged, is_hovered,
     long_press_app, node_writes, pointer_location, press_and_drag, press_key_on, press_with,
     record_node_writes, reset_accessibility_node, scroll_of, scrub_stepper_app, segments_of,
     selected_items, set_render_target, settle, spawn_segmented_control, spawn_tab_bar,
-    spawn_toolbar, tabs_of, tick, toolbar_buttons, tooltip_app, touch, touch_slider,
-    value_of_slider,
+    spawn_toolbar, tabs_of, tap_in_one_frame, tick, toolbar_buttons, tooltip_app, touch,
+    touch_slider, value_of_slider,
 };
 use bevy::a11y::AccessibilityNode;
 use bevy::input::touch::TouchPhase;
@@ -1270,6 +1270,22 @@ fn a_long_press_that_shows_a_tooltip_selects_nothing_on_the_lift() {
         lift_finger(&mut app, second, finger);
         assert_ne!(selected_items(&app, widget), before, "a tap selects");
     }
+}
+
+#[test]
+fn a_press_and_a_lift_in_one_frame_leave_no_long_press_waiting() {
+    let mut app = long_press_app();
+    let button = app
+        .world_mut()
+        .spawn((PushButton::from_label("Go"), Tooltip::new("tip")))
+        .id();
+    app.update();
+
+    // A new finger was over nothing the frame before, so this release reaches no node.
+    hover(&mut app, &[(FINGER, button)]);
+    tap_in_one_frame(&mut app, FINGER);
+    hold_still(&mut app);
+    assert!(tooltip_popups(&mut app).is_empty());
 }
 
 #[derive(Resource, Default)]
