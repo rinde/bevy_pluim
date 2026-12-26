@@ -11,6 +11,7 @@ use bevy::ui_widgets::Button;
 
 use crate::button::{ButtonState, changes_look, restyle_on, restyle_on_release, sync_button};
 use crate::focus::{AccessibilitySync, TabStop, sync_role};
+use crate::primary_press::Holders;
 use crate::theme::{Theme, ThemeColors, one_or_all};
 use crate::{HoverLock, MouseEvent};
 
@@ -194,6 +195,7 @@ fn theme_link(
     theme: Res<Theme>,
     mut links: Query<
         (
+            Entity,
             &mut BackgroundColor,
             &Children,
             Has<InteractionDisabled>,
@@ -204,15 +206,16 @@ fn theme_link(
     >,
     mut link_texts: Query<(&mut TextColor, &mut TextFont), With<LinkText>>,
     hover_lock: Res<HoverLock>,
+    holders: Holders,
 ) {
-    for (mut link_bg, children, interaction_disabled, pressed, hovered) in
+    for (entity, mut link_bg, children, interaction_disabled, pressed, hovered) in
         one_or_all(&mut links, link_id.0)
     {
         let (bg_color, link_color) = colors_for(
             theme.colors(),
             ButtonState::new(
                 interaction_disabled,
-                pressed,
+                holders.shows_press(entity, pressed),
                 hover_lock.hovered(*hovered),
                 None,
             ),

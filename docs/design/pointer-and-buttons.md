@@ -126,8 +126,8 @@ a mouse that arrives on one held by a finger (`Over`) keeps the pressed look. `t
 the view is let go by [`primary_press.rs`](../modules/primary_press.md). `end_press` and a
 disabled row drop it like any other `Pressed`, and disabling a list or palette drops it from its
 held views. A restyle (theme, selection, item color or `InteractionDisabled`) reads it and keeps
-the pressed look, unless the view or its list is disabled. Losing `Pressed` restyles the view again
-([`button.rs`](../modules/button.md)), as it does a button.
+the pressed look, unless the view or its list is disabled or the holder has slid off. Losing
+`Pressed` restyles the view again ([`button.rs`](../modules/button.md)), as it does a button.
 
 A button, checkbox, switch, row or swatch that is held takes no other pointer's press, release or
 cancel (#1459, #1469), as Bevy's `Button` and `Checkbox` would otherwise drop `Pressed` on any release
@@ -168,6 +168,10 @@ that requires `Pickable::default()` so it blocks the pointer and gets the
 
 A press that ends where no `Release` or `Cancel` reaches it (the pointer slid or was scrolled off)
 loses its `Pressed` all the same, and is repainted ([`primary_press.rs`](../modules/primary_press.md)).
+
+A restyle of a held button, menu entry, row or swatch shows it at rest once every pointer pressing
+it has slid off (`Holders::shows_press`, [`primary_press.rs`](../modules/primary_press.md)). A
+`Pressed` that no pointer is pressing still shows.
 
 A button: `Pressed` while held, `Activate`
 on release over the button and on Enter / Space for a focused one, never while

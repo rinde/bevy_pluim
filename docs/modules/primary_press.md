@@ -26,6 +26,8 @@ A scroll thumb is held too, from a primary press on it until that pointer lifts 
 
 Hiding a held widget does not reach a secondary or middle button that was already down on it. While another pointer holds the primary button on the same slider or scroll thumb, `set_aside_outside_presses` takes that press and its drag out of `PointerState` in frames where its pointer moves or lifts, and `put_presses_back` restores them after `pointer_events`, unless the button was let go. So picking sends no drag events for it then, not even a `PointerDragEnd`, and it still keeps a primary press of its own pointer off the widget.
 
+`Holders` also answers for the looks: `shows_press` is false for a `Pressed` node once every pointer pressing it has slid off.
+
 The [`NumericStepper`](numeric_stepper.md)'s own scrub handler asks `Rejection::held_by_another` for the same rule.
 
 A release goes to what the pointer is over, and so does a cancel, so a press that the pointer left gets neither: a finger slid off and was canceled, or the content scrolled away under a held mouse that never moved, and no drag ended. `remember_ending_presses` reads from `PointerState` what each lifting or canceled pointer has pressed (and from the `HoverMap`, for a press of the same frame), and `end_lost_presses` removes `Pressed` from those `Button`s, `Checkbox`es, `Slider`s, `ItemView`s and scroll thumbs and their ancestors after `pointer_events`, unless a primary press of some pointer is still on them. Looks painted from events would stay pressed, so each node let go gets a `Cancel(CancelCause::System)`, and an `Over` of the mouse if it rests there (a tap whose press and lift share a frame gets no `Out`).

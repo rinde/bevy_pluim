@@ -588,6 +588,7 @@ fn restyle_row(
     selections: SelectionParam,
     theme: Res<Theme>,
     hover_lock: Res<HoverLock>,
+    holders: Holders,
     mut commands: Commands,
 ) {
     let Ok((view, parts, hovered, mut background, is_header, row_disabled, held)) =
@@ -609,7 +610,7 @@ fn restyle_row(
         background.set_if_neq(BackgroundColor(row_background(
             theme.colors(),
             *style,
-            selected || held && !disabled,
+            selected || holders.shows_press(row.0, held) && !disabled,
             hovered,
             disabled,
         )));
@@ -1670,6 +1671,7 @@ fn selection_change(
     theme: Res<Theme>,
     mut commands: Commands,
     hover_lock: Res<HoverLock>,
+    holders: Holders,
 ) {
     let changed: EntityHashSet = q.iter().collect();
     if changed.is_empty() {
@@ -1708,7 +1710,7 @@ fn selection_change(
             bg.0 = row_background(
                 theme.colors(),
                 *style,
-                is_selected || held && !disabled,
+                is_selected || holders.shows_press(item_view_id, held) && !disabled,
                 hover_lock.hovered(*hovered),
                 disabled,
             );
@@ -1925,6 +1927,7 @@ fn theme_items(
     disabled_lists: Query<(), (With<List>, With<InteractionDisabled>)>,
     selections: SelectionParam,
     hover_lock: Res<HoverLock>,
+    holders: Holders,
 ) {
     let no_selection = SelectionValue::default();
 
@@ -1963,7 +1966,7 @@ fn theme_items(
             bg.0 = row_background(
                 theme.colors(),
                 *corner_style,
-                is_selected || held && !disabled,
+                is_selected || holders.shows_press(item_view_id, held) && !disabled,
                 hovered,
                 disabled,
             );

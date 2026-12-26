@@ -13,7 +13,8 @@ Used by `PushButton`, `IconButton`, `Link` and `ColorPushButton`. Each keeps its
 - `ButtonState::new(disabled, pressed, hovered, toggle)` is what a color function takes, from the components in a `theme_*` system and from the `MouseEvent` in a hover observer. A button that is no toggle passes `None`; one with `NoDefaultHover` passes `false` for `pressed` and `hovered`.
 - `changes_look(kind)` says which `MouseKind`s restyle: a `Click`, a `Drag` or a `DragEnd` does not.
 - `restyle_on::<Widget, Marker, _>(app, theme_system)` runs the theme system for a widget when the marker is inserted or removed (`InteractionDisabled`, `NoDefaultHover`, `ToggleState`).
-- `restyle_on_release::<Filter>(app, restyle)` restyles a widget that loses `Pressed`: a restyle of a held widget paints it pressed, also once the pointer is off it, and the release out there sends it no event that repaints. Buttons, menu entries, list rows and swatches register it; `PushButton` and `ColorPushButton` leave out `NoDefaultHover`, whose background is the owner's.
+- `restyle_on_release::<Filter>(app, restyle)` restyles a widget that loses `Pressed`: the release out there sends it no event that repaints. Buttons, menu entries, list rows and swatches register it; `PushButton` and `ColorPushButton` leave out `NoDefaultHover`, whose background is the owner's.
+- A `theme_*` system takes `pressed` through `Holders::shows_press`, so a widget restyled after its holder slid off stays at rest.
 - `sync_button` writes the accessible name and the toggled state only on a difference. `sync_toggle_buttons` does so for `PushButton` and `IconButton` (`ButtonName`), also when a `ToggleState` is removed.
 
 - `OwnsAccessibility` marks a button whose owner writes its accessibility node, so the button widgets leave it alone. `ComboButton` and `ColorPaletteComboButton` require it.
@@ -25,7 +26,7 @@ Used by `PushButton`, `IconButton`, `Link` and `ColorPushButton`. Each keeps its
 
 ## Tests
 
-- `a_widget_restyled_while_held_off_it_looks_at_rest_once_released` and `a_release_off_a_button_with_no_default_hover_keeps_its_owners_color` in `tests/headless/button.rs`.
+- `a_widget_restyled_while_held_off_it_looks_at_rest` and `a_release_off_a_button_with_no_default_hover_keeps_its_owners_color` in `tests/headless/button.rs`.
 - `a_pressed_toggle_that_is_on_looks_pressed_on_both_buttons` in `tests/headless/icon_button.rs`.
 - `a_button_whose_press_another_button_ends_looks_released_and_does_not_activate` in `tests/headless/button.rs`.
 - `the_end_of_a_drag_that_left_a_button_does_not_bring_its_hover_look_back` and `a_finger_that_comes_or_goes_leaves_the_hover_look_of_a_resting_mouse` in `tests/headless/button.rs`.
