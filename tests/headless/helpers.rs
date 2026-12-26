@@ -1436,6 +1436,18 @@ pub fn real_input(
     pointer_action(app, pointer, at, action);
 }
 
+/// Writes a press and a lift of `pointer`, which picking handles in one frame.
+pub fn tap_in_one_frame(app: &mut App, pointer: PointerId) {
+    for action in [
+        PointerAction::Press(PointerButton::Primary),
+        PointerAction::Release(PointerButton::Primary),
+    ] {
+        let input = PointerInput::new(pointer, pointer_location(), action);
+        app.world_mut().write_message(input);
+    }
+    app.update();
+}
+
 /// Lays out `entity` by hand, centered on the origin: the headless app has no layout.
 pub fn lay_out(app: &mut App, entity: Entity, size: Vec2, content: Vec2) {
     let mut computed = ComputedNode::DEFAULT;

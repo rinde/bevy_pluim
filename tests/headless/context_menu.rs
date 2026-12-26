@@ -3,9 +3,9 @@
 use std::time::Duration;
 
 use crate::helpers::{
-    bar_behind, finger_down, finger_moves, finger_up, give_width, hold_still, is_dragged, lay_out,
-    numbered_finger, press_key_on, scroll_of, selected_items, settle, spawn_tab_bar, tabs_of,
-    touch_slider, value_of_slider, wheel_app,
+    bar_behind, finger_down, finger_moves, finger_up, give_width, hold_still, hover, is_dragged,
+    lay_out, numbered_finger, press_key_on, scroll_of, selected_items, settle, spawn_tab_bar,
+    tabs_of, tap_in_one_frame, touch_slider, value_of_slider, wheel_app,
 };
 use bevy::camera::NormalizedRenderTarget;
 use bevy::input_focus::{FocusCause, InputFocus};
@@ -631,6 +631,27 @@ fn the_row_wins_from_the_list_it_lies_on_whichever_is_heard_first() {
             lift(&mut screen.app, node, FINGER, PointerButton::Primary);
         }
     }
+}
+
+#[test]
+fn a_press_and_a_lift_in_one_frame_leave_no_long_press_waiting() {
+    let mut screen = screen();
+    let button = screen
+        .app
+        .world_mut()
+        .spawn((
+            PushButton::from_label("Go"),
+            ContextMenu::new(screen.menu),
+            ChildOf(screen.root),
+        ))
+        .id();
+    settle(&mut screen.app);
+
+    // A new finger was over nothing the frame before, so this release reaches no node.
+    hover(&mut screen.app, &[(FINGER, button)]);
+    tap_in_one_frame(&mut screen.app, FINGER);
+    hold_still(&mut screen.app);
+    assert_eq!(screen.state(), PopoverState::Closed);
 }
 
 #[test]

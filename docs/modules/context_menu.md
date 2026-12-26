@@ -36,5 +36,5 @@ Cross-cutting design: [pointer and buttons](../design/pointer-and-buttons.md#tou
 
 ## Tests
 
-- `tests/headless/context_menu.rs`: a plain node, `List` and scrolled `VirtualList` rows, `VirtualList` header rows, a `Tooltip` node, taps and moving fingers, a button beside the node under the finger, the drag of a slider, stepper and scroll bar, the keys.
+- `tests/headless/context_menu.rs`: a plain node, `List` and scrolled `VirtualList` rows, `VirtualList` header rows, a `Tooltip` node, taps and moving fingers, a button beside the node under the finger, a press lost in one frame, the drag of a slider, stepper and scroll bar, the keys.
 - `WidgetsSetup::ContextMenu` and `tests/ron/context_menu_*.ron`: pointer, finger and keyboard.

@@ -4,7 +4,7 @@ use crate::helpers::{
     Activations, background, click_with, headless_app, headless_app_with, hold, hover, item_views,
     move_hover, pointer_action, pointer_location, pointer_over_or_out, press, press_with,
     real_input, release_with, slide_off, slide_on, slide_over, spawn_palette, spawn_push_button,
-    toggle_theme, wheel_app,
+    tap_in_one_frame, toggle_theme, wheel_app,
 };
 use bevy::picking::events::{Pointer, PointerDragEnd, PointerState};
 use bevy::picking::pointer::{PointerAction, PointerButton, PointerId, PointerInput};
@@ -706,47 +706,51 @@ fn a_press_and_a_lift_off_the_widget_in_one_frame_leave_nothing_pressed() {
     }
 }
 
-/// Writes a press and a lift of `pointer`, which picking handles in one frame.
-fn tap_in_one_frame(app: &mut App, pointer: PointerId) {
-    for action in [
-        PointerAction::Press(PointerButton::Primary),
-        PointerAction::Release(PointerButton::Primary),
-    ] {
-        let input = PointerInput::new(pointer, pointer_location(), action);
-        app.world_mut().write_message(input);
+/// [`held_widgets`] with a list row and a swatch.
+fn held_widgets_rows_and_swatches() -> (App, Vec<Entity>) {
+    let (mut app, mut targets) = held_widgets();
+    for (name, widget) in holdable_widgets(&mut app) {
+        if ["row", "swatch"].contains(&name) {
+            // Not the first, which is selected and so hides the hover.
+            let owner = app.world().get::<ChildOf>(widget).unwrap().parent();
+            targets.push(item_views(&app, owner)[1]);
+        }
     }
-    app.update();
+    (app, targets)
+}
+
+/// The background of `target`, and its border and its children's, which show a swatch's hover.
+fn hover_look(app: &App, target: Entity) -> (Color, Vec<BorderColor>) {
+    let children = app.world().get::<Children>(target).into_iter().flatten();
+    let borders = std::iter::once(&target)
+        .chain(children)
+        .filter_map(|&node| app.world().get::<BorderColor>(node).copied())
+        .collect();
+    (background(app, target), borders)
 }
 
 #[test]
 fn a_tap_in_one_frame_leaves_the_look_at_rest() {
-    let (mut app, mut targets) = held_widgets();
-    let holdable = holdable_widgets(&mut app);
-    targets.extend(
-        holdable
-            .into_iter()
-            .filter(|(name, _)| ["row", "swatch"].contains(name))
-            .map(|(_, widget)| widget),
-    );
+    let (mut app, targets) = held_widgets_rows_and_swatches();
     for (id, target) in (3..).zip(targets) {
         let finger = PointerId::Touch(id);
-        let rest = background(&app, target);
+        let rest = hover_look(&app, target);
         hover(&mut app, &[(finger, target)]);
         tap_in_one_frame(&mut app, finger);
         hover(&mut app, &[]);
         app.update();
-        assert_eq!(background(&app, target), rest, "{target}");
+        assert_eq!(hover_look(&app, target), rest, "{target}");
     }
 }
 
 #[test]
 fn a_mouse_that_arrives_and_clicks_in_one_frame_is_left_hovering() {
-    let (mut app, targets) = held_widgets();
+    let (mut app, targets) = held_widgets_rows_and_swatches();
     for target in targets {
-        let rest = background(&app, target);
+        let rest = hover_look(&app, target);
         hover(&mut app, &[(PointerId::Mouse, target)]);
         app.update();
-        let hovering = background(&app, target);
+        let hovering = hover_look(&app, target);
         assert_ne!(hovering, rest, "{target}");
         hover(&mut app, &[]);
         app.update();
@@ -756,7 +760,7 @@ fn a_mouse_that_arrives_and_clicks_in_one_frame_is_left_hovering() {
         app.update();
 
         assert!(!is_pressed(&app, target), "{target}");
-        assert_eq!(background(&app, target), hovering, "{target}");
+        assert_eq!(hover_look(&app, target), hovering, "{target}");
         hover(&mut app, &[]);
         app.update();
     }
