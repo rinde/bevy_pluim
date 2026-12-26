@@ -13,6 +13,7 @@ Cross-cutting design: [pointer, touch and buttons](../design/pointer-and-buttons
 - `Switch` is immutable. Inserting it again replaces the name and keeps `Checked` and the parts.
 - On and off differ by the side the thumb is on, so color is not needed.
 - Colors come from one function of checked, disabled, pressed and hovered (`look`), with the slots of a checkbox: the thumb is `accent_text` on an `accent` track when on, `text_tertiary` on `card_surface` when off.
+- A held switch whose pointers have slid off looks at rest, as a checkbox does.
 - One tab stop with the focus ring around the node. `InteractionDisabled` stops pointer and keys and takes it out of the Tab order.
 - `SwitchRefs` (`track()`, `thumb()`) names the parts.
 - Accessibility: the node has `Role::Switch`, not the checkbox role of the headless widget; the name is synced here; the toggled and disabled states are Bevy's.

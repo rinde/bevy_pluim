@@ -10,10 +10,11 @@ use bevy::ui::{Checked, ComputedNode, InteractionDisabled, Pressed, UiTransform,
 use bevy::ui_widgets::Checkbox as HeadlessCheckbox;
 
 use crate::HoverLock;
-use crate::button::{ButtonState, restyle_on};
+use crate::button::{ButtonState, restyle_on, restyle_on_slide};
 use crate::checkbox::{StaleToggles, on_value_change};
 use crate::focus::{AccessibilitySync, TabStop, sync_label};
 use crate::indicator::{INDICATOR_RATE, INDICATOR_SNAP};
+use crate::primary_press::Holders;
 use crate::theme::{Theme, ThemeColors, one_or_all};
 
 /// Registers the systems and observers of [`Switch`].
@@ -24,6 +25,9 @@ impl Plugin for SwitchPlugin {
     fn build(&self, app: &mut App) {
         // Or a `Checked` inserted just after a new switch is laid out as off first, and slides.
         restyle_on::<Switch, Checked, _>(app, theme_switches);
+        restyle_on_slide::<With<Switch>>(app, |commands, widget| {
+            commands.run_system_cached_with(theme_switches, Some(widget));
+        });
         app.add_observer(on_value_change::<Switch>)
             .add_systems(
                 Update,
@@ -262,6 +266,7 @@ const fn look(colors: &ThemeColors, state: ButtonState) -> Look {
 struct Sliding(f32);
 
 type SwitchState = (
+    Entity,
     &'static SwitchRefs,
     &'static Hovered,
     &'static mut BackgroundColor,
@@ -285,13 +290,14 @@ fn theme_switches(
         Without<Switch>,
     >,
     mut commands: Commands,
+    holders: Holders,
 ) {
-    for (refs, hovered, mut background, checked, pressed, disabled) in
+    for (entity, refs, hovered, mut background, checked, pressed, disabled) in
         one_or_all(&mut switches, switch.0)
     {
         let state = ButtonState {
             disabled,
-            pressed,
+            pressed: holders.shows_press(entity, pressed),
             hovered: hover_lock.hovered(*hovered),
             on: checked,
         };

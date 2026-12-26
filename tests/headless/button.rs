@@ -12,12 +12,14 @@ use bevy::prelude::*;
 use bevy::ui::{InteractionDisabled, Pressed};
 use bevy::ui_widgets::{Activate, ActivateOnPress, Button, Checkbox, UiWidgetsPlugins};
 use bevy_pluim::color_push_button::ColorPushButton;
+use bevy_pluim::combo::Combo;
 use bevy_pluim::icon_button::{IconButton, IconButtonSize};
 use bevy_pluim::link::Link;
 use bevy_pluim::list::{ItemView, List};
 use bevy_pluim::menu::{Menu, MenuEntry, MenuEntryView};
 use bevy_pluim::push_button::{NoDefaultHover, PushButton};
 use bevy_pluim::select::{Item, Selection, SelectionValue};
+use bevy_pluim::switch::Switch;
 use bevy_pluim::theme::DEFAULT_LIGHT_THEME_COLORS;
 
 const OTHERS: [PointerButton; 2] = [PointerButton::Secondary, PointerButton::Middle];
@@ -1078,5 +1080,87 @@ fn a_widget_restyled_while_held_on_it_keeps_its_pressed_look() {
         real_input(&mut app, finger, target, Vec2::ZERO, release);
         hover(&mut app, &[]);
         app.update();
+    }
+}
+
+/// A checkbox, a switch and a combo's button.
+fn held_toggles_and_combo() -> (App, Vec<Entity>) {
+    let mut app = wheel_app();
+    let still = PointerAction::Move { delta: Vec2::ZERO };
+    pointer_action(&mut app, PointerId::Mouse, Vec2::ZERO, still);
+    let root = app.world_mut().spawn(Node::default()).id();
+    let child = ChildOf(root);
+    let items = [Item {
+        data: "a".to_string(),
+    }];
+    let world = app.world_mut();
+    let checkbox = world
+        .spawn((bevy_pluim::checkbox::Checkbox::new("Sound"), child.clone()))
+        .id();
+    let switch = world.spawn((Switch::new("Wifi"), child.clone())).id();
+    let combo = world
+        .spawn((
+            Combo,
+            Selection::builder().zero_or_one().build_with_items(items),
+            child,
+        ))
+        .id();
+    app.update();
+    app.update();
+    let button = app.world().get::<Children>(combo).unwrap()[0];
+    assert!(app.world().get::<Button>(button).is_some());
+    (app, vec![checkbox, switch, button])
+}
+
+#[test]
+fn a_toggle_or_combo_button_held_off_it_looks_at_rest_until_slid_back() {
+    let (mut app, targets) = held_toggles_and_combo();
+    let primary = PointerButton::Primary;
+    for (id, target) in (3..).zip(targets) {
+        for pointer in [PointerId::Mouse, PointerId::Touch(id)] {
+            let rest = look_and_borders(&app, target);
+            let press = PointerAction::Press(primary);
+            real_input(&mut app, pointer, target, Vec2::ZERO, press);
+            let pressed = look_and_borders(&app, target);
+            assert_ne!(pressed, rest, "{target} {pointer:?}");
+
+            let still = PointerAction::Move { delta: Vec2::ZERO };
+            move_hover(&mut app, pointer, &[]);
+            pointer_action(&mut app, pointer, Vec2::ZERO, still);
+            app.update();
+            assert_eq!(
+                look_and_borders(&app, target),
+                rest,
+                "off {target} {pointer:?}"
+            );
+            for _ in 0..2 {
+                toggle_theme(&mut app);
+                app.update();
+            }
+            assert_eq!(
+                look_and_borders(&app, target),
+                rest,
+                "theme {target} {pointer:?}"
+            );
+
+            real_input(&mut app, pointer, target, Vec2::ZERO, still);
+            app.update();
+            assert_eq!(
+                look_and_borders(&app, target),
+                pressed,
+                "back {target} {pointer:?}"
+            );
+
+            move_hover(&mut app, pointer, &[]);
+            pointer_action(&mut app, pointer, Vec2::ZERO, still);
+            let release = PointerAction::Release(primary);
+            pointer_action(&mut app, pointer, Vec2::ZERO, release);
+            app.update();
+            assert_eq!(
+                look_and_borders(&app, target),
+                rest,
+                "released {target} {pointer:?}"
+            );
+        }
     }
 }

@@ -7,9 +7,9 @@ use bevy::ecs::query::QueryFilter;
 use bevy::prelude::*;
 use bevy::ui::Pressed;
 
-use crate::MouseKind;
 use crate::focus::{sync_label, sync_toggled};
 use crate::icon_button::ToggleState;
+use crate::{MouseEvent, MouseKind};
 
 /// A button whose owner writes its accessibility node.
 #[derive(Component, Debug, Copy, Clone, Default)]
@@ -76,6 +76,26 @@ pub(crate) fn restyle_on<W, M, S>(
             let target = remove.event().event_target();
             if widgets.contains(target) {
                 commands.run_system_cached_with(theme, Some(target));
+            }
+        },
+    );
+}
+
+/// Runs `restyle` for a held entity that passes `F` when a pointer slides on or off it: a finger
+/// changes no `Hovered` doing so.
+pub(crate) fn restyle_on_slide<F: QueryFilter + 'static>(
+    app: &mut App,
+    restyle: impl Fn(&mut Commands, Entity) + Send + Sync + 'static,
+) {
+    app.add_observer(
+        move |event: On<MouseEvent>,
+              held: Query<(), (F, With<Pressed>)>,
+              mut commands: Commands| {
+            let target = event.event().event_target();
+            if matches!(event.event().kind, MouseKind::Over | MouseKind::Out)
+                && held.contains(target)
+            {
+                restyle(&mut commands, target);
             }
         },
     );

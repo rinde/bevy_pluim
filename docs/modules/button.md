@@ -14,6 +14,7 @@ Used by `PushButton`, `IconButton`, `Link` and `ColorPushButton`. Each keeps its
 - `changes_look(kind)` says which `MouseKind`s restyle: a `Click`, a `Drag` or a `DragEnd` does not.
 - `restyle_on::<Widget, Marker, _>(app, theme_system)` runs the theme system for a widget when the marker is inserted or removed (`InteractionDisabled`, `NoDefaultHover`, `ToggleState`).
 - `restyle_on_release::<Filter>(app, restyle)` restyles a widget that loses `Pressed`: the release out there sends it no event that repaints. Buttons, menu entries, list rows and swatches register it; `PushButton` and `ColorPushButton` leave out `NoDefaultHover`, whose background is the owner's.
+- `restyle_on_slide::<Filter>(app, restyle)` restyles a held widget on `Over` and `Out`, for one that restyles from `Hovered`, which a finger never sets: `Checkbox` and `Switch`.
 - A `theme_*` system takes `pressed` through `Holders::shows_press`, so a widget restyled after its holder slid off stays at rest; a pointer handler does the same for an arriving pointer.
 - `sync_button` writes the accessible name and the toggled state only on a difference. `sync_toggle_buttons` does so for `PushButton` and `IconButton` (`ButtonName`), also when a `ToggleState` is removed.
 
