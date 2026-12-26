@@ -2595,6 +2595,60 @@ fn a_mouse_drag_that_ends_on_a_scroll_thumb_leaves_it_hovered_and_not_pressed() 
 }
 
 #[test]
+fn a_tap_on_a_scroll_thumb_in_one_frame_leaves_it_not_pressed() {
+    for pointer in [PointerId::Touch(1), PointerId::Mouse] {
+        let (mut app, _, thumb, _) = pointed_bar();
+        let rest = background(&app, thumb);
+        slide_on(&mut app, PointerId::Mouse, thumb);
+        let hovering = background(&app, thumb);
+        slide_off(&mut app, PointerId::Mouse);
+
+        // It was over nothing the frame before, so this release reaches no node.
+        move_hover(&mut app, pointer, &[thumb]);
+        for action in [
+            PointerAction::Press(PointerButton::Primary),
+            PointerAction::Release(PointerButton::Primary),
+        ] {
+            let input = PointerInput::new(pointer, pointer_location(), action);
+            app.world_mut().write_message(input);
+        }
+        app.update();
+        if pointer != PointerId::Mouse {
+            hover(&mut app, &[]);
+        }
+        app.update();
+
+        assert!(app.world().get::<Pressed>(thumb).is_none(), "{pointer:?}");
+        let look = if pointer == PointerId::Mouse {
+            hovering
+        } else {
+            rest
+        };
+        assert_eq!(background(&app, thumb), look, "{pointer:?}");
+    }
+}
+
+#[test]
+fn a_mouse_that_returns_to_a_dragged_scroll_thumb_and_releases_in_one_frame_lets_go() {
+    let (mut app, _, thumb, _) = pointed_bar();
+    slide_on(&mut app, PointerId::Mouse, thumb);
+    let hovered = background(&app, thumb);
+    let press = PointerAction::Press(PointerButton::Primary);
+    let delta = Vec2::new(0.0, 10.0);
+    real_input(&mut app, PointerId::Mouse, thumb, Vec2::ZERO, press);
+    let moved = PointerAction::Move { delta };
+    real_input(&mut app, PointerId::Mouse, thumb, delta, moved);
+    slide_off(&mut app, PointerId::Mouse);
+
+    let release = PointerAction::Release(PointerButton::Primary);
+    real_input(&mut app, PointerId::Mouse, thumb, delta, release);
+    app.update();
+
+    assert!(app.world().get::<Pressed>(thumb).is_none());
+    assert_eq!(background(&app, thumb), hovered);
+}
+
+#[test]
 fn a_second_pointer_that_leaves_a_held_scroll_thumb_leaves_it_pressed() {
     let press = PointerAction::Press(PointerButton::Primary);
     let finger = PointerId::Touch(1);

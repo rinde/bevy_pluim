@@ -580,13 +580,7 @@ fn end_lost_presses(
     mut ending: ResMut<EndingPresses>,
     pointers: Option<Res<PointerState>>,
     parents: Query<&ChildOf>,
-    pressed: Query<
-        (),
-        (
-            With<Pressed>,
-            Or<(With<Button>, With<Checkbox>, With<Slider>, With<ItemView>)>,
-        ),
-    >,
+    pressed: Query<(), (With<Pressed>, TakesPresses)>,
     hovered: Query<&Hovered>,
     hover_lock: Res<HoverLock>,
     mut commands: Commands,
