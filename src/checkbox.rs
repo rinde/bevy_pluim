@@ -12,10 +12,11 @@ use bevy::ui::{Checked, InteractionDisabled, Pressed};
 use bevy::ui_widgets::{Checkbox as HeadlessCheckbox, ValueChange};
 
 use crate::HoverLock;
-use crate::button::ButtonState;
+use crate::button::{ButtonState, restyle_on_slide};
 use crate::focus::{AccessibilitySync, TabStop, sync_label};
 use crate::glyph_images::{GlyphKey, shared};
 use crate::icon::{Icon, IconColor};
+use crate::primary_press::Holders;
 use crate::theme::{Theme, ThemeColors, one_or_all};
 
 /// Registers the systems and observers of [`Checkbox`].
@@ -24,6 +25,9 @@ pub struct CheckboxPlugin;
 
 impl Plugin for CheckboxPlugin {
     fn build(&self, app: &mut App) {
+        restyle_on_slide::<With<Checkbox>>(app, |commands, widget| {
+            commands.run_system_cached_with(theme_checkboxes, Some(widget));
+        });
         app.add_observer(on_value_change::<Checkbox>)
             .add_systems(
                 Update,
@@ -257,6 +261,7 @@ const fn look(colors: &ThemeColors, state: ButtonState) -> Look {
 }
 
 type CheckboxState = (
+    Entity,
     &'static CheckboxRefs,
     &'static Hovered,
     &'static mut BackgroundColor,
@@ -274,18 +279,19 @@ fn theme_checkboxes(
     mut marks: Query<(&Icon, &mut Visibility)>,
     mut texts: Query<(&mut TextColor, &mut TextFont)>,
     mut commands: Commands,
+    holders: Holders,
 ) {
     let font = TextFont {
         font: theme.body_font.clone().into(),
         font_size: Theme::font_size(theme.font_size_secondary),
         ..default()
     };
-    for ((refs, hovered, mut background, checked, pressed, disabled), mut node) in
+    for ((entity, refs, hovered, mut background, checked, pressed, disabled), mut node) in
         one_or_all(&mut checkboxes, checkbox.0)
     {
         let state = ButtonState {
             disabled,
-            pressed,
+            pressed: holders.shows_press(entity, pressed),
             hovered: hover_lock.hovered(*hovered),
             on: checked,
         };

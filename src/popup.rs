@@ -44,6 +44,7 @@ use crate::focus::{
 use crate::list;
 use crate::numeric_stepper::FinishEditors;
 use crate::popover::{self, PopoverState};
+use crate::primary_press::Holders;
 use crate::scroll_area::{PopupScrollBar, TouchPans, step_flings, update_scroll_position};
 use crate::select::{Selection, SelectionParam, SelectionValue};
 use crate::theme::Theme;
@@ -560,6 +561,7 @@ fn style_buttons(
     )>,
     theme: Res<Theme>,
     hover_lock: Res<HoverLock>,
+    holders: Holders,
 ) {
     let colors = theme.colors();
     for (&state, parts) in &combos {
@@ -577,7 +579,7 @@ fn style_buttons(
         let (background, border) = match button_look(ButtonState {
             open: state == ComboState::Open,
             hovered: hover_lock.hovered(*hovered),
-            pressed,
+            pressed: holders.shows_press(parts.button, pressed),
             disabled,
         }) {
             ButtonLook::Highlighted => (colors.background_secondary, colors.border_highlight),

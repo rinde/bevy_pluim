@@ -169,9 +169,10 @@ that requires `Pickable::default()` so it blocks the pointer and gets the
 A press that ends where no `Release` or `Cancel` reaches it (the pointer slid or was scrolled off)
 loses its `Pressed` all the same, and is repainted ([`primary_press.rs`](../modules/primary_press.md)).
 
-A restyle of a held button, menu entry, row or swatch shows it at rest once every pointer pressing
-it has slid off (`Holders::shows_press`, [`primary_press.rs`](../modules/primary_press.md)). A
-`Pressed` that no pointer is pressing still shows.
+A restyle of a held button, checkbox, switch, combo button, menu entry, row or swatch shows it at
+rest once every pointer pressing it has slid off (`Holders::shows_press`,
+[`primary_press.rs`](../modules/primary_press.md)). A `Pressed` that no pointer is pressing still
+shows.
 
 A button: `Pressed` while held, `Activate`
 on release over the button and on Enter / Space for a focused one, never while
