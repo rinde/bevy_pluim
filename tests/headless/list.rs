@@ -9,7 +9,8 @@ use crate::helpers::{
     points_a_live_selection_at_items_that_are_gone, press, press_key_on, press_with, real_input,
     record_node_writes, release_with, rename, reset_accessibility_node, row_text, selected_colors,
     selected_items, selection_labels, settle, settle_frames, slide_off, slide_on, spawn_drawn,
-    spawn_item_source, spawn_palette, spawn_row, toggle_theme, views_of_list, wheel_app,
+    spawn_item_source, spawn_palette, spawn_row, tap_beside, toggle_theme, views_of_list,
+    wheel_app,
 };
 use bevy::a11y::AccessibilityNode;
 use bevy::ecs::system::RunSystemOnce;
@@ -17,7 +18,7 @@ use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::picking::backend::HitData;
 use bevy::picking::events::{Pointer, PointerCancel, PointerDragEnd};
 use bevy::picking::hover::Hovered;
-use bevy::picking::pointer::{PointerAction, PointerButton, PointerId, PointerInput};
+use bevy::picking::pointer::{PointerAction, PointerButton, PointerId};
 use bevy::prelude::*;
 use bevy::ui::{InteractionDisabled, Pressed, Selected};
 use bevy::ui_widgets::{ActiveDescendant, ListBox, ListBoxMultiSelect, ListItem, ValueChange};
@@ -1899,15 +1900,7 @@ fn a_second_pointer_that_taps_a_held_row_neither_picks_nor_releases_it() {
     );
     let held = background(&app, row);
 
-    for action in [
-        PointerAction::Press(primary),
-        PointerAction::Release(primary),
-    ] {
-        hover(&mut app, &[(finger, row), (second, row)]);
-        app.world_mut()
-            .write_message(PointerInput::new(second, pointer_location(), action));
-        app.update();
-    }
+    tap_beside(&mut app, row, second);
 
     assert!(app.world().entity(row).contains::<Pressed>());
     assert_eq!(background(&app, row), held);

@@ -4,7 +4,7 @@ use crate::helpers::{
     Activations, background, click_with, headless_app, headless_app_with, hold, hover, item_views,
     move_hover, pointer_action, pointer_location, pointer_over_or_out, press, press_with,
     real_input, release_with, slide_off, slide_on, slide_over, spawn_palette, spawn_push_button,
-    tap_in_one_frame, toggle_theme, wheel_app,
+    tap_beside, tap_in_one_frame, toggle_theme, wheel_app,
 };
 use bevy::picking::events::{Pointer, PointerDragEnd, PointerState};
 use bevy::picking::pointer::{PointerAction, PointerButton, PointerId, PointerInput};
@@ -529,18 +529,6 @@ fn a_button_whose_holder_slid_off_looks_at_rest_after_another_pointer_leaves() {
         hover(&mut app, &[]);
         app.update();
     }
-}
-
-/// A tap of `pointer` on `target`, over which the holder stays.
-fn tap_beside(app: &mut App, target: Entity, pointer: PointerId) {
-    for action in [
-        PointerAction::Press(PointerButton::Primary),
-        PointerAction::Release(PointerButton::Primary),
-    ] {
-        real_input(app, pointer, target, Vec2::ZERO, action);
-    }
-    move_hover(app, pointer, &[]);
-    app.update();
 }
 
 fn count_activations(app: &mut App, target: Entity) {
