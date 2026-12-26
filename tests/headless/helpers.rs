@@ -1436,6 +1436,18 @@ pub fn real_input(
     pointer_action(app, pointer, at, action);
 }
 
+/// A tap of `pointer` on `target`, over which the holder stays.
+pub fn tap_beside(app: &mut App, target: Entity, pointer: PointerId) {
+    for action in [
+        PointerAction::Press(PointerButton::Primary),
+        PointerAction::Release(PointerButton::Primary),
+    ] {
+        real_input(app, pointer, target, Vec2::ZERO, action);
+    }
+    move_hover(app, pointer, &[]);
+    app.update();
+}
+
 /// Writes a press and a lift of `pointer`, which picking handles in one frame.
 pub fn tap_in_one_frame(app: &mut App, pointer: PointerId) {
     for action in [
