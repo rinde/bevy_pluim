@@ -3,6 +3,7 @@
 use crate::helpers::{headless_app, press_key_on, spawn_toolbar, three_chips, ui_root_count};
 use bevy::MinimalPlugins;
 use bevy::camera::ClearColor;
+use bevy::ecs::schedule::{LogLevel, ScheduleBuildSettings, ScheduleLabel};
 use bevy::input::InputPlugin;
 use bevy::input_focus::tab_navigation::{TabGroup, TabIndex};
 use bevy::input_focus::{FocusCause, InputFocus};
@@ -15,6 +16,27 @@ use bevy_pluim::filter_chips::FilterChips;
 use bevy_pluim::gallery::{Gallery, GalleryCard};
 use bevy_pluim::select::{Item, Selection};
 use bevy_pluim::toolbar::ToolbarStyle;
+
+#[test]
+fn no_schedule_of_the_widgets_has_a_redundant_hierarchy_edge() {
+    let mut app = headless_app();
+    for label in [
+        First.intern(),
+        PreUpdate.intern(),
+        Update.intern(),
+        PostUpdate.intern(),
+        Last.intern(),
+    ] {
+        let built = app.world_mut().schedule_scope(label, |world, schedule| {
+            schedule.set_build_settings(ScheduleBuildSettings {
+                hierarchy_detection: LogLevel::Error,
+                ..default()
+            });
+            schedule.initialize(world).map(|_| ())
+        });
+        assert!(built.is_ok(), "{label:?}: {built:?}");
+    }
+}
 
 #[test]
 fn add_ui_root_inserts_ui_root_on_the_single_root_node() {
