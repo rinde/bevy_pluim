@@ -71,10 +71,6 @@ impl Plugin for PrimaryPressPlugin {
                         .after(HidesHits)
                         .before(pointer_events)
                         .run_if(resource_exists::<Messages<PointerInput>>),
-                    hide_lost_presses
-                        .after(suspend_press_reactions)
-                        .in_set(HidesHits)
-                        .run_if(resource_exists::<Messages<PointerInput>>),
                     set_aside_outside_presses
                         .after(suspend_press_reactions)
                         .before(pointer_events)
@@ -96,6 +92,13 @@ impl Plugin for PrimaryPressPlugin {
                         .run_if(resource_exists::<Messages<PointerInput>>),
                 )
                     .in_set(PickingSystems::Hover),
+            )
+            .add_systems(
+                PreUpdate,
+                hide_lost_presses
+                    .after(suspend_press_reactions)
+                    .in_set(HidesHits)
+                    .run_if(resource_exists::<Messages<PointerInput>>),
             )
             .add_systems(
                 PreUpdate,
