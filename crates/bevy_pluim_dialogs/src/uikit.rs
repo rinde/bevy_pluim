@@ -6,11 +6,11 @@
 //! completes, so no thread blocks while it is up. A dialog that cannot be
 //! presented, or is released without a choice, completes with nothing.
 
-use super::mapping::{answer_for, picker_types, save_path, topmost};
+use super::mapping::{answer_for, picker_types, save_path, take_hidden, topmost};
 use super::oneshot::{self, Receiver, Sender};
 use super::{Answer, ExportOptions, FileType, Level, OpenOptions, Question, SaveOptions};
 use block2::RcBlock;
-use dispatch2::DispatchQueue;
+use dispatch2::{DispatchQueue, DispatchTime};
 use objc2::rc::{Retained, Weak};
 use objc2::runtime::ProtocolObject;
 use objc2::{MainThreadMarker, MainThreadOnly, define_class, extern_methods};
@@ -25,6 +25,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::ptr;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 pub(super) async fn open_file(options: OpenOptions) -> Option<PathBuf> {
     on_main(move |mtm, sender| open(mtm, &options, sender)).await
@@ -103,14 +105,14 @@ fn topmost_of(root: Retained<UIViewController>) -> Retained<UIViewController> {
     )
 }
 
-/// Presents `controller`; `false` when there is nothing to present from or
-/// `UIKit` refuses.
+/// Presents `controller`; `false` when there is nothing to present from.
+/// `UIKit` may still refuse, which it only logs.
 fn present(mtm: MainThreadMarker, controller: &UIViewController) -> bool {
-    presenting_controller(mtm).is_some_and(|from| {
-        from.presentViewController_animated_completion(controller, true, None);
-        // A refusal is only logged: the controller is left without a presenter.
-        controller.presentingViewController().is_some()
-    })
+    let Some(from) = presenting_controller(mtm) else {
+        return false;
+    };
+    from.presentViewController_animated_completion(controller, true, None);
+    true
 }
 
 fn action(
@@ -222,11 +224,23 @@ fn content_type(file_type: &FileType) -> Option<Retained<UTType>> {
     }
 }
 
+/// A document picker that has not answered yet.
+struct Pending {
+    id: u64,
+    picker: Weak<UIDocumentPickerViewController>,
+    delegate: Retained<PickerDelegate>,
+    sender: Sender<PathBuf>,
+}
+
+static NEXT_ID: AtomicU64 = AtomicU64::new(0);
+
+/// How long a picker without a presenter gets to appear before it counts as refused.
+const APPEAR_TIMEOUT: Duration = Duration::from_secs(3);
+
 thread_local! {
-    /// The document pickers' delegates and what each completes: the picker holds
-    /// its delegate weakly, so they live here until the picker answers.
-    static PICKERS: RefCell<Vec<(Retained<PickerDelegate>, Sender<PathBuf>)>> =
-        const { RefCell::new(Vec::new()) };
+    /// The pickers that have not answered: a picker holds its delegate weakly,
+    /// so the delegates live here until then.
+    static PICKERS: RefCell<Vec<Pending>> = const { RefCell::new(Vec::new()) };
     /// The delegate that answered last. The picker is still calling it, so it is
     /// released when the next one answers.
     static RETIRED: RefCell<Option<Retained<PickerDelegate>>> = const { RefCell::new(None) };
@@ -270,10 +284,13 @@ impl PickerDelegate {
             let mut pickers = pickers.borrow_mut();
             let index = pickers
                 .iter()
-                .position(|(delegate, _)| ptr::eq(&raw const **delegate, self))?;
+                .position(|pending| ptr::eq(&raw const *pending.delegate, self))?;
             Some(pickers.swap_remove(index))
         });
-        let Some((delegate, sender)) = entry else {
+        let Some(Pending {
+            delegate, sender, ..
+        }) = entry
+        else {
             return;
         };
         if let Some(path) = path {
@@ -334,7 +351,7 @@ fn export(mtm: MainThreadMarker, options: &ExportOptions, sender: Sender<PathBuf
 /// Presents a document picker that completes `sender`.
 fn show_picker(
     mtm: MainThreadMarker,
-    picker: &UIDocumentPickerViewController,
+    picker: &Retained<UIDocumentPickerViewController>,
     title: Option<&str>,
     start_folder: Option<&Path>,
     sender: Sender<PathBuf>,
@@ -351,7 +368,49 @@ fn show_picker(
     }
     let delegate = PickerDelegate::new(mtm);
     picker.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
-    if present(mtm, picker) {
-        PICKERS.with(|pickers| pickers.borrow_mut().push((delegate, sender)));
+    if !present(mtm, picker) {
+        return;
     }
+    // On iPad a picker that shows may have no presenter yet: do not drop it here.
+    let unsure = picker.presentingViewController().is_none();
+    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+    let pending = Pending {
+        id,
+        picker: Weak::from_retained(picker),
+        delegate,
+        sender,
+    };
+    PICKERS.with(|pickers| pickers.borrow_mut().push(pending));
+    if unsure {
+        cancel_unless_shown(id);
+    }
+}
+
+/// Answers the picker `id` with nothing if it is not on screen after [`APPEAR_TIMEOUT`].
+fn cancel_unless_shown(id: u64) {
+    let Ok(when) = DispatchTime::try_from(APPEAR_TIMEOUT) else {
+        return;
+    };
+    let _ = DispatchQueue::main().after(when, move || {
+        let refused = PICKERS.with(|pickers| {
+            take_hidden(
+                &mut pickers.borrow_mut(),
+                |pending| pending.id == id,
+                |pending| {
+                    pending
+                        .picker
+                        .load()
+                        .is_some_and(|picker| is_on_screen(&picker))
+                },
+            )
+        });
+        drop(refused);
+    });
+}
+
+fn is_on_screen(controller: &UIViewController) -> bool {
+    controller.presentingViewController().is_some()
+        || controller
+            .viewIfLoaded()
+            .is_some_and(|view| view.window().is_some())
 }

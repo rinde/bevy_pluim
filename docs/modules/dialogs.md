@@ -51,8 +51,11 @@ Futures rather than `Task`s: making a `Task` needs an initialised pool
   or delegate completes, so nothing blocks while it is up. Presenting is from
   the topmost view controller of the key window's root that is not being
   dismissed. A dialog that cannot be presented (there is no such controller, or
-  UIKit refuses, which leaves the dialog without a presenting controller), or
-  is released unanswered, answers `None` / the safe answer.
+  UIKit refuses), or is released unanswered, answers `None` / the safe answer.
+  A document picker may have no presenting controller right after it is
+  presented and still show (seen on an iPad), so that does not mean refused: its
+  delegate is kept, and only if it still has neither a presenting controller nor
+  a view in a window after 3 seconds is it dropped, answering `None`.
   - `ask`: `UIAlertController` (alert style), a Yes and a No action. The safe
     answer's action is `Cancel`; the other is `Destructive` for a `Warning`.
   - `open_file`: `UIDocumentPickerViewController` for opening content types, as

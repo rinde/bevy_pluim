@@ -1,6 +1,6 @@
 //! What the `UIKit` backend decides before and after a dialog: where it is
-//! presented from, which types a picker offers, where a typed name is saved
-//! and which answer a button is.
+//! presented from, which pickers never showed, which types a picker offers,
+//! where a typed name is saved and which answer a button is.
 //! Plain functions, so the tests run on any host.
 
 use super::{Answer, FileFilter, FileType};
@@ -18,6 +18,16 @@ pub(crate) fn topmost<C>(
         top = next;
     }
     top
+}
+
+/// Removes and returns the `sought` entry unless it is `shown`.
+pub(crate) fn take_hidden<E>(
+    entries: &mut Vec<E>,
+    sought: impl Fn(&E) -> bool,
+    shown: impl Fn(&E) -> bool,
+) -> Option<E> {
+    let index = entries.iter().position(sought)?;
+    (!entries.get(index).is_some_and(shown)).then(|| entries.swap_remove(index))
 }
 
 /// The types of `filters` the picker is asked to offer, in order and without
@@ -111,6 +121,18 @@ mod tests {
     fn a_controller_being_dismissed_and_those_above_it_are_skipped() {
         assert_eq!(top_of_chain(1, Some(1)), 0);
         assert_eq!(top_of_chain(3, Some(2)), 1);
+    }
+
+    #[test]
+    fn only_the_sought_entry_that_is_not_shown_is_taken() {
+        let mut entries = vec![(1, true), (2, false), (3, false)];
+        let take = |entries: &mut Vec<(u8, bool)>, id| {
+            take_hidden(entries, |entry| entry.0 == id, |entry| entry.1)
+        };
+        assert_eq!(take(&mut entries, 1), None);
+        assert_eq!(take(&mut entries, 3), Some((3, false)));
+        assert_eq!(take(&mut entries, 3), None);
+        assert_eq!(entries, [(1, true), (2, false)]);
     }
 
     fn map_filter() -> FileFilter {
